@@ -1357,7 +1357,10 @@ function buildTeamOverviewFromTeamList(items: DesktopTeamSummaryV1[]): DesktopTe
     joinedTeams,
     createdTeams,
     ownerTeams,
-    manageableTeams
+    manageableTeams,
+    capabilities: {
+      clientTeamManagementEnabled: true
+    }
   };
 }
 

@@ -4950,6 +4950,19 @@ const TEAM_WORKSPACE_TEXT = {
 'es-ES': 'Servicio de organización no disponible; escritura desactivada.',
     'pt-BR': 'Serviço da organização indisponível; gravação desativada.'
   },
+  featureDisabled: {
+    'zh-CN': '所属组织未开放团队管理。',
+    'en-US': 'Team management is disabled for your organization.',
+    'zh-TW': '所屬組織未開放團隊管理。',
+    'ja-JP': '所属組織ではチーム管理が有効になっていません。',
+    'ko-KR': '소속 조직에서 팀 관리를 사용할 수 없습니다.',
+    'th-TH': 'องค์กรของคุณยังไม่ได้เปิดใช้งานการจัดการทีม',
+    'vi-VN': 'Tổ chức của bạn chưa bật quản lý đội.',
+    'id-ID': 'Manajemen tim belum diaktifkan untuk organisasi Anda.',
+        'my': 'သင့်အဖွဲ့အစည်းတွင် အသင်းစီမံခန့်ခွဲမှုကို မဖွင့်ထားပါ။',
+'es-ES': 'La gestión de equipo no está habilitada para tu organización.',
+    'pt-BR': 'A gestão de equipe não está habilitada para sua organização.'
+  },
   addMember: {
     'zh-CN': '添加成员',
     'en-US': 'Add Member',
@@ -7944,7 +7957,10 @@ function createEmptyTeamOverview(): DesktopTeamOverviewV1 {
     joinedTeams: [],
     createdTeams: [],
     ownerTeams: [],
-    manageableTeams: []
+    manageableTeams: [],
+    capabilities: {
+      clientTeamManagementEnabled: true
+    }
   };
 }
 
@@ -7953,7 +7969,10 @@ function normalizeTeamOverview(overview: DesktopTeamOverviewV1): DesktopTeamOver
     joinedTeams: Array.isArray(overview.joinedTeams) ? overview.joinedTeams : [],
     createdTeams: Array.isArray(overview.createdTeams) ? overview.createdTeams : [],
     ownerTeams: Array.isArray(overview.ownerTeams) ? overview.ownerTeams : [],
-    manageableTeams: Array.isArray(overview.manageableTeams) ? overview.manageableTeams : []
+    manageableTeams: Array.isArray(overview.manageableTeams) ? overview.manageableTeams : [],
+    capabilities: {
+      clientTeamManagementEnabled: overview.capabilities?.clientTeamManagementEnabled !== false
+    }
   };
 }
 
@@ -7975,7 +7994,8 @@ function mergeTeamIntoOverview(overview: DesktopTeamOverviewV1, team: DesktopTea
     joinedTeams: replaceTeam(overview.joinedTeams),
     createdTeams: replaceTeam(overview.createdTeams),
     ownerTeams: replaceTeam(overview.ownerTeams),
-    manageableTeams: replaceTeam(overview.manageableTeams)
+    manageableTeams: replaceTeam(overview.manageableTeams),
+    capabilities: overview.capabilities
   };
 }
 
@@ -12773,6 +12793,9 @@ export function App() {
 
   function openWorkbenchTool(tool: WorkbenchTool) {
     const effectiveTool: WorkbenchTool = tool === 'contacts' ? 'teams' : tool;
+    if (effectiveTool === 'teams' && teamOverview.capabilities?.clientTeamManagementEnabled === false) {
+      return;
+    }
     if (effectiveTool === 'quick-phrase' && quickPhraseCapability?.status === 'uninstalled') {
       return;
     }
@@ -12814,6 +12837,9 @@ export function App() {
   }
 
   function openTeamsWorkspace() {
+    if (teamOverview.capabilities?.clientTeamManagementEnabled === false) {
+      return;
+    }
     markManualWorkspaceSelection();
     setSelectedSection('teams');
     setFloatingNav(null);
@@ -13006,6 +13032,10 @@ export function App() {
     if (!bridge || !isAuthenticated) {
       return;
     }
+    if (teamOverview.capabilities?.clientTeamManagementEnabled === false) {
+      setTeamError(teamWorkspaceText(locale, 'featureDisabled'));
+      return;
+    }
 
     const name = teamCreateName.trim();
     if (!name) {
@@ -13033,6 +13063,10 @@ export function App() {
 
   async function handleAddTeamMember() {
     if (!bridge || !isAuthenticated || !selectedTeamId) {
+      return;
+    }
+    if (teamOverview.capabilities?.clientTeamManagementEnabled === false) {
+      setTeamError(teamWorkspaceText(locale, 'featureDisabled'));
       return;
     }
 
@@ -13080,6 +13114,10 @@ export function App() {
     if (!bridge || !isAuthenticated || !selectedTeamId) {
       return;
     }
+    if (teamOverview.capabilities?.clientTeamManagementEnabled === false) {
+      setTeamError(teamWorkspaceText(locale, 'featureDisabled'));
+      return;
+    }
 
     setTeamMemberLoading(true);
     setTeamError(null);
@@ -13104,6 +13142,10 @@ export function App() {
 
   async function handleRemoveTeamMember(member: DesktopTeamMemberV1) {
     if (!bridge || !isAuthenticated || !selectedTeamId) {
+      return;
+    }
+    if (teamOverview.capabilities?.clientTeamManagementEnabled === false) {
+      setTeamError(teamWorkspaceText(locale, 'featureDisabled'));
       return;
     }
 
@@ -14379,14 +14421,42 @@ export function App() {
   const currentSettingsLabel = resolveSettingsNavLabel(locale, effectiveSelectedSettingsSection);
   const currentUserLabel = resolveUserNavLabel(locale, selectedUserSection);
   const currentTeamLabel = resolveTeamNavLabel(locale, selectedTeamSection);
-  const teamItems = resolveTeamSectionItems(teamOverview, selectedTeamSection);
+  const clientTeamManagementEnabled = teamOverview.capabilities?.clientTeamManagementEnabled !== false;
+  const teamItems = clientTeamManagementEnabled ? resolveTeamSectionItems(teamOverview, selectedTeamSection) : [];
   const teamOverviewTotalCount = resolveUniqueTeamCount(teamOverview);
   const selectedTeam = teamItems.find((item) => item.id === selectedTeamId) ?? teamItems[0] ?? null;
   const selectedTeamRole = selectedTeam?.myRole ?? 'member';
   const selectedTeamRoleLabel = resolveTeamRoleLabel(selectedTeamRole, locale);
   const selectedTeamIsWritableGroup = selectedTeam?.teamType === 'group';
-  const canManageSelectedTeam = !teamReadOnly && selectedTeamIsWritableGroup && (selectedTeamRole === 'owner' || selectedTeamRole === 'admin');
+  const canManageSelectedTeam =
+    clientTeamManagementEnabled &&
+    !teamReadOnly &&
+    selectedTeamIsWritableGroup &&
+    (selectedTeamRole === 'owner' || selectedTeamRole === 'admin');
   const canManageSelectedTeamRoles = canManageSelectedTeam && selectedTeamRole === 'owner';
+
+  useEffect(() => {
+    if (clientTeamManagementEnabled) {
+      return;
+    }
+    setSelectedTeamId(null);
+    setTeamMembers([]);
+    setTeamError(null);
+    if (selectedSection === 'teams') {
+      setSelectedSection('home');
+      setFloatingNav(null);
+      void persistWorkspaceSection('home');
+    }
+    if (selectedWorkbenchTool === 'teams') {
+      const teamTabId = buildHomeWorkspaceToolTabId('teams');
+      setHomeWorkspaceTabs((current) => {
+        const next = current.filter((tab) => tab.id !== teamTabId);
+        return next.length ? next : HOME_WORKSPACE_BASE_TABS;
+      });
+      setActiveHomeWorkspaceTabId((current) => (current === teamTabId ? HOME_WORKSPACE_DEFAULT_TAB_ID : current));
+    }
+  }, [clientTeamManagementEnabled, selectedSection, selectedWorkbenchTool]);
+
   const entitlementState = summary?.entitlement;
   const entitlementSnapshot = entitlementState?.snapshot;
   const quotaStatusBarSnapshot = entitlementState?.statusBar ?? null;
@@ -15461,14 +15531,16 @@ export function App() {
       iconSrc: homeToolIconContacts,
       badge: workspaceText(locale, 'home.card.duplicate.badge')
     },
-    {
-      tool: 'teams' as const,
-      label: workspaceCopy.tools.teams,
-      lead: workspaceText(locale, 'home.card.team.lead'),
-      accentColor: '#228be6',
-      iconSrc: homeToolIconContacts,
-      badge: workspaceText(locale, 'home.card.team.badge', { count: teamOverviewTotalCount })
-    },
+    ...(clientTeamManagementEnabled
+      ? [{
+          tool: 'teams' as const,
+          label: workspaceCopy.tools.teams,
+          lead: workspaceText(locale, 'home.card.team.lead'),
+          accentColor: '#228be6',
+          iconSrc: homeToolIconContacts,
+          badge: workspaceText(locale, 'home.card.team.badge', { count: teamOverviewTotalCount })
+        }]
+      : []),
     {
       tool: 'tag-center' as const,
       label: workspaceCopy.tools['tag-center'],
@@ -15574,16 +15646,18 @@ export function App() {
           }
         }]
       : []),
-    {
-      id: 'teams',
-      label: teamsNavLabel,
-      title: currentTeamLabel,
-      Icon: IconUserCircle,
-      active: selectedSection === 'home' && selectedWorkbenchTool === 'teams',
-      onClick: () => {
-        openWorkbenchTool('teams');
-      }
-    },
+    ...(clientTeamManagementEnabled
+      ? [{
+          id: 'teams',
+          label: teamsNavLabel,
+          title: currentTeamLabel,
+          Icon: IconUserCircle,
+          active: selectedSection === 'home' && selectedWorkbenchTool === 'teams',
+          onClick: () => {
+            openWorkbenchTool('teams');
+          }
+        }]
+      : []),
     {
       id: 'proxy-management',
       label: proxyManagementNavLabel,
@@ -19101,6 +19175,20 @@ export function App() {
       );
     }
 
+    if (!clientTeamManagementEnabled) {
+      return (
+        <Stack gap="sm" h="100%">
+          {renderSecondaryNavIdentity({
+            title: workspaceCopy.tools.teams,
+            subtitle: teamWorkspaceText(locale, 'featureDisabled')
+          })}
+          <Text size="sm" c="dimmed">
+            {teamWorkspaceText(locale, 'featureDisabled')}
+          </Text>
+        </Stack>
+      );
+    }
+
     return (
       <Stack gap="sm" h="100%">
         {renderSecondaryNavIdentity({
@@ -19150,6 +19238,16 @@ export function App() {
   }
 
   function renderTeamWorkspaceContent() {
+    if (!clientTeamManagementEnabled) {
+      return (
+        <Box className="team-workspace">
+          <Box className="team-workspace__empty team-workspace__empty--detail">
+            {teamWorkspaceText(locale, 'featureDisabled')}
+          </Box>
+        </Box>
+      );
+    }
+
     return (
       <Box className="team-workspace">
         <Box className="team-workspace__hero">
@@ -24233,7 +24331,7 @@ export function App() {
                       </>
                     ) : null}
 
-                    {selectedSection === 'teams' ? (
+                    {selectedSection === 'teams' && clientTeamManagementEnabled ? (
                       <Box className="team-workspace">
                         <Box className="team-workspace__hero">
                           <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap" className="team-workspace__hero-head">
@@ -24764,7 +24862,7 @@ export function App() {
                     </>
                   ) : null}
 
-                  {selectedSection === 'teams' ? (
+                  {selectedSection === 'teams' && clientTeamManagementEnabled ? (
                     <>
                       <Card withBorder>
                         <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '团队基本信息' : 'Team Basics'}</Text>

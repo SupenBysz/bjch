@@ -12,6 +12,11 @@ export interface DesktopTeamSummaryV1 {
   ownerUsername?: string;
   memberCount: number;
   myRole?: DesktopTeamRoleV1;
+  clientTeamManagementEnabled?: boolean;
+  effectiveClientTeamManagementEnabled?: boolean;
+  clientTeamManagementDisabledByNodeId?: string;
+  clientTeamManagementDisabledByNodeName?: string;
+  clientTeamManagementDisabledByNodeType?: string;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -42,6 +47,9 @@ export interface DesktopTeamOverviewV1 {
   createdTeams: DesktopTeamSummaryV1[];
   ownerTeams: DesktopTeamSummaryV1[];
   manageableTeams: DesktopTeamSummaryV1[];
+  capabilities?: {
+    clientTeamManagementEnabled?: boolean;
+  };
 }
 
 export interface DesktopTeamCreateRequestV1 {
