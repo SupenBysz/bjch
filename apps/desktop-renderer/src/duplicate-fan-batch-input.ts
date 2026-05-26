@@ -50,7 +50,8 @@ const DUPLICATE_FAN_PARSE_MESSAGES = {
     'th-TH': 'ไม่ใช่เบอร์โทรหรืออีเมลที่ถูกต้อง',
     'vi-VN': 'Không phải số điện thoại hoặc email hợp lệ',
     'id-ID': 'Bukan nomor telepon atau email yang valid',
-    'es-ES': 'Teléfono o correo no válido',
+        'my': 'တရားဝင် မိုဘိုင်းဖုန်းနံပါတ် သို့မဟုတ် အီးမေးလ်လိပ်စာ မဟုတ်ပါ။',
+'es-ES': 'Teléfono o correo no válido',
     'pt-BR': 'Telefone ou email inválido'
   },
   selectPlatform: {
@@ -62,7 +63,8 @@ const DUPLICATE_FAN_PARSE_MESSAGES = {
     'th-TH': 'เลือกแพลตฟอร์มก่อน',
     'vi-VN': 'Chọn nền tảng trước',
     'id-ID': 'Pilih platform terlebih dahulu',
-    'es-ES': 'Selecciona primero una plataforma',
+        'my': 'ပလက်ဖောင်းတစ်ခုကို ရွေးပါ။',
+'es-ES': 'Selecciona primero una plataforma',
     'pt-BR': 'Selecione uma plataforma primeiro'
   },
   invalidUsername: {
@@ -74,7 +76,8 @@ const DUPLICATE_FAN_PARSE_MESSAGES = {
     'th-TH': 'username ไม่ถูกต้อง',
     'vi-VN': 'Username không hợp lệ',
     'id-ID': 'Username tidak valid',
-    'es-ES': 'Username no válido',
+        'my': 'မှန်ကန်သော အသုံးပြုသူအမည် မဟုတ်ပါ။',
+'es-ES': 'Username no válido',
     'pt-BR': 'Username inválido'
   },
   invalidExternalUid: {
@@ -86,7 +89,8 @@ const DUPLICATE_FAN_PARSE_MESSAGES = {
     'th-TH': 'ID แพลตฟอร์มไม่ถูกต้อง',
     'vi-VN': 'ID nền tảng không hợp lệ',
     'id-ID': 'ID platform tidak valid',
-    'es-ES': 'ID de plataforma no válido',
+        'my': 'မှန်ကန်သော ပလပ်ဖောင်း သီးသန့် ID မဟုတ်ပါ။',
+'es-ES': 'ID de plataforma no válido',
     'pt-BR': 'ID da plataforma inválido'
   },
   duplicateInput: {
@@ -98,7 +102,8 @@ const DUPLICATE_FAN_PARSE_MESSAGES = {
     'th-TH': 'ข้อมูลซ้ำ รวมเป็นรายการเดียวเพื่อตรวจ',
     'vi-VN': 'Dữ liệu trùng, đã gộp để kiểm tra',
     'id-ID': 'Input duplikat, digabung untuk pemeriksaan',
-    'es-ES': 'Entrada duplicada, combinada en una comprobación',
+        'my': 'ကူးယူထည့်သွင်းမှု၊ ပေါင်းစပ်သိရှိမှု',
+'es-ES': 'Entrada duplicada, combinada en una comprobación',
     'pt-BR': 'Entrada duplicada, mesclada em uma verificação'
   }
 } as const;

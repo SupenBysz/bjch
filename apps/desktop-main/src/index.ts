@@ -19617,6 +19617,13 @@ ipcMain.handle('kt4-desktop:set-ui-locale', async (_event, args: { locale?: stri
   };
 });
 
+ipcMain.handle('kt4-desktop:get-ui-language-messages', async (_event, args: { locale?: string } | string) => {
+  const locale =
+    normalizeDesktopBrandLocale(typeof args === 'string' ? args : args?.locale) ??
+    resolveDesktopBrandLocale();
+  return clientLanguageRuntime.messages(locale, buildCorrelationId('desktop-client-language-messages'));
+});
+
 ipcMain.handle('kt4-desktop:get-my-consumption-mode-policy', async (): Promise<DesktopConsumptionModePolicyV1 | null> => {
   const snapshot = consumptionModeRuntime.snapshot();
   if (snapshot.status === 'ready' && snapshot.policy) {

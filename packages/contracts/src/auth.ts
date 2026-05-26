@@ -147,6 +147,19 @@ export interface Kt4ClientLanguageConfigV1 {
   source?: string;
 }
 
+export interface Kt4ClientLanguageMessagesManifestV1 {
+  locale: string;
+  version?: string;
+  hash?: string;
+  messageCount?: number;
+  publishedAt?: string;
+}
+
+export interface Kt4ClientLanguageMessagesBundleV1 extends Kt4ClientLanguageMessagesManifestV1 {
+  fallbackLocale?: string;
+  messages: Record<string, string>;
+}
+
 export interface Kt4ExchangeResultV1 {
   accessToken: string;
   refreshToken: string;

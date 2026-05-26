@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_DESKTOP_UI_LOCALE, normalizeDesktopUiLocale, type DesktopUiLocale } from './i18n/locales';
+import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 import { t } from './i18n/t';
 
 type StartupPhase =
@@ -24,6 +25,7 @@ type StartupBridgeApi = {
   getStartupStatus?(): Promise<StartupStatusPayload>;
   retryStartup?(): Promise<void>;
   exitStartup?(): Promise<void>;
+  getUiLanguageMessages?(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; messages?: Record<string, string> }>;
   onStartupStatusChanged?(listener: (status: StartupStatusPayload) => void): () => void;
 };
 
@@ -95,6 +97,7 @@ export function StartupSplashWindowApp() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const bridge = (window as Window & { kt4Desktop?: StartupBridgeApi }).kt4Desktop;
   const locale = normalizeDesktopUiLocale(params.get('locale')) ?? DEFAULT_DESKTOP_UI_LOCALE;
+  useRemoteDesktopLanguageMessages(bridge, locale);
   const title = params.get('title') || 'BJCH';
   const version = params.get('version') || '';
   const logoUrl = params.get('logoUrl') || '';

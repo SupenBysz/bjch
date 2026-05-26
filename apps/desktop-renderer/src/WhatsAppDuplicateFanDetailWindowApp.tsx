@@ -11,6 +11,7 @@ import {
   resolveWindowThemeFromLocation,
   type DesktopWindowTheme
 } from './components/shared/window-appearance';
+import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 import { t } from './i18n/t';
 
 type Locale = import('./i18n/locales').DesktopUiLocale;
@@ -20,6 +21,7 @@ interface WhatsAppDuplicateFanDetailBridgeApi {
   onWhatsAppDuplicateFanDetailWindowPayloadChanged?(
     listener: (payload: WhatsAppDuplicateFanDetailWindowPayloadV1) => void
   ): () => void;
+  getUiLanguageMessages?(args: { locale: Locale }): Promise<{ locale: Locale; messages?: Record<string, string> }>;
   onWhatsAppDuplicateFanDetailThemeChanged?(listener: (payload: { theme: DesktopWindowTheme }) => void): () => void;
 }
 
@@ -91,6 +93,7 @@ export function WhatsAppDuplicateFanDetailWindowApp() {
   const bridge = (window as Window & { kt4Desktop?: WhatsAppDuplicateFanDetailBridgeApi }).kt4Desktop;
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const locale = resolveLocale(params.get('locale'));
+  useRemoteDesktopLanguageMessages(bridge, locale);
   const [theme, setTheme] = useState<DesktopWindowTheme>(() => resolveWindowThemeFromLocation());
   const [payload, setPayload] = useState<WhatsAppDuplicateFanDetailWindowPayloadV1 | null>(null);
 

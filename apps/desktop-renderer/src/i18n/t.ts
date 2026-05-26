@@ -1109,7 +1109,7 @@ const my: TranslationDictionary = {
   'languagePicker.empty': 'ကိုက်ညီသော ဘာသာစကား မရှိပါ'
 };
 
-const announcementDictionaries: Partial<Record<DesktopUiLocale, TranslationDictionary>> = {
+const announcementDictionaries: Record<DesktopUiLocale, TranslationDictionary> = {
   'zh-CN': {
     'announcement.center.title': '公告中心',
     'announcement.center.subtitle': '查看平台公告、未读提醒与工作台通知',
@@ -1374,6 +1374,39 @@ const announcementDictionaries: Partial<Record<DesktopUiLocale, TranslationDicti
     'announcement.pinned': 'Disematkan',
     'announcement.unread': 'Belum dibaca'
   },
+  'my': {
+    'announcement.center.title': 'ကြေညာချက်စင်တာ',
+    'announcement.center.subtitle': 'ပလက်ဖောင်းကြေညာချက်များ၊ မဖတ်ရသေးသော အသိပေးချက်များနှင့် ဝေါ့ခ်စပေ့ အပ်ဒိတ်များကို ကြည့်ရန်',
+    'announcement.detail.title': 'ကြေညာချက်အသေးစိတ်',
+    'announcement.refresh': 'ကြေညာချက်များ ပြန်လည်စစ်ဆေးရန်',
+    'announcement.filter.all': 'အားလုံး',
+    'announcement.filter.unread': 'မဖတ်ရသေး',
+    'announcement.filter.important': 'အရေးကြီး',
+    'announcement.status.cached': 'ကက်ရှ်ထားသော ကြေညာချက်များ',
+    'announcement.status.local': 'ဒေသတွင်း ကြေညာချက်များ',
+    'announcement.status.syncFailed': 'စင့်ခ် မအောင်မြင်ပါ',
+    'announcement.status.synced': 'စင့်ခ်ပြီးပါပြီ',
+    'announcement.loading': 'ကြေညာချက်များကို ဖွင့်နေသည်...',
+    'announcement.noMatching': 'ကိုက်ညီသော ကြေညာချက်မရှိပါ',
+    'announcement.selectTitle': 'ကြေညာချက်တစ်ခု ရွေးပါ',
+    'announcement.selectDescription': 'ဘယ်ဘက်စာရင်းမှ ကြေညာချက်အပြည့်အစုံကို ဒီနေရာတွင် ပြပါမည်။',
+    'announcement.unavailable': 'ဤကြေညာချက် မရှိတော့ပါ သို့မဟုတ် သက်တမ်းကုန်သွားပါပြီ။',
+    'announcement.emptyTitle': 'ကြေညာချက်မရှိသေးပါ',
+    'announcement.severity.critical': 'အရေးကြီး',
+    'announcement.severity.warning': 'သတိပေးချက်',
+    'announcement.severity.success': 'အပ်ဒိတ်',
+    'announcement.severity.info': 'ကြေညာချက်',
+    'announcement.severityTitle.critical': 'အရေးကြီးကြေညာချက်',
+    'announcement.severityTitle.warning': 'သတိပေးကြေညာချက်',
+    'announcement.severityTitle.success': 'အပ်ဒိတ်ကြေညာချက်',
+    'announcement.severityTitle.info': 'ပလက်ဖောင်းကြေညာချက်',
+    'announcement.action.open': 'အသေးစိတ်ကြည့်ရန်',
+    'announcement.dismiss': 'ထပ်မပြတော့ပါ',
+    'announcement.summary': 'အကျဉ်းချုပ်',
+    'announcement.details': 'အကြောင်းအရာ',
+    'announcement.pinned': 'ထိပ်တွင်ချိတ်ထားသည်',
+    'announcement.unread': 'မဖတ်ရသေး'
+  },
   'es-ES': {
     'announcement.center.title': 'Centro de anuncios',
     'announcement.center.subtitle': 'Consulta anuncios, avisos sin leer y actualizaciones del espacio de trabajo',
@@ -1451,10 +1484,25 @@ const DICTIONARIES: Partial<Record<DesktopUiLocale, TranslationDictionary>> = {
   'th-TH': { ...thTH, ...announcementDictionaries['th-TH'] },
   'vi-VN': { ...viVN, ...announcementDictionaries['vi-VN'] },
   'id-ID': { ...idID, ...announcementDictionaries['id-ID'] },
-  'my': { ...my, ...(announcementDictionaries['my'] ?? {}) },
+  'my': { ...my, ...announcementDictionaries['my'] },
   'es-ES': { ...esES, ...announcementDictionaries['es-ES'] },
   'pt-BR': { ...ptBR, ...announcementDictionaries['pt-BR'] }
 };
+
+const REMOTE_DICTIONARIES: Partial<Record<DesktopUiLocale, Record<string, string>>> = {};
+
+export function installRemoteTranslationDictionary(
+  locale: DesktopUiLocale | string | null | undefined,
+  messages: Record<string, string> | null | undefined
+) {
+  const normalizedLocale = normalizeDesktopUiLocale(locale);
+  if (!normalizedLocale || !messages || typeof messages !== 'object') {
+    return;
+  }
+  REMOTE_DICTIONARIES[normalizedLocale] = Object.fromEntries(
+    Object.entries(messages).filter(([, value]) => typeof value === 'string' && value.trim() !== '')
+  );
+}
 
 function interpolate(template: string, params?: Record<string, string | number>) {
   if (!params) {
@@ -1477,6 +1525,10 @@ export function t(
     : [normalizedLocale, 'en-US', 'zh-CN'];
 
   for (const candidate of chain) {
+    const remoteValue = REMOTE_DICTIONARIES[candidate]?.[key];
+    if (typeof remoteValue === 'string') {
+      return interpolate(remoteValue, params);
+    }
     const value = DICTIONARIES[candidate]?.[key];
     if (typeof value === 'function') {
       return value(params);

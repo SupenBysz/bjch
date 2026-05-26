@@ -14,6 +14,7 @@ import {
   formatAnnouncementDate,
   isSafeAnnouncementUrl
 } from './components/shared/AnnouncementContent';
+import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 
 interface AnnouncementListBridgeApi {
   getAnnouncementsSnapshot(args: { locale: AnnouncementLocaleV1; forceRefresh?: boolean }): Promise<ClientAnnouncementSnapshotV1>;
@@ -21,6 +22,7 @@ interface AnnouncementListBridgeApi {
   markAnnouncementRead(args: AnnouncementMutationArgs): Promise<ClientAnnouncementSnapshotV1>;
   dismissAnnouncement(args: AnnouncementMutationArgs): Promise<ClientAnnouncementSnapshotV1>;
   setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<unknown>;
+  getUiLanguageMessages?(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; messages?: Record<string, string> }>;
   onAnnouncementSnapshotChanged?(listener: (snapshot: ClientAnnouncementSnapshotV1) => void): () => void;
 }
 
@@ -50,6 +52,7 @@ export function AnnouncementListApp() {
   const readMarkedRef = useRef<string | null>(null);
   const params = new URLSearchParams(window.location.search);
   const uiLocale = resolveUiLocale(params.get('locale'));
+  useRemoteDesktopLanguageMessages(bridge, uiLocale);
   const locale = resolveAnnouncementLocale(uiLocale);
   const theme = resolveWindowThemeFromLocation();
   const title = t(uiLocale, 'announcement.center.title');

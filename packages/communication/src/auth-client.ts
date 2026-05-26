@@ -5,6 +5,8 @@ import type {
   Kt4DeviceTokenExchangeResultV1,
   Kt4ClientEffectiveConfigV1,
   Kt4ClientLanguageConfigV1,
+  Kt4ClientLanguageMessagesBundleV1,
+  Kt4ClientLanguageMessagesManifestV1,
   Kt4ExchangeResultV1,
   Kt4IntrospectionResultV1,
   Kt4LocalizedTextV1,
@@ -45,6 +47,8 @@ export interface AuthClient extends ServiceClient {
   getBrandProfile(accessToken: string, correlationId: string): Promise<Kt4BrandProfileV1>;
   getClientEffectiveConfig(accessToken: string, correlationId: string): Promise<Kt4ClientEffectiveConfigV1>;
   getClientLanguages(correlationId: string): Promise<Kt4ClientLanguageConfigV1>;
+  getClientLanguageMessagesManifest(locale: string, correlationId: string): Promise<Kt4ClientLanguageMessagesManifestV1>;
+  getClientLanguageMessages(locale: string, correlationId: string): Promise<Kt4ClientLanguageMessagesBundleV1>;
   exchangeDeviceToken(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4DeviceTokenExchangeResultV1>;
   changePassword(
     accessToken: string,
@@ -288,6 +292,41 @@ function normalizeKt4ClientLanguageConfig(value: unknown): Kt4ClientLanguageConf
   return {
     ...normalized,
     languages: Array.isArray(normalized.languages) ? normalized.languages : []
+  };
+}
+
+function normalizeKt4ClientLanguageMessagesManifest(value: unknown): Kt4ClientLanguageMessagesManifestV1 | undefined {
+  if (!isBrandProfileRecord(value)) {
+    return undefined;
+  }
+  const normalized = value as unknown as Kt4ClientLanguageMessagesManifestV1;
+  return {
+    ...normalized,
+    locale: firstBrandText(normalized.locale) ?? '',
+    version: firstBrandText(normalized.version),
+    hash: firstBrandText(normalized.hash),
+    messageCount: typeof normalized.messageCount === 'number' ? normalized.messageCount : 0,
+    publishedAt: firstBrandText(normalized.publishedAt)
+  };
+}
+
+function normalizeKt4ClientLanguageMessagesBundle(value: unknown): Kt4ClientLanguageMessagesBundleV1 | undefined {
+  if (!isBrandProfileRecord(value)) {
+    return undefined;
+  }
+  const normalized = value as unknown as Kt4ClientLanguageMessagesBundleV1;
+  const messages = isBrandProfileRecord(normalized.messages)
+    ? Object.fromEntries(
+        Object.entries(normalized.messages)
+          .filter(([key, message]) => typeof key === 'string' && typeof message === 'string')
+          .map(([key, message]) => [key, String(message).trim()])
+      )
+    : {};
+  const manifest = normalizeKt4ClientLanguageMessagesManifest(normalized) ?? { locale: '' };
+  return {
+    ...manifest,
+    fallbackLocale: firstBrandText(normalized.fallbackLocale),
+    messages
   };
 }
 
@@ -602,6 +641,42 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         throw new Error('kt4_client_languages_invalid');
       }
       return config;
+    },
+    async getClientLanguageMessagesManifest(locale, correlationId) {
+      const response = await kt4Gateway.send<never, Kt4ClientLanguageMessagesManifestV1>({
+        method: 'GET',
+        endpoint: `/api/v1/client/languages/${encodeURIComponent(locale)}/messages/manifest`,
+        correlationId,
+        timeoutMs: 3000
+      });
+
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_client_language_messages_manifest_failed');
+      }
+
+      const manifest = normalizeKt4ClientLanguageMessagesManifest(response.data);
+      if (!manifest) {
+        throw new Error('kt4_client_language_messages_manifest_invalid');
+      }
+      return manifest;
+    },
+    async getClientLanguageMessages(locale, correlationId) {
+      const response = await kt4Gateway.send<never, Kt4ClientLanguageMessagesBundleV1>({
+        method: 'GET',
+        endpoint: `/api/v1/client/languages/${encodeURIComponent(locale)}/messages`,
+        correlationId,
+        timeoutMs: 5000
+      });
+
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_client_language_messages_failed');
+      }
+
+      const bundle = normalizeKt4ClientLanguageMessagesBundle(response.data);
+      if (!bundle) {
+        throw new Error('kt4_client_language_messages_invalid');
+      }
+      return bundle;
     },
     async exchangeDeviceToken(accessToken, deviceId, correlationId) {
       const response = await kt4Gateway.send<

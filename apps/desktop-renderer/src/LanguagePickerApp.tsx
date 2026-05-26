@@ -14,6 +14,7 @@ import {
   resolveDesktopUiLanguageLabel,
   type DesktopUiLocale
 } from './i18n/locales';
+import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 import { t } from './i18n/t';
 
 type Locale = DesktopUiLocale;
@@ -85,6 +86,7 @@ type LanguagePickerGroupView = {
 type LanguagePickerBridgeApi = {
   submitLanguagePicker(args: { value: string }): Promise<void>;
   cancelLanguagePicker(): Promise<void>;
+  getUiLanguageMessages?(args: { locale: Locale }): Promise<{ locale: Locale; messages?: Record<string, string> }>;
 };
 
 function resolveLocale(value: string | null): Locale {
@@ -132,6 +134,7 @@ export function LanguagePickerApp() {
   const uiLanguagesQuery = params.get('uiLanguages');
   const theme = resolveWindowThemeFromLocation();
   const bridge = (window as Window & { kt4Desktop?: LanguagePickerBridgeApi }).kt4Desktop;
+  useRemoteDesktopLanguageMessages(bridge, locale);
   const [query, setQuery] = useState('');
   const uiLanguageGroups = useMemo(() => buildUiLanguageGroups(parseUiLanguageOptions(uiLanguagesQuery)), [uiLanguagesQuery]);
 

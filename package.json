@@ -1,7 +1,7 @@
 {
   "name": "kt4-desktop-client",
   "productName": "宝金出海",
-  "version": "4.2.1",
+  "version": "4.2.2",
   "private": true,
   "description": "KT4 desktop client mainline migrated from the kt4-desktop baseline",
   "main": "apps/desktop-main/dist/index.js",
@@ -43,18 +43,18 @@
   "dependencies": {
     "@mantine/core": "^8.3.18",
     "@mantine/hooks": "^8.3.18",
-    "@tabler/icons-react": "^3.34.1"
+    "@tabler/icons-react": "^3.44.0"
   },
   "devDependencies": {
-    "@electron/packager": "^18.4.4",
-    "@types/node": "^24.5.2",
-    "@types/react": "^19.1.13",
+    "@electron/packager": "^20.0.0",
+    "@types/node": "^24.12.4",
+    "@types/react": "^19.2.15",
     "@types/react-dom": "^19.1.9",
     "@vitejs/plugin-react": "^5.0.2",
-    "electron": "^38.1.0",
-    "react": "^19.1.1",
-    "react-dom": "^19.1.1",
+    "electron": "42.2.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
     "typescript": "^5.9.2",
-    "vite": "^7.1.5"
+    "vite": "^7.3.3"
   }
 }

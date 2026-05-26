@@ -2,6 +2,33 @@
 
 本文件按版本维护，不再按日期段落记录。桌面客户端版本以根目录 `package.json` 为准。
 
+## v4.2.2
+
+- 更新时间：2026-05-25 22:21:26 +08:00（Asia/Shanghai）。
+
+变更内容：
+- 将 Electron 从 38.8.6 升级到 42.2.0，运行底座同步到 Chromium 148。
+- 完成 P0 依赖安全修复，`npm audit --audit-level=moderate` 已清零。
+- 完成 P1 小版本升级：React、React DOM、Tabler Icons、Node/React 类型定义均升级到当前兼容版本。
+- 完成 P2 打包工具链升级，将 `@electron/packager` 升级到 20.0.0。
+- 修复 Packager 20 的 ESM 兼容问题，macOS 打包脚本不再依赖未导出的 bin 子路径，Windows 打包脚本改用命名导出。
+- 更新客户端版本号到 4.2.2，并同步主进程和 preload 生成版本文件。
+- 补齐 macOS x64/arm64 pkg 与 Windows x64/arm64 MSI 构建验证。
+- 记录 Electron 42 首次运行二进制下载机制和 Windows 构建机验证结果。
+
+验证方式：
+- `npm audit --audit-level=moderate`
+- `npm run verify:desktop-shell`
+- `npm run build:desktop-shell`
+- `npm run start:desktop-shell`
+- `KT4_DESKTOP_PACKAGE_RELEASE=1 node scripts/package-macos-dir.mjs arm64`
+- `node scripts/package-windows-dir.mjs x64`
+- `node scripts/package-windows-msi.mjs x64`
+- Windows x64 MSI `msiexec /a` 抽取验证
+- `node scripts/package-windows-dir.mjs arm64`
+- `node scripts/package-windows-msi.mjs arm64`
+- `KT4_DESKTOP_PACKAGE_RELEASE=1 node scripts/package-macos-dir.mjs x64`
+
 ## v4.2.1
 
 - 更新时间：2026-05-25 08:54:49 +08:00（Asia/Shanghai）。

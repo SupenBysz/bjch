@@ -226,7 +226,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'พร้อมใช้',
     'vi-VN': 'Khả dụng',
     'id-ID': 'Aktif',
-    'es-ES': 'Disponible',
+        'my': 'ရရှိနိုင်ပါသည်။',
+'es-ES': 'Disponible',
     'pt-BR': 'Disponível'
   },
   'capability.readOnly': {
@@ -238,7 +239,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'อ่านอย่างเดียว',
     'vi-VN': 'Chỉ đọc',
     'id-ID': 'Hanya baca',
-    'es-ES': 'Solo lectura',
+        'my': 'ဖတ်ရန်သာ',
+'es-ES': 'Solo lectura',
     'pt-BR': 'Somente leitura'
   },
   'capability.cached': {
@@ -250,7 +252,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'แคช',
     'vi-VN': 'Bản nhớ đệm',
     'id-ID': 'Cache',
-    'es-ES': 'Caché',
+        'my': 'သိမ်းဆည်းထားသော မြင်ကွင်း',
+'es-ES': 'Caché',
     'pt-BR': 'Cache'
   },
   'capability.disabled': {
@@ -262,7 +265,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ปิดใช้งาน',
     'vi-VN': 'Đã tắt',
     'id-ID': 'Nonaktif',
-    'es-ES': 'Desactivado',
+        'my': 'ပိတ်ထားသည်။',
+'es-ES': 'Desactivado',
     'pt-BR': 'Desativado'
   },
   'capability.uninstalled': {
@@ -274,7 +278,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ยังไม่ติดตั้ง',
     'vi-VN': 'Chưa cài',
     'id-ID': 'Belum terpasang',
-    'es-ES': 'No instalado',
+        'my': 'ထည့်သွင်းမထားပါ။',
+'es-ES': 'No instalado',
     'pt-BR': 'Não instalado'
   },
   'hint.enabled': {
@@ -286,7 +291,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'จัดการคลังคำตอบด่วนส่วนตัวได้',
     'vi-VN': 'Có thể quản lý kho câu trả lời nhanh cá nhân.',
     'id-ID': 'Frasa cepat pribadi dapat dikelola.',
-    'es-ES': 'Puedes gestionar respuestas rápidas personales.',
+        'my': 'ကိုယ်ပိုင်ဖြတ်လမ်းစာကြည့်တိုက်ကို စီမံခန့်ခွဲနိုင်သည်။',
+'es-ES': 'Puedes gestionar respuestas rápidas personales.',
     'pt-BR': 'Você pode gerenciar respostas rápidas pessoais.'
   },
   'hint.readOnly': {
@@ -298,7 +304,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'โหมดอ่านอย่างเดียว ค้นหาและส่งออกได้ แต่แก้ไขไม่ได้',
     'vi-VN': 'Chế độ chỉ đọc. Có thể tra cứu và xuất, không thể ghi hoặc nhập.',
     'id-ID': 'Mode hanya baca. Pencarian dan ekspor tersedia; perubahan diblokir.',
-    'es-ES': 'Modo solo lectura. Puedes consultar y exportar, pero no modificar.',
+        'my': '၎င်းသည် လက်ရှိတွင် ဖတ်ရန်သာဖြစ်ပြီး မေးမြန်းပြီး ထုတ်ယူနိုင်သည်။ ၎င်းကို ထည့်ခြင်း၊ တည်းဖြတ်ခြင်း၊ ဖျက်ခြင်း၊ စီခြင်း သို့မဟုတ် တင်သွင်းခြင်းမပြုနိုင်ပါ။',
+'es-ES': 'Modo solo lectura. Puedes consultar y exportar, pero no modificar.',
     'pt-BR': 'Modo somente leitura. Consulta e exportação disponíveis; alterações bloqueadas.'
   },
   'hint.degraded': {
@@ -310,7 +317,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'บริการไม่พร้อม ใช้ได้เฉพาะแคชและปิดการเขียน',
     'vi-VN': 'Dịch vụ chưa khả dụng, chỉ hiển thị bộ nhớ đệm và chặn ghi.',
     'id-ID': 'Layanan tidak tersedia. Hanya cache sesi yang ditampilkan.',
-    'es-ES': 'Servicio no disponible. Solo se muestra la caché y se bloquean cambios.',
+        'my': 'ဝန်ဆောင်မှုကို ယာယီ မရနိုင်ပါ။ လက်ရှိတွင်၊ session cache ကိုသာပြသထားပြီး လုပ်ဆောင်ချက်များကို ရေးသားခြင်းကို တားမြစ်ထားသည်။',
+'es-ES': 'Servicio no disponible. Solo se muestra la caché y se bloquean cambios.',
     'pt-BR': 'Serviço indisponível. Apenas cache da sessão é exibido.'
   },
   'hint.uninstalled': {
@@ -322,7 +330,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ยังไม่ได้ติดตั้งคำตอบด่วน',
     'vi-VN': 'Chưa cài tính năng câu trả lời nhanh.',
     'id-ID': 'Fitur frasa cepat belum terpasang.',
-    'es-ES': 'La función de respuestas rápidas no está instalada.',
+        'my': 'ဖြတ်လမ်းစကားပြောစွမ်းရည်ကို ထည့်သွင်းမထားပါ။',
+'es-ES': 'La función de respuestas rápidas no está instalada.',
     'pt-BR': 'O recurso de respostas rápidas não está instalado.'
   },
   'hint.disabled': {
@@ -334,7 +343,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ปิดใช้งานคำตอบด่วนแล้ว',
     'vi-VN': 'Tính năng câu trả lời nhanh đã tắt.',
     'id-ID': 'Fitur frasa cepat dinonaktifkan.',
-    'es-ES': 'La función de respuestas rápidas está desactivada.',
+        'my': 'ဖြတ်လမ်းစကားပြောစွမ်းရည်ကို ပိတ်ထားသည်။',
+'es-ES': 'La función de respuestas rápidas está desactivada.',
     'pt-BR': 'O recurso de respostas rápidas está desativado.'
   },
   uncategorized: {
@@ -346,7 +356,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ไม่จัดหมวดหมู่',
     'vi-VN': 'Chưa phân loại',
     'id-ID': 'Tanpa kategori',
-    'es-ES': 'Sin categoría',
+        'my': 'အမျိုးအစားခွဲခြားထားခြင်းမရှိပါ။',
+'es-ES': 'Sin categoría',
     'pt-BR': 'Sem categoria'
   },
   unknownCategory: {
@@ -358,7 +369,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'หมวดหมู่ไม่ทราบ',
     'vi-VN': 'Danh mục không rõ',
     'id-ID': 'Kategori tidak dikenal',
-    'es-ES': 'Categoría desconocida',
+        'my': 'အမည်မသိ အမျိုးအစားခွဲခြားခြင်း။',
+'es-ES': 'Categoría desconocida',
     'pt-BR': 'Categoria desconhecida'
   },
   'error.required': {
@@ -370,7 +382,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ต้องมีชื่อและเนื้อหา',
     'vi-VN': 'Cần nhập tiêu đề và nội dung',
     'id-ID': 'Judul dan isi wajib diisi',
-    'es-ES': 'Título y contenido son obligatorios',
+        'my': 'ခေါင်းစဉ်နှင့် အကြောင်းအရာကို ဗလာမဖြစ်ရပါ။',
+'es-ES': 'Título y contenido son obligatorios',
     'pt-BR': 'Título e conteúdo são obrigatórios'
   },
   'error.noImportRows': {
@@ -382,7 +395,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ไม่พบแถวสำหรับนำเข้า',
     'vi-VN': 'Không có dòng nhập hợp lệ',
     'id-ID': 'Tidak ada baris impor',
-    'es-ES': 'No se encontraron filas para importar',
+        'my': 'တင်သွင်းနိုင်သောစာကြောင်းများကို ခွဲခြမ်းစိတ်ဖြာထားခြင်းမရှိပါ။',
+'es-ES': 'No se encontraron filas para importar',
     'pt-BR': 'Nenhuma linha para importar'
   },
   'confirm.deleteCategory': {
@@ -394,7 +408,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ลบหมวดหมู่ "{name}" หรือไม่ คำตอบในนั้นจะย้ายไปไม่จัดหมวดหมู่',
     'vi-VN': 'Xóa danh mục "{name}"? Các câu trả lời sẽ chuyển sang chưa phân loại.',
     'id-ID': 'Hapus kategori "{name}"? Frasa di dalamnya menjadi tanpa kategori.',
-    'es-ES': '¿Eliminar la categoría "{name}"? Sus frases pasarán a sin categoría.',
+        'my': 'အမျိုးအစား "{name}" ကို ဖျက်ရန် အတည်ပြုမလား။ အမျိုးအစားခွဲခြားမှုအောက်ရှိ စကားလုံးများကို အမျိုးအစားခွဲမထားသောအဖြစ်သို့ ပြောင်းလဲသွားပါမည်။',
+'es-ES': '¿Eliminar la categoría "{name}"? Sus frases pasarán a sin categoría.',
     'pt-BR': 'Excluir a categoria "{name}"? As frases ficarão sem categoria.'
   },
   'confirm.deletePhrase': {
@@ -406,7 +421,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ลบ "{name}" หรือไม่',
     'vi-VN': 'Xóa "{name}"?',
     'id-ID': 'Hapus "{name}"?',
-    'es-ES': '¿Eliminar "{name}"?',
+        'my': '"{name}" ကို ဖျက်ရန် အတည်ပြုမလား။',
+'es-ES': '¿Eliminar "{name}"?',
     'pt-BR': 'Excluir "{name}"?'
   },
   title: {
@@ -418,7 +434,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'คำตอบด่วน',
     'vi-VN': 'Câu trả lời nhanh',
     'id-ID': 'Frasa cepat',
-    'es-ES': 'Respuestas rápidas',
+        'my': 'လျင်မြန်သောစကားပြောစီမံခန့်ခွဲမှု',
+'es-ES': 'Respuestas rápidas',
     'pt-BR': 'Respostas rápidas'
   },
   lead: {
@@ -430,7 +447,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'จัดการคำตอบส่วนตัว หมวดหมู่ นำเข้า ส่งออก และขอบเขตแพลตฟอร์มในรายการแบบต้นไม้',
     'vi-VN': 'Quản lý câu trả lời cá nhân, danh mục, nhập, xuất và phạm vi nền tảng trong dạng cây.',
     'id-ID': 'Kelola frasa pribadi, kategori, impor, ekspor, dan cakupan platform dalam daftar pohon.',
-    'es-ES': 'Gestiona frases personales, categorías, importación, exportación y alcance de plataforma en árbol.',
+        'my': 'ကိုယ်ပိုင်ဝေါဟာရစာကြည့်တိုက်၊ အမျိုးအစားခွဲခြင်း၊ တင်သွင်းခြင်းနှင့် ထုတ်ယူခြင်းနှင့် သစ်ပင်စာရင်းဖြင့် ပလပ်ဖောင်းအပလီကေးရှင်းနယ်ပယ်ကို စီမံခန့်ခွဲပါ။',
+'es-ES': 'Gestiona frases personales, categorías, importación, exportación y alcance de plataforma en árbol.',
     'pt-BR': 'Gerencie frases pessoais, categorias, importação, exportação e escopo de plataforma em árvore.'
   },
   searchPlaceholder: {
@@ -442,7 +460,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ค้นหาชื่อ เนื้อหา หรือแท็ก',
     'vi-VN': 'Tìm tiêu đề, nội dung hoặc thẻ',
     'id-ID': 'Cari judul, isi, atau tag',
-    'es-ES': 'Buscar título, contenido o etiquetas',
+        'my': 'ခေါင်းစဉ်၊ အကြောင်းအရာ သို့မဟုတ် တဂ်များကို ရှာဖွေပါ။',
+'es-ES': 'Buscar título, contenido o etiquetas',
     'pt-BR': 'Buscar título, conteúdo ou tags'
   },
   'status.enabled': {
@@ -454,7 +473,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เปิดใช้',
     'vi-VN': 'Bật',
     'id-ID': 'Aktif',
-    'es-ES': 'Activo',
+        'my': 'ဖွင့်ပါ။',
+'es-ES': 'Activo',
     'pt-BR': 'Ativo'
   },
   'status.disabled': {
@@ -466,7 +486,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ปิดใช้',
     'vi-VN': 'Tắt',
     'id-ID': 'Nonaktif',
-    'es-ES': 'Inactivo',
+        'my': 'ပိတ်လိုက်ပါ။',
+'es-ES': 'Inactivo',
     'pt-BR': 'Inativo'
   },
   'status.all': {
@@ -478,7 +499,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ทุกสถานะ',
     'vi-VN': 'Tất cả trạng thái',
     'id-ID': 'Semua status',
-    'es-ES': 'Todos los estados',
+        'my': 'အခြေအနေအားလုံး',
+'es-ES': 'Todos los estados',
     'pt-BR': 'Todos os status'
   },
   'type.all': {
@@ -490,7 +512,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ทุกประเภท',
     'vi-VN': 'Tất cả loại',
     'id-ID': 'Semua tipe',
-    'es-ES': 'Todos los tipos',
+        'my': 'အမျိုးအစားအားလုံး',
+'es-ES': 'Todos los tipos',
     'pt-BR': 'Todos os tipos'
   },
   'type.text': {
@@ -502,7 +525,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ข้อความ',
     'vi-VN': 'Văn bản',
     'id-ID': 'Teks',
-    'es-ES': 'Texto',
+        'my': 'စကားပြောစွမ်းရည်',
+'es-ES': 'Texto',
     'pt-BR': 'Texto'
   },
   'type.image': {
@@ -514,7 +538,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'รูปภาพ',
     'vi-VN': 'Hình ảnh',
     'id-ID': 'Gambar',
-    'es-ES': 'Imagen',
+        'my': 'ပုံ',
+'es-ES': 'Imagen',
     'pt-BR': 'Imagem'
   },
   'type.voice': {
@@ -526,7 +551,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เสียง',
     'vi-VN': 'Giọng nói',
     'id-ID': 'Suara',
-    'es-ES': 'Voz',
+        'my': 'အသံ',
+'es-ES': 'Voz',
     'pt-BR': 'Voz'
   },
   platformExample: {
@@ -538,7 +564,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'แพลตฟอร์ม เช่น telegram',
     'vi-VN': 'Nền tảng, ví dụ telegram',
     'id-ID': 'Platform, mis. telegram',
-    'es-ES': 'Plataforma, p. ej. telegram',
+        'my': 'ပလပ်ဖောင်းနယ်ပယ်၊ ဥပမာ၊ ကြေးနန်းစာ',
+'es-ES': 'Plataforma, p. ej. telegram',
     'pt-BR': 'Plataforma, ex. telegram'
   },
   platformExampleWithValue: {
@@ -550,7 +577,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'แพลตฟอร์ม เช่น {platform}',
     'vi-VN': 'Nền tảng, ví dụ {platform}',
     'id-ID': 'Platform, mis. {platform}',
-    'es-ES': 'Plataforma, p. ej. {platform}',
+        'my': 'ပလပ်ဖောင်း အပိုင်းအခြား၊ ဥပမာ {platform}',
+'es-ES': 'Plataforma, p. ej. {platform}',
     'pt-BR': 'Plataforma, ex. {platform}'
   },
   expandAll: {
@@ -562,7 +590,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ขยายทั้งหมด',
     'vi-VN': 'Mở rộng',
     'id-ID': 'Buka semua',
-    'es-ES': 'Expandir',
+        'my': 'အားလုံးကိုချဲ့ပါ။',
+'es-ES': 'Expandir',
     'pt-BR': 'Expandir'
   },
   collapseAll: {
@@ -574,7 +603,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ย่อทั้งหมด',
     'vi-VN': 'Thu gọn',
     'id-ID': 'Tutup semua',
-    'es-ES': 'Contraer',
+        'my': 'အားလုံးကို ခေါက်သိမ်းပါ။',
+'es-ES': 'Contraer',
     'pt-BR': 'Recolher'
   },
   newCategory: {
@@ -586,7 +616,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เพิ่มหมวดหมู่',
     'vi-VN': 'Danh mục mới',
     'id-ID': 'Kategori baru',
-    'es-ES': 'Nueva categoría',
+        'my': 'အမျိုးအစားအသစ်ထည့်ပါ။',
+'es-ES': 'Nueva categoría',
     'pt-BR': 'Nova categoria'
   },
   import: {
@@ -598,7 +629,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'นำเข้า',
     'vi-VN': 'Nhập',
     'id-ID': 'Impor',
-    'es-ES': 'Importar',
+        'my': 'တင်သွင်းခြင်း။',
+'es-ES': 'Importar',
     'pt-BR': 'Importar'
   },
   newPhrase: {
@@ -610,7 +642,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เพิ่มคำตอบ',
     'vi-VN': 'Câu mới',
     'id-ID': 'Frasa baru',
-    'es-ES': 'Nueva frase',
+        'my': 'စကားလုံးအသစ်ထည့်ပါ။',
+'es-ES': 'Nueva frase',
     'pt-BR': 'Nova frase'
   },
   newText: {
@@ -622,7 +655,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เพิ่มข้อความ',
     'vi-VN': 'Thêm văn bản',
     'id-ID': 'Teks baru',
-    'es-ES': 'Nuevo texto',
+        'my': 'စကားလုံးအသစ်ထည့်ပါ။',
+'es-ES': 'Nuevo texto',
     'pt-BR': 'Novo texto'
   },
   newImage: {
@@ -634,7 +668,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เพิ่มรูปภาพ',
     'vi-VN': 'Thêm ảnh',
     'id-ID': 'Gambar baru',
-    'es-ES': 'Nueva imagen',
+        'my': 'ပုံထည့်ပါ။',
+'es-ES': 'Nueva imagen',
     'pt-BR': 'Nova imagem'
   },
   newVoice: {
@@ -646,7 +681,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เพิ่มเสียง',
     'vi-VN': 'Thêm thoại',
     'id-ID': 'Suara baru',
-    'es-ES': 'Nueva voz',
+        'my': 'အသံထည့်ပါ။',
+'es-ES': 'Nueva voz',
     'pt-BR': 'Nova voz'
   },
   'table.nameContent': {
@@ -658,7 +694,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ชื่อ / เนื้อหา',
     'vi-VN': 'Tên / Nội dung',
     'id-ID': 'Nama / Isi',
-    'es-ES': 'Nombre / Contenido',
+        'my': 'အမည်/အကြောင်းအရာ',
+'es-ES': 'Nombre / Contenido',
     'pt-BR': 'Nome / Conteúdo'
   },
   'table.type': {
@@ -670,7 +707,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ประเภท',
     'vi-VN': 'Loại',
     'id-ID': 'Tipe',
-    'es-ES': 'Tipo',
+        'my': 'အမျိုးအစား',
+'es-ES': 'Tipo',
     'pt-BR': 'Tipo'
   },
   'table.platform': {
@@ -682,7 +720,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'แพลตฟอร์ม',
     'vi-VN': 'Nền tảng',
     'id-ID': 'Platform',
-    'es-ES': 'Plataforma',
+        'my': 'ပလက်ဖောင်း',
+'es-ES': 'Plataforma',
     'pt-BR': 'Plataforma'
   },
   'table.tags': {
@@ -694,7 +733,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'แท็ก',
     'vi-VN': 'Thẻ',
     'id-ID': 'Tag',
-    'es-ES': 'Etiquetas',
+        'my': 'တံဆိပ်',
+'es-ES': 'Etiquetas',
     'pt-BR': 'Tags'
   },
   'table.status': {
@@ -706,7 +746,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'สถานะ',
     'vi-VN': 'Trạng thái',
     'id-ID': 'Status',
-    'es-ES': 'Estado',
+        'my': 'ပြည်နယ်',
+'es-ES': 'Estado',
     'pt-BR': 'Status'
   },
   'table.actions': {
@@ -718,7 +759,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'การทำงาน',
     'vi-VN': 'Thao tác',
     'id-ID': 'Aksi',
-    'es-ES': 'Acciones',
+        'my': 'လည်ပတ်',
+'es-ES': 'Acciones',
     'pt-BR': 'Ações'
   },
   loading: {
@@ -730,7 +772,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'กำลังโหลดคำตอบด่วน...',
     'vi-VN': 'Đang tải câu trả lời nhanh...',
     'id-ID': 'Memuat frasa cepat...',
-    'es-ES': 'Cargando respuestas rápidas...',
+        'my': 'ဖြတ်လမ်းလင့်ခ်များကို ဖွင့်နေသည်...',
+'es-ES': 'Cargando respuestas rápidas...',
     'pt-BR': 'Carregando respostas rápidas...'
   },
   itemCount: {
@@ -742,7 +785,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': '{count} รายการ',
     'vi-VN': '{count} mục',
     'id-ID': '{count} item',
-    'es-ES': '{count} elementos',
+        'my': '{count} ပစ္စည်းများ',
+'es-ES': '{count} elementos',
     'pt-BR': '{count} itens'
   },
   addPhrase: {
@@ -754,7 +798,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เพิ่มคำตอบ',
     'vi-VN': 'Thêm câu',
     'id-ID': 'Tambah frasa',
-    'es-ES': 'Añadir frase',
+        'my': 'စကားလုံးအသစ်ထည့်ပါ။',
+'es-ES': 'Añadir frase',
     'pt-BR': 'Adicionar frase'
   },
   edit: {
@@ -766,7 +811,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'แก้ไข',
     'vi-VN': 'Sửa',
     'id-ID': 'Edit',
-    'es-ES': 'Editar',
+        'my': 'တည်းဖြတ်ပါ။',
+'es-ES': 'Editar',
     'pt-BR': 'Editar'
   },
   emptyFilter: {
@@ -778,7 +824,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ไม่มีคำตอบตามตัวกรองปัจจุบัน',
     'vi-VN': 'Không có câu nào khớp bộ lọc.',
     'id-ID': 'Tidak ada frasa untuk filter ini.',
-    'es-ES': 'No hay frases para los filtros actuales.',
+        'my': 'လက်ရှိ စစ်ထုတ်မှုအောက်တွင် စကားလုံးများ မရှိပါ။',
+'es-ES': 'No hay frases para los filtros actuales.',
     'pt-BR': 'Nenhuma frase corresponde aos filtros.'
   },
   emptyTitle: {
@@ -790,7 +837,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ยังไม่มีคำตอบ',
     'vi-VN': 'Chưa có câu trả lời',
     'id-ID': 'Belum ada frasa',
-    'es-ES': 'Aún no hay frases',
+        'my': 'စကားလုံးမရှိသေး',
+'es-ES': 'Aún no hay frases',
     'pt-BR': 'Ainda não há frases'
   },
   emptyLead: {
@@ -802,7 +850,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'สร้างคำตอบหรือนำเข้า CSV/JSON',
     'vi-VN': 'Tạo câu trả lời hoặc nhập CSV/JSON.',
     'id-ID': 'Buat frasa atau impor CSV/JSON.',
-    'es-ES': 'Crea una frase o importa CSV/JSON.',
+        'my': 'စကားလုံးအသစ်များ ထည့်နိုင်သည် သို့မဟုတ် CSV/JSON ကို တင်သွင်းနိုင်သည်။',
+'es-ES': 'Crea una frase o importa CSV/JSON.',
     'pt-BR': 'Crie uma frase ou importe CSV/JSON.'
   },
   renameCategory: {
@@ -814,7 +863,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เปลี่ยนชื่อหมวดหมู่',
     'vi-VN': 'Đổi tên danh mục',
     'id-ID': 'Ganti nama kategori',
-    'es-ES': 'Renombrar categoría',
+        'my': 'အမျိုးအစားအမည်ပြောင်းပါ။',
+'es-ES': 'Renombrar categoría',
     'pt-BR': 'Renomear categoria'
   },
   categoryName: {
@@ -826,7 +876,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ชื่อหมวดหมู่',
     'vi-VN': 'Tên danh mục',
     'id-ID': 'Nama kategori',
-    'es-ES': 'Nombre de categoría',
+        'my': 'အမျိုးအစားအမည်',
+'es-ES': 'Nombre de categoría',
     'pt-BR': 'Nome da categoria'
   },
   cancel: {
@@ -838,7 +889,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ยกเลิก',
     'vi-VN': 'Hủy',
     'id-ID': 'Batal',
-    'es-ES': 'Cancelar',
+        'my': 'မလုပ်တော့',
+'es-ES': 'Cancelar',
     'pt-BR': 'Cancelar'
   },
   saving: {
@@ -850,7 +902,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'กำลังบันทึก...',
     'vi-VN': 'Đang lưu...',
     'id-ID': 'Menyimpan...',
-    'es-ES': 'Guardando...',
+        'my': 'သိမ်းဆည်းနေသည်...',
+'es-ES': 'Guardando...',
     'pt-BR': 'Salvando...'
   },
   save: {
@@ -862,7 +915,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'บันทึก',
     'vi-VN': 'Lưu',
     'id-ID': 'Simpan',
-    'es-ES': 'Guardar',
+        'my': 'ကယ်တင်ပါ။',
+'es-ES': 'Guardar',
     'pt-BR': 'Salvar'
   },
   editPhrase: {
@@ -874,7 +928,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'แก้ไขคำตอบ',
     'vi-VN': 'Sửa câu trả lời',
     'id-ID': 'Edit frasa',
-    'es-ES': 'Editar frase',
+        'my': 'တည်းဖြတ်ခြင်းအတတ်ပညာ',
+'es-ES': 'Editar frase',
     'pt-BR': 'Editar frase'
   },
   phraseTitle: {
@@ -886,7 +941,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ชื่อ',
     'vi-VN': 'Tiêu đề',
     'id-ID': 'Judul',
-    'es-ES': 'Título',
+        'my': 'ခေါင်းစဉ်',
+'es-ES': 'Título',
     'pt-BR': 'Título'
   },
   replyType: {
@@ -898,7 +954,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ประเภท',
     'vi-VN': 'Loại',
     'id-ID': 'Tipe',
-    'es-ES': 'Tipo',
+        'my': 'အမျိုးအစား',
+'es-ES': 'Tipo',
     'pt-BR': 'Tipo'
   },
   content: {
@@ -910,7 +967,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เนื้อหา',
     'vi-VN': 'Nội dung',
     'id-ID': 'Isi',
-    'es-ES': 'Contenido',
+        'my': 'အကြောင်းအရာ',
+'es-ES': 'Contenido',
     'pt-BR': 'Conteúdo'
   },
   remark: {
@@ -922,7 +980,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'หมายเหตุ',
     'vi-VN': 'Ghi chú',
     'id-ID': 'Catatan',
-    'es-ES': 'Nota',
+        'my': 'မှတ်ချက်',
+'es-ES': 'Nota',
     'pt-BR': 'Observação'
   },
   selectImage: {
@@ -934,7 +993,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เลือกรูปภาพ',
     'vi-VN': 'Chọn ảnh',
     'id-ID': 'Pilih gambar',
-    'es-ES': 'Elegir imagen',
+        'my': 'ပုံရွေးပါ။',
+'es-ES': 'Elegir imagen',
     'pt-BR': 'Selecionar imagem'
   },
   selectVoice: {
@@ -946,7 +1006,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เลือก OGG',
     'vi-VN': 'Chọn OGG',
     'id-ID': 'Pilih OGG',
-    'es-ES': 'Elegir OGG',
+        'my': 'OGG ကိုရွေးချယ်ပါ။',
+'es-ES': 'Elegir OGG',
     'pt-BR': 'Selecionar OGG'
   },
   mediaSelected: {
@@ -958,7 +1019,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เลือก {name}',
     'vi-VN': 'Đã chọn {name}',
     'id-ID': 'Dipilih {name}',
-    'es-ES': 'Seleccionado {name}',
+        'my': '{name} ကို ရွေးထားသည်။',
+'es-ES': 'Seleccionado {name}',
     'pt-BR': '{name} selecionado'
   },
   voiceDuration: {
@@ -970,7 +1032,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': '{seconds}s',
     'vi-VN': '{seconds}s',
     'id-ID': '{seconds}s',
-    'es-ES': '{seconds}s',
+        'my': '{seconds}s',
+'es-ES': '{seconds}s',
     'pt-BR': '{seconds}s'
   },
   category: {
@@ -982,7 +1045,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'หมวดหมู่',
     'vi-VN': 'Danh mục',
     'id-ID': 'Kategori',
-    'es-ES': 'Categoría',
+        'my': 'အမျိုးအစားခွဲခြားခြင်း။',
+'es-ES': 'Categoría',
     'pt-BR': 'Categoria'
   },
   platformScope: {
@@ -994,7 +1058,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ขอบเขตแพลตฟอร์ม',
     'vi-VN': 'Phạm vi nền tảng',
     'id-ID': 'Cakupan platform',
-    'es-ES': 'Alcance de plataforma',
+        'my': 'ပလပ်ဖောင်းနယ်ပယ်',
+'es-ES': 'Alcance de plataforma',
     'pt-BR': 'Escopo da plataforma'
   },
   platformScopeDescription: {
@@ -1006,7 +1071,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เลือกจากแพลตฟอร์มที่รองรับ เลือกทั้งหมดคือไม่จำกัด',
     'vi-VN': 'Chọn từ nền tảng hỗ trợ. Tất cả nghĩa là không giới hạn.',
     'id-ID': 'Pilih dari platform yang didukung. Semua berarti tanpa batas.',
-    'es-ES': 'Elige plataformas compatibles. Todas significa sin límite.',
+        'my': 'လက်ရှိပံ့ပိုးထားသော ပလပ်ဖောင်းများမှ ရွေးချယ်ပါ၊ ပလပ်ဖောင်းအားလုံးကို ရွေးချယ်ပါက ကန့်သတ်ချက်မရှိပါ။',
+'es-ES': 'Elige plataformas compatibles. Todas significa sin límite.',
     'pt-BR': 'Escolha plataformas compatíveis. Todas significa sem limite.'
   },
   variables: {
@@ -1018,7 +1084,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ตัวแปร',
     'vi-VN': 'Biến',
     'id-ID': 'Variabel',
-    'es-ES': 'Variables',
+        'my': 'ပြောင်းလဲနိုင်သော',
+'es-ES': 'Variables',
     'pt-BR': 'Variáveis'
   },
   importPreview: {
@@ -1030,7 +1097,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ตัวอย่างนำเข้า',
     'vi-VN': 'Xem trước nhập',
     'id-ID': 'Pratinjau impor',
-    'es-ES': 'Vista previa de importación',
+        'my': 'အစမ်းကြည့်ရှုခြင်းအား ထည့်သွင်းပါ။',
+'es-ES': 'Vista previa de importación',
     'pt-BR': 'Prévia da importação'
   },
   'summary.total': {
@@ -1042,7 +1110,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'รวม {count}',
     'vi-VN': 'Tổng {count}',
     'id-ID': 'Total {count}',
-    'es-ES': '{count} total',
+        'my': 'စုစုပေါင်း {count}',
+'es-ES': '{count} total',
     'pt-BR': '{count} total'
   },
   'summary.valid': {
@@ -1054,7 +1123,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ใช้ได้ {count}',
     'vi-VN': 'Hợp lệ {count}',
     'id-ID': 'Valid {count}',
-    'es-ES': '{count} válidos',
+        'my': '{count} ကို တင်သွင်းနိုင်သည်။',
+'es-ES': '{count} válidos',
     'pt-BR': '{count} válidos'
   },
   'summary.duplicate': {
@@ -1066,7 +1136,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ซ้ำ {count}',
     'vi-VN': 'Trùng {count}',
     'id-ID': 'Duplikat {count}',
-    'es-ES': '{count} duplicados',
+        'my': '{count} ကို ပြန်လုပ်ပါ။',
+'es-ES': '{count} duplicados',
     'pt-BR': '{count} duplicados'
   },
   'summary.error': {
@@ -1078,7 +1149,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ผิดพลาด {count}',
     'vi-VN': 'Lỗi {count}',
     'id-ID': 'Error {count}',
-    'es-ES': '{count} errores',
+        'my': 'အမှား {count}',
+'es-ES': '{count} errores',
     'pt-BR': '{count} erros'
   },
   line: {
@@ -1090,7 +1162,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'บรรทัด',
     'vi-VN': 'Dòng',
     'id-ID': 'Baris',
-    'es-ES': 'Línea',
+        'my': 'လိုင်းနံပါတ်',
+'es-ES': 'Línea',
     'pt-BR': 'Linha'
   },
   reason: {
@@ -1102,7 +1175,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'เหตุผล',
     'vi-VN': 'Lý do',
     'id-ID': 'Alasan',
-    'es-ES': 'Motivo',
+        'my': 'အကြောင်းပြချက်',
+'es-ES': 'Motivo',
     'pt-BR': 'Motivo'
   },
   close: {
@@ -1114,7 +1188,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ปิด',
     'vi-VN': 'Đóng',
     'id-ID': 'Tutup',
-    'es-ES': 'Cerrar',
+        'my': 'ပိတ်ခြင်း။',
+'es-ES': 'Cerrar',
     'pt-BR': 'Fechar'
   },
   commitImport: {
@@ -1126,7 +1201,8 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'th-TH': 'ยืนยันนำเข้า',
     'vi-VN': 'Xác nhận nhập',
     'id-ID': 'Terapkan impor',
-    'es-ES': 'Confirmar importación',
+        'my': 'တင်သွင်းပါ။',
+'es-ES': 'Confirmar importación',
     'pt-BR': 'Confirmar importação'
   }
 };

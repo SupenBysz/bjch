@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import packager from '@electron/packager';
+import { packager } from '@electron/packager';
 import { createRequire } from 'node:module';
 import { writeDesktopPackageEnvDefaults } from './desktop-package-env-defaults.mjs';
 

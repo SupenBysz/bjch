@@ -6,6 +6,7 @@ import { normalizeDesktopUiLocale } from './i18n/locales';
 import { useEffect, useState, type FormEvent } from 'react';
 import { IconIdBadge2, IconKey, IconLock, IconUserCircle, IconX } from '@tabler/icons-react';
 import { ThemedWindowShell, resolveWindowThemeFromLocation } from './components/shared/window-appearance';
+import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 import { t } from './i18n/t';
 
 type Locale = import('./i18n/locales').DesktopUiLocale;
@@ -29,6 +30,7 @@ type RegisterAccountBridgeApi = {
     displayName?: string;
     password: string;
   }): Promise<Kt4InvitationAcceptResultV1>;
+  getUiLanguageMessages?(args: { locale: Locale }): Promise<{ locale: Locale; messages?: Record<string, string> }>;
 };
 
 function resolveLocale(value: string | null): Locale {
@@ -75,6 +77,7 @@ export function RegisterAccountWindowApp() {
   const locale = resolveLocale(params.get('locale'));
   const theme = resolveWindowThemeFromLocation();
   const bridge = (window as Window & { kt4Desktop?: RegisterAccountBridgeApi }).kt4Desktop;
+  useRemoteDesktopLanguageMessages(bridge, locale);
   const [draft, setDraft] = useState<RegisterDraft>(() => createEmptyRegisterDraft());
   const [status, setStatus] = useState<RegisterStatus>('idle');
   const [preview, setPreview] = useState<Kt4InvitationVerifyResultV1 | null>(null);

@@ -9,6 +9,7 @@ import type {
 import { ThemedWindowShell, resolveWindowThemeFromLocation, type DesktopWindowTheme } from './components/shared/window-appearance';
 import announcementIcon from './assets/home/home-announcement-icon.png';
 import announcementIconFlipped from './assets/home/home-announcement-icon-flipped.png';
+import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 
 interface AnnouncementDetailBridgeApi {
   getAnnouncement(args: { announcementId: string; locale: AnnouncementLocaleV1 }): Promise<ClientAnnouncementV1 | null>;
@@ -26,6 +27,7 @@ interface AnnouncementDetailBridgeApi {
   }): Promise<unknown>;
   resizeAnnouncementDetail(args: { height: number }): Promise<void>;
   setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<unknown>;
+  getUiLanguageMessages?(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; messages?: Record<string, string> }>;
 }
 
 function resolveUiLocale(value: string | null): DesktopUiLocale {
@@ -83,6 +85,7 @@ export function AnnouncementDetailApp() {
   const readMarkedRef = useRef<string | null>(null);
   const params = new URLSearchParams(window.location.search);
   const uiLocale = resolveUiLocale(params.get('locale'));
+  useRemoteDesktopLanguageMessages(bridge, uiLocale);
   const locale = resolveAnnouncementLocale(uiLocale);
   const theme = resolveWindowThemeFromLocation();
   const announcementId = params.get('announcementId')?.trim() ?? '';

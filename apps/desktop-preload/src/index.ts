@@ -624,6 +624,17 @@ export interface DesktopRiskMirrorBackfillResult {
   flushed: boolean;
 }
 
+export interface DesktopUiLanguageMessagesSnapshot {
+  locale: DesktopUiLocale;
+  version?: string;
+  hash?: string;
+  messageCount: number;
+  publishedAt?: string;
+  fallbackLocale?: string;
+  messages: Record<string, string>;
+  source: 'local' | 'cache' | 'remote';
+}
+
 export interface DesktopBridgeApi {
   version: string;
   ping(): string;
@@ -634,6 +645,7 @@ export interface DesktopBridgeApi {
   onAuthSessionExpired(listener: (payload: DesktopAuthSessionExpiredPayload) => void): () => void;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
   setUiLocale(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; appTitle: string }>;
+  getUiLanguageMessages(args: { locale: DesktopUiLocale }): Promise<DesktopUiLanguageMessagesSnapshot>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   verifyRegisterInvitation(args: Kt4InvitationVerifyRequestV1): Promise<Kt4InvitationVerifyResultV1>;
@@ -1338,6 +1350,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setUiLocale(args) {
     return invokeDesktopChannel('set-ui-locale', args);
+  },
+  async getUiLanguageMessages(args) {
+    return invokeDesktopChannel('get-ui-language-messages', args);
   },
   async getLoginDiagnostics() {
     return invokeDesktopChannel('get-login-diagnostics');

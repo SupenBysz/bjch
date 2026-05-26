@@ -3,6 +3,7 @@ import {
   resolveDesktopUiLocalizedText,
   type DesktopUiLocalizedText,
 } from './i18n/locales';
+import { resolveDefaultBurmeseTextFromPair } from './i18n/default-burmese-text';
 import { useEffect, useState } from "react";
 import { IconSettings, IconX } from "@tabler/icons-react";
 import type {
@@ -166,6 +167,7 @@ function proxyText(
     "th-TH": thTH,
     "vi-VN": viVN,
     "id-ID": idID,
+    my: resolveDefaultBurmeseTextFromPair(zhCN, enUS) ?? enUS,
     "es-ES": esES,
     "pt-BR": ptBR,
   };

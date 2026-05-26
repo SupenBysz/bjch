@@ -8,6 +8,7 @@ import {
   type DesktopUiLanguageOption,
   type DesktopUiLocale,
   type Kt4ClientLanguageConfigV1,
+  type Kt4ClientLanguageMessagesBundleV1,
   type Kt4ClientLanguageV1
 } from '@kt4/contracts';
 
@@ -19,6 +20,17 @@ type ClientLanguageRuntimeSnapshot = {
   source: 'local' | 'cache' | 'remote';
 };
 
+export type ClientLanguageMessagesSnapshot = {
+  locale: DesktopUiLocale;
+  version?: string;
+  hash?: string;
+  messageCount: number;
+  publishedAt?: string;
+  fallbackLocale?: string;
+  messages: Record<string, string>;
+  source: 'local' | 'cache' | 'remote';
+};
+
 type ClientLanguageRuntimeOptions = {
   authClient: AuthClient;
   appVersion: string;
@@ -27,6 +39,10 @@ type ClientLanguageRuntimeOptions = {
 
 type CachedClientLanguageConfig = Kt4ClientLanguageConfigV1 & {
   cachedAt?: string;
+};
+
+type CachedClientLanguageMessages = {
+  bundles: Record<string, Kt4ClientLanguageMessagesBundleV1 & { cachedAt?: string }>;
 };
 
 const LOCAL_LANGUAGE_OPTION_INDEX = new Map(DESKTOP_UI_LANGUAGE_OPTIONS.map((item) => [item.value, item]));
@@ -120,6 +136,11 @@ function resolveCacheFilePath(value: ClientLanguageRuntimeOptions['cacheFilePath
   return typeof value === 'function' ? value() : value;
 }
 
+function resolveMessagesCacheFilePath(value: ClientLanguageRuntimeOptions['cacheFilePath']) {
+  const cacheFilePath = resolveCacheFilePath(value);
+  return cacheFilePath.replace(/\.json$/i, '-messages.json');
+}
+
 function localSnapshot(): ClientLanguageRuntimeSnapshot {
   return {
     options: [...DESKTOP_UI_LANGUAGE_OPTIONS],
@@ -128,9 +149,36 @@ function localSnapshot(): ClientLanguageRuntimeSnapshot {
   };
 }
 
+function normalizeMessagesBundle(
+  locale: DesktopUiLocale,
+  bundle: Kt4ClientLanguageMessagesBundleV1 | undefined,
+  source: ClientLanguageMessagesSnapshot['source']
+): ClientLanguageMessagesSnapshot {
+  const messages =
+    bundle?.messages && typeof bundle.messages === 'object' && !Array.isArray(bundle.messages)
+      ? Object.fromEntries(
+          Object.entries(bundle.messages).filter(
+            ([key, value]) => typeof key === 'string' && typeof value === 'string' && value.trim() !== ''
+          )
+        )
+      : {};
+  return {
+    locale,
+    version: bundle?.version,
+    hash: bundle?.hash,
+    messageCount: Object.keys(messages).length,
+    publishedAt: bundle?.publishedAt,
+    fallbackLocale: bundle?.fallbackLocale,
+    messages,
+    source
+  };
+}
+
 export function createClientLanguageRuntime(options: ClientLanguageRuntimeOptions) {
   let snapshot = localSnapshot();
   let refreshInFlight: Promise<ClientLanguageRuntimeSnapshot> | null = null;
+  const messageSnapshots = new Map<DesktopUiLocale, ClientLanguageMessagesSnapshot>();
+  let messagesRestoreInFlight: Promise<void> | null = null;
 
   async function persist(config: Kt4ClientLanguageConfigV1) {
     const payload: CachedClientLanguageConfig = {
@@ -154,6 +202,49 @@ export function createClientLanguageRuntime(options: ClientLanguageRuntimeOption
       snapshot = localSnapshot();
     }
     return snapshot;
+  }
+
+  async function persistMessages(locale: DesktopUiLocale, bundle: Kt4ClientLanguageMessagesBundleV1) {
+    const cacheFilePath = resolveMessagesCacheFilePath(options.cacheFilePath);
+    let cached: CachedClientLanguageMessages = { bundles: {} };
+    try {
+      cached = JSON.parse(await readFile(cacheFilePath, 'utf8')) as CachedClientLanguageMessages;
+    } catch {
+      cached = { bundles: {} };
+    }
+    cached.bundles = {
+      ...(cached.bundles ?? {}),
+      [locale]: {
+        ...bundle,
+        cachedAt: new Date().toISOString()
+      }
+    };
+    await mkdir(path.dirname(cacheFilePath), { recursive: true });
+    await writeFile(cacheFilePath, JSON.stringify(cached, null, 2), 'utf8');
+  }
+
+  async function restoreMessages() {
+    if (messagesRestoreInFlight) {
+      return messagesRestoreInFlight;
+    }
+    messagesRestoreInFlight = (async () => {
+      try {
+        const raw = await readFile(resolveMessagesCacheFilePath(options.cacheFilePath), 'utf8');
+        const parsed = JSON.parse(raw) as CachedClientLanguageMessages;
+        for (const [rawLocale, bundle] of Object.entries(parsed.bundles ?? {})) {
+          const locale = normalizeDesktopUiLocale(rawLocale);
+          if (!locale) {
+            continue;
+          }
+          messageSnapshots.set(locale, normalizeMessagesBundle(locale, bundle, 'cache'));
+        }
+      } catch {
+        // Cache is optional. Built-in renderer dictionaries remain the fallback.
+      } finally {
+        messagesRestoreInFlight = null;
+      }
+    })();
+    return messagesRestoreInFlight;
   }
 
   async function refresh(correlationId = 'desktop-client-languages-refresh') {
@@ -181,11 +272,35 @@ export function createClientLanguageRuntime(options: ClientLanguageRuntimeOption
     return refreshInFlight;
   }
 
+  async function messages(localeValue: string | DesktopUiLocale, correlationId = 'desktop-client-language-messages') {
+    const locale = normalizeDesktopUiLocale(localeValue) ?? snapshot.defaultLocale ?? DEFAULT_DESKTOP_UI_LOCALE;
+    await restoreMessages();
+    try {
+      const cached = messageSnapshots.get(locale);
+      const manifest = await options.authClient.getClientLanguageMessagesManifest(locale, `${correlationId}-manifest`);
+      if (cached && manifest.hash && cached.hash === manifest.hash) {
+        return cached;
+      }
+      const bundle = await options.authClient.getClientLanguageMessages(locale, correlationId);
+      const next = normalizeMessagesBundle(locale, bundle, 'remote');
+      messageSnapshots.set(locale, next);
+      await persistMessages(locale, bundle);
+      return next;
+    } catch (error) {
+      console.warn(
+        '[client-languages] message refresh failed; using cached or built-in messages',
+        error instanceof Error ? error.message : String(error)
+      );
+      return messageSnapshots.get(locale) ?? normalizeMessagesBundle(locale, undefined, 'local');
+    }
+  }
+
   return {
     snapshot() {
       return snapshot;
     },
     restore,
-    refresh
+    refresh,
+    messages
   };
 }

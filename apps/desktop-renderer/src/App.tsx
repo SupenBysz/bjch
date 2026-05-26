@@ -243,6 +243,7 @@ import {
   isChineseDesktopUiLocale,
   resolveDesktopUiLocalizedText
 } from './i18n/locales';
+import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 import {
   mapInstanceToPortDraft,
   PORT_SOURCE_URLS,
@@ -603,6 +604,7 @@ type DesktopBridgeApi = {
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
   onAuthSessionExpired?(listener: (payload: DesktopAuthSessionExpiredPayload) => void): () => void;
   setUiLocale?(args: { locale: Locale }): Promise<{ locale: Locale; appTitle: string }>;
+  getUiLanguageMessages?(args: { locale: Locale }): Promise<{ locale: Locale; messages?: Record<string, string> }>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   setContactProfileSummaryVisibilityOverrides?(
     overrides: Record<string, boolean> | null
@@ -2053,6 +2055,67 @@ const LOGIN_COPY: Partial<Record<
     save: 'Simpan',
     cancel: 'Batal'
   },
+  my: {
+    eyebrow: 'လုပ်ငန်းလုပ်ကိုင်ရေး',
+    title: 'ဝင်ရောက်ရန် ကြိုဆိုပါသည်',
+    lead: 'Baojin Overseas သည် လူမှုကွန်ရက်ပလက်ဖောင်းများရှိ ဖောက်သည်ဆက်သွယ်မှု၊ အလိုအလျောက်ဘာသာပြန်၊ အကြံပြုအဖြေ၊ လိဒ်ရယူမှုနှင့် အလိုအလျောက်လုပ်ဆောင်မှုများကို ကူညီပေးသည်။',
+    username: 'အကောင့်',
+    password: 'စကားဝှက်',
+    usernamePlaceholder: 'အကောင့် ထည့်ပါ',
+    passwordPlaceholder: 'စကားဝှက် ထည့်ပါ',
+    submit: 'ဝင်ရန်',
+    submitting: 'ဝင်ရောက်နေသည်...',
+    register: 'မှတ်ပုံတင်',
+    registerTitle: 'လုပ်ငန်းအကောင့် မှတ်ပုံတင်ရန်',
+    registerLead: 'ကလိုင်းယင့်အကောင့် ဖန်တီးပါ။ အသင်းကုဒ် သို့မဟုတ် ဖိတ်ကြားကုဒ်ဖြင့် အသင်းသို့ ဝင်နိုင်သည်။',
+    registerUsername: 'အကောင့်',
+    registerDisplayName: 'အမည် / နာမည်ပြောင်',
+    registerPassword: 'စကားဝှက်',
+    registerConfirmPassword: 'စကားဝှက် အတည်ပြုရန်',
+    registerInviteCode: 'အသင်းကုဒ် / ဖိတ်ကြားကုဒ်',
+    registerUsernamePlaceholder: 'ဝင်ရောက်မည့် အကောင့်ထည့်ပါ',
+    registerDisplayNamePlaceholder: 'အမည် သို့မဟုတ် နာမည်ပြောင် ထည့်ပါ',
+    registerPasswordPlaceholder: 'စကားဝှက် ထည့်ပါ',
+    registerConfirmPasswordPlaceholder: 'စကားဝှက် ထပ်ထည့်ပါ',
+    registerInviteCodePlaceholder: 'အသင်းကုဒ်ရှိပါက ထည့်ပါ',
+    registerMissing: 'အကောင့်၊ စကားဝှက်နှင့် အတည်ပြုစကားဝှက် ဖြည့်ပါ',
+    registerPasswordMismatch: 'စကားဝှက်နှစ်ခု မကိုက်ညီပါ',
+    registerPending: 'မှတ်ပုံတင် API မချိတ်ဆက်ရသေးပါ။ ဖောင်ဝင်ပေါက်ကို အသုံးပြုနိုင်ပါသည်။',
+    reset: 'ရှင်းလင်းရန်',
+    languageZh: '中文',
+    languageEn: 'EN',
+    languageMenu: 'မျက်နှာပြင်ဘာသာစကား',
+    languageGroupWest: 'ဥရောပ / အမေရိက',
+    languageGroupAsia: 'အာရှ',
+    languageGroupMiddleEast: 'အရှေ့အလယ်ပိုင်း',
+    languageGroupAfrica: 'အာဖရိက',
+    languageGroupLatinAmerica: 'လက်တင်အမေရိက',
+    languageGroupOceania: 'အိုရှန်နီးယား',
+    languageComingSoon: 'တည်ဆောက်နေသည်',
+    version: 'ဗားရှင်း',
+    network: 'ကွန်ရက်တုံ့ပြန်မှု',
+    measuring: 'မြန်နှုန်းတိုင်းနေသည်',
+    excellent: 'အလွန်ကောင်း',
+    good: 'ကောင်း',
+    normal: 'သာမန်',
+    slow: 'နှေးသည်',
+    poor: 'မကောင်းပါ',
+    business: 'လုပ်ငန်း',
+    timeout: 'အချိန်ကုန်သည်',
+    failed: 'အမှား',
+    offline: 'အော့ဖ်လိုင်း',
+    loginMissing: 'အကောင့်နှင့် စကားဝှက် ထည့်ပါ',
+    loginFailed: 'ဝင်ရောက်မှု မအောင်မြင်ပါ',
+    proxySettings: 'ပရောက်စီဆက်တင်',
+    proxyEnabled: 'ပရောက်စီ ဖွင့်ရန်',
+    proxyProtocol: 'ပရိုတိုကော',
+    proxyHost: 'လိပ်စာ',
+    proxyPort: 'ပေါ့တ်',
+    proxyUsername: 'အသုံးပြုသူအမည်',
+    proxyPassword: 'စကားဝှက်',
+    save: 'သိမ်းရန်',
+    cancel: 'ပယ်ဖျက်ရန်'
+  },
   'es-ES': {
     eyebrow: 'Espacio de trabajo',
     title: 'Iniciar sesión',
@@ -2332,6 +2395,22 @@ const LOGIN_SCENE_COPY: Partial<Record<
     register: 'Daftar',
     version: 'Versi'
   },
+  my: {
+    title: 'ဝင်ရောက်ရန် ကြိုဆိုပါသည်',
+    leadLines: [
+      'Baojin Overseas သည် လူမှုကွန်ရက်ဖောက်သည်ဆက်သွယ်မှု၊ အလိုအလျောက်ဘာသာပြန်၊ အကြံပြုအဖြေ၊ လိဒ်ရယူမှု၊ ဖောက်သည်လုပ်ငန်းနှင့် အလိုအလျောက်လုပ်ဆောင်မှုများကို အဓိကထားသည်။',
+      'လုပ်ငန်းအသင်းများက ဖောက်သည်များကို ပိုမိုထိရောက်စွာနှင့် ဆက်တိုက်လိုက်လံဆောင်ရွက်နိုင်ရန် ကူညီပေးသည်။',
+      ''
+    ],
+    username: 'အကောင့်',
+    password: 'စကားဝှက်',
+    usernamePlaceholder: 'အကောင့် ထည့်ပါ',
+    passwordPlaceholder: 'စကားဝှက် ထည့်ပါ',
+    submit: 'ဝင်ရန်',
+    reset: 'ရှင်းလင်းရန်',
+    register: 'မှတ်ပုံတင်',
+    version: 'ဗားရှင်း'
+  },
   'es-ES': {
     title: 'Iniciar sesión',
     leadLines: [
@@ -2367,7 +2446,7 @@ const LOGIN_SCENE_COPY: Partial<Record<
 };
 
 const WORKBENCH_COPY: Record<
-  'zh-CN' | 'en-US',
+  'zh-CN' | 'en-US' | 'my',
   {
     searchPlaceholder: string;
     officialMode: string;
@@ -2491,6 +2570,50 @@ const WORKBENCH_COPY: Record<
     profileSummary: 'The client focuses on business chat operations. Supervision and private control stay out of first-level navigation.',
     profileDetail: 'Contact profile, tiering tags, and follow-up history will be mounted here later.',
     emptyLine: 'Waiting for real platform page'
+  },
+  'my': {
+    'searchPlaceholder': 'ပလပ်ဖောင်းများ၊ စကားဝိုင်းများ သို့မဟုတ် အဆက်အသွယ်များကို ရှာဖွေပါ။',
+    'officialMode': 'တရားဝင်မုဒ်',
+    'privateMode': 'သီးသန့်မုဒ်',
+    'platformLabel': 'ပလပ်ဖောင်း အလုပ်ခွင်',
+    'toolsLabel': 'ကိရိယာဝင်ပေါက်',
+    'workbenchTitle': 'စကားပြောခန်း',
+    'workbenchLead': '中间区域将直接承载社交平台原生 Web 页面。会话列表、聊天内容和输入区都保持平台原生布局，宿主只提供外层状态与右侧辅助能力。',
+    'nativeList': 'ဇာတိစက်ရှင်စာရင်း',
+    'nativeChat': 'ဇာတိချက်တင် အကြောင်းအရာ ဧရိယာ',
+    'nativeInput': 'ဇာတိထည့်သွင်းမှုဧရိယာ',
+    'seamReady': 'အဆင်သင့်',
+    'seamPending': 'မချိတ်ဆက်ပါ။',
+    'replySuggestions': 'အကြံပြုစာပြန်ပါ။',
+    'contactProfile': 'ဖောက်သည်အချက်အလက်',
+    'quickActions': 'အမြန်လုပ်ဆောင်ပါ။',
+    'sessionStatus': 'session အခြေအနေ',
+    'lifecycle': 'ဘဝဖြစ်စဥ်',
+    'injection': 'ဆေးထိုး အနေအထား',
+    'translationProvider': 'ဘာသာပြန်ပါ။',
+    'proxyMode': 'သရုပ်ဆောင်',
+    'pipelineState': 'စည်းဝေးပွဲလိုင်း',
+    'logout': 'ထွက်လိုက်ပါ။',
+    'logoutConfirmTitle': 'ထွက်ရန် အတည်ပြုမလား။',
+    'logoutConfirmDetail': 'အကောင့်ထွက်ပြီးနောက်၊ လက်ရှိအကောင့်ဝင်မှုအခြေအနေကို ရှင်းလင်းသွားမည်ဖြစ်ပြီး အကောင့်ဝင်သည့်စာမျက်နှာကို ပြန်လည်ရောက်ရှိမည်ဖြစ်သည်။',
+    'logoutConfirmCancel': 'မလုပ်တော့',
+    'logoutConfirmConfirm': 'ထွက်ရန်အတည်ပြုပါ။',
+    'tools': {
+      'lead-gen': 'နောက်လိုက်များကိုလက်ခံပြီး ဖောက်သည်များရယူပါ။',
+      'automation': 'အလိုအလျောက်စနစ်',
+      'contacts': 'ဖောက်သည်စီမံခန့်ခွဲမှု',
+      'teams': 'အသင်းစီမံခန့်ခွဲမှု',
+      'tag-center': 'ဖောက်သည်၏ဂုဏ်ရည်',
+      'duplicate-fan': 'လေးလံသောအမှုန့်ကိုရှာဖွေတွေ့ရှိ',
+      'proxy-management': 'အေဂျင်စီစီမံခန့်ခွဲမှု',
+      'quick-phrase': 'အမြန်စကား',
+      'settings': 'တည်ဆောက်သည်'
+    },
+    'suggestionItems': ['标准欢迎语', '报价跟进回复', '催促确认话术'],
+    'quickActionsItems': ['重新注入', '打开调试摘要', '独立窗口预览'],
+    'profileSummary': 'လက်ရှိတွင်၊ လုပ်ငန်းလည်ပတ်မှုများသည် အဓိကဖြစ်ပြီး ကြီးကြပ်မှုနှင့် ပုဂ္ဂလိကပိုင်ပြုလုပ်ခြင်းစွမ်းရည်များကို ပထမအဆင့်လမ်းညွှန်အဖြစ် မဖော်ပြပါ။',
+    'profileDetail': 'ဆက်သွယ်ရန် ပုံတူများ၊ အထက်အောက် အညွှန်းများနှင့် သမိုင်းဆိုင်ရာ နောက်ဆက်တွဲ အနှစ်ချုပ်များကို အနာဂတ်တွင် ဤနေရာတွင် ချိတ်ဆွဲပါမည်။',
+    'emptyLine': 'တကယ့် platform စာမျက်နှာကို စောင့်နေပါတယ်။'
   }
 };
 
@@ -2509,7 +2632,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'ค้นหาแพลตฟอร์ม เซสชัน หรือผู้ติดต่อ',
     'vi-VN': 'Tìm nền tảng, phiên hoặc liên hệ',
     'id-ID': 'Cari platform, sesi, atau kontak',
-    'es-ES': 'Buscar plataforma, sesión o contacto',
+        'my': 'ပလပ်ဖောင်းများ၊ စကားဝိုင်းများ သို့မဟုတ် အဆက်အသွယ်များကို ရှာဖွေပါ။',
+'es-ES': 'Buscar plataforma, sesión o contacto',
     'pt-BR': 'Buscar plataforma, sessão ou contato'
   },
   officialMode: {
@@ -2521,7 +2645,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'โหมดทางการ',
     'vi-VN': 'Chế độ chính thức',
     'id-ID': 'Mode resmi',
-    'es-ES': 'Modo oficial',
+        'my': 'တရားဝင်မုဒ်',
+'es-ES': 'Modo oficial',
     'pt-BR': 'Modo oficial'
   },
   privateMode: {
@@ -2533,7 +2658,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'โหมดส่วนตัว',
     'vi-VN': 'Chế độ riêng tư',
     'id-ID': 'Mode privat',
-    'es-ES': 'Modo privado',
+        'my': 'သီးသန့်မုဒ်',
+'es-ES': 'Modo privado',
     'pt-BR': 'Modo privado'
   },
   platformLabel: {
@@ -2545,7 +2671,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'พื้นที่ทำงานแพลตฟอร์ม',
     'vi-VN': 'Không gian nền tảng',
     'id-ID': 'Ruang kerja platform',
-    'es-ES': 'Área de plataforma',
+        'my': 'ပလပ်ဖောင်း အလုပ်ခွင်',
+'es-ES': 'Área de plataforma',
     'pt-BR': 'Área da plataforma'
   },
   toolsLabel: {
@@ -2557,7 +2684,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'เครื่องมือ',
     'vi-VN': 'Công cụ',
     'id-ID': 'Alat',
-    'es-ES': 'Herramientas',
+        'my': 'ကိရိယာဝင်ပေါက်',
+'es-ES': 'Herramientas',
     'pt-BR': 'Ferramentas'
   },
   workbenchTitle: {
@@ -2569,7 +2697,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'พื้นที่งานแชต',
     'vi-VN': 'Không gian trò chuyện',
     'id-ID': 'Ruang kerja chat',
-    'es-ES': 'Área de chat',
+        'my': 'စကားပြောခန်း',
+'es-ES': 'Área de chat',
     'pt-BR': 'Área de chat'
   },
   workbenchLead: {
@@ -2581,7 +2710,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'พื้นที่กลางแสดงหน้าเว็บโซเชียลดั้งเดิม รายการเซสชัน เนื้อหาแชต และช่องพิมพ์คงรูปแบบของแพลตฟอร์ม โฮสต์เพิ่มเฉพาะสถานะและผู้ช่วย',
     'vi-VN': 'Khu vực giữa hiển thị trang web xã hội gốc. Danh sách phiên, nội dung trò chuyện và nhập liệu giữ bố cục nền tảng; khung ngoài chỉ thêm trạng thái và trợ lý.',
     'id-ID': 'Area tengah menampilkan halaman web sosial asli. Daftar sesi, isi chat, dan input tetap mengikuti platform; host hanya menambahkan status luar dan bantuan.',
-    'es-ES': 'El área central aloja la web social nativa. La lista de sesiones, el chat y la entrada mantienen el diseño de la plataforma; el host solo añade estado exterior y asistencia.',
+        'my': 'အလယ်ဧရိယာသည် လူမှုပလက်ဖောင်း၏ မူရင်းဝဘ်စာမျက်နှာများကို တိုက်ရိုက်လက်ခံသည်။ စကားဝိုင်းစာရင်း၊ ချတ်အကြောင်းအရာနှင့် ထည့်သွင်းမှုဧရိယာသည် ပလပ်ဖောင်း၏ မူလပုံစံကို ထိန်းသိမ်းထားပြီး အိမ်ရှင်သည် ပြင်ပအခြေအနေနှင့် အရန်စွမ်းရည်များကိုသာ ပေးဆောင်သည်။',
+'es-ES': 'El área central aloja la web social nativa. La lista de sesiones, el chat y la entrada mantienen el diseño de la plataforma; el host solo añade estado exterior y asistencia.',
     'pt-BR': 'A área central carrega a web social nativa. Lista de sessões, conversa e entrada mantêm o layout da plataforma; o host só adiciona status externo e assistência.'
   },
   nativeList: {
@@ -2593,7 +2723,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'รายการเซสชันดั้งเดิม',
     'vi-VN': 'Danh sách phiên gốc',
     'id-ID': 'Daftar sesi native',
-    'es-ES': 'Lista de sesiones nativa',
+        'my': 'ဇာတိစက်ရှင်စာရင်း',
+'es-ES': 'Lista de sesiones nativa',
     'pt-BR': 'Lista de sessões nativa'
   },
   nativeChat: {
@@ -2605,7 +2736,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'พื้นที่สนทนาดั้งเดิม',
     'vi-VN': 'Vùng hội thoại gốc',
     'id-ID': 'Area percakapan native',
-    'es-ES': 'Área de conversación nativa',
+        'my': 'ဇာတိချက်တင် အကြောင်းအရာ ဧရိယာ',
+'es-ES': 'Área de conversación nativa',
     'pt-BR': 'Área de conversa nativa'
   },
   nativeInput: {
@@ -2617,7 +2749,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'พื้นที่พิมพ์ดั้งเดิม',
     'vi-VN': 'Vùng nhập liệu gốc',
     'id-ID': 'Area input native',
-    'es-ES': 'Área de entrada nativa',
+        'my': 'ဇာတိထည့်သွင်းမှုဧရိယာ',
+'es-ES': 'Área de entrada nativa',
     'pt-BR': 'Área de entrada nativa'
   },
   logout: {
@@ -2629,7 +2762,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'ออกจากระบบ',
     'vi-VN': 'Đăng xuất',
     'id-ID': 'Keluar',
-    'es-ES': 'Cerrar sesión',
+        'my': 'ထွက်လိုက်ပါ။',
+'es-ES': 'Cerrar sesión',
     'pt-BR': 'Sair'
   },
   logoutConfirmTitle: {
@@ -2641,7 +2775,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'ออกจากระบบหรือไม่',
     'vi-VN': 'Đăng xuất?',
     'id-ID': 'Keluar?',
-    'es-ES': '¿Cerrar sesión?',
+        'my': 'ထွက်ရန် အတည်ပြုမလား။',
+'es-ES': '¿Cerrar sesión?',
     'pt-BR': 'Sair?'
   },
   logoutConfirmDetail: {
@@ -2653,7 +2788,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'จะล้างสถานะการเข้าสู่ระบบปัจจุบันและกลับไปหน้าเข้าสู่ระบบ',
     'vi-VN': 'Phiên đăng nhập hiện tại sẽ được xóa và quay lại trang đăng nhập.',
     'id-ID': 'Sesi saat ini akan dibersihkan dan kembali ke halaman masuk.',
-    'es-ES': 'Se limpiará la sesión actual y volverás a la pantalla de inicio de sesión.',
+        'my': 'အကောင့်ထွက်ပြီးနောက်၊ လက်ရှိအကောင့်ဝင်မှုအခြေအနေကို ရှင်းလင်းသွားမည်ဖြစ်ပြီး အကောင့်ဝင်သည့်စာမျက်နှာကို ပြန်လည်ရောက်ရှိမည်ဖြစ်သည်။',
+'es-ES': 'Se limpiará la sesión actual y volverás a la pantalla de inicio de sesión.',
     'pt-BR': 'A sessão atual será limpa e você voltará para a tela de login.'
   },
   logoutConfirmCancel: {
@@ -2665,7 +2801,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'ยกเลิก',
     'vi-VN': 'Hủy',
     'id-ID': 'Batal',
-    'es-ES': 'Cancelar',
+        'my': 'မလုပ်တော့',
+'es-ES': 'Cancelar',
     'pt-BR': 'Cancelar'
   },
   logoutConfirmConfirm: {
@@ -2677,7 +2814,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'ออกจากระบบ',
     'vi-VN': 'Đăng xuất',
     'id-ID': 'Keluar',
-    'es-ES': 'Cerrar sesión',
+        'my': 'ထွက်ရန်အတည်ပြုပါ။',
+'es-ES': 'Cerrar sesión',
     'pt-BR': 'Sair'
   },
   replySuggestions: {
@@ -2689,7 +2827,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'คำตอบแนะนำ',
     'vi-VN': 'Gợi ý trả lời',
     'id-ID': 'Saran balasan',
-    'es-ES': 'Sugerencias de respuesta',
+        'my': 'အကြံပြုစာပြန်ပါ။',
+'es-ES': 'Sugerencias de respuesta',
     'pt-BR': 'Sugestões de resposta'
   },
   contactProfile: {
@@ -2701,7 +2840,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'ข้อมูลลูกค้า',
     'vi-VN': 'Dữ liệu khách hàng',
     'id-ID': 'Data pelanggan',
-    'es-ES': 'Datos del cliente',
+        'my': 'ဖောက်သည်အချက်အလက်',
+'es-ES': 'Datos del cliente',
     'pt-BR': 'Dados do cliente'
   },
   quickActions: {
@@ -2713,7 +2853,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'การทำงานด่วน',
     'vi-VN': 'Thao tác nhanh',
     'id-ID': 'Aksi cepat',
-    'es-ES': 'Acciones rápidas',
+        'my': 'အမြန်လုပ်ဆောင်ပါ။',
+'es-ES': 'Acciones rápidas',
     'pt-BR': 'Ações rápidas'
   },
   sessionStatus: {
@@ -2725,7 +2866,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'สถานะเซสชัน',
     'vi-VN': 'Trạng thái phiên',
     'id-ID': 'Status sesi',
-    'es-ES': 'Estado de sesión',
+        'my': 'session အခြေအနေ',
+'es-ES': 'Estado de sesión',
     'pt-BR': 'Status da sessão'
   },
   lifecycle: {
@@ -2737,7 +2879,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'วงจรชีวิต',
     'vi-VN': 'Vòng đời',
     'id-ID': 'Siklus hidup',
-    'es-ES': 'Ciclo de vida',
+        'my': 'ဘဝဖြစ်စဥ်',
+'es-ES': 'Ciclo de vida',
     'pt-BR': 'Ciclo de vida'
   },
   seamReady: {
@@ -2749,7 +2892,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'พร้อม',
     'vi-VN': 'Sẵn sàng',
     'id-ID': 'Siap',
-    'es-ES': 'Listo',
+        'my': 'အဆင်သင့်',
+'es-ES': 'Listo',
     'pt-BR': 'Pronto'
   },
   seamPending: {
@@ -2761,7 +2905,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'ยังไม่เชื่อมต่อ',
     'vi-VN': 'Chưa kết nối',
     'id-ID': 'Belum terhubung',
-    'es-ES': 'Sin conectar',
+        'my': 'မချိတ်ဆက်ပါ။',
+'es-ES': 'Sin conectar',
     'pt-BR': 'Não conectado'
   },
   injection: {
@@ -2773,7 +2918,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'สถานะการฉีด',
     'vi-VN': 'Trạng thái chèn',
     'id-ID': 'Status injeksi',
-    'es-ES': 'Inyección',
+        'my': 'ဆေးထိုး အနေအထား',
+'es-ES': 'Inyección',
     'pt-BR': 'Injeção'
   },
   translationProvider: {
@@ -2785,7 +2931,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'การแปล',
     'vi-VN': 'Dịch',
     'id-ID': 'Terjemahan',
-    'es-ES': 'Traducción',
+        'my': 'ဘာသာပြန်ပါ။',
+'es-ES': 'Traducción',
     'pt-BR': 'Tradução'
   },
   proxyMode: {
@@ -2797,7 +2944,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'พร็อกซี',
     'vi-VN': 'Proxy',
     'id-ID': 'Proxy',
-    'es-ES': 'Proxy',
+        'my': 'သရုပ်ဆောင်',
+'es-ES': 'Proxy',
     'pt-BR': 'Proxy'
   },
   pipelineState: {
@@ -2809,7 +2957,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'ไปป์ไลน์',
     'vi-VN': 'Pipeline',
     'id-ID': 'Pipeline',
-    'es-ES': 'Pipeline',
+        'my': 'စည်းဝေးပွဲလိုင်း',
+'es-ES': 'Pipeline',
     'pt-BR': 'Pipeline'
   },
   profileSummary: {
@@ -2821,7 +2970,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'ไคลเอนต์เน้นงานแชตธุรกิจ ส่วนการกำกับดูแลและความสามารถส่วนตัวไม่แสดงเป็นเมนูหลัก',
     'vi-VN': 'Ứng dụng tập trung vào thao tác trò chuyện nghiệp vụ; giám sát và riêng tư hóa không nằm ở điều hướng cấp một.',
     'id-ID': 'Klien berfokus pada operasi chat bisnis. Supervisi dan kontrol privat tidak ditampilkan di navigasi utama.',
-    'es-ES': 'El cliente se centra en operaciones de chat comercial. Supervisión y control privado no aparecen en la navegación principal.',
+        'my': 'လက်ရှိတွင်၊ လုပ်ငန်းလည်ပတ်မှုများသည် အဓိကဖြစ်ပြီး ကြီးကြပ်မှုနှင့် ပုဂ္ဂလိကပိုင်ပြုလုပ်ခြင်းစွမ်းရည်များကို ပထမအဆင့်လမ်းညွှန်အဖြစ် မဖော်ပြပါ။',
+'es-ES': 'El cliente se centra en operaciones de chat comercial. Supervisión y control privado no aparecen en la navegación principal.',
     'pt-BR': 'O cliente foca em operações de chat comercial. Supervisão e controle privado ficam fora da navegação principal.'
   },
   profileDetail: {
@@ -2833,7 +2983,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'ภายหลังจะแสดงโปรไฟล์ผู้ติดต่อ แท็กระดับ และสรุปการติดตามไว้ที่นี่',
     'vi-VN': 'Hồ sơ liên hệ, thẻ phân tầng và tóm tắt theo dõi sẽ được gắn tại đây.',
     'id-ID': 'Profil kontak, tag tingkatan, dan ringkasan tindak lanjut akan ditampilkan di sini.',
-    'es-ES': 'Aquí se mostrará después el perfil de contacto, etiquetas por nivel e historial de seguimiento.',
+        'my': 'ဆက်သွယ်ရန် ပုံတူများ၊ အထက်အောက် အညွှန်းများနှင့် သမိုင်းဆိုင်ရာ နောက်ဆက်တွဲ အနှစ်ချုပ်များကို အနာဂတ်တွင် ဤနေရာတွင် ချိတ်ဆွဲပါမည်။',
+'es-ES': 'Aquí se mostrará después el perfil de contacto, etiquetas por nivel e historial de seguimiento.',
     'pt-BR': 'Perfil do contato, etiquetas de camada e histórico de acompanhamento aparecerão aqui.'
   },
   emptyLine: {
@@ -2845,7 +2996,8 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'th-TH': 'รอหน้าแพลตฟอร์มจริง',
     'vi-VN': 'Đang chờ trang nền tảng thật',
     'id-ID': 'Menunggu halaman platform asli',
-    'es-ES': 'Esperando página real de la plataforma',
+        'my': 'တကယ့် platform စာမျက်နှာကို စောင့်နေပါတယ်။',
+'es-ES': 'Esperando página real de la plataforma',
     'pt-BR': 'Aguardando página real da plataforma'
   }
 };
@@ -2888,7 +3040,8 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
     'th-TH': 'หาลีด',
     'vi-VN': 'Tạo khách hàng',
     'id-ID': 'Lead gen',
-    'es-ES': 'Captación',
+        'my': 'နောက်လိုက်များကိုလက်ခံပြီး ဖောက်သည်များရယူပါ။',
+'es-ES': 'Captación',
     'pt-BR': 'Geração de leads'
   },
   automation: {
@@ -2900,7 +3053,8 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
     'th-TH': 'อัตโนมัติ',
     'vi-VN': 'Tự động hóa',
     'id-ID': 'Otomasi',
-    'es-ES': 'Automatización',
+        'my': 'အလိုအလျောက်စနစ်',
+'es-ES': 'Automatización',
     'pt-BR': 'Automação'
   },
   contacts: {
@@ -2912,7 +3066,8 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
     'th-TH': 'จัดการลูกค้า',
     'vi-VN': 'Quản lý khách',
     'id-ID': 'Kontak',
-    'es-ES': 'Contactos',
+        'my': 'ဖောက်သည်စီမံခန့်ခွဲမှု',
+'es-ES': 'Contactos',
     'pt-BR': 'Contatos'
   },
   teams: {
@@ -2924,7 +3079,8 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
     'th-TH': 'จัดการทีม',
     'vi-VN': 'Quản lý đội nhóm',
     'id-ID': 'Manajemen tim',
-    'es-ES': 'Gestión de equipo',
+        'my': 'အသင်းစီမံခန့်ခွဲမှု',
+'es-ES': 'Gestión de equipo',
     'pt-BR': 'Gestão de equipe'
   },
   'tag-center': {
@@ -2936,7 +3092,8 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
     'th-TH': 'คุณสมบัติลูกค้า',
     'vi-VN': 'Thuộc tính khách',
     'id-ID': 'Atribut pelanggan',
-    'es-ES': 'Atributos de cliente',
+        'my': 'ဖောက်သည်၏ဂုဏ်ရည်',
+'es-ES': 'Atributos de cliente',
     'pt-BR': 'Atributos do cliente'
   },
   'duplicate-fan': {
@@ -2948,7 +3105,8 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
     'th-TH': 'ตรวจซ้ำ',
     'vi-VN': 'Kiểm tra trùng',
     'id-ID': 'Deteksi duplikat',
-    'es-ES': 'Detección duplicada',
+        'my': 'လေးလံသောအမှုန့်ကိုရှာဖွေတွေ့ရှိ',
+'es-ES': 'Detección duplicada',
     'pt-BR': 'Detecção duplicada'
   },
   'proxy-management': {
@@ -2960,7 +3118,8 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
     'th-TH': 'จัดการพร็อกซี',
     'vi-VN': 'Quản lý proxy',
     'id-ID': 'Manajemen proxy',
-    'es-ES': 'Gestión de proxy',
+        'my': 'အေဂျင်စီစီမံခန့်ခွဲမှု',
+'es-ES': 'Gestión de proxy',
     'pt-BR': 'Gestão de proxy'
   },
   'quick-phrase': {
@@ -2972,7 +3131,8 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
     'th-TH': 'คำตอบด่วน',
     'vi-VN': 'Câu trả lời nhanh',
     'id-ID': 'Frasa cepat',
-    'es-ES': 'Respuestas rápidas',
+        'my': 'အမြန်စကား',
+'es-ES': 'Respuestas rápidas',
     'pt-BR': 'Respostas rápidas'
   },
   settings: {
@@ -2984,7 +3144,8 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
     'th-TH': 'ตั้งค่า',
     'vi-VN': 'Cài đặt',
     'id-ID': 'Pengaturan',
-    'es-ES': 'Ajustes',
+        'my': 'တည်ဆောက်သည်',
+'es-ES': 'Ajustes',
     'pt-BR': 'Configurações'
   }
 };
@@ -3110,7 +3271,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ยังไม่ได้เลือกบัญชี',
     'vi-VN': 'Chưa chọn tài khoản',
     'id-ID': 'Akun belum dipilih',
-    'es-ES': 'Sin cuenta seleccionada',
+        'my': 'မည်သည့်အကောင့်မှ ရွေးချယ်ထားခြင်းမရှိပါ။',
+'es-ES': 'Sin cuenta seleccionada',
     'pt-BR': 'Nenhuma conta selecionada'
   },
   'quickPhrase.status.readOnly': {
@@ -3122,7 +3284,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'อ่านอย่างเดียว',
     'vi-VN': 'Chỉ đọc',
     'id-ID': 'Hanya baca',
-    'es-ES': 'Solo lectura',
+        'my': 'ဖတ်ရန်သာ',
+'es-ES': 'Solo lectura',
     'pt-BR': 'Somente leitura'
   },
   'quickPhrase.status.cached': {
@@ -3134,7 +3297,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'แคช',
     'vi-VN': 'Đã lưu đệm',
     'id-ID': 'Tembolok',
-    'es-ES': 'En caché',
+        'my': 'ကက်ရှ်',
+'es-ES': 'En caché',
     'pt-BR': 'Em cache'
   },
   'quickPhrase.status.disabled': {
@@ -3146,7 +3310,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ปิดใช้งาน',
     'vi-VN': 'Đã tắt',
     'id-ID': 'Nonaktif',
-    'es-ES': 'Desactivado',
+        'my': 'ပိတ်ထားသည်။',
+'es-ES': 'Desactivado',
     'pt-BR': 'Desativado'
   },
   'quickPhrase.status.uninstalled': {
@@ -3158,7 +3323,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ยังไม่ติดตั้ง',
     'vi-VN': 'Chưa cài',
     'id-ID': 'Belum terpasang',
-    'es-ES': 'No instalado',
+        'my': 'ထည့်သွင်းမထားပါ။',
+'es-ES': 'No instalado',
     'pt-BR': 'Não instalado'
   },
   'quickPhrase.status.enabled': {
@@ -3170,7 +3336,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'พร้อมใช้',
     'vi-VN': 'Khả dụng',
     'id-ID': 'Aktif',
-    'es-ES': 'Disponible',
+        'my': 'ရရှိနိုင်ပါသည်။',
+'es-ES': 'Disponible',
     'pt-BR': 'Disponível'
   },
   'quickPhrase.lead.degraded': {
@@ -3182,7 +3349,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'บริการยังใช้ไม่ได้ กำลังใช้มุมมองแคช',
     'vi-VN': 'Dịch vụ tạm thời không khả dụng, đang dùng dữ liệu đệm.',
     'id-ID': 'Layanan tidak tersedia, memakai tampilan tembolok.',
-    'es-ES': 'Servicio no disponible; se usa la vista en caché.',
+        'my': 'ကက်ရှ်မြင်ကွင်းများကို အသုံးပြု၍ ဝန်ဆောင်မှုကို ယာယီမရနိုင်ပါ။',
+'es-ES': 'Servicio no disponible; se usa la vista en caché.',
     'pt-BR': 'Serviço indisponível; usando visualização em cache.'
   },
   'quickPhrase.lead.readOnly': {
@@ -3194,7 +3362,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ดูและส่งออกคลังคำตอบส่วนตัวได้เท่านั้น',
     'vi-VN': 'Chỉ xem và xuất thư viện câu trả lời cá nhân.',
     'id-ID': 'Lihat dan ekspor frasa pribadi; penulisan dinonaktifkan.',
-    'es-ES': 'Ver y exportar frases personales; la escritura está desactivada.',
+        'my': 'ကိုယ်ရေးကိုယ်တာ ဝေါဟာရ ဒစ်ဂျစ်တိုက်ကို ကြည့်ရှုခြင်းနှင့် ထုတ်ယူခြင်း လုပ်ဆောင်ချက်ကို ပိတ်ထားသည်။',
+'es-ES': 'Ver y exportar frases personales; la escritura está desactivada.',
     'pt-BR': 'Veja e exporte frases pessoais; gravação desativada.'
   },
   'quickPhrase.lead.disabled': {
@@ -3206,7 +3375,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'คำตอบด่วนถูกปิดใช้งาน เปิดเพื่อดูสถานะ',
     'vi-VN': 'Câu trả lời nhanh đã tắt; mở để xem trạng thái.',
     'id-ID': 'Frasa cepat dinonaktifkan; buka untuk melihat status.',
-    'es-ES': 'Respuestas rápidas desactivadas; abre para ver el estado.',
+        'my': 'ဖြတ်လမ်းစကားပြောစွမ်းရည်ကို ပိတ်ထားပြီး လက်ရှိအခြေအနေကိုကြည့်ရှုရန် ဖွင့်နိုင်သည်။',
+'es-ES': 'Respuestas rápidas desactivadas; abre para ver el estado.',
     'pt-BR': 'Respostas rápidas desativadas; abra para ver o status.'
   },
   'quickPhrase.lead.default': {
@@ -3218,7 +3388,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'จัดการคำตอบด่วน หมวดหมู่ นำเข้า ส่งออก และขอบเขตแพลตฟอร์ม',
     'vi-VN': 'Quản lý câu trả lời nhanh, danh mục, nhập xuất và phạm vi nền tảng.',
     'id-ID': 'Kelola frasa cepat, kategori, impor, ekspor, dan cakupan platform.',
-    'es-ES': 'Gestiona frases rápidas, categorías, importación, exportación y alcance de plataforma.',
+        'my': 'ကိုယ်ရေးကိုယ်တာဖြတ်လမ်းများ၊ အမျိုးအစားများ၊ တင်သွင်းခြင်းနှင့် တင်ပို့ခြင်းနှင့် ပလက်ဖောင်းနယ်ပယ်ကို စီမံခန့်ခွဲပါ။',
+'es-ES': 'Gestiona frases rápidas, categorías, importación, exportación y alcance de plataforma.',
     'pt-BR': 'Gerencie respostas rápidas, categorias, importação, exportação e escopo da plataforma.'
   },
   'home.card.duplicate.lead': {
@@ -3230,7 +3401,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ตรวจเบอร์ อีเมล และ ID แพลตฟอร์มแบบกลุ่ม แล้วแยกรายการซ้ำ',
     'vi-VN': 'Kiểm tra hàng loạt số điện thoại, email và ID nền tảng để tách danh sách trùng.',
     'id-ID': 'Periksa telepon, email, dan ID platform massal, lalu pisahkan daftar duplikat.',
-    'es-ES': 'Comprueba teléfonos, correos e ID de plataforma en lote y separa duplicados.',
+        'my': 'မိုဘိုင်းဖုန်းနံပါတ်များ၊ အီးမေးလ်များနှင့် သီးသန့်ပလပ်ဖောင်း ID များကို အစုအဝေးတွင် ရှာဖွေဖော်ထုတ်ပြီး ထပ်တလဲလဲမဟုတ်သော ပရိသတ်များနှင့် လေးလံသော ပရိသတ်များစာရင်းများကို အမြန်ခွဲထုတ်ပါ။',
+'es-ES': 'Comprueba teléfonos, correos e ID de plataforma en lote y separa duplicados.',
     'pt-BR': 'Verifique telefones, e-mails e IDs em lote e separe duplicados.'
   },
   'home.card.duplicate.badge': {
@@ -3242,7 +3414,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ตรวจเป็นชุด',
     'vi-VN': 'Kiểm tra hàng loạt',
     'id-ID': 'Cek massal',
-    'es-ES': 'Comprobación masiva',
+        'my': 'အသုတ်စမ်းသပ်ခြင်း။',
+'es-ES': 'Comprobación masiva',
     'pt-BR': 'Verificação em lote'
   },
   'home.card.team.lead': {
@@ -3254,7 +3427,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'จัดการกลุ่ม สมาชิก และบทบาททีมจากภาพรวมทีม',
     'vi-VN': 'Quản lý nhóm, thành viên và vai trò từ tổng quan đội nhóm.',
     'id-ID': 'Kelola grup, anggota, dan peran tim dari ringkasan organisasi.',
-    'es-ES': 'Gestiona grupos, miembros y roles desde la vista general del equipo.',
+        'my': 'အဖွဲ့အစည်းဝန်ဆောင်မှုအဖွဲ့များ၏ ခြုံငုံသုံးသပ်ချက်ဖြင့် ပြသထားသော အဖွဲ့များ၊ အဖွဲ့ဝင်များနှင့် အဖွဲ့၏အခန်းကဏ္ဍများကို စီမံခန့်ခွဲပါ။',
+'es-ES': 'Gestiona grupos, miembros y roles desde la vista general del equipo.',
     'pt-BR': 'Gerencie grupos, membros e funções pela visão da equipe.'
   },
   'home.card.team.badge': {
@@ -3266,7 +3440,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': '{count} ทีม',
     'vi-VN': '{count} đội nhóm',
     'id-ID': '{count} tim',
-    'es-ES': '{count} equipos',
+        'my': '{count} အဖွဲ့များ',
+'es-ES': '{count} equipos',
     'pt-BR': '{count} equipes'
   },
   'home.card.tag.lead': {
@@ -3278,7 +3453,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'จัดการกลุ่มแท็กลูกค้า รายการ ตัวเลือก สี และกฎแสดงในรายการสนทนา',
     'vi-VN': 'Quản lý nhóm thẻ, mục, tùy chọn, màu và quy tắc hiển thị danh sách hội thoại.',
     'id-ID': 'Kelola grup tag, item, opsi, warna, dan aturan tampilan daftar percakapan.',
-    'es-ES': 'Gestiona grupos, campos, opciones, colores y reglas de visualización.',
+        'my': 'ဝယ်ယူသူ တဂ်အုပ်စုများ၊ တဂ်အရာများ၊ ရွေးချယ်စရာများ၊ အရောင်များနှင့် စက်ရှင်စာရင်းပြသမှု စည်းမျဉ်းများကို စီမံခန့်ခွဲပါ။',
+'es-ES': 'Gestiona grupos, campos, opciones, colores y reglas de visualización.',
     'pt-BR': 'Gerencie grupos, campos, opções, cores e regras de exibição.'
   },
   'home.card.tag.badge': {
@@ -3290,7 +3466,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': '{count} ฟิลด์',
     'vi-VN': '{count} trường',
     'id-ID': '{count} bidang',
-    'es-ES': '{count} campos',
+        'my': '{count} အကွက်များ',
+'es-ES': '{count} campos',
     'pt-BR': '{count} campos'
   },
   'home.card.proxy.lead': {
@@ -3302,7 +3479,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ตั้งค่าพร็อกซีและผูกพอร์ต',
     'vi-VN': 'Cấu hình proxy và gắn cổng.',
     'id-ID': 'Konfigurasi proxy dan pengikatan port.',
-    'es-ES': 'Configuración de proxy y vinculación de puertos.',
+        'my': 'ပရောက်စီဖွဲ့စည်းပုံနှင့် ဆိပ်ကမ်းချိတ်ဆက်မှု။',
+'es-ES': 'Configuración de proxy y vinculación de puertos.',
     'pt-BR': 'Configuração de proxy e vínculo de portas.'
   },
   'home.card.proxy.badge': {
@@ -3314,7 +3492,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': '{count} พร็อกซี',
     'vi-VN': '{count} proxy',
     'id-ID': '{count} proxy',
-    'es-ES': '{count} proxies',
+        'my': '{count} အေးဂျင့်များ',
+'es-ES': '{count} proxies',
     'pt-BR': '{count} proxies'
   },
   'home.card.settings.lead': {
@@ -3326,7 +3505,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'จัดการภาษา เมนู โหมดการใช้ โครงข่าย การแจ้งเตือน และบัญชีในแท็บหน้าแรก',
     'vi-VN': 'Quản lý ngôn ngữ, điều hướng, chế độ tiêu dùng, mạng, thông báo và bảo mật trong tab home.',
     'id-ID': 'Kelola bahasa, navigasi, mode konsumsi, jaringan, notifikasi, dan keamanan akun di tab beranda.',
-    'es-ES': 'Gestiona idioma, navegación, consumo, red, avisos y seguridad en una pestaña de inicio.',
+        'my': 'ဘာသာစကား၊ လမ်းညွှန်မှု၊ သုံးစွဲမှုပုံစံများ၊ ကွန်ရက်များ၊ အကြောင်းကြားချက်များနှင့် အကောင့်လုံခြုံရေးကို Home တက်ဘ်မှ စီမံပါ။',
+'es-ES': 'Gestiona idioma, navegación, consumo, red, avisos y seguridad en una pestaña de inicio.',
     'pt-BR': 'Gerencie idioma, navegação, consumo, rede, notificações e segurança na aba inicial.'
   },
   'home.card.settings.badge': {
@@ -3338,7 +3518,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'BJCH',
     'vi-VN': 'BJCH',
     'id-ID': 'BJCH',
-    'es-ES': 'BJCH',
+        'my': 'ရတနာရွှေတွေ ပင်လယ်ထဲရောက်သွားတယ်။',
+'es-ES': 'BJCH',
     'pt-BR': 'BJCH'
   },
   'home.nav.label': {
@@ -3350,7 +3531,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'หน้าแรก',
     'vi-VN': 'Trang chủ',
     'id-ID': 'Beranda',
-    'es-ES': 'Inicio',
+        'my': 'ရှေ့စာမျက်နှာ',
+'es-ES': 'Inicio',
     'pt-BR': 'Início'
   },
   'home.workspace.tabs': {
@@ -3362,7 +3544,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'แท็บพื้นที่ทำงานหน้าแรก',
     'vi-VN': 'Tab không gian làm việc trang chủ',
     'id-ID': 'Tab ruang kerja beranda',
-    'es-ES': 'Pestañas del espacio de inicio',
+        'my': 'အိမ်အလုပ်နေရာ တဘ်',
+'es-ES': 'Pestañas del espacio de inicio',
     'pt-BR': 'Abas da área inicial'
   },
   'home.overview.account': {
@@ -3374,7 +3557,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'บัญชีปัจจุบัน',
     'vi-VN': 'Tài khoản hiện tại',
     'id-ID': 'Akun saat ini',
-    'es-ES': 'Cuenta actual',
+        'my': 'လက်ရှိအကောင့်',
+'es-ES': 'Cuenta actual',
     'pt-BR': 'Conta atual'
   },
   'home.overview.team': {
@@ -3386,7 +3570,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ทีมปัจจุบัน',
     'vi-VN': 'Đội hiện tại',
     'id-ID': 'Tim saat ini',
-    'es-ES': 'Equipo actual',
+        'my': 'လက်ရှိအသင်း',
+'es-ES': 'Equipo actual',
     'pt-BR': 'Equipe atual'
   },
   'home.overview.platforms': {
@@ -3398,7 +3583,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'แพลตฟอร์มที่เปิดใช้',
     'vi-VN': 'Nền tảng đã mở',
     'id-ID': 'Platform aktif',
-    'es-ES': 'Plataformas abiertas',
+        'my': 'ပလပ်ဖောင်းကို ဖွင့်ထားသည်။',
+'es-ES': 'Plataformas abiertas',
     'pt-BR': 'Plataformas abertas'
   },
   'home.overview.mode': {
@@ -3410,7 +3596,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'โหมดการใช้',
     'vi-VN': 'Chế độ tiêu dùng',
     'id-ID': 'Mode konsumsi',
-    'es-ES': 'Modo de consumo',
+        'my': 'စားသုံးမှုပုံစံ',
+'es-ES': 'Modo de consumo',
     'pt-BR': 'Modo de consumo'
   },
   'home.overview.title': {
@@ -3422,7 +3609,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ภาพรวมวันนี้',
     'vi-VN': 'Tổng quan hôm nay',
     'id-ID': 'Ringkasan hari ini',
-    'es-ES': 'Resumen de hoy',
+        'my': 'ယနေ့ ခြုံငုံသုံးသပ်ချက်',
+'es-ES': 'Resumen de hoy',
     'pt-BR': 'Resumo de hoje'
   },
   'home.announcement.empty': {
@@ -3434,7 +3622,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ยังไม่มีประกาศ',
     'vi-VN': 'Chưa có thông báo',
     'id-ID': 'Belum ada pengumuman',
-    'es-ES': 'Sin anuncios',
+        'my': 'မကြေငြာသေးပါဘူး။',
+'es-ES': 'Sin anuncios',
     'pt-BR': 'Sem avisos'
   },
   'home.announcement.label': {
@@ -3446,7 +3635,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ประกาศ:',
     'vi-VN': 'Thông báo:',
     'id-ID': 'Pengumuman:',
-    'es-ES': 'Aviso:',
+        'my': 'ကြေညာချက်-',
+'es-ES': 'Aviso:',
     'pt-BR': 'Aviso:'
   },
   'home.scene.title': {
@@ -3458,7 +3648,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'วันนี้คือวันที่ {day} ของการเติบโต',
     'vi-VN': 'Hôm nay là ngày {day} trên hành trình tăng trưởng',
     'id-ID': 'Hari ke-{day} menuju pertumbuhan',
-    'es-ES': 'Día {day} de crecimiento',
+        'my': 'ယနေ့သည် {day} ပိုမိုချမ်းသာလာမည့်နေ့ဖြစ်သည်။',
+'es-ES': 'Día {day} de crecimiento',
     'pt-BR': 'Dia {day} de crescimento'
   },
   'home.scene.restoreHint': {
@@ -3470,7 +3661,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'กำลังกู้คืนพอร์ตแพลตฟอร์มและเมนูหลัก...',
     'vi-VN': 'Đang khôi phục cổng nền tảng và điều hướng chính...',
     'id-ID': 'Memulihkan port platform lokal dan navigasi utama...',
-    'es-ES': 'Restaurando puertos locales y navegación principal...',
+        'my': 'ဒေသတွင်း ပလပ်ဖောင်း ဆိပ်ကမ်းနှင့် ပထမအဆင့် မီနူးကို ပြန်လည်ရယူနေသည်...',
+'es-ES': 'Restaurando puertos locales y navegación principal...',
     'pt-BR': 'Restaurando portas locais e navegação principal...'
   },
   'home.platform.open': {
@@ -3482,7 +3674,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'แพลตฟอร์ม',
     'vi-VN': 'Nền tảng',
     'id-ID': 'Platform',
-    'es-ES': 'Plataforma',
+        'my': 'ပလပ်ဖောင်း ပင်မစာမျက်နှာ',
+'es-ES': 'Plataforma',
     'pt-BR': 'Plataforma'
   },
   'home.platform.add': {
@@ -3494,7 +3687,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เพิ่มพอร์ต',
     'vi-VN': 'Thêm cổng',
     'id-ID': 'Tambah port',
-    'es-ES': 'Añadir puerto',
+        'my': 'ဆိပ်ကမ်းအသစ်ထည့်ပါ။',
+'es-ES': 'Añadir puerto',
     'pt-BR': 'Adicionar porta'
   },
   'status.injection.readyTooltip': {
@@ -3506,7 +3700,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ความสามารถของหน้าพร้อมสำหรับการแปลและระบุตัวลูกค้า',
     'vi-VN': 'Năng lực trang đã sẵn sàng cho dịch và nhận diện khách.',
     'id-ID': 'Kemampuan halaman siap untuk terjemahan dan pengenalan kontak.',
-    'es-ES': 'Capacidades listas para traducción e identificación de clientes.',
+        'my': 'စာမျက်နှာစွမ်းရည်များကို ဝင်ရောက်ကြည့်ရှုခဲ့ပြီး၊ ဘာသာပြန်ဆိုခြင်းနှင့် ဖောက်သည်သတ်မှတ်ခြင်းတို့ကို ရရှိနိုင်သည်။',
+'es-ES': 'Capacidades listas para traducción e identificación de clientes.',
     'pt-BR': 'Recursos prontos para tradução e reconhecimento de clientes.'
   },
   'status.injection.pendingTooltip': {
@@ -3518,7 +3713,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ความสามารถของหน้ายังไม่เชื่อมต่อ แสดงเฉพาะหน้าดั้งเดิม',
     'vi-VN': 'Năng lực trang chưa kết nối, chỉ hiển thị trang gốc.',
     'id-ID': 'Kemampuan halaman belum tersambung; hanya halaman asli.',
-    'es-ES': 'Capacidades no conectadas; solo página nativa.',
+        'my': 'စာမျက်နှာစွမ်းရည်ကို မဝင်ရောက်ရသေးပါ၊ လက်ရှိတွင် ပလပ်ဖောင်း မူလစာမျက်နှာများကိုသာ ပြသထားသည်။',
+'es-ES': 'Capacidades no conectadas; solo página nativa.',
     'pt-BR': 'Recursos ainda não conectados; apenas página nativa.'
   },
   'proxy.add': {
@@ -3530,7 +3726,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เพิ่มพร็อกซี',
     'vi-VN': 'Thêm proxy',
     'id-ID': 'Tambah proxy',
-    'es-ES': 'Añadir proxy',
+        'my': 'ပရောက်စီထည့်ပါ။',
+'es-ES': 'Añadir proxy',
     'pt-BR': 'Adicionar proxy'
   },
   'proxy.defaultStrategy': {
@@ -3542,7 +3739,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'กลยุทธ์เริ่มต้นสำหรับพอร์ตใหม่',
     'vi-VN': 'Chiến lược mặc định cho cổng mới',
     'id-ID': 'Strategi default untuk port baru',
-    'es-ES': 'Estrategia predeterminada para puertos nuevos',
+        'my': 'ဆိပ်ကမ်း၏ မူရင်းမူဝါဒအသစ်',
+'es-ES': 'Estrategia predeterminada para puertos nuevos',
     'pt-BR': 'Estratégia padrão para novas portas'
   },
   'settings.hero.title': {
@@ -3554,7 +3752,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'การตั้งค่า',
     'vi-VN': 'Tùy chọn',
     'id-ID': 'Preferensi',
-    'es-ES': 'Preferencias',
+        'my': 'နှစ်သက်ရာ',
+'es-ES': 'Preferencias',
     'pt-BR': 'Preferências'
   },
   'settings.hero.lead': {
@@ -3566,7 +3765,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ตั้งค่าไคลเอนต์ในแท็บหน้าแรก โหมดการใช้จะยึดตามที่เลือกไว้เท่านั้น',
     'vi-VN': 'Tùy chọn client nằm trong tab home. Chế độ tiêu dùng chỉ theo lựa chọn rõ ràng của bạn.',
     'id-ID': 'Preferensi klien dikelola di tab beranda. Mode konsumsi mengikuti pilihan eksplisit Anda.',
-    'es-ES': 'Las preferencias viven en una pestaña de inicio. El modo de consumo sigue tu elección explícita.',
+        'my': 'Client စိတ်ကြိုက်များကို ပင်မစာမျက်နှာ တဘ်များအဖြစ် စီမံခန့်ခွဲပါသည်။ စားသုံးမှုမုဒ်သည် သင်၏ရှင်းလင်းပြတ်သားသောရွေးချယ်မှုအရသာ အကျိုးသက်ရောက်မည်ဖြစ်ပြီး မူရင်းအားဖြင့် အခြားရရှိနိုင်သော ခွဲတမ်းများသို့ အလိုအလျောက်ပြောင်းမည်မဟုတ်ပါ။',
+'es-ES': 'Las preferencias viven en una pestaña de inicio. El modo de consumo sigue tu elección explícita.',
     'pt-BR': 'Preferências ficam na aba inicial. O modo de consumo segue sua escolha explícita.'
   },
   'settings.desc.consumption': {
@@ -3578,7 +3778,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เลือกประเภทโควตาที่ต้องการใช้ก่อน หากไม่ตั้งค่าจะใช้ค่าองค์กร',
     'vi-VN': 'Chọn loại hạn mức ưu tiên. Nếu chưa đặt, dùng mặc định của tổ chức.',
     'id-ID': 'Pilih jenis kuota prioritas. Jika tidak disetel, pakai default organisasi.',
-    'es-ES': 'Elige el tipo de cuota preferido. Sin preferencia se usa el valor de la organización.',
+        'my': 'သင်သုံးစွဲလိုသော ခရက်ဒစ်အမျိုးအစားကို ရွေးချယ်ပါ။ မသတ်မှတ်ပါက၊ အဖွဲ့အစည်း၏ ပုံသေသုံးစွဲမှုမုဒ်ကိုသာ အသုံးပြုမည်ဖြစ်ပြီး အခြားရရှိနိုင်သော ခွဲတမ်းများကို အလိုအလျောက်အသုံးပြုနိုင်မည်မဟုတ်ပါ။',
+'es-ES': 'Elige el tipo de cuota preferido. Sin preferencia se usa el valor de la organización.',
     'pt-BR': 'Escolha o tipo de cota preferido. Sem preferência, usa o padrão da organização.'
   },
   'settings.desc.general': {
@@ -3590,7 +3791,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ดูภาษาหน้าจอและปรับขนาดพื้นที่ทำงาน',
     'vi-VN': 'Xem ngôn ngữ giao diện và chỉnh tỷ lệ vùng làm việc.',
     'id-ID': 'Lihat bahasa antarmuka dan atur zoom ruang kerja.',
-    'es-ES': 'Ver idioma de interfaz y ajustar zoom del área de trabajo.',
+        'my': 'လက်ရှိအင်တာဖေ့စ်ဘာသာစကားကို ကြည့်ရှုပြီး အလုပ်ခွင်ပြသမှုအချိုးကို ချိန်ညှိပါ။',
+'es-ES': 'Ver idioma de interfaz y ajustar zoom del área de trabajo.',
     'pt-BR': 'Ver idioma da interface e ajustar zoom da área.'
   },
   'settings.desc.network': {
@@ -3602,7 +3804,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ตั้งค่าพร็อกซีและตรวจเชื่อมต่อเพื่อให้ใช้งานแพลตฟอร์มและ KT4 ได้เสถียร',
     'vi-VN': 'Cấu hình proxy và kiểm tra kết nối để truy cập nền tảng xã hội và KT4 ổn định.',
     'id-ID': 'Atur proxy dan pemeriksaan koneksi untuk akses sosial dan KT4 yang stabil.',
-    'es-ES': 'Configura proxy y conectividad para acceso estable a plataformas sociales y KT4.',
+        'my': 'သုံးစွဲသူများသည် လူမှုပလက်ဖောင်းများနှင့် KT4 ဝန်ဆောင်မှုများကို တည်ငြိမ်စွာဝင်ရောက်ကြည့်ရှုနိုင်စေရန် သေချာစေရန် ပရောက်စီနှင့် ချိတ်ဆက်မှုရှာဖွေခြင်းကို စီစဉ်သတ်မှတ်ပါ။',
+'es-ES': 'Configura proxy y conectividad para acceso estable a plataformas sociales y KT4.',
     'pt-BR': 'Configure proxy e conectividade para acesso estável a plataformas sociais e KT4.'
   },
   'settings.desc.translation': {
@@ -3614,7 +3817,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ตรวจช่องทางแปลและพฤติกรรมพรีวิวก่อนส่ง',
     'vi-VN': 'Xem kênh dịch và cách xem trước trước khi gửi.',
     'id-ID': 'Tinjau penyedia terjemahan dan pratinjau sebelum kirim.',
-    'es-ES': 'Revisa proveedor de traducción y vista previa antes de enviar.',
+        'my': 'လက်ရှိဘာသာပြန်ချန်နယ်ကို ကြည့်ရှုပြီး မပို့မီ ဘာသာပြန်ခြင်းဗျူဟာကို အစမ်းကြည့်ရှုပါ။',
+'es-ES': 'Revisa proveedor de traducción y vista previa antes de enviar.',
     'pt-BR': 'Revise provedor de tradução e prévia antes do envio.'
   },
   'settings.desc.notifications': {
@@ -3626,7 +3830,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ควบคุมเสียงแจ้งเตือนของไคลเอนต์ การแจ้งเตือนธุรกิจตามแต่ละแพลตฟอร์ม',
     'vi-VN': 'Điều khiển âm báo client; thông báo nghiệp vụ theo từng nền tảng.',
     'id-ID': 'Atur suara klien; notifikasi bisnis mengikuti platform.',
-    'es-ES': 'Controla sonidos del cliente; avisos de negocio siguen cada plataforma.',
+        'my': 'ဖောက်သည်၏ အသံသတိပေးချက်များကို ထိန်းချုပ်ပြီး လုပ်ငန်းသတိပေးချက်များသည် သက်ဆိုင်ရာ လူမှုပလက်ဖောင်းများအတိုင်း ဆက်လက်လုပ်ဆောင်နေမည်ဖြစ်သည်။',
+'es-ES': 'Controla sonidos del cliente; avisos de negocio siguen cada plataforma.',
     'pt-BR': 'Controle sons do cliente; notificações seguem cada plataforma.'
   },
   'settings.desc.shortcuts': {
@@ -3638,7 +3843,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ดูปุ่มลัดสำหรับพิมพ์ ซูม และหน้าต่าง',
     'vi-VN': 'Xem phím tắt nhập liệu, thu phóng và cửa sổ.',
     'id-ID': 'Lihat pintasan input, zoom, dan jendela.',
-    'es-ES': 'Revisa atajos de entrada, zoom y ventana.',
+        'my': 'ဘုံထည့်သွင်းမှု၊ ဇူးမ်ချဲ့ခြင်းနှင့် ဝင်းဒိုးလည်ပတ်မှု ဖြတ်လမ်းလင့်ခ်များကို ကြည့်ရှုပါ။',
+'es-ES': 'Revisa atajos de entrada, zoom y ventana.',
     'pt-BR': 'Revise atalhos de entrada, zoom e janela.'
   },
   'settings.desc.account': {
@@ -3650,7 +3856,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ดูสถานะเข้าสู่ระบบและดำเนินการด้านความปลอดภัย',
     'vi-VN': 'Xem trạng thái đăng nhập và thao tác bảo mật tài khoản.',
     'id-ID': 'Lihat status masuk dan lakukan tindakan keamanan akun.',
-    'es-ES': 'Ver estado de sesión y acciones de seguridad.',
+        'my': 'လက်ရှိဝင်ရောက်မှုအခြေအနေကိုစစ်ဆေးပြီး အကောင့်ထွက်ခြင်းကဲ့သို့သော လုံခြုံရေးလုပ်ဆောင်မှုများကို လုပ်ဆောင်ပါ။',
+'es-ES': 'Ver estado de sesión y acciones de seguridad.',
     'pt-BR': 'Veja status de login e ações de segurança.'
   },
   'settings.desc.about': {
@@ -3662,7 +3869,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ดูเวอร์ชัน ระบบ และสถานะรันไทม์',
     'vi-VN': 'Xem phiên bản client, hệ thống và trạng thái chạy.',
     'id-ID': 'Lihat versi klien, sistem, dan status runtime.',
-    'es-ES': 'Ver versión, sistema y estado de ejecución.',
+        'my': 'ကလိုင်းယင့်ဗားရှင်း၊ စနစ်နှင့် လုပ်ဆောင်နေသည့် အခြေအနေအချက်အလက်ကို ကြည့်ပါ။',
+'es-ES': 'Ver versión, sistema y estado de ejecución.',
     'pt-BR': 'Ver versão, sistema e status de execução.'
   },
   'settings.desc.plugins': {
@@ -3674,7 +3882,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ดูการ解析 โหลด และสถานะรันไทม์ของปลั๊กอิน',
     'vi-VN': 'Xem phân giải, tải và trạng thái plugin.',
     'id-ID': 'Lihat resolusi, pemuatan, dan runtime plugin.',
-    'es-ES': 'Ver resolución, carga y ejecución de plugins.',
+        'my': 'ကလိုင်းယင့်၏ လက်ရှိပလပ်အင် ခွဲခြမ်းစိတ်ဖြာခြင်း၊ တင်ခြင်းနှင့် ပလပ်ဖောင်းလည်ပတ်မှု အခြေအနေတို့ကို စစ်ဆေးပါ။',
+'es-ES': 'Ver resolución, carga y ejecución de plugins.',
     'pt-BR': 'Ver resolução, carregamento e execução de plugins.'
   },
   'settings.desc.engineering': {
@@ -3686,7 +3895,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เครื่องมือวินิจฉัยสำหรับปลั๊กอิน รันไทม์ และคำขอเครือข่าย',
     'vi-VN': 'Chẩn đoán plugin, runtime và yêu cầu mạng.',
     'id-ID': 'Diagnostik untuk plugin, runtime, dan permintaan jaringan.',
-    'es-ES': 'Diagnóstico para plugins, runtime y red.',
+        'my': 'Diagnostic Portal၊ plug-in၊ runtime နှင့် network request ပြဿနာများကို ဖြေရှင်းရန်အတွက်သာ အသုံးပြုပါသည်။',
+'es-ES': 'Diagnóstico para plugins, runtime y red.',
     'pt-BR': 'Diagnóstico para plugins, runtime e rede.'
   },
   'settings.action.refreshQuota': {
@@ -3698,7 +3908,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'รีเฟรชโควตา',
     'vi-VN': 'Làm mới hạn mức',
     'id-ID': 'Segarkan kuota',
-    'es-ES': 'Actualizar cuota',
+        'my': 'ခွဲတမ်းကို ပြန်လည်စတင်ပါ။',
+'es-ES': 'Actualizar cuota',
     'pt-BR': 'Atualizar cota'
   },
   'settings.action.openProxyManagement': {
@@ -3710,7 +3921,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เปิดจัดการพร็อกซี',
     'vi-VN': 'Mở quản lý proxy',
     'id-ID': 'Buka manajemen proxy',
-    'es-ES': 'Abrir gestión de proxy',
+        'my': 'အေးဂျင့်စီမံခန့်ခွဲမှုကိုဖွင့်ပါ။',
+'es-ES': 'Abrir gestión de proxy',
     'pt-BR': 'Abrir gestão de proxy'
   },
   'settings.action.refresh': {
@@ -3722,7 +3934,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'รีเฟรช',
     'vi-VN': 'Làm mới',
     'id-ID': 'Segarkan',
-    'es-ES': 'Actualizar',
+        'my': 'ပြန်လည်ဆန်းသစ်ပါ။',
+'es-ES': 'Actualizar',
     'pt-BR': 'Atualizar'
   },
   'settings.action.chooseLanguage': {
@@ -3734,7 +3947,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เลือกภาษา',
     'vi-VN': 'Chọn ngôn ngữ',
     'id-ID': 'Pilih bahasa',
-    'es-ES': 'Elegir idioma',
+        'my': 'ဘာသာစကားကို ရွေးပါ။',
+'es-ES': 'Elegir idioma',
     'pt-BR': 'Escolher idioma'
   },
   'settings.action.clear': {
@@ -3746,7 +3960,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ล้าง',
     'vi-VN': 'Xóa',
     'id-ID': 'Bersihkan',
-    'es-ES': 'Limpiar',
+        'my': 'ရှင်းပါတယ်။',
+'es-ES': 'Limpiar',
     'pt-BR': 'Limpar'
   },
   'settings.badge.diagnostic': {
@@ -3758,7 +3973,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'โหมดวินิจฉัย',
     'vi-VN': 'Chế độ chẩn đoán',
     'id-ID': 'Mode diagnostik',
-    'es-ES': 'Diagnóstico',
+        'my': 'ရောဂါရှာဖွေရေးမုဒ်',
+'es-ES': 'Diagnóstico',
     'pt-BR': 'Diagnóstico'
   },
   'settings.metric.effective': {
@@ -3770,7 +3986,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'มีผลอยู่',
     'vi-VN': 'Đang áp dụng',
     'id-ID': 'Aktif',
-    'es-ES': 'Activo',
+        'my': 'လက်ရှိအသက်ဝင်သည်။',
+'es-ES': 'Activo',
     'pt-BR': 'Ativo'
   },
   'settings.metric.preference': {
@@ -3782,7 +3999,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ค่าที่เลือก',
     'vi-VN': 'Tùy chọn',
     'id-ID': 'Preferensi',
-    'es-ES': 'Preferencia',
+        'my': 'ပုဂ္ဂိုလ်ရေးဦးစားပေး',
+'es-ES': 'Preferencia',
     'pt-BR': 'Preferência'
   },
   'settings.metric.statusQuota': {
@@ -3794,7 +4012,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'โควตาแถบสถานะ',
     'vi-VN': 'Hạn mức thanh trạng thái',
     'id-ID': 'Kuota status',
-    'es-ES': 'Cuota de estado',
+        'my': 'Status bar ပမာဏ',
+'es-ES': 'Cuota de estado',
     'pt-BR': 'Cota de status'
   },
   'settings.value.notSet': {
@@ -3806,7 +4025,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ยังไม่ตั้งค่า',
     'vi-VN': 'Chưa đặt',
     'id-ID': 'Belum disetel',
-    'es-ES': 'Sin configurar',
+        'my': 'မသတ်မှတ်ထားပါဘူး။',
+'es-ES': 'Sin configurar',
     'pt-BR': 'Não definido'
   },
   'settings.consumption.title': {
@@ -3818,7 +4038,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ตั้งค่าโหมดการใช้',
     'vi-VN': 'Tùy chọn chế độ tiêu dùng',
     'id-ID': 'Preferensi mode konsumsi',
-    'es-ES': 'Preferencia de consumo',
+        'my': 'စားသုံးမှုပုံစံ ဦးစားပေး',
+'es-ES': 'Preferencia de consumo',
     'pt-BR': 'Preferência de consumo'
   },
   'settings.consumption.leadEditable': {
@@ -3830,7 +4051,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เลือกโหมดเพื่อให้หลังบ้าน解析โควตาตามโหมดนั้น ไม่เลือกจะใช้ค่าองค์กร',
     'vi-VN': 'Chọn một chế độ để backend tính hạn mức theo chế độ đó; nếu không sẽ giữ mặc định tổ chức.',
     'id-ID': 'Pilih mode agar backend menghitung kuota dengan mode itu; jika tidak, tetap default organisasi.',
-    'es-ES': 'Elige un modo para que el backend resuelva la cuota; si no, se mantiene el predeterminado.',
+        'my': 'မုဒ်တစ်ခုကို နှိပ်ပြီးနောက်၊ နောက်ကွယ်မှသည် ထိုမုဒ်အရ ခွဲတမ်းကို ခွဲခြမ်းစိတ်ဖြာပါမည်။ မနှိပ်ပါက၊ အဖွဲ့အစည်း၏ ပုံသေမုဒ်ကို ထိန်းသိမ်းထားမည်ဖြစ်သည်။',
+'es-ES': 'Elige un modo para que el backend resuelva la cuota; si no, se mantiene el predeterminado.',
     'pt-BR': 'Escolha um modo para o backend resolver a cota; caso contrário, mantém o padrão.'
   },
   'settings.consumption.preference': {
@@ -3842,7 +4064,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ค่าที่เลือก',
     'vi-VN': 'Tùy chọn',
     'id-ID': 'Preferensi',
-    'es-ES': 'Preferencia',
+        'my': 'ပုဂ္ဂိုလ်ရေးဦးစားပေး',
+'es-ES': 'Preferencia',
     'pt-BR': 'Preferência'
   },
   'settings.consumption.switching': {
@@ -3854,7 +4077,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'กำลังสลับ',
     'vi-VN': 'Đang chuyển',
     'id-ID': 'Beralih',
-    'es-ES': 'Cambiando',
+        'my': 'ပြောင်းခြင်း။',
+'es-ES': 'Cambiando',
     'pt-BR': 'Alternando'
   },
   'settings.consumption.effective': {
@@ -3866,7 +4090,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'มีผลอยู่',
     'vi-VN': 'Đang áp dụng',
     'id-ID': 'Aktif',
-    'es-ES': 'Activo',
+        'my': 'လက်ရှိအသက်ဝင်သည်။',
+'es-ES': 'Activo',
     'pt-BR': 'Ativo'
   },
   'settings.consumption.available': {
@@ -3878,7 +4103,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เลือกได้',
     'vi-VN': 'Có thể chọn',
     'id-ID': 'Tersedia',
-    'es-ES': 'Disponible',
+        'my': 'ရွေးချယ်ခွင့်',
+'es-ES': 'Disponible',
     'pt-BR': 'Disponível'
   },
   'settings.consumption.unavailable': {
@@ -3890,7 +4116,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'โหมดการใช้ยังไม่พร้อม',
     'vi-VN': 'Chế độ tiêu dùng chưa khả dụng.',
     'id-ID': 'Mode konsumsi belum tersedia.',
-    'es-ES': 'Los modos de consumo no están disponibles.',
+        'my': 'စားသုံးမှုမုဒ်ကို လောလောဆယ် မရရှိနိုင်ပါ။',
+'es-ES': 'Los modos de consumo no están disponibles.',
     'pt-BR': 'Modos de consumo indisponíveis.'
   },
   'settings.general.language': {
@@ -3902,7 +4129,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ภาษาหน้าจอ',
     'vi-VN': 'Ngôn ngữ giao diện',
     'id-ID': 'Bahasa antarmuka',
-    'es-ES': 'Idioma de interfaz',
+        'my': 'ကြားခံဘာသာစကား',
+'es-ES': 'Idioma de interfaz',
     'pt-BR': 'Idioma da interface'
   },
   'settings.general.currentLanguage': {
@@ -3914,7 +4142,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ปัจจุบัน: {language}',
     'vi-VN': 'Hiện tại: {language}',
     'id-ID': 'Saat ini: {language}',
-    'es-ES': 'Actual: {language}',
+        'my': 'လက်ရှိ- {language}',
+'es-ES': 'Actual: {language}',
     'pt-BR': 'Atual: {language}'
   },
   'settings.general.workspaceZoom': {
@@ -3926,7 +4155,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ซูมพื้นที่ทำงาน',
     'vi-VN': 'Thu phóng không gian',
     'id-ID': 'Zoom ruang kerja',
-    'es-ES': 'Zoom del área',
+        'my': 'အလုပ်နေရာ ချုံ့ချဲ့ပါ။',
+'es-ES': 'Zoom del área',
     'pt-BR': 'Zoom da área'
   },
   'settings.general.reset': {
@@ -3938,7 +4168,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ค่าเริ่มต้น',
     'vi-VN': 'Mặc định',
     'id-ID': 'Reset',
-    'es-ES': 'Restablecer',
+        'my': 'ပုံသေ',
+'es-ES': 'Restablecer',
     'pt-BR': 'Redefinir'
   },
   'settings.network.egress': {
@@ -3950,7 +4181,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ทางออกเครือข่าย',
     'vi-VN': 'Đường ra mạng',
     'id-ID': 'Egress jaringan',
-    'es-ES': 'Salida de red',
+        'my': 'ကွန်ရက်ထွက်ပေါက်',
+'es-ES': 'Salida de red',
     'pt-BR': 'Saída de rede'
   },
   'settings.network.connectionStatus': {
@@ -3962,7 +4194,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'สถานะการเชื่อมต่อ',
     'vi-VN': 'Trạng thái kết nối',
     'id-ID': 'Status koneksi',
-    'es-ES': 'Estado de conexión',
+        'my': 'ချိတ်ဆက်မှုအခြေအနေ',
+'es-ES': 'Estado de conexión',
     'pt-BR': 'Status da conexão'
   },
   'settings.network.checkStatus': {
@@ -3974,7 +4207,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'สถานะตรวจสอบ: {status}',
     'vi-VN': 'Trạng thái kiểm tra: {status}',
     'id-ID': 'Status cek: {status}',
-    'es-ES': 'Estado: {status}',
+        'my': 'ထောက်လှမ်းမှုအခြေအနေ- {status}',
+'es-ES': 'Estado: {status}',
     'pt-BR': 'Status: {status}'
   },
   'settings.translation.defaultTarget': {
@@ -3986,7 +4220,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ภาษาเป้าหมายเริ่มต้น',
     'vi-VN': 'Ngôn ngữ đích mặc định',
     'id-ID': 'Target terjemahan default',
-    'es-ES': 'Idioma destino predeterminado',
+        'my': 'မူရင်းဘာသာပြန်ဆိုရန် ပစ်မှတ်ဘာသာစကား',
+'es-ES': 'Idioma destino predeterminado',
     'pt-BR': 'Idioma de destino padrão'
   },
   'settings.translation.current': {
@@ -3998,7 +4233,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ปัจจุบัน: {language}',
     'vi-VN': 'Hiện tại: {language}',
     'id-ID': 'Saat ini: {language}',
-    'es-ES': 'Actual: {language}',
+        'my': 'လက်ရှိ- {language}',
+'es-ES': 'Actual: {language}',
     'pt-BR': 'Atual: {language}'
   },
   'settings.translation.unknownCustomerTooltip': {
@@ -4010,7 +4246,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ใช้เป็นภาษาเป้าหมายเมื่อลูกค้ายังไม่มีโปรไฟล์หรือภาษา และไม่บันทึกลงโปรไฟล์',
     'vi-VN': 'Dùng làm ngôn ngữ đích khi khách chưa có hồ sơ hoặc chưa đặt ngôn ngữ; không ghi vào hồ sơ.',
     'id-ID': 'Dipakai saat pelanggan belum punya profil/bahasa; tidak ditulis ke profil.',
-    'es-ES': 'Se usa si el cliente no tiene perfil o idioma; no se guarda en el perfil.',
+        'my': 'ဖောက်သည်သည် ပရိုဖိုင်ကို မဖန်တီးရသေးပါက သို့မဟုတ် ဖောက်သည်ဘာသာစကားကို မသတ်မှတ်ထားပါက ၎င်းကို ဘာသာပြန်ရန် ပစ်မှတ်အဖြစ် အသုံးပြုမည်ဖြစ်သည်။ ဖောက်သည်ပရိုဖိုင်ကို ရေးသားမည်မဟုတ်ပါ။',
+'es-ES': 'Se usa si el cliente no tiene perfil o idioma; no se guarda en el perfil.',
     'pt-BR': 'Usado se o cliente não tem perfil ou idioma; não grava no perfil.'
   },
   'settings.translation.unknownCustomerLabel': {
@@ -4022,7 +4259,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ใช้เมื่อลูกค้าไม่ทราบภาษา',
     'vi-VN': 'Dùng khi chưa biết ngôn ngữ khách',
     'id-ID': 'Saat bahasa pelanggan tidak diketahui',
-    'es-ES': 'Si no se conoce el idioma',
+        'my': 'ဖောက်သည်၏ဘာသာစကားကို မသိသောအခါတွင် အသုံးပြုသည်။',
+'es-ES': 'Si no se conoce el idioma',
     'pt-BR': 'Quando idioma do cliente é desconhecido'
   },
   'settings.translation.preSendPreview': {
@@ -4034,7 +4272,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'พรีวิวก่อนส่ง',
     'vi-VN': 'Xem trước khi gửi',
     'id-ID': 'Pratinjau sebelum kirim',
-    'es-ES': 'Vista previa antes de enviar',
+        'my': 'မပို့မီ အစမ်းကြည့်ရှုပါ။',
+'es-ES': 'Vista previa antes de enviar',
     'pt-BR': 'Prévia antes do envio'
   },
   'settings.translation.preSendPreviewLead': {
@@ -4046,7 +4285,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ส่งจะใช้พรีวิวที่พร้อมแล้วเท่านั้น หากยังไม่พร้อมจะกันการส่ง',
     'vi-VN': 'Gửi chỉ dùng bản xem trước đã sẵn sàng; chưa dịch xong sẽ chặn gửi.',
     'id-ID': 'Kirim hanya memakai pratinjau siap; diblokir sampai terjemahan siap.',
-    'es-ES': 'Enviar usa solo la vista previa lista; se bloquea hasta que esté preparada.',
+        'my': 'ပေးပို့ရန်ခလုတ်သည် ထုတ်လုပ်ထားသော ဘာသာပြန်အကြိုကြည့်ရှုမှုကိုသာ အသုံးပြုပါသည်။ ဘာသာပြန်ခြင်း အဆင်သင့်မဖြစ်ပါက ပေးပို့ခြင်းကို ပိတ်ဆို့ထားသည်။',
+'es-ES': 'Enviar usa solo la vista previa lista; se bloquea hasta que esté preparada.',
     'pt-BR': 'Enviar usa apenas a prévia pronta; bloqueia até a tradução estar pronta.'
   },
   'settings.notifications.soundAlerts': {
@@ -4058,7 +4298,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เสียงแจ้งเตือน',
     'vi-VN': 'Âm báo',
     'id-ID': 'Peringatan suara',
-    'es-ES': 'Alertas sonoras',
+        'my': 'အသံသတိပေးချက်',
+'es-ES': 'Alertas sonoras',
     'pt-BR': 'Alertas sonoros'
   },
   'settings.notifications.muted': {
@@ -4070,7 +4311,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ขณะนี้ปิดเสียง',
     'vi-VN': 'Hiện đang tắt âm.',
     'id-ID': 'Saat ini dibisukan.',
-    'es-ES': 'Silenciado actualmente.',
+        'my': 'လောလောဆယ် အသံပိတ်ထားတယ်။',
+'es-ES': 'Silenciado actualmente.',
     'pt-BR': 'Atualmente silenciado.'
   },
   'settings.notifications.enabled': {
@@ -4082,7 +4324,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เปิดเสียงแจ้งเตือนของไคลเอนต์',
     'vi-VN': 'Âm báo client đang bật.',
     'id-ID': 'Peringatan suara klien aktif.',
-    'es-ES': 'Alertas sonoras activadas.',
+        'my': 'သုံးစွဲသူ အသံသတိပေးချက်များကို လောလောဆယ် ခွင့်ပြုထားသည်။',
+'es-ES': 'Alertas sonoras activadas.',
     'pt-BR': 'Alertas sonoros ativados.'
   },
   'settings.shortcuts.input': {
@@ -4094,7 +4337,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'การพิมพ์',
     'vi-VN': 'Nhập liệu',
     'id-ID': 'Input',
-    'es-ES': 'Entrada',
+        'my': 'ထည့်သွင်းဆောင်ရွက်မှု',
+'es-ES': 'Entrada',
     'pt-BR': 'Entrada'
   },
   'settings.shortcuts.sendMessage': {
@@ -4106,7 +4350,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ส่งข้อความ',
     'vi-VN': 'Gửi tin nhắn',
     'id-ID': 'Kirim pesan',
-    'es-ES': 'Enviar mensaje',
+        'my': 'မက်ဆေ့ခ်ျပို့ပါ။',
+'es-ES': 'Enviar mensaje',
     'pt-BR': 'Enviar mensagem'
   },
   'settings.shortcuts.newLine': {
@@ -4118,7 +4363,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ขึ้นบรรทัดใหม่',
     'vi-VN': 'Xuống dòng',
     'id-ID': 'Baris baru',
-    'es-ES': 'Nueva línea',
+        'my': 'လိုင်းအသစ်',
+'es-ES': 'Nueva línea',
     'pt-BR': 'Nova linha'
   },
   'settings.shortcuts.zoomIn': {
@@ -4130,7 +4376,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ขยาย',
     'vi-VN': 'Phóng to',
     'id-ID': 'Perbesar',
-    'es-ES': 'Acercar',
+        'my': 'ချဲ့ပါ။',
+'es-ES': 'Acercar',
     'pt-BR': 'Ampliar'
   },
   'settings.shortcuts.zoomOut': {
@@ -4142,7 +4389,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ย่อ',
     'vi-VN': 'Thu nhỏ',
     'id-ID': 'Perkecil',
-    'es-ES': 'Alejar',
+        'my': 'ချဲ့ကြည့်ပါ။',
+'es-ES': 'Alejar',
     'pt-BR': 'Reduzir'
   },
   'settings.account.current': {
@@ -4154,7 +4402,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'บัญชีปัจจุบัน',
     'vi-VN': 'Tài khoản hiện tại',
     'id-ID': 'Akun saat ini',
-    'es-ES': 'Cuenta actual',
+        'my': 'လက်ရှိအကောင့်',
+'es-ES': 'Cuenta actual',
     'pt-BR': 'Conta atual'
   },
   'settings.account.username': {
@@ -4166,7 +4415,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ชื่อผู้ใช้: {value}',
     'vi-VN': 'Tên đăng nhập: {value}',
     'id-ID': 'Nama pengguna: {value}',
-    'es-ES': 'Usuario: {value}',
+        'my': 'အသုံးပြုသူအမည်- {value}',
+'es-ES': 'Usuario: {value}',
     'pt-BR': 'Usuário: {value}'
   },
   'settings.account.status': {
@@ -4178,7 +4428,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'สถานะ: {value}',
     'vi-VN': 'Trạng thái: {value}',
     'id-ID': 'Status: {value}',
-    'es-ES': 'Estado: {value}',
+        'my': 'ဝင်ရောက်မှုအခြေအနေ- {value}',
+'es-ES': 'Estado: {value}',
     'pt-BR': 'Status: {value}'
   },
   'settings.account.lastSignIn': {
@@ -4190,7 +4441,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เข้าสู่ระบบล่าสุด: {value}',
     'vi-VN': 'Đăng nhập cuối: {value}',
     'id-ID': 'Masuk terakhir: {value}',
-    'es-ES': 'Último acceso: {value}',
+        'my': 'နောက်ဆုံးဝင်ရောက်ချိန်- {value}',
+'es-ES': 'Último acceso: {value}',
     'pt-BR': 'Último login: {value}'
   },
   'settings.account.loginPassword': {
@@ -4202,7 +4454,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'รหัสผ่านเข้าสู่ระบบ',
     'vi-VN': 'Mật khẩu đăng nhập',
     'id-ID': 'Kata sandi masuk',
-    'es-ES': 'Contraseña de acceso',
+        'my': 'စကားဝှက်ကို ဝင်ပါ။',
+'es-ES': 'Contraseña de acceso',
     'pt-BR': 'Senha de login'
   },
   'settings.account.passwordLead': {
@@ -4214,7 +4467,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'อัปเดตรหัสผ่านสม่ำเสมอเพื่อปกป้องบัญชี',
     'vi-VN': 'Cập nhật mật khẩu định kỳ để bảo vệ tài khoản.',
     'id-ID': 'Perbarui sandi secara berkala untuk melindungi akun.',
-    'es-ES': 'Actualiza la contraseña regularmente para proteger la cuenta.',
+        'my': 'လက်ရှိ သုံးစွဲသူအကောင့်များကို ကာကွယ်ရန် စကားဝှက်များကို ပုံမှန် အပ်ဒိတ်လုပ်ပါ။',
+'es-ES': 'Actualiza la contraseña regularmente para proteger la cuenta.',
     'pt-BR': 'Atualize a senha regularmente para proteger a conta.'
   },
   'settings.account.changePassword': {
@@ -4226,7 +4480,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เปลี่ยนรหัสผ่าน',
     'vi-VN': 'Đổi mật khẩu',
     'id-ID': 'Ubah sandi',
-    'es-ES': 'Cambiar contraseña',
+        'my': 'စကားဝှက်ကိုပြောင်းရန်',
+'es-ES': 'Cambiar contraseña',
     'pt-BR': 'Alterar senha'
   },
   'settings.account.signOut': {
@@ -4238,7 +4493,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ออกจากระบบ',
     'vi-VN': 'Đăng xuất',
     'id-ID': 'Keluar',
-    'es-ES': 'Cerrar sesión',
+        'my': 'ထွက်လိုက်ပါ။',
+'es-ES': 'Cerrar sesión',
     'pt-BR': 'Sair'
   },
   'settings.account.signOutLead': {
@@ -4250,7 +4506,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ต้องยืนยันก่อนออก และคงค่าตั้งค่าในเครื่องไว้',
     'vi-VN': 'Cần xác nhận và giữ tùy chọn cục bộ.',
     'id-ID': 'Perlu konfirmasi dan menjaga preferensi lokal.',
-    'es-ES': 'Requiere confirmación y conserva preferencias locales.',
+        'my': 'သင်မထွက်မီ နှစ်ကြိမ် အတည်ပြုခိုင်းမည်ဖြစ်ပြီး ဒေသတွင်း စိတ်ကြိုက်ရွေးချယ်မှုများကို ရှင်းလင်းမည်မဟုတ်ပါ။',
+'es-ES': 'Requiere confirmación y conserva preferencias locales.',
     'pt-BR': 'Exige confirmação e mantém preferências locais.'
   },
   'settings.about.clientInfo': {
@@ -4262,7 +4519,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ข้อมูลไคลเอนต์',
     'vi-VN': 'Thông tin client',
     'id-ID': 'Info klien',
-    'es-ES': 'Info del cliente',
+        'my': 'ဖောက်သည်အချက်အလက်',
+'es-ES': 'Info del cliente',
     'pt-BR': 'Info do cliente'
   },
   'settings.about.runtimeMode': {
@@ -4274,7 +4532,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'โหมดรันไทม์: {value}',
     'vi-VN': 'Chế độ chạy: {value}',
     'id-ID': 'Mode runtime: {value}',
-    'es-ES': 'Modo runtime: {value}',
+        'my': 'လုပ်ဆောင်မှုမုဒ်- {value}',
+'es-ES': 'Modo runtime: {value}',
     'pt-BR': 'Modo runtime: {value}'
   },
   'settings.about.deviceId': {
@@ -4286,7 +4545,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ID อุปกรณ์: {value}',
     'vi-VN': 'ID thiết bị: {value}',
     'id-ID': 'ID perangkat: {value}',
-    'es-ES': 'ID de dispositivo: {value}',
+        'my': 'စက်ပစ္စည်း ID- {value}',
+'es-ES': 'ID de dispositivo: {value}',
     'pt-BR': 'ID do dispositivo: {value}'
   },
   'settings.about.system': {
@@ -4298,7 +4558,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ระบบ: {value}',
     'vi-VN': 'Hệ thống: {value}',
     'id-ID': 'Sistem: {value}',
-    'es-ES': 'Sistema: {value}',
+        'my': 'စနစ်- {value}',
+'es-ES': 'Sistema: {value}',
     'pt-BR': 'Sistema: {value}'
   },
   'settings.about.cpu': {
@@ -4310,7 +4571,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'CPU: {value}',
     'vi-VN': 'CPU: {value}',
     'id-ID': 'CPU: {value}',
-    'es-ES': 'CPU: {value}',
+        'my': 'CPU- {value}',
+'es-ES': 'CPU: {value}',
     'pt-BR': 'CPU: {value}'
   },
   'settings.about.memory': {
@@ -4322,7 +4584,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'หน่วยความจำ: {value}',
     'vi-VN': 'Bộ nhớ: {value}',
     'id-ID': 'Memori: {value}',
-    'es-ES': 'Memoria: {value}',
+        'my': 'မှတ်ဉာဏ်- {value}',
+'es-ES': 'Memoria: {value}',
     'pt-BR': 'Memória: {value}'
   },
   'settings.about.network': {
@@ -4334,7 +4597,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เครือข่าย: {value}',
     'vi-VN': 'Mạng: {value}',
     'id-ID': 'Jaringan: {value}',
-    'es-ES': 'Red: {value}',
+        'my': 'ကွန်ရက်အမျိုးအစား- {value}',
+'es-ES': 'Red: {value}',
     'pt-BR': 'Rede: {value}'
   },
   'settings.about.diskFree': {
@@ -4346,7 +4610,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'พื้นที่ว่างดิสก์: {value}',
     'vi-VN': 'Dung lượng trống: {value}',
     'id-ID': 'Disk bebas: {value}',
-    'es-ES': 'Disco libre: {value}',
+        'my': 'အခမဲ့ဒစ်ခ်နေရာ- {value}',
+'es-ES': 'Disco libre: {value}',
     'pt-BR': 'Disco livre: {value}'
   },
   'settings.about.processMemory': {
@@ -4358,7 +4623,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'หน่วยความจำโปรเซส: {value}',
     'vi-VN': 'Bộ nhớ tiến trình client: {value}',
     'id-ID': 'Memori proses klien: {value}',
-    'es-ES': 'Memoria del proceso: {value}',
+        'my': 'ကလိုင်းယင့်လုပ်ငန်းစဉ်မှတ်ဉာဏ်- {value}',
+'es-ES': 'Memoria del proceso: {value}',
     'pt-BR': 'Memória do processo: {value}'
   },
   'settings.about.versionInfo': {
@@ -4370,7 +4636,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เวอร์ชัน',
     'vi-VN': 'Phiên bản',
     'id-ID': 'Versi',
-    'es-ES': 'Versión',
+        'my': 'ဗားရှင်းအချက်အလက်',
+'es-ES': 'Versión',
     'pt-BR': 'Versão'
   },
   'settings.about.newVersion': {
@@ -4382,7 +4649,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ใหม่',
     'vi-VN': 'Mới',
     'id-ID': 'Baru',
-    'es-ES': 'Nuevo',
+        'my': 'ဗားရှင်းအသစ်ရှိပါတယ်။',
+'es-ES': 'Nuevo',
     'pt-BR': 'Novo'
   },
   'settings.about.version': {
@@ -4394,7 +4662,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'เวอร์ชัน: {value}',
     'vi-VN': 'Phiên bản: {value}',
     'id-ID': 'Versi: {value}',
-    'es-ES': 'Versión: {value}',
+        'my': 'ဗားရှင်း- {value}',
+'es-ES': 'Versión: {value}',
     'pt-BR': 'Versão: {value}'
   },
   'settings.about.checkUpdate': {
@@ -4406,7 +4675,8 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'th-TH': 'ตรวจอัปเดต',
     'vi-VN': 'Kiểm tra cập nhật',
     'id-ID': 'Cek pembaruan',
-    'es-ES': 'Buscar actualización',
+        'my': 'အပ်ဒိတ်များအတွက် စစ်ဆေးပါ။',
+'es-ES': 'Buscar actualización',
     'pt-BR': 'Verificar atualização'
   }
 };
@@ -4492,7 +4762,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'จัดการทีม',
     'vi-VN': 'Quản lý đội nhóm',
     'id-ID': 'Manajemen tim',
-    'es-ES': 'Gestión de equipo',
+        'my': 'အသင်းစီမံခန့်ခွဲမှု',
+'es-ES': 'Gestión de equipo',
     'pt-BR': 'Gestão de equipe'
   },
   lead: {
@@ -4504,7 +4775,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'สร้างกลุ่มและจัดการสมาชิก บริษัทและแผนกแสดงแบบอ่านอย่างเดียว',
     'vi-VN': 'Tạo nhóm và quản lý thành viên; công ty và phòng ban chỉ đọc.',
     'id-ID': 'Buat grup dan kelola anggota. Perusahaan dan departemen hanya baca.',
-    'es-ES': 'Crea grupos y gestiona miembros. Empresas y departamentos son de solo lectura.',
+        'my': 'အဖွဲ့များဖန်တီးပြီး အဖွဲ့၀င်များကို စီမံခန့်ခွဲပါ။ ကုမ္ပဏီများနှင့် ဌာနများကို အဖွဲ့အစည်း ဝန်ဆောင်မှု ရလဒ်များဖြင့် ဖတ်ရှုရန်သာ ဖော်ပြသည်။',
+'es-ES': 'Crea grupos y gestiona miembros. Empresas y departamentos son de solo lectura.',
     'pt-BR': 'Crie grupos e gerencie membros. Empresas e departamentos são somente leitura.'
   },
   teamsCount: {
@@ -4516,7 +4788,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': '{count} ทีม',
     'vi-VN': '{count} đội',
     'id-ID': '{count} tim',
-    'es-ES': '{count} equipos',
+        'my': '{count} အဖွဲ့',
+'es-ES': '{count} equipos',
     'pt-BR': '{count} equipes'
   },
   readOnly: WORKSPACE_UI_TEXT['quickPhrase.status.readOnly'],
@@ -4529,7 +4802,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'ชื่อกลุ่ม',
     'vi-VN': 'Tên nhóm',
     'id-ID': 'Nama grup',
-    'es-ES': 'Nombre del grupo',
+        'my': 'အဖွဲ့အမည်',
+'es-ES': 'Nombre del grupo',
     'pt-BR': 'Nome do grupo'
   },
   groupPlaceholder: {
@@ -4541,7 +4815,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'เช่น ทีมดูแลลูกค้าฮ่องกง',
     'vi-VN': 'VD: Nhóm vận hành khách HK',
     'id-ID': 'mis. Operasi Pelanggan Hong Kong',
-    'es-ES': 'p. ej. Operaciones Hong Kong',
+        'my': 'ဥပမာ- Hong Kong Customer Operations Group',
+'es-ES': 'p. ej. Operaciones Hong Kong',
     'pt-BR': 'ex.: Operações Hong Kong'
   },
   createGroup: {
@@ -4553,7 +4828,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'สร้างกลุ่ม',
     'vi-VN': 'Tạo nhóm',
     'id-ID': 'Buat grup',
-    'es-ES': 'Crear grupo',
+        'my': 'အဖွဲ့တစ်ခုဖန်တီးပါ။',
+'es-ES': 'Crear grupo',
     'pt-BR': 'Criar grupo'
   },
   refresh: WORKSPACE_UI_TEXT['settings.action.refresh'],
@@ -4566,7 +4842,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'จากภาพรวมทีม',
     'vi-VN': 'Từ tổng quan đội',
     'id-ID': 'Dari ringkasan tim',
-    'es-ES': 'Desde resumen del equipo',
+        'my': 'အဖွဲ့၏သုံးသပ်ချက်မှ',
+'es-ES': 'Desde resumen del equipo',
     'pt-BR': 'Da visão da equipe'
   },
   owner: {
@@ -4578,7 +4855,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'เจ้าของ',
     'vi-VN': 'Chủ sở hữu',
     'id-ID': 'Pemilik',
-    'es-ES': 'Propietario',
+        'my': 'ပိုင်ရှင်',
+'es-ES': 'Propietario',
     'pt-BR': 'Proprietário'
   },
   membersUnit: {
@@ -4590,7 +4868,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': '{count} คน',
     'vi-VN': '{count} thành viên',
     'id-ID': '{count} anggota',
-    'es-ES': '{count} miembros',
+        'my': '{count} လူများ',
+'es-ES': '{count} miembros',
     'pt-BR': '{count} membros'
   },
   loadingTeams: {
@@ -4602,7 +4881,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'กำลังโหลดทีม...',
     'vi-VN': 'Đang tải đội...',
     'id-ID': 'Memuat tim...',
-    'es-ES': 'Cargando equipos...',
+        'my': 'အသင်းများကို ဖွင့်နေသည်...',
+'es-ES': 'Cargando equipos...',
     'pt-BR': 'Carregando equipes...'
   },
   emptyTeams: {
@@ -4614,7 +4894,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'หมวดนี้ยังไม่มีทีม',
     'vi-VN': 'Mục này chưa có đội.',
     'id-ID': 'Belum ada tim di bagian ini.',
-    'es-ES': 'No hay equipos en esta sección.',
+        'my': 'လက်ရှိအမျိုးအစားတွင် အသင်းမရှိပါ။',
+'es-ES': 'No hay equipos en esta sección.',
     'pt-BR': 'Não há equipes nesta seção.'
   },
   currentRole: {
@@ -4626,7 +4907,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'บทบาทปัจจุบัน',
     'vi-VN': 'Vai trò hiện tại',
     'id-ID': 'Peran saat ini',
-    'es-ES': 'Rol actual',
+        'my': 'လက်ရှိအခန်းကဏ္ဍ',
+'es-ES': 'Rol actual',
     'pt-BR': 'Função atual'
   },
   syncing: {
@@ -4638,7 +4920,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'กำลังซิงค์',
     'vi-VN': 'Đang đồng bộ',
     'id-ID': 'Menyinkronkan',
-    'es-ES': 'Sincronizando',
+        'my': 'ထပ်တူပြုခြင်း။',
+'es-ES': 'Sincronizando',
     'pt-BR': 'Sincronizando'
   },
   readonlyTeam: {
@@ -4650,7 +4933,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'ทีมประเภทนี้ดูแลจากหลังบ้าน ไคลเอนต์ดูสมาชิกได้เท่านั้น',
     'vi-VN': 'Loại đội này do admin quản lý; client chỉ xem thành viên.',
     'id-ID': 'Jenis tim ini dikelola admin dan hanya baca di klien.',
-    'es-ES': 'Este tipo de equipo se gestiona en admin y es solo lectura.',
+        'my': 'ဤအဖွဲ့အမျိုးအစားကို နောက်ကွယ်မှ ထိန်းသိမ်းထားပြီး သုံးစွဲသူသည် အဖွဲ့ဝင်များကိုသာ ကြည့်ရှုခြင်းကို ပံ့ပိုးပေးသည်။',
+'es-ES': 'Este tipo de equipo se gestiona en admin y es solo lectura.',
     'pt-BR': 'Este tipo de equipe é mantido no admin e é somente leitura.'
   },
   serviceUnavailable: {
@@ -4662,7 +4946,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'บริการองค์กรไม่พร้อม จึงปิดการเขียนชั่วคราว',
     'vi-VN': 'Dịch vụ tổ chức chưa khả dụng, thao tác ghi tạm tắt.',
     'id-ID': 'Layanan organisasi tidak tersedia, aksi tulis dinonaktifkan.',
-    'es-ES': 'Servicio de organización no disponible; escritura desactivada.',
+        'my': 'အဖွဲ့အစည်းဝန်ဆောင်မှုကို ခေတ္တမရနိုင်တော့ဘဲ စာရေးခြင်းလုပ်ငန်းများကို ယာယီပိတ်ထားပါသည်။',
+'es-ES': 'Servicio de organización no disponible; escritura desactivada.',
     'pt-BR': 'Serviço da organização indisponível; gravação desativada.'
   },
   addMember: {
@@ -4674,7 +4959,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'เพิ่มสมาชิก',
     'vi-VN': 'Thêm thành viên',
     'id-ID': 'Tambah anggota',
-    'es-ES': 'Añadir miembro',
+        'my': 'အဖွဲ့ဝင်ထည့်ပါ။',
+'es-ES': 'Añadir miembro',
     'pt-BR': 'Adicionar membro'
   },
   newAccountPasswordHint: {
@@ -4686,7 +4972,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'รหัสผ่านเริ่มต้นใช้เฉพาะบัญชีใหม่',
     'vi-VN': 'Mật khẩu ban đầu chỉ cần cho tài khoản mới',
     'id-ID': 'Sandi awal hanya untuk akun baru',
-    'es-ES': 'La contraseña inicial solo aplica a cuentas nuevas',
+        'my': 'အကောင့်အသစ်များသည် ကနဦး စကားဝှက်တစ်ခု လိုအပ်သည်။',
+'es-ES': 'La contraseña inicial solo aplica a cuentas nuevas',
     'pt-BR': 'Senha inicial só para novas contas'
   },
   username: {
@@ -4698,7 +4985,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'บัญชีเข้าสู่ระบบ',
     'vi-VN': 'Tài khoản đăng nhập',
     'id-ID': 'Akun masuk',
-    'es-ES': 'Usuario',
+        'my': 'အကောင့်ဝင်ပါ။',
+'es-ES': 'Usuario',
     'pt-BR': 'Usuário'
   },
   displayName: {
@@ -4710,7 +4998,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'ชื่อที่แสดง',
     'vi-VN': 'Tên hiển thị',
     'id-ID': 'Nama tampilan',
-    'es-ES': 'Nombre visible',
+        'my': 'ဖော်ပြမည့်အမည်',
+'es-ES': 'Nombre visible',
     'pt-BR': 'Nome de exibição'
   },
   initialPassword: {
@@ -4722,7 +5011,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'รหัสผ่านเริ่มต้น',
     'vi-VN': 'Mật khẩu ban đầu',
     'id-ID': 'Sandi awal',
-    'es-ES': 'Contraseña inicial',
+        'my': 'ကနဦး စကားဝှက်',
+'es-ES': 'Contraseña inicial',
     'pt-BR': 'Senha inicial'
   },
   existingUserOptional: {
@@ -4734,7 +5024,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'เว้นว่างได้สำหรับผู้ใช้เดิม',
     'vi-VN': 'Có thể bỏ trống với người dùng cũ',
     'id-ID': 'Opsional untuk pengguna lama',
-    'es-ES': 'Opcional para usuarios existentes',
+        'my': 'သင့်တွင် အကောင့်တစ်ခုရှိနေပြီဆိုလျှင် ၎င်းကို ကွက်လပ်ထားခဲ့ပါ။',
+'es-ES': 'Opcional para usuarios existentes',
     'pt-BR': 'Opcional para usuários existentes'
   },
   memberList: {
@@ -4746,7 +5037,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'รายชื่อสมาชิก',
     'vi-VN': 'Danh sách thành viên',
     'id-ID': 'Daftar anggota',
-    'es-ES': 'Miembros',
+        'my': 'အဖွဲ့ဝင်စာရင်း',
+'es-ES': 'Miembros',
     'pt-BR': 'Membros'
   },
   makeAdmin: {
@@ -4758,7 +5050,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'ตั้งเป็นแอดมิน',
     'vi-VN': 'Đặt làm quản trị',
     'id-ID': 'Jadikan admin',
-    'es-ES': 'Hacer admin',
+        'my': 'စီမံခန့်ခွဲသူအဖြစ် သတ်မှတ်ပါ။',
+'es-ES': 'Hacer admin',
     'pt-BR': 'Tornar admin'
   },
   makeMember: {
@@ -4770,7 +5063,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'ตั้งเป็นสมาชิก',
     'vi-VN': 'Đặt làm thành viên',
     'id-ID': 'Jadikan anggota',
-    'es-ES': 'Hacer miembro',
+        'my': 'အဖွဲ့ဝင်အဖြစ်မှ ရာထူးမှ လျှော့ချခဲ့သည်။',
+'es-ES': 'Hacer miembro',
     'pt-BR': 'Tornar membro'
   },
   remove: {
@@ -4782,7 +5076,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'ลบออก',
     'vi-VN': 'Xóa',
     'id-ID': 'Hapus',
-    'es-ES': 'Eliminar',
+        'my': 'ဖယ်ရှားပါ။',
+'es-ES': 'Eliminar',
     'pt-BR': 'Remover'
   },
   removeConfirm: {
@@ -4794,7 +5089,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'ยืนยันลบสมาชิกนี้หรือไม่',
     'vi-VN': 'Xóa thành viên này?',
     'id-ID': 'Hapus anggota ini?',
-    'es-ES': '¿Eliminar este miembro?',
+        'my': 'ဤအဖွဲ့ဝင်ကို ဖယ်ရှားရန် အတည်ပြုမလား။',
+'es-ES': '¿Eliminar este miembro?',
     'pt-BR': 'Remover este membro?'
   },
   loadingMembers: {
@@ -4806,7 +5102,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'กำลังโหลดสมาชิก...',
     'vi-VN': 'Đang tải thành viên...',
     'id-ID': 'Memuat anggota...',
-    'es-ES': 'Cargando miembros...',
+        'my': 'အဖွဲ့ဝင်များကို ဖွင့်နေသည်...',
+'es-ES': 'Cargando miembros...',
     'pt-BR': 'Carregando membros...'
   },
   emptyMembers: {
@@ -4818,7 +5115,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'ยังไม่มีข้อมูลสมาชิก',
     'vi-VN': 'Chưa có dữ liệu thành viên.',
     'id-ID': 'Belum ada data anggota.',
-    'es-ES': 'Sin datos de miembros.',
+        'my': 'အဖွဲ့ဝင်ဒေတာမရှိသေးပါ။',
+'es-ES': 'Sin datos de miembros.',
     'pt-BR': 'Sem dados de membros.'
   },
   selectTeam: {
@@ -4830,7 +5128,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'เลือกทีมเพื่อดูสมาชิก',
     'vi-VN': 'Chọn một đội để xem thành viên.',
     'id-ID': 'Pilih tim untuk melihat anggota.',
-    'es-ES': 'Selecciona un equipo para ver miembros.',
+        'my': 'အဖွဲ့ဝင်များကိုကြည့်ရှုရန် အဖွဲ့တစ်ဖွဲ့ကို ရွေးချယ်ပါ။',
+'es-ES': 'Selecciona un equipo para ver miembros.',
     'pt-BR': 'Selecione uma equipe para ver membros.'
   },
   sessionExpired: {
@@ -4842,7 +5141,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง',
     'vi-VN': 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
     'id-ID': 'Sesi telah berakhir. Silakan masuk lagi.',
-    'es-ES': 'La sesión caducó. Vuelve a iniciar sesión.',
+        'my': 'အကောင့်ဝင်ခြင်း သက်တမ်းကုန်သွားပါပြီ၊ ကျေးဇူးပြု၍ ထပ်မံဝင်ရောက်ပါ။',
+'es-ES': 'La sesión caducó. Vuelve a iniciar sesión.',
     'pt-BR': 'A sessão expirou. Entre novamente.'
   },
   invalidArgument: {
@@ -4854,7 +5154,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'ข้อมูลไม่ครบ หากเป็นบัญชีใหม่ต้องกรอกรหัสผ่านเริ่มต้น',
     'vi-VN': 'Thông tin chưa đủ: tài khoản mới cần mật khẩu ban đầu.',
     'id-ID': 'Input tidak lengkap: akun baru memerlukan sandi awal.',
-    'es-ES': 'Datos incompletos: una cuenta nueva requiere contraseña inicial.',
+        'my': 'မပြည့်စုံသောကန့်သတ်ချက်များ- အကောင့်အသစ်ဖြစ်ပါက၊ ကျေးဇူးပြု၍ ကနဦးစကားဝှက်ကိုဖြည့်ပါ။',
+'es-ES': 'Datos incompletos: una cuenta nueva requiere contraseña inicial.',
     'pt-BR': 'Dados incompletos: uma nova conta precisa de senha inicial.'
   },
   forbidden: {
@@ -4866,7 +5167,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'บัญชีนี้ไม่มีสิทธิ์ดำเนินการกับทีม',
     'vi-VN': 'Bạn không có quyền thực hiện thao tác đội này.',
     'id-ID': 'Anda tidak memiliki izin untuk aksi tim ini.',
-    'es-ES': 'No tienes permiso para esta acción de equipo.',
+        'my': 'လက်ရှိအကောင့်တွင် ဤအဖွဲ့တွင် လုပ်ငန်းဆောင်ရွက်မှုများကို လုပ်ဆောင်ရန် ခွင့်ပြုချက်မရှိပါ။',
+'es-ES': 'No tienes permiso para esta acción de equipo.',
     'pt-BR': 'Você não tem permissão para esta ação de equipe.'
   },
   teamNotFound: {
@@ -4878,7 +5180,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'ไม่พบทีมแล้ว กรุณารีเฟรชรายการ',
     'vi-VN': 'Đội không còn khả dụng. Hãy làm mới danh sách.',
     'id-ID': 'Tim tidak tersedia. Segarkan daftar.',
-    'es-ES': 'El equipo ya no está disponible. Actualiza la lista.',
+        'my': 'အဖွဲ့မရှိပါ သို့မဟုတ် မမြင်နိုင်တော့ပါ။ အဖွဲ့စာရင်းကို ပြန်လည်စတင်ပါ။',
+'es-ES': 'El equipo ya no está disponible. Actualiza la lista.',
     'pt-BR': 'A equipe não está mais disponível. Atualize a lista.'
   },
   teamConflict: {
@@ -4890,7 +5193,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'สถานะทีมหรือสมาชิกเปลี่ยนแล้ว กรุณารีเฟรชแล้วลองใหม่',
     'vi-VN': 'Trạng thái đội hoặc thành viên đã thay đổi. Hãy làm mới rồi thử lại.',
     'id-ID': 'Status tim atau anggota berubah. Segarkan lalu coba lagi.',
-    'es-ES': 'El estado del equipo o miembro cambió. Actualiza e inténtalo de nuevo.',
+        'my': 'အဖွဲ့ သို့မဟုတ် အဖွဲ့ဝင်အခြေအနေ ပြောင်းလဲသွားသည်၊ ကျေးဇူးပြု၍ ပြန်လည်ဆန်းသစ်ပြီး ထပ်စမ်းကြည့်ပါ။',
+'es-ES': 'El estado del equipo o miembro cambió. Actualiza e inténtalo de nuevo.',
     'pt-BR': 'O estado da equipe ou membro mudou. Atualize e tente novamente.'
   },
   routeUnavailable: {
@@ -4902,7 +5206,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'เส้นทางบริการองค์กรไม่พร้อม ตรวจสอบ KT4_ORG_SERVICE_URL',
     'vi-VN': 'Tuyến dịch vụ tổ chức chưa khả dụng. Kiểm tra KT4_ORG_SERVICE_URL.',
     'id-ID': 'Rute layanan organisasi tidak tersedia. Periksa KT4_ORG_SERVICE_URL.',
-    'es-ES': 'La ruta del servicio de organización no está disponible. Revisa KT4_ORG_SERVICE_URL.',
+        'my': 'အဖွဲ့အစည်းဝန်ဆောင်မှုလိပ်စာကို ပြင်ဆင်သတ်မှတ်မထားပါ သို့မဟုတ် ဂိတ်ဝေးသည် အဖွဲ့အစည်းဝန်ဆောင်မှုနှင့် မချိတ်ဆက်ပါ။ ကျေးဇူးပြု၍ KT4_ORG_SERVICE_URL ကိုစစ်ဆေးပါ။',
+'es-ES': 'La ruta del servicio de organización no está disponible. Revisa KT4_ORG_SERVICE_URL.',
     'pt-BR': 'A rota do serviço de organização está indisponível. Verifique KT4_ORG_SERVICE_URL.'
   },
   authUnavailable: {
@@ -4914,7 +5219,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'บริการทีมใช้เซสชันปัจจุบันไม่ได้ จึงเป็นอ่านอย่างเดียวและไม่กระทบการเข้าสู่ระบบ',
     'vi-VN': 'Dịch vụ đội không dùng được phiên hiện tại; đã chuyển sang chỉ đọc và không ảnh hưởng đăng nhập.',
     'id-ID': 'Layanan tim tidak dapat memakai sesi saat ini; diturunkan menjadi hanya baca tanpa memengaruhi login.',
-    'es-ES': 'El servicio de equipo no puede usar la sesión actual. Queda en solo lectura sin afectar el inicio de sesión.',
+        'my': 'အဖွဲ့ဝန်ဆောင်မှုသည် လက်ရှိဝင်ရောက်မှုအခြေအနေအား ခေတ္တအသုံးမပြုနိုင်တော့ဘဲ အကောင့်ဝင်ခြင်းကို မထိခိုက်စေဘဲ ဖတ်ရန်သာအဖြစ် အဆင့်နှိမ့်လိုက်ပါသည်။',
+'es-ES': 'El servicio de equipo no puede usar la sesión actual. Queda en solo lectura sin afectar el inicio de sesión.',
     'pt-BR': 'O serviço de equipe não pode usar a sessão atual. Ficou somente leitura sem afetar o login.'
   },
   orgUnreachable: {
@@ -4926,7 +5232,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'ติดต่อบริการองค์กรไม่ได้ชั่วคราว การจัดการทีมถูกลดระดับแต่ไม่กระทบการเข้าสู่ระบบหรือฟังก์ชันอื่น',
     'vi-VN': 'Không truy cập được dịch vụ tổ chức; quản lý đội bị giảm cấp nhưng không ảnh hưởng đăng nhập hay tính năng khác.',
     'id-ID': 'Layanan organisasi tidak dapat dijangkau. Manajemen tim diturunkan dan tidak memengaruhi login atau fitur lain.',
-    'es-ES': 'No se puede acceder al servicio de organización. La gestión de equipo se degrada sin afectar login u otras funciones.',
+        'my': 'အဖွဲ့အစည်းဝန်ဆောင်မှုကို ယာယီလက်လှမ်းမမီနိုင်ပါက အကောင့်ဝင်ခြင်းနှင့် အခြားလုပ်ဆောင်ချက်များကို မထိခိုက်စေသည့် အဖွဲ့စီမံခန့်ခွဲမှုကို အဆင့်နှိမ့်လိုက်ပါသည်။',
+'es-ES': 'No se puede acceder al servicio de organización. La gestión de equipo se degrada sin afectar login u otras funciones.',
     'pt-BR': 'O serviço de organização está inacessível. A gestão de equipe foi degradada sem afetar login ou outros recursos.'
   },
   serviceDegraded: {
@@ -4938,7 +5245,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'บริการองค์กรไม่พร้อม แสดงเฉพาะข้อมูลทีมที่โหลดแล้ว',
     'vi-VN': 'Dịch vụ tổ chức chưa khả dụng. Chỉ hiển thị dữ liệu đội đã tải.',
     'id-ID': 'Layanan organisasi tidak tersedia. Hanya menampilkan data tim yang sudah dimuat.',
-    'es-ES': 'Servicio de organización no disponible. Solo se muestran datos ya cargados.',
+        'my': 'အဖွဲ့အစည်းဝန်ဆောင်မှုကို ခေတ္တမရနိုင်ပါ၊ ဒေါင်းလုဒ်လုပ်ထားသော အဖွဲ့ဒေတာကိုသာ လက်ရှိတွင် ပြသထားသည်။',
+'es-ES': 'Servicio de organización no disponible. Solo se muestran datos ya cargados.',
     'pt-BR': 'Serviço de organização indisponível. Mostrando apenas dados de equipe já carregados.'
   },
   enterTeamName: {
@@ -4950,7 +5258,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'กรุณากรอกชื่อทีม',
     'vi-VN': 'Nhập tên đội',
     'id-ID': 'Masukkan nama tim',
-    'es-ES': 'Introduce un nombre de equipo',
+        'my': 'အဖွဲ့အမည်ကို ထည့်သွင်းပါ။',
+'es-ES': 'Introduce un nombre de equipo',
     'pt-BR': 'Digite um nome de equipe'
   },
   enterMemberUsername: {
@@ -4962,7 +5271,8 @@ const TEAM_WORKSPACE_TEXT = {
     'th-TH': 'กรุณากรอกบัญชีสมาชิก',
     'vi-VN': 'Nhập tài khoản thành viên',
     'id-ID': 'Masukkan akun anggota',
-    'es-ES': 'Introduce la cuenta del miembro',
+        'my': 'ကျေးဇူးပြု၍ အဖွဲ့ဝင်အကောင့်ထည့်ပါ။',
+'es-ES': 'Introduce la cuenta del miembro',
     'pt-BR': 'Digite a conta do membro'
   }
 } satisfies Record<string, AppLocalizedText>;
@@ -4987,7 +5297,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ตามวัน',
     'vi-VN': 'Theo ngày',
     'id-ID': 'Per hari',
-    'es-ES': 'Por día',
+        'my': 'နေ့အလိုက်',
+'es-ES': 'Por día',
     'pt-BR': 'Por dia'
   },
   modeCharacter: {
@@ -4999,7 +5310,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ตามอักขระ',
     'vi-VN': 'Theo ký tự',
     'id-ID': 'Per karakter',
-    'es-ES': 'Por caracteres',
+        'my': 'ဇာတ်ကောင်အားဖြင့်',
+'es-ES': 'Por caracteres',
     'pt-BR': 'Por caracteres'
   },
   modePort: {
@@ -5011,7 +5323,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ตามพอร์ต',
     'vi-VN': 'Theo cổng',
     'id-ID': 'Per port',
-    'es-ES': 'Por puertos',
+        'my': 'ဆိပ်ကမ်းအားဖြင့်',
+'es-ES': 'Por puertos',
     'pt-BR': 'Por portas'
   },
   lockedByInstitution: {
@@ -5023,7 +5336,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'องค์กรล็อกโหมดการใช้งานแล้ว',
     'vi-VN': 'Tổ chức đã khóa chế độ sử dụng',
     'id-ID': 'Mode konsumsi dikunci organisasi',
-    'es-ES': 'Modo bloqueado por la organización',
+        'my': 'အဖွဲ့အစည်းများသည် စားသုံးမှုပုံစံများကို ပိတ်လှောင်ထားသည်။',
+'es-ES': 'Modo bloqueado por la organización',
     'pt-BR': 'Modo bloqueado pela organização'
   },
   singleModeOnly: {
@@ -5035,7 +5349,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'องค์กรนี้เปิดใช้เพียงโหมดเดียว',
     'vi-VN': 'Tổ chức hiện chỉ mở một chế độ',
     'id-ID': 'Organisasi hanya menyediakan satu mode',
-    'es-ES': 'Solo hay un modo disponible',
+        'my': 'လက်ရှိတွင် အဖွဲ့အစည်းသည် စားသုံးမှုပုံစံ ၁ ခုသာ ဖွင့်လှစ်ထားသည်။',
+'es-ES': 'Solo hay un modo disponible',
     'pt-BR': 'Apenas um modo disponível'
   },
   switchingUnavailable: {
@@ -5047,7 +5362,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ยังเปลี่ยนไม่ได้',
     'vi-VN': 'Hiện chưa thể chuyển',
     'id-ID': 'Belum dapat diganti',
-    'es-ES': 'Cambio no disponible',
+        'my': 'လောလောဆယ် မပြောင်းနိုင်သေးဘူး။',
+'es-ES': 'Cambio no disponible',
     'pt-BR': 'Troca indisponível'
   },
   unitPort: {
@@ -5059,7 +5375,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'พอร์ต',
     'vi-VN': 'cổng',
     'id-ID': 'port',
-    'es-ES': 'puertos',
+        'my': 'ဆိပ်ကမ်းများ',
+'es-ES': 'puertos',
     'pt-BR': 'portas'
   },
   unitDay: {
@@ -5071,7 +5388,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'วัน',
     'vi-VN': 'ngày',
     'id-ID': 'hari',
-    'es-ES': 'días',
+        'my': 'ကောင်းကင်',
+'es-ES': 'días',
     'pt-BR': 'dias'
   },
   unitCharacter: {
@@ -5083,7 +5401,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'อักขระ',
     'vi-VN': 'ký tự',
     'id-ID': 'karakter',
-    'es-ES': 'caracteres',
+        'my': 'ဇာတ်ကောင်',
+'es-ES': 'caracteres',
     'pt-BR': 'caracteres'
   },
   primaryPort: {
@@ -5095,7 +5414,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'พอร์ตคงเหลือ',
     'vi-VN': 'Cổng còn lại',
     'id-ID': 'Port tersisa',
-    'es-ES': 'Puertos restantes',
+        'my': 'ကျန်ရှိသောဆိပ်ကမ်းများ',
+'es-ES': 'Puertos restantes',
     'pt-BR': 'Portas restantes'
   },
   primaryDay: {
@@ -5107,7 +5427,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'วันที่ใช้ได้',
     'vi-VN': 'Ngày khả dụng',
     'id-ID': 'Hari tersedia',
-    'es-ES': 'Días disponibles',
+        'my': 'ရနိုင်သောနေ့ရက်များ',
+'es-ES': 'Días disponibles',
     'pt-BR': 'Dias disponíveis'
   },
   primaryCharacter: {
@@ -5119,7 +5440,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'อักขระที่ใช้ได้',
     'vi-VN': 'Ký tự khả dụng',
     'id-ID': 'Karakter tersedia',
-    'es-ES': 'Caracteres disponibles',
+        'my': 'ရနိုင်သောဇာတ်ကောင်များ',
+'es-ES': 'Caracteres disponibles',
     'pt-BR': 'Caracteres disponíveis'
   },
   primaryDefault: {
@@ -5131,7 +5453,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'โควต้าที่ใช้ได้',
     'vi-VN': 'Hạn mức khả dụng',
     'id-ID': 'Kuota tersedia',
-    'es-ES': 'Cuota disponible',
+        'my': 'ရနိုင်သောခရက်ဒစ်',
+'es-ES': 'Cuota disponible',
     'pt-BR': 'Cota disponível'
   },
   quotaUnavailable: {
@@ -5143,7 +5466,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'สถานะโควต้าไม่พร้อม',
     'vi-VN': 'Trạng thái hạn mức chưa khả dụng',
     'id-ID': 'Status kuota tidak tersedia',
-    'es-ES': 'Cuota no disponible',
+        'my': 'ခွဲတမ်းအခြေအနေ လောလောဆယ် မရရှိနိုင်ပါ။',
+'es-ES': 'Cuota no disponible',
     'pt-BR': 'Cota indisponível'
   },
   quotaInsufficient: {
@@ -5155,7 +5479,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'โควต้าไม่เพียงพอ',
     'vi-VN': 'Không đủ hạn mức',
     'id-ID': 'Kuota tidak cukup',
-    'es-ES': 'Cuota insuficiente',
+        'my': 'ခွဲတမ်း မလုံလောက်ပါ။',
+'es-ES': 'Cuota insuficiente',
     'pt-BR': 'Cota insuficiente'
   },
   quotaExpired: {
@@ -5167,7 +5492,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'โควต้าหมดอายุ',
     'vi-VN': 'Hạn mức đã hết hạn',
     'id-ID': 'Kuota kedaluwarsa',
-    'es-ES': 'Cuota caducada',
+        'my': 'ခွဲတမ်းက သက်တမ်းကုန်သွားပါပြီ။',
+'es-ES': 'Cuota caducada',
     'pt-BR': 'Cota expirada'
   },
   quotaBlocked: {
@@ -5179,7 +5505,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'โควต้าถูกบล็อก',
     'vi-VN': 'Hạn mức đã bị chặn',
     'id-ID': 'Kuota diblokir',
-    'es-ES': 'Cuota bloqueada',
+        'my': 'ခွဲတမ်းကို ပိတ်ဆို့ထားသည်။',
+'es-ES': 'Cuota bloqueada',
     'pt-BR': 'Cota bloqueada'
   },
   portAvailable: {
@@ -5191,7 +5518,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ใช้ได้ {amount} {unit}',
     'vi-VN': 'Còn {amount} {unit}',
     'id-ID': '{amount} {unit} tersedia',
-    'es-ES': '{amount} {unit} disponibles',
+        'my': '{amount} {unit} ရနိုင်သည်။',
+'es-ES': '{amount} {unit} disponibles',
     'pt-BR': '{amount} {unit} disponíveis'
   },
   amountWithUnit: {
@@ -5203,7 +5531,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': '{amount} {unit}',
     'vi-VN': '{amount} {unit}',
     'id-ID': '{amount} {unit}',
-    'es-ES': '{amount} {unit}',
+        'my': '{amount} {unit}',
+'es-ES': '{amount} {unit}',
     'pt-BR': '{amount} {unit}'
   },
   personalQuota: {
@@ -5215,7 +5544,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'โควต้าส่วนตัว',
     'vi-VN': 'Hạn mức cá nhân',
     'id-ID': 'Kuota pribadi',
-    'es-ES': 'Cuota personal',
+        'my': 'ကိုယ်ပိုင်ရရှိနိုင်သော ခွဲတမ်း',
+'es-ES': 'Cuota personal',
     'pt-BR': 'Cota pessoal'
   },
   institutionQuota: {
@@ -5227,7 +5557,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'โควต้าองค์กร',
     'vi-VN': 'Hạn mức dùng chung của tổ chức',
     'id-ID': 'Kuota bersama organisasi',
-    'es-ES': 'Cuota compartida de la organización',
+        'my': 'အဖွဲ့အစည်းခွဲဝေခွဲတမ်း',
+'es-ES': 'Cuota compartida de la organización',
     'pt-BR': 'Cota compartilhada da organização'
   },
   notSignedIn: {
@@ -5239,7 +5570,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ยังไม่ได้เข้าสู่ระบบ',
     'vi-VN': 'Chưa đăng nhập',
     'id-ID': 'Belum masuk',
-    'es-ES': 'Sin sesión',
+        'my': 'ဝင်ရောက်မထားပါ။',
+'es-ES': 'Sin sesión',
     'pt-BR': 'Não conectado'
   },
   quota: {
@@ -5251,7 +5583,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'โควต้า',
     'vi-VN': 'Hạn mức',
     'id-ID': 'Kuota',
-    'es-ES': 'Cuota',
+        'my': 'ခွဲတမ်း',
+'es-ES': 'Cuota',
     'pt-BR': 'Cota'
   },
   mode: WORKSPACE_UI_TEXT['home.overview.mode'],
@@ -5265,7 +5598,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'โหมดปัจจุบัน',
     'vi-VN': 'Chế độ hiện tại',
     'id-ID': 'Mode saat ini',
-    'es-ES': 'Modo actual',
+        'my': 'လက်ရှိမုဒ်',
+'es-ES': 'Modo actual',
     'pt-BR': 'Modo atual'
   },
   currentRegion: {
@@ -5277,7 +5611,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ภูมิภาคปัจจุบัน',
     'vi-VN': 'Khu vực hiện tại',
     'id-ID': 'Wilayah saat ini',
-    'es-ES': 'Región actual',
+        'my': 'လက်ရှိဒေသ',
+'es-ES': 'Región actual',
     'pt-BR': 'Região atual'
   },
   egressIp: {
@@ -5289,7 +5624,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'IP ขาออก',
     'vi-VN': 'IP đầu ra',
     'id-ID': 'IP keluar',
-    'es-ES': 'IP de salida',
+        'my': 'ပြင်ပကွန်ရက် IP ကို ​​ထုတ်ယူပါ။',
+'es-ES': 'IP de salida',
     'pt-BR': 'IP de saída'
   },
   unchecked: {
@@ -5301,7 +5637,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ยังไม่ได้ตรวจ',
     'vi-VN': 'Chưa kiểm tra',
     'id-ID': 'Belum diperiksa',
-    'es-ES': 'Sin comprobar',
+        'my': 'ရှာမတွေ့ပါ။',
+'es-ES': 'Sin comprobar',
     'pt-BR': 'Não verificado'
   },
   checking: {
@@ -5313,7 +5650,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'กำลังตรวจ',
     'vi-VN': 'Đang kiểm tra',
     'id-ID': 'Memeriksa',
-    'es-ES': 'Comprobando',
+        'my': 'ထောက်လှမ်းမှုအောက်တွင်',
+'es-ES': 'Comprobando',
     'pt-BR': 'Verificando'
   },
   direct: {
@@ -5325,7 +5663,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'เชื่อมตรง',
     'vi-VN': 'Trực tiếp',
     'id-ID': 'Langsung',
-    'es-ES': 'Directo',
+        'my': 'တိုက်ရိုက်ချိတ်ဆက်မှု',
+'es-ES': 'Directo',
     'pt-BR': 'Direto'
   },
   auto: {
@@ -5337,7 +5676,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'อัตโนมัติ',
     'vi-VN': 'Tự động',
     'id-ID': 'Otomatis',
-    'es-ES': 'Automático',
+        'my': 'အလိုအလျောက်ခွဲဝေမှု',
+'es-ES': 'Automático',
     'pt-BR': 'Automático'
   },
   pendingNextOpen: {
@@ -5349,7 +5689,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'มีผลเมื่อเปิดครั้งถัดไป',
     'vi-VN': 'Có hiệu lực lần mở sau',
     'id-ID': 'Berlaku saat dibuka lagi',
-    'es-ES': 'Pendiente para la próxima apertura',
+        'my': 'နောက်တစ်ကြိမ်ဖွင့်သည့်အခါတွင် ၎င်းသည် အသက်ဝင်မည်ဖြစ်သည်။',
+'es-ES': 'Pendiente para la próxima apertura',
     'pt-BR': 'Pendente para a próxima abertura'
   },
   portSuffix: {
@@ -5361,7 +5702,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'พอร์ต',
     'vi-VN': 'Cổng',
     'id-ID': 'Port',
-    'es-ES': 'Puerto',
+        'my': 'ဆိပ်ကမ်း',
+'es-ES': 'Puerto',
     'pt-BR': 'Porta'
   },
   quotaTooltipUnavailable: {
@@ -5373,7 +5715,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'สถานะโควต้าไม่พร้อม',
     'vi-VN': 'Trạng thái hạn mức chưa khả dụng',
     'id-ID': 'Status kuota tidak tersedia',
-    'es-ES': 'Estado de cuota no disponible',
+        'my': 'ခွဲတမ်းအခြေအနေ လောလောဆယ် မရရှိနိုင်ပါ။',
+'es-ES': 'Estado de cuota no disponible',
     'pt-BR': 'Status da cota indisponível'
   },
   quotaTooltipScope: {
@@ -5385,7 +5728,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ขอบเขต: {value}',
     'vi-VN': 'Phạm vi: {value}',
     'id-ID': 'Cakupan: {value}',
-    'es-ES': 'Alcance: {value}',
+        'my': 'Calibre- {value}',
+'es-ES': 'Alcance: {value}',
     'pt-BR': 'Escopo: {value}'
   },
   quotaTooltipBalance: {
@@ -5397,7 +5741,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'คงเหลือ: {value}',
     'vi-VN': 'Số dư: {value}',
     'id-ID': 'Saldo: {value}',
-    'es-ES': 'Saldo: {value}',
+        'my': 'လက်ကျန်- {value}',
+'es-ES': 'Saldo: {value}',
     'pt-BR': 'Saldo: {value}'
   },
   quotaTooltipPolicy: {
@@ -5409,7 +5754,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'เวอร์ชันนโยบาย: {value}',
     'vi-VN': 'Phiên bản chính sách: {value}',
     'id-ID': 'Versi kebijakan: {value}',
-    'es-ES': 'Versión de política: {value}',
+        'my': 'ဗျူဟာဗားရှင်း- {value}',
+'es-ES': 'Versión de política: {value}',
     'pt-BR': 'Versão da política: {value}'
   },
   quotaTooltipUpdated: {
@@ -5421,7 +5767,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'อัปเดต: {value}',
     'vi-VN': 'Cập nhật: {value}',
     'id-ID': 'Diperbarui: {value}',
-    'es-ES': 'Actualizado: {value}',
+        'my': 'အပ်ဒိတ်အချိန်- {value}',
+'es-ES': 'Actualizado: {value}',
     'pt-BR': 'Atualizado: {value}'
   },
   quotaTooltipStatus: {
@@ -5433,7 +5780,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'สถานะ: {value}',
     'vi-VN': 'Trạng thái: {value}',
     'id-ID': 'Status: {value}',
-    'es-ES': 'Estado: {value}',
+        'my': 'အခြေအနေ- {value}',
+'es-ES': 'Estado: {value}',
     'pt-BR': 'Status: {value}'
   },
   stale: {
@@ -5445,7 +5793,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'สถานะอาจล้าสมัย',
     'vi-VN': 'Trạng thái có thể đã cũ',
     'id-ID': 'Status mungkin sudah usang',
-    'es-ES': 'Puede estar desactualizado',
+        'my': 'အခြေအနေ သက်တမ်းကုန်သွားနိုင်သည်။',
+'es-ES': 'Puede estar desactualizado',
     'pt-BR': 'Pode estar desatualizado'
   },
   quotaTooltipAfterSignIn: {
@@ -5457,7 +5806,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'จะแสดงโควต้าหลังเข้าสู่ระบบ',
     'vi-VN': 'Hạn mức hiện tại hiển thị sau khi đăng nhập',
     'id-ID': 'Kuota saat ini tampil setelah masuk',
-    'es-ES': 'La cuota actual se muestra al iniciar sesión',
+        'my': 'အကောင့်ဝင်ပြီးနောက် လက်ရှိခွဲတမ်းကို ပြသပါ။',
+'es-ES': 'La cuota actual se muestra al iniciar sesión',
     'pt-BR': 'A cota atual aparece após entrar'
   },
   refreshingQuota: {
@@ -5469,7 +5819,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'กำลังรีเฟรชโควต้า...',
     'vi-VN': 'Đang làm mới hạn mức...',
     'id-ID': 'Menyegarkan kuota...',
-    'es-ES': 'Actualizando cuota...',
+        'my': 'ခွဲတမ်းကို ပြန်လည်စတင်နေသည်...',
+'es-ES': 'Actualizando cuota...',
     'pt-BR': 'Atualizando cota...'
   },
   quotaRefreshFailed: {
@@ -5481,7 +5832,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'รีเฟรชล่าสุดล้มเหลว: {error}\nลองใหม่ใน {seconds} วินาที คลิกเพื่อรีเฟรชทันที',
     'vi-VN': 'Làm mới lần trước thất bại: {error}\nThử lại sau {seconds}s; bấm để làm mới ngay',
     'id-ID': 'Refresh terakhir gagal: {error}\nCoba lagi dalam {seconds}d; klik untuk refresh sekarang',
-    'es-ES': 'Falló la última actualización: {error}\nReintento en {seconds}s; haz clic para actualizar',
+        'my': 'နောက်ဆုံးပြန်လည်ဆန်းသစ်မှု မအောင်မြင်ပါ- {error} {seconds} စက္ကန့်အတွင်း ထပ်မံကြိုးစားပါ၊ Refresh Now ကိုနှိပ်ပါ။',
+'es-ES': 'Falló la última actualización: {error}\nReintento en {seconds}s; haz clic para actualizar',
     'pt-BR': 'Falha na última atualização: {error}\nNova tentativa em {seconds}s; clique para atualizar'
   },
   quotaAutoRefresh: {
@@ -5493,7 +5845,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'รีเฟรชอัตโนมัติใน {seconds} วินาที\nคลิกเพื่อรีเฟรชทันที',
     'vi-VN': 'Tự làm mới sau {seconds}s\nBấm để làm mới hạn mức ngay',
     'id-ID': 'Refresh otomatis dalam {seconds}d\nKlik untuk refresh sekarang',
-    'es-ES': 'Actualización automática en {seconds}s\nHaz clic para actualizar',
+        'my': '{seconds} စက္ကန့်အကြာတွင် အလိုအလျောက် ပြန်လည်စတင်ပါ။ Refresh Quota Now ကိုနှိပ်ပါ။',
+'es-ES': 'Actualización automática en {seconds}s\nHaz clic para actualizar',
     'pt-BR': 'Atualização automática em {seconds}s\nClique para atualizar'
   },
   quotaClickRefresh: {
@@ -5505,7 +5858,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'คลิกเพื่อรีเฟรชโควต้า',
     'vi-VN': 'Bấm để làm mới hạn mức',
     'id-ID': 'Klik untuk refresh kuota',
-    'es-ES': 'Haz clic para actualizar la cuota',
+        'my': 'Refresh Quota ကိုနှိပ်ပါ။',
+'es-ES': 'Haz clic para actualizar la cuota',
     'pt-BR': 'Clique para atualizar a cota'
   },
   network: {
@@ -5517,7 +5871,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'เครือข่าย',
     'vi-VN': 'Mạng',
     'id-ID': 'Jaringan',
-    'es-ES': 'Red',
+        'my': 'ကွန်ရက်',
+'es-ES': 'Red',
     'pt-BR': 'Rede'
   },
   business: {
@@ -5529,7 +5884,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ธุรกิจ',
     'vi-VN': 'Nghiệp vụ',
     'id-ID': 'Bisnis',
-    'es-ES': 'Negocio',
+        'my': 'စီးပွားရေး',
+'es-ES': 'Negocio',
     'pt-BR': 'Negócio'
   },
   networkLatency: {
@@ -5541,7 +5897,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ความหน่วงเครือข่าย',
     'vi-VN': 'Độ trễ mạng',
     'id-ID': 'Latensi jaringan',
-    'es-ES': 'Latencia de red',
+        'my': 'ကွန်ရက်နှောင့်နှေးခြင်း။',
+'es-ES': 'Latencia de red',
     'pt-BR': 'Latência da rede'
   },
   businessLatency: {
@@ -5553,7 +5910,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'ความหน่วงบริการ',
     'vi-VN': 'Độ trễ nghiệp vụ',
     'id-ID': 'Latensi bisnis',
-    'es-ES': 'Latencia de negocio',
+        'my': 'လုပ်ငန်းနှောင့်နှေးခြင်း။',
+'es-ES': 'Latencia de negocio',
     'pt-BR': 'Latência do negócio'
   },
   latencyLine: {
@@ -5565,7 +5923,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': '{label}: {value}',
     'vi-VN': '{label}: {value}',
     'id-ID': '{label}: {value}',
-    'es-ES': '{label}: {value}',
+        'my': '{label}- {value}',
+'es-ES': '{label}: {value}',
     'pt-BR': '{label}: {value}'
   },
   latencyTimeoutTitle: {
@@ -5577,7 +5936,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': '{subject} หมดเวลา',
     'vi-VN': '{subject} hết thời gian',
     'id-ID': '{subject} timeout',
-    'es-ES': '{subject} agotado',
+        'my': '{subject} အချိန်ကုန်သွားသည်။',
+'es-ES': '{subject} agotado',
     'pt-BR': '{subject} tempo esgotado'
   },
   latencyOfflineTitle: {
@@ -5589,7 +5949,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': '{subject} ออฟไลน์',
     'vi-VN': '{subject} ngoại tuyến',
     'id-ID': '{subject} offline',
-    'es-ES': '{subject} sin conexión',
+        'my': '{subject} အော့ဖ်လိုင်း',
+'es-ES': '{subject} sin conexión',
     'pt-BR': '{subject} offline'
   },
   latencyCheckingTitle: {
@@ -5601,7 +5962,8 @@ const STATUS_QUOTA_TEXT = {
     'th-TH': 'กำลังตรวจ {subject}',
     'vi-VN': 'Đang kiểm tra {subject}',
     'id-ID': 'Memeriksa {subject}',
-    'es-ES': 'Comprobando {subject}',
+        'my': '{subject} မြန်နှုန်းစမ်းသပ်မှုကို လုပ်ဆောင်နေပါသည်။',
+'es-ES': 'Comprobando {subject}',
     'pt-BR': 'Verificando {subject}'
   }
 } satisfies Record<string, AppLocalizedText>;
@@ -5617,7 +5979,7 @@ function statusQuotaText(locale: Locale, key: keyof typeof STATUS_QUOTA_TEXT, va
 }
 
 function resolveWorkbenchCopy(locale: Locale) {
-  const base = WORKBENCH_COPY[isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US'];
+  const base = WORKBENCH_COPY[locale === 'my' ? 'my' : isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US'];
   const textOverrides = Object.fromEntries(
     Object.entries(WORKBENCH_TEXT_LABELS).map(([key, value]) => [key, resolveDesktopUiLocalizedText(locale, value)])
   ) as Partial<typeof base>;
@@ -5766,12 +6128,24 @@ const CLIENT_THEME_CSS_VARIABLES: Record<keyof Kt4ClientThemeTokensV1, string> =
 };
 
 const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
-  adminTitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
-  adminSubtitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
-  clientTitle: { 'zh-CN': '宝金出海', 'en-US': 'BJCH' },
-  clientSubtitle: { 'zh-CN': '业务工作台', 'en-US': 'Business Workspace' },
-  applicationTitle: { 'zh-CN': '宝金出海', 'en-US': 'BJCH' },
-  textLogo: { 'zh-CN': '宝金出海', 'en-US': 'BJCH' },
+  adminTitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console',
+    'my': 'စီမံခန့်ခွဲမှုနောက်ခံ',
+ },
+  adminSubtitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console',
+    'my': 'စီမံခန့်ခွဲမှုနောက်ခံ',
+ },
+  clientTitle: { 'zh-CN': '宝金出海', 'en-US': 'BJCH',
+    'my': 'ရတနာရွှေတွေ ပင်လယ်ထဲရောက်သွားတယ်။',
+ },
+  clientSubtitle: { 'zh-CN': '业务工作台', 'en-US': 'Business Workspace',
+    'my': 'စီးပွားရေးအလုပ်ခုံ',
+ },
+  applicationTitle: { 'zh-CN': '宝金出海', 'en-US': 'BJCH',
+    'my': 'ရတနာရွှေတွေ ပင်လယ်ထဲရောက်သွားတယ်။',
+ },
+  textLogo: { 'zh-CN': '宝金出海', 'en-US': 'BJCH',
+    'my': 'ရတနာရွှေတွေ ပင်လယ်ထဲရောက်သွားတယ်။',
+ },
   horizontalLogoUrl: '',
   squareLogoUrl: '',
   clientTheme: DEFAULT_CLIENT_THEME,
@@ -7378,7 +7752,8 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
       'th-TH': 'ตั้งค่าทั่วไป',
       'vi-VN': 'Cài đặt chung',
       'id-ID': 'Umum',
-      'es-ES': 'General',
+            'my': 'အထွေထွေဆက်တင်များ',
+'es-ES': 'General',
       'pt-BR': 'Geral'
     }
   },
@@ -7393,7 +7768,8 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
       'th-TH': 'การใช้งาน',
       'vi-VN': 'Mức sử dụng',
       'id-ID': 'Konsumsi',
-      'es-ES': 'Consumo',
+            'my': 'စားသုံးမှုဦးစားပေး',
+'es-ES': 'Consumo',
       'pt-BR': 'Consumo'
     }
   },
@@ -7408,7 +7784,8 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
       'th-TH': 'เครือข่ายและพร็อกซี',
       'vi-VN': 'Mạng và proxy',
       'id-ID': 'Jaringan & proxy',
-      'es-ES': 'Red y proxy',
+            'my': 'ကွန်ရက်များနှင့် အေးဂျင့်များ',
+'es-ES': 'Red y proxy',
       'pt-BR': 'Rede e proxy'
     }
   },
@@ -7423,7 +7800,8 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
       'th-TH': 'ตั้งค่าการแปล',
       'vi-VN': 'Cài đặt dịch',
       'id-ID': 'Terjemahan',
-      'es-ES': 'Traducción',
+            'my': 'ဘာသာပြန်ခြင်း ဆက်တင်များ',
+'es-ES': 'Traducción',
       'pt-BR': 'Tradução'
     }
   },
@@ -7438,7 +7816,8 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
       'th-TH': 'การแจ้งเตือนและเสียง',
       'vi-VN': 'Thông báo và âm thanh',
       'id-ID': 'Notifikasi & audio',
-      'es-ES': 'Notificaciones y sonido',
+            'my': 'အကြောင်းကြားချက်များနှင့် အသံများ',
+'es-ES': 'Notificaciones y sonido',
       'pt-BR': 'Notificações e áudio'
     }
   },
@@ -7453,7 +7832,8 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
       'th-TH': 'ปุ่มลัด',
       'vi-VN': 'Phím tắt',
       'id-ID': 'Pintasan',
-      'es-ES': 'Atajos',
+            'my': 'ဖြတ်လမ်းခလုတ်',
+'es-ES': 'Atajos',
       'pt-BR': 'Atalhos'
     }
   },
@@ -7468,7 +7848,8 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
       'th-TH': 'บัญชีและความปลอดภัย',
       'vi-VN': 'Tài khoản và bảo mật',
       'id-ID': 'Akun & keamanan',
-      'es-ES': 'Cuenta y seguridad',
+            'my': 'အကောင့်နှင့်လုံခြုံရေး',
+'es-ES': 'Cuenta y seguridad',
       'pt-BR': 'Conta e segurança'
     }
   },
@@ -7483,7 +7864,8 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
       'th-TH': 'ปลั๊กอิน',
       'vi-VN': 'Plugin',
       'id-ID': 'Plugin',
-      'es-ES': 'Plugins',
+            'my': 'ပလပ်အင်စာရင်း',
+'es-ES': 'Plugins',
       'pt-BR': 'Plugins'
     },
     engineeringOnly: true
@@ -7499,7 +7881,8 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
       'th-TH': 'เกี่ยวกับแอป',
       'vi-VN': 'Giới thiệu',
       'id-ID': 'Tentang',
-      'es-ES': 'Acerca de',
+            'my': 'Baojin Chuhai အကြောင်း',
+'es-ES': 'Acerca de',
       'pt-BR': 'Sobre'
     }
   }
@@ -7517,7 +7900,8 @@ const TEAM_NAV: Array<{ id: TeamSection; label: AppLocalizedText }> = [
       'th-TH': 'ทีมของฉัน',
       'vi-VN': 'Đội của tôi',
       'id-ID': 'Tim saya',
-      'es-ES': 'Mis equipos',
+            'my': 'ငါ့အဖွဲ့',
+'es-ES': 'Mis equipos',
       'pt-BR': 'Minhas equipes'
     }
   },
@@ -7532,7 +7916,8 @@ const TEAM_NAV: Array<{ id: TeamSection; label: AppLocalizedText }> = [
       'th-TH': 'ทีมที่สร้าง',
       'vi-VN': 'Đội đã tạo',
       'id-ID': 'Tim yang dibuat',
-      'es-ES': 'Equipos creados',
+            'my': 'ကျွန်တော်ဖန်တီးထားတဲ့ အသင်းပါ။',
+'es-ES': 'Equipos creados',
       'pt-BR': 'Equipes criadas'
     }
   },
@@ -7547,7 +7932,8 @@ const TEAM_NAV: Array<{ id: TeamSection; label: AppLocalizedText }> = [
       'th-TH': 'ทีมที่ดูแล',
       'vi-VN': 'Đội phụ trách',
       'id-ID': 'Tim yang dikelola',
-      'es-ES': 'Equipos a cargo',
+            'my': 'ကျွန်တော် တာဝန်ယူတဲ့ အသင်းပါ။',
+'es-ES': 'Equipos a cargo',
       'pt-BR': 'Equipes sob minha gestão'
     }
   }
@@ -7631,7 +8017,8 @@ const USER_NAV: Array<{ id: UserSection; label: AppLocalizedText }> = [
       'th-TH': 'โปรไฟล์',
       'vi-VN': 'Hồ sơ',
       'id-ID': 'Profil',
-      'es-ES': 'Perfil',
+            'my': 'အခြေခံအချက်အလက်',
+'es-ES': 'Perfil',
       'pt-BR': 'Perfil'
     }
   },
@@ -7646,7 +8033,8 @@ const USER_NAV: Array<{ id: UserSection; label: AppLocalizedText }> = [
       'th-TH': 'พื้นที่ทำงาน',
       'vi-VN': 'Không gian làm việc',
       'id-ID': 'Ruang kerja',
-      'es-ES': 'Espacio de trabajo',
+            'my': 'အလုပ်အချက်အလက်',
+'es-ES': 'Espacio de trabajo',
       'pt-BR': 'Área de trabalho'
     }
   },
@@ -7661,7 +8049,8 @@ const USER_NAV: Array<{ id: UserSection; label: AppLocalizedText }> = [
       'th-TH': 'ข้อมูลเซสชัน',
       'vi-VN': 'Thông tin phiên',
       'id-ID': 'Sesi',
-      'es-ES': 'Sesión',
+            'my': 'session အချက်အလက်',
+'es-ES': 'Sesión',
       'pt-BR': 'Sessão'
     }
   }
@@ -10144,6 +10533,7 @@ export function App() {
     const persisted = readLocalStorageWithLegacyFallback(LOCALE_STORAGE_KEY, LEGACY_LOCALE_STORAGE_KEY);
     return normalizeDesktopUiLocale(persisted) ?? resolveDesktopUiLocale(navigator.language, 'zh-CN');
   });
+  useRemoteDesktopLanguageMessages(bridge, locale);
   const [announcementSnapshot, setAnnouncementSnapshot] = useState<ClientAnnouncementSnapshotV1 | null>(null);
   const [announcementModalItem, setAnnouncementModalItem] = useState<ClientAnnouncementV1 | null>(null);
   const [announcementModalSource, setAnnouncementModalSource] = useState<AnnouncementOpenSourceV1>('home_card');
@@ -10196,7 +10586,8 @@ export function App() {
           'th-TH': 'สลับเป็นหน้าเข้าสู่ระบบโหมดมืด',
           'vi-VN': 'Chuyển sang đăng nhập tối',
           'id-ID': 'Alihkan ke login gelap',
-          'es-ES': 'Cambiar a inicio oscuro',
+                    'my': 'မှောင်သော အကောင့်သို့ ပြောင်းပါ။',
+'es-ES': 'Cambiar a inicio oscuro',
           'pt-BR': 'Alternar para login escuro'
         })
       : resolveDesktopUiLocalizedText(locale, {
@@ -10208,7 +10599,8 @@ export function App() {
           'th-TH': 'สลับเป็นหน้าเข้าสู่ระบบโหมดสว่าง',
           'vi-VN': 'Chuyển sang đăng nhập sáng',
           'id-ID': 'Alihkan ke login terang',
-          'es-ES': 'Cambiar a inicio claro',
+                    'my': 'တောက်ပသောအရောင်ဖြင့် အကောင့်ဝင်ခြင်းကို ပြောင်းပါ။',
+'es-ES': 'Cambiar a inicio claro',
           'pt-BR': 'Alternar para login claro'
         });
   const loginSceneBackgroundSrc = colorMode === 'light' ? loginPageBgLight : loginPageBgDark;
@@ -15133,7 +15525,8 @@ export function App() {
           'th-TH': 'ทางเข้าแพลตฟอร์ม เครื่องมือ และการทำงานด่วนจะอยู่ในแท็บเริ่มต้นนี้',
           'vi-VN': 'Lối vào nền tảng, công cụ và thao tác nhanh được ghim trong tab mặc định này.',
           'id-ID': 'Akses platform, alat, dan tindakan cepat disematkan di tab default ini.',
-          'es-ES': 'Los accesos de plataforma, herramientas y acciones rápidas quedan fijados en esta pestaña predeterminada.',
+                    'my': 'ပလက်ဖောင်းဝင်ပေါက်၊ ကိရိယာဝင်ပေါက်နှင့် ဖြတ်လမ်းလုပ်ဆောင်မှုများသည် ဤမူလတက်ဘ်တွင် ရှိနေမည်ဖြစ်သည်။',
+'es-ES': 'Los accesos de plataforma, herramientas y acciones rápidas quedan fijados en esta pestaña predeterminada.',
           'pt-BR': 'Entradas de plataforma, ferramentas e ações rápidas ficam fixadas nesta aba padrão.'
         }),
       accentColor: card?.accentColor ?? '#2563eb'
@@ -15153,7 +15546,8 @@ export function App() {
     'th-TH': 'ตั้งค่าพร็อกซี ตรวจสอบ และผูกพอร์ต',
     'vi-VN': 'Cấu hình proxy, kiểm tra và gắn cổng',
     'id-ID': 'Konfigurasi proxy, pemeriksaan, dan pengikatan port',
-    'es-ES': 'Configuración de proxy, comprobaciones y vinculación de puertos',
+        'my': 'ပရောက်စီဖွဲ့စည်းပုံ၊ ထောက်လှမ်းမှုနှင့် ဆိပ်ကမ်းချိတ်ဆက်မှု',
+'es-ES': 'Configuración de proxy, comprobaciones y vinculación de puertos',
     'pt-BR': 'Configuração de proxy, verificações e vínculo de portas'
   });
   const primaryBottomNavItems = [
@@ -19067,7 +19461,8 @@ export function App() {
                       'th-TH': 'ปิดหน้าต่าง',
                       'vi-VN': 'Đóng cửa sổ',
                       'id-ID': 'Tutup jendela',
-                      'es-ES': 'Cerrar ventana',
+                                            'my': 'ပြတင်းပေါက်ပိတ်ပါ။',
+'es-ES': 'Cerrar ventana',
                       'pt-BR': 'Fechar janela'
                     })}
 	                  onClick={() => void windowBridge?.close()}

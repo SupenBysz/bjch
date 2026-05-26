@@ -19,6 +19,7 @@ const dictionaryNames = {
   'th-TH': 'thTH',
   'vi-VN': 'viVN',
   'id-ID': 'idID',
+  my: 'my',
   'es-ES': 'esES',
   'pt-BR': 'ptBR'
 };

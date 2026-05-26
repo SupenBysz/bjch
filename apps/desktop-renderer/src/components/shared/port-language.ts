@@ -265,6 +265,7 @@ const SUPPORTED_LABEL_LOCALES = [
   'th-TH',
   'vi-VN',
   'id-ID',
+  'my',
   'es-ES',
   'pt-BR'
 ] as const;
@@ -467,7 +468,8 @@ const PORT_LANGUAGE_UNSET_LABELS: Record<SupportedLabelLocale, string> = {
   'th-TH': 'ยังไม่ได้ตั้งค่า',
   'vi-VN': 'Chưa đặt',
   'id-ID': 'Belum diatur',
-  'es-ES': 'Sin configurar',
+    'my': 'မသတ်မှတ်ထားပါဘူး။',
+'es-ES': 'Sin configurar',
   'pt-BR': 'Não definido'
 };
 
@@ -481,7 +483,8 @@ const PORT_LANGUAGE_GROUP_LABELS: Record<string, Record<SupportedLabelLocale, st
     'th-TH': 'เอเชีย',
     'vi-VN': 'Châu Á',
     'id-ID': 'Asia',
-    'es-ES': 'Asia',
+        'my': 'အာရှ',
+'es-ES': 'Asia',
     'pt-BR': 'Ásia'
   },
   europe: {
@@ -493,7 +496,8 @@ const PORT_LANGUAGE_GROUP_LABELS: Record<string, Record<SupportedLabelLocale, st
     'th-TH': 'ยุโรป',
     'vi-VN': 'Châu Âu',
     'id-ID': 'Eropa',
-    'es-ES': 'Europa',
+        'my': 'ဥရောပ',
+'es-ES': 'Europa',
     'pt-BR': 'Europa'
   },
   americas: {
@@ -505,7 +509,8 @@ const PORT_LANGUAGE_GROUP_LABELS: Record<string, Record<SupportedLabelLocale, st
     'th-TH': 'อเมริกา',
     'vi-VN': 'Châu Mỹ',
     'id-ID': 'Amerika',
-    'es-ES': 'Américas',
+        'my': 'အမေရိက',
+'es-ES': 'Américas',
     'pt-BR': 'Américas'
   },
   'middle-east': {
@@ -517,7 +522,8 @@ const PORT_LANGUAGE_GROUP_LABELS: Record<string, Record<SupportedLabelLocale, st
     'th-TH': 'ตะวันออกกลาง',
     'vi-VN': 'Trung Đông',
     'id-ID': 'Timur Tengah',
-    'es-ES': 'Oriente Medio',
+        'my': 'အရှေ့အလယ်ပိုင်းဒေသ',
+'es-ES': 'Oriente Medio',
     'pt-BR': 'Oriente Médio'
   },
   africa: {
@@ -529,7 +535,8 @@ const PORT_LANGUAGE_GROUP_LABELS: Record<string, Record<SupportedLabelLocale, st
     'th-TH': 'แอฟริกา',
     'vi-VN': 'Châu Phi',
     'id-ID': 'Afrika',
-    'es-ES': 'África',
+        'my': 'အာဖရိက',
+'es-ES': 'África',
     'pt-BR': 'África'
   },
   oceania: {
@@ -541,7 +548,8 @@ const PORT_LANGUAGE_GROUP_LABELS: Record<string, Record<SupportedLabelLocale, st
     'th-TH': 'โอเชียเนีย',
     'vi-VN': 'Châu Đại Dương',
     'id-ID': 'Oseania',
-    'es-ES': 'Oceanía',
+        'my': 'Oceania',
+'es-ES': 'Oceanía',
     'pt-BR': 'Oceania'
   }
 };

@@ -1,4 +1,5 @@
 import { normalizeDesktopUiLocale, resolveDateTimeLocale, resolveDesktopUiLocalizedText } from './i18n/locales';
+import { resolveDefaultBurmeseTextFromPair } from './i18n/default-burmese-text';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
@@ -93,6 +94,7 @@ function supportLocalizedText(
     'th-TH': thTH,
     'vi-VN': viVN,
     'id-ID': idID,
+    my: resolveDefaultBurmeseTextFromPair(zhCN, enUS) ?? enUS,
     'es-ES': esES,
     'pt-BR': ptBR
   };

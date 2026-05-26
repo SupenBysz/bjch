@@ -8,6 +8,7 @@ import {
   resolveDesktopUiLocale,
   type DesktopUiLocale
 } from '../../../../packages/contracts/src/desktop-ui-locale';
+import { resolveDefaultBurmeseText } from './default-burmese-text';
 
 export {
   DEFAULT_DESKTOP_UI_LOCALE,
@@ -55,5 +56,8 @@ export type DesktopUiLocalizedText = Partial<Record<DesktopUiLocale, string>> & 
 };
 
 export function resolveDesktopUiLocalizedText(locale: DesktopUiLocale, values: DesktopUiLocalizedText) {
+  if (locale === 'my') {
+    return values.my ?? resolveDefaultBurmeseText(values) ?? values['zh-CN'] ?? values['en-US'];
+  }
   return values[locale] ?? values['en-US'];
 }

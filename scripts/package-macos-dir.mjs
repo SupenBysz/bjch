@@ -47,6 +47,37 @@ const finalIconFileName = 'bjch-macos-default.icns';
 const electronVersion = require(path.join(rootDir, 'node_modules', 'electron', 'package.json')).version;
 const stagingDir = path.join(rootDir, 'tmp', `package-macos-app-source-${arch}`);
 
+function resolvePackagerBinPath() {
+  const packagerModulePath = require.resolve('@electron/packager');
+  let candidateDir = path.dirname(packagerModulePath);
+  let packagerPackageJsonPath;
+
+  while (candidateDir !== path.dirname(candidateDir)) {
+    const candidatePackageJsonPath = path.join(candidateDir, 'package.json');
+    if (fs.existsSync(candidatePackageJsonPath)) {
+      const candidatePackageJson = JSON.parse(fs.readFileSync(candidatePackageJsonPath, 'utf8'));
+      if (candidatePackageJson.name === '@electron/packager') {
+        packagerPackageJsonPath = candidatePackageJsonPath;
+        break;
+      }
+    }
+    candidateDir = path.dirname(candidateDir);
+  }
+
+  if (!packagerPackageJsonPath) {
+    throw new Error('Unable to locate @electron/packager package root');
+  }
+
+  const packagerPackageJson = JSON.parse(fs.readFileSync(packagerPackageJsonPath, 'utf8'));
+  const binEntry = packagerPackageJson.bin?.['electron-packager'];
+
+  if (typeof binEntry !== 'string' || binEntry.length === 0) {
+    throw new Error('@electron/packager does not expose an electron-packager bin entry');
+  }
+
+  return path.resolve(path.dirname(packagerPackageJsonPath), binEntry);
+}
+
 function copyDirectory(source, destination) {
   if (!fs.existsSync(source)) {
     throw new Error(`Required package source is missing: ${source}`);
@@ -156,7 +187,7 @@ fs.rmSync(path.join(rootDir, 'release', `${packagerName}-darwin-${arch}`), {
   force: true
 });
 
-const packagerBin = require.resolve('@electron/packager/bin/electron-packager.js');
+const packagerBin = resolvePackagerBinPath();
 const packagerArgs = [
   packagerBin,
   stagingDir,

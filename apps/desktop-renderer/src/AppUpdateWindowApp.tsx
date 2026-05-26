@@ -9,6 +9,7 @@ import {
   resolveWindowThemeFromLocation,
   type DesktopWindowTheme
 } from './components/shared/window-appearance';
+import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 import { t } from './i18n/t';
 
 type Locale = import('./i18n/locales').DesktopUiLocale;
@@ -23,6 +24,7 @@ interface AppUpdateBridgeApi {
   cancelAppUpdateDownload(): Promise<DesktopAppUpdateStateV1>;
   openDownloadedAppUpdate(): Promise<DesktopAppUpdateStateV1>;
   ignoreAppUpdateVersion(args?: { version?: string | null }): Promise<DesktopAppUpdateStateV1>;
+  getUiLanguageMessages?(args: { locale: Locale }): Promise<{ locale: Locale; messages?: Record<string, string> }>;
   onAppUpdateStateChanged?(listener: (state: DesktopAppUpdateStateV1) => void): () => void;
   onAppUpdateThemeChanged?(listener: (payload: { theme: DesktopWindowTheme }) => void): () => void;
 }
@@ -85,6 +87,7 @@ export function AppUpdateWindowApp() {
   const [openingHistoryDownloadVersion, setOpeningHistoryDownloadVersion] = useState<string | null>(null);
   const bodyRef = useRef<HTMLElement | null>(null);
   const bridge = (window as unknown as { kt4Desktop?: AppUpdateBridgeApi }).kt4Desktop;
+  useRemoteDesktopLanguageMessages(bridge, locale);
   const busy = state?.status === 'checking' || state?.status === 'downloading' || state?.status === 'verifying';
   const packageInfo = state?.package ?? null;
   const progress = state?.progress?.percent ?? 0;
