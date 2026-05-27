@@ -7,6 +7,7 @@ import type {
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
   QuickPhraseExportResultV1,
+  QuickPhraseImportPreviewFileRequestV1,
   QuickPhraseImportPreviewRequestV1,
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
@@ -175,6 +176,14 @@ export function registerQuickPhraseIpcHandlers(
     'kt4-desktop:quick-phrase-import-preview',
     async (_event, args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1> => {
       return runtime.previewImport(args);
+    }
+  );
+
+  registerQuickPhraseHandle(
+    ipcMain,
+    'kt4-desktop:quick-phrase-import-preview-file',
+    async (_event, args: QuickPhraseImportPreviewFileRequestV1): Promise<QuickPhraseImportPreviewV1> => {
+      return runtime.previewImportFile(args);
     }
   );
 

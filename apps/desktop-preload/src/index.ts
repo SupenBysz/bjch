@@ -78,6 +78,7 @@ import type {
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
   QuickPhraseExportResultV1,
+  QuickPhraseImportPreviewFileRequestV1,
   QuickPhraseImportPreviewRequestV1,
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
@@ -1027,6 +1028,7 @@ export interface DesktopBridgeApi {
     error?: string;
   }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
+  previewQuickPhraseImportFile(args: QuickPhraseImportPreviewFileRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
   onQuickPhraseCapabilityChanged(
@@ -1842,6 +1844,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async previewQuickPhraseImport(args) {
     return invokeDesktopChannel('quick-phrase-import-preview', args);
+  },
+  async previewQuickPhraseImportFile(args) {
+    return invokeDesktopChannel('quick-phrase-import-preview-file', args);
   },
   async commitQuickPhraseImport(args) {
     return invokeDesktopChannel('quick-phrase-import-commit', args);

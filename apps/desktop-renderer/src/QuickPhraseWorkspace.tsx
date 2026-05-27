@@ -1412,59 +1412,32 @@ function downloadTextFile(filename: string, content: string, type: string) {
   URL.revokeObjectURL(url);
 }
 
-function parseCsvLine(line: string) {
-  const cells: string[] = [];
-  let current = '';
-  let quoted = false;
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index];
-    const next = line[index + 1];
-    if (char === '"' && quoted && next === '"') {
-      current += '"';
-      index += 1;
-      continue;
-    }
-    if (char === '"') {
-      quoted = !quoted;
-      continue;
-    }
-    if (char === ',' && !quoted) {
-      cells.push(current.trim());
-      current = '';
-      continue;
-    }
-    current += char;
+function importFormatLabel(format?: string) {
+  switch (format) {
+    case 'legacy_kt_json':
+      return '旧版 KT JSON';
+    case 'kt4_json_rows':
+      return 'KT4 JSON';
+    case 'kt4_json_array':
+      return 'JSON 数组';
+    case 'csv':
+      return 'CSV';
+    default:
+      return format || '-';
   }
-  cells.push(current.trim());
-  return cells;
 }
 
-function parseImportRows(text: string): QuickPhraseImportRowInputV1[] {
-  const trimmed = text.trim();
-  if (!trimmed) {
-    return [];
+function importRowStatusColor(status: string) {
+  if (status === 'valid' || status === 'committed') {
+    return 'green';
   }
-
-  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
-    const parsed = JSON.parse(trimmed) as QuickPhraseImportRowInputV1[] | { rows?: QuickPhraseImportRowInputV1[] };
-    return Array.isArray(parsed) ? parsed : Array.isArray(parsed.rows) ? parsed.rows : [];
+  if (status === 'duplicate') {
+    return 'yellow';
   }
-
-  const lines = trimmed.split(/\r?\n/g).filter(Boolean);
-  const headers = parseCsvLine(lines[0]).map((header) => header.trim());
-  return lines.slice(1).map((line) => {
-    const cells = parseCsvLine(line);
-    const record = Object.fromEntries(headers.map((header, index) => [header, cells[index] ?? '']));
-    return {
-      categoryName: record.categoryName || record.category || undefined,
-      title: record.title ?? '',
-      content: record.content ?? '',
-      tags: splitLooseList(record.tags ?? ''),
-      platformScope: splitLooseList(record.platformScope ?? record.platforms ?? ''),
-      variables: splitLooseList(record.variables ?? ''),
-      status: record.status === 'disabled' ? 'disabled' : 'enabled'
-    };
-  });
+  if (status === 'ignored') {
+    return 'gray';
+  }
+  return 'red';
 }
 
 function buildTreeSections(
@@ -1946,11 +1919,14 @@ export function QuickPhraseWorkspace({
     setImportPreview(null);
     try {
       const text = await file.text();
-      const rows = parseImportRows(text);
-      if (!rows.length) {
+      if (!text.trim()) {
         throw new Error(quickPhraseText(locale, 'error.noImportRows'));
       }
-      const preview = await quickPhraseClient.previewImport({ rows });
+      const preview = await quickPhraseClient.previewImportFile({
+        fileName: file.name,
+        contentType: file.type || 'application/octet-stream',
+        content: text
+      });
       setImportPreview(preview);
     } catch (importError) {
       setError(normalizeQuickPhraseError(importError));
@@ -2123,9 +2099,9 @@ export function QuickPhraseWorkspace({
                 </Button>
                 <input
                   ref={fileInputRef}
-                  hidden
-                  type="file"
-                  accept=".csv,.json,application/json,text/csv"
+	                  hidden
+	                  type="file"
+	                  accept=".csv,.json,application/json,text/csv,text/plain"
                   onChange={(event) => void handleImportFile(event.currentTarget.files?.[0])}
                 />
                 <Button size="xs" variant="light" leftSection={<IconFileImport size={14} />} disabled={writeActionsDisabled} onClick={() => fileInputRef.current?.click()}>
@@ -2549,10 +2525,31 @@ export function QuickPhraseWorkspace({
         {importPreview ? (
           <Stack gap="md" className="quick-phrase-modal-body">
             <Group gap="xs">
+              {importPreview.detectedFormat ? (
+                <Badge variant="light">格式 {importFormatLabel(importPreview.detectedFormat)}</Badge>
+              ) : null}
               <Badge variant="light">{quickPhraseText(locale, 'summary.total', { count: importPreview.summary.totalRows })}</Badge>
               <Badge color="green" variant="light">{quickPhraseText(locale, 'summary.valid', { count: importPreview.summary.validRows })}</Badge>
               <Badge color="yellow" variant="light">{quickPhraseText(locale, 'summary.duplicate', { count: importPreview.summary.duplicateRows })}</Badge>
               <Badge color="red" variant="light">{quickPhraseText(locale, 'summary.error', { count: importPreview.summary.errorRows })}</Badge>
+              {importPreview.summary.ignoredRows ? (
+                <Badge color="gray" variant="light">忽略 {importPreview.summary.ignoredRows}</Badge>
+              ) : null}
+              {importPreview.summary.textRows ? (
+                <Badge color="blue" variant="light">文本 {importPreview.summary.textRows}</Badge>
+              ) : null}
+              {importPreview.summary.imageRows ? (
+                <Badge color="gray" variant="light">图片 {importPreview.summary.imageRows}</Badge>
+              ) : null}
+              {importPreview.summary.videoRows ? (
+                <Badge color="gray" variant="light">视频 {importPreview.summary.videoRows}</Badge>
+              ) : null}
+              {importPreview.summary.remarkTitleRows ? (
+                <Badge color="teal" variant="light">备注标题 {importPreview.summary.remarkTitleRows}</Badge>
+              ) : null}
+              {importPreview.summary.fallbackTitleRows ? (
+                <Badge color="teal" variant="light">摘要标题 {importPreview.summary.fallbackTitleRows}</Badge>
+              ) : null}
             </Group>
             <Divider />
             <ScrollArea h={360} type="auto" className="quick-phrase-import-scroll">
@@ -2572,9 +2569,9 @@ export function QuickPhraseWorkspace({
                       <Table.Td>{(row.phrase as QuickPhraseImportRowInputV1 | undefined)?.title ?? '-'}</Table.Td>
                       <Table.Td>
                         <Badge
-                          size="xs"
-                          color={row.status === 'valid' || row.status === 'committed' ? 'green' : row.status === 'duplicate' ? 'yellow' : 'red'}
-                          variant="light"
+	                          size="xs"
+	                          color={importRowStatusColor(row.status)}
+	                          variant="light"
                         >
                           {row.status}
                         </Badge>

@@ -171,20 +171,34 @@ export interface ReorderQuickPhrasesResponseV1 {
   items: QuickPhraseV1[];
 }
 
-export type QuickPhraseImportRowStatusV1 = 'valid' | 'duplicate' | 'error' | 'committed';
+export type QuickPhraseImportRowStatusV1 = 'valid' | 'duplicate' | 'error' | 'ignored' | 'committed';
+export type QuickPhraseImportTitleSourceV1 = 'remark' | 'ai' | 'fallback';
 
 export interface QuickPhraseImportRowInputV1 {
+  categoryId?: string;
   categoryName?: string;
+  categorySortOrder?: number;
   title: string;
   content: string;
+  remark?: string;
+  titleSource?: QuickPhraseImportTitleSourceV1;
+  legacyGroupId?: string;
+  legacyReplyId?: string;
   tags?: string[];
   platformScope?: string[];
   variables?: string[];
   status?: QuickPhraseStatusV1;
+  sortOrder?: number;
 }
 
 export interface QuickPhraseImportPreviewRequestV1 {
   rows: QuickPhraseImportRowInputV1[];
+}
+
+export interface QuickPhraseImportPreviewFileRequestV1 {
+  fileName?: string;
+  contentType?: string;
+  content: string;
 }
 
 export interface QuickPhraseImportSummaryV1 {
@@ -192,6 +206,17 @@ export interface QuickPhraseImportSummaryV1 {
   validRows: number;
   duplicateRows: number;
   errorRows: number;
+  committedRows?: number;
+  skippedRows?: number;
+  createdPhrases?: number;
+  createdCategories?: number;
+  textRows?: number;
+  imageRows?: number;
+  videoRows?: number;
+  ignoredRows?: number;
+  remarkTitleRows?: number;
+  fallbackTitleRows?: number;
+  aiTitleRows?: number;
 }
 
 export interface QuickPhraseImportPreviewRowV1 {
@@ -205,9 +230,11 @@ export interface QuickPhraseImportPreviewRowV1 {
 export interface QuickPhraseImportPreviewV1 {
   id: string;
   status: 'previewed' | 'committed';
+  detectedFormat?: string;
   summary: QuickPhraseImportSummaryV1;
   rows: QuickPhraseImportPreviewRowV1[];
   createdAt: string;
+  committedAt?: string;
 }
 
 export interface QuickPhraseExportResultV1 {

@@ -10,6 +10,7 @@ import type {
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
   QuickPhraseExportResultV1,
+  QuickPhraseImportPreviewFileRequestV1,
   QuickPhraseImportPreviewRequestV1,
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
@@ -41,6 +42,7 @@ export interface QuickPhraseRuntime {
   reorderPhrases(payload: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markUsage(phraseId: string): Promise<QuickPhraseV1>;
   previewImport(payload: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
+  previewImportFile(payload: QuickPhraseImportPreviewFileRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitImport(importId: string): Promise<QuickPhraseImportPreviewV1>;
   exportPhrases(): Promise<QuickPhraseExportResultV1>;
   uploadMedia(input: { replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>; filePath: string }): Promise<QuickPhraseMediaUploadResultV1>;
@@ -528,6 +530,12 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
       return requestWrite(async () => {
         const auth = await buildAuthContext();
         return options.client.previewImport(payload, auth, buildCorrelationId('quick-phrase-import-preview'));
+      });
+    },
+    async previewImportFile(payload) {
+      return requestWrite(async () => {
+        const auth = await buildAuthContext();
+        return options.client.previewImportFile(payload, auth, buildCorrelationId('quick-phrase-import-preview-file'));
       });
     },
     async commitImport(importId) {

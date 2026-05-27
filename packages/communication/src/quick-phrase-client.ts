@@ -6,6 +6,7 @@ import type {
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
   QuickPhraseExportResultV1,
+  QuickPhraseImportPreviewFileRequestV1,
   QuickPhraseImportPreviewRequestV1,
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
@@ -105,6 +106,11 @@ export interface QuickPhraseClient extends ServiceClient {
   ): Promise<QuickPhraseV1>;
   previewImport(
     payload: QuickPhraseImportPreviewRequestV1,
+    auth: QuickPhraseAuthContext,
+    correlationId: string
+  ): Promise<QuickPhraseImportPreviewV1>;
+  previewImportFile(
+    payload: QuickPhraseImportPreviewFileRequestV1,
     auth: QuickPhraseAuthContext,
     correlationId: string
   ): Promise<QuickPhraseImportPreviewV1>;
@@ -329,6 +335,17 @@ export function createQuickPhraseClient(options: QuickPhraseClientOptions): Quic
       const response = await send<QuickPhraseImportPreviewRequestV1, QuickPhraseImportPreviewV1>({
         method: 'POST',
         endpoint: `${QUICK_PHRASE_API_PREFIX}/imports/preview`,
+        payload,
+        auth,
+        correlationId,
+        timeoutMs: LONG_RUNNING_TIMEOUT_MS
+      });
+      return ensureQuickPhraseData<QuickPhraseImportPreviewV1>(response, 'quick_phrase_import_preview_failed');
+    },
+    async previewImportFile(payload, auth, correlationId) {
+      const response = await send<QuickPhraseImportPreviewFileRequestV1, QuickPhraseImportPreviewV1>({
+        method: 'POST',
+        endpoint: `${QUICK_PHRASE_API_PREFIX}/imports/preview-file`,
         payload,
         auth,
         correlationId,

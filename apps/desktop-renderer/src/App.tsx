@@ -171,6 +171,7 @@ import type {
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
   QuickPhraseExportResultV1,
+  QuickPhraseImportPreviewFileRequestV1,
   QuickPhraseImportPreviewRequestV1,
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
@@ -879,6 +880,7 @@ type DesktopBridgeApi = {
     error?: string;
   }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
+  previewQuickPhraseImportFile(args: QuickPhraseImportPreviewFileRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
   onQuickPhraseCapabilityChanged(

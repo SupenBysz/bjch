@@ -5,6 +5,7 @@ import type {
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
   QuickPhraseExportResultV1,
+  QuickPhraseImportPreviewFileRequestV1,
   QuickPhraseImportPreviewRequestV1,
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
@@ -41,6 +42,7 @@ export interface QuickPhraseDesktopBridge {
   }): Promise<QuickPhraseMediaUploadResultV1 | null>;
   getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
+  previewQuickPhraseImportFile(args: QuickPhraseImportPreviewFileRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
   onQuickPhraseCapabilityChanged(
@@ -135,6 +137,9 @@ export const quickPhraseClient = {
   },
   previewImport(payload: QuickPhraseImportPreviewRequestV1) {
     return getQuickPhraseBridge().previewQuickPhraseImport(payload);
+  },
+  previewImportFile(payload: QuickPhraseImportPreviewFileRequestV1) {
+    return getQuickPhraseBridge().previewQuickPhraseImportFile(payload);
   },
   commitImport(importId: string) {
     return getQuickPhraseBridge().commitQuickPhraseImport({ importId });
