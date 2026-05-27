@@ -17,6 +17,21 @@ export interface DesktopResourceSummaryV1 {
   degradedReason?: string;
 }
 
+export interface DesktopResourceAvailabilityV1 {
+  resourceType?: DesktopResourceStatusBarResourceTypeV1 | string;
+  allowed?: boolean;
+  quotaSourceMode?: DesktopResourceStatusBarSourceModeV1 | string;
+  quotaSourceType?: string;
+  quotaSourceId?: string;
+  quotaPoolId?: string;
+  quotaOwnershipMode?: DesktopQuotaOwnershipModeV1 | string;
+  quotaOwnershipVersion?: number;
+  displayScope?: DesktopResourceDisplayScopeV1 | string;
+  effectiveMode?: string;
+  availableAmount?: number;
+  validUntil?: string;
+}
+
 export interface DesktopResourceEligibilityV1 {
   memberId: string;
   canLogin: boolean;
@@ -27,6 +42,7 @@ export interface DesktopResourceEligibilityV1 {
   source: string;
   degraded?: boolean;
   degradedReason?: string;
+  resources?: DesktopResourceAvailabilityV1[];
 }
 
 export type DesktopResourceStatusBarSourceModeV1 = 'inherited' | 'personal';
@@ -78,6 +94,7 @@ export interface DesktopConsumptionModePolicyV1 {
   defaultMode: Kt4ConsumptionModeCodeV1;
   memberCanSwitch: boolean;
   selectedMode?: Kt4ConsumptionModeCodeV1;
+  autoSelectedMode?: Kt4ConsumptionModeCodeV1;
   effectiveMode: Kt4ConsumptionModeCodeV1;
   editable: boolean;
   lockedReason?: string;

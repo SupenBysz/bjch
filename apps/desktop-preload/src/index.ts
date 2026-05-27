@@ -655,6 +655,9 @@ export interface DesktopBridgeApi {
   logout(): Promise<DesktopAuthSnapshotV1>;
   forceLogout(args?: { reason?: string }): Promise<DesktopAuthSnapshotV1>;
   getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
+  applyAutoConsumptionMode(args: {
+    selectedMode?: Kt4ConsumptionModeCodeV1 | null;
+  }): Promise<DesktopConsumptionModePolicyV1 | null>;
   switchMyConsumptionMode(args: {
     selectedMode: Kt4ConsumptionModeCodeV1;
   }): Promise<DesktopConsumptionModeSwitchResult>;
@@ -1374,6 +1377,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getMyConsumptionModePolicy() {
     return invokeDesktopChannel('get-my-consumption-mode-policy');
+  },
+  async applyAutoConsumptionMode(args) {
+    return invokeDesktopChannel('apply-auto-consumption-mode', args);
   },
   async switchMyConsumptionMode(args) {
     return invokeDesktopChannel('switch-my-consumption-mode', args);

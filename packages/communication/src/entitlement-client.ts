@@ -169,7 +169,29 @@ function mapKt4ProfileToResourceTruth(summary: Kt4Summary, eligibility: Kt4Eligi
       suggestedAction: eligibility.suggested_action,
       source: eligibility.source,
       degraded: eligibility.degraded,
-      degradedReason: eligibility.degraded_reason
+      degradedReason: eligibility.degraded_reason,
+      resources: Array.isArray(eligibility.resources)
+        ? eligibility.resources.map((resource) => ({
+            resourceType: resource.resource_type,
+            allowed: typeof resource.allowed === 'boolean' ? resource.allowed : undefined,
+            quotaSourceMode: resource.quota_source_mode,
+            quotaSourceType: resource.quota_source_type,
+            quotaSourceId: resource.quota_source_id,
+            quotaPoolId: resource.quota_pool_id,
+            quotaOwnershipMode: resource.quota_ownership_mode,
+            quotaOwnershipVersion:
+              typeof resource.quota_ownership_version === 'number' && Number.isFinite(resource.quota_ownership_version)
+                ? Math.max(0, Math.floor(resource.quota_ownership_version))
+                : undefined,
+            displayScope: resource.display_scope,
+            effectiveMode: resource.effective_mode,
+            availableAmount:
+              typeof resource.available_amount === 'number' && Number.isFinite(resource.available_amount)
+                ? Math.max(0, Math.floor(resource.available_amount))
+                : undefined,
+            validUntil: resource.valid_until
+          }))
+        : undefined
     }
   };
 }

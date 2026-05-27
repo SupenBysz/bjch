@@ -19910,6 +19910,28 @@ ipcMain.handle('kt4-desktop:get-my-consumption-mode-policy', async (): Promise<D
 });
 
 ipcMain.handle(
+  'kt4-desktop:apply-auto-consumption-mode',
+  async (
+    _event,
+    args?: {
+      selectedMode?: Kt4ConsumptionModeCodeV1 | null;
+    }
+  ): Promise<DesktopConsumptionModePolicyV1 | null> => {
+    const selectedMode =
+      args?.selectedMode === 'character' || args?.selectedMode === 'port' || args?.selectedMode === 'day'
+        ? args.selectedMode
+        : null;
+    const snapshot = consumptionModeRuntime.setAutoSelectedMode(
+      selectedMode,
+      buildCorrelationId('desktop-consumption-mode-auto')
+    );
+    const policy = snapshot.policy ?? null;
+    broadcastConsumptionModePolicyChanged('desktop-consumption-mode-auto', policy);
+    return policy;
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:switch-my-consumption-mode',
   async (
     _event,

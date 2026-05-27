@@ -623,6 +623,9 @@ type DesktopBridgeApi = {
   logout(): Promise<DesktopAuthSnapshotV1>;
   forceLogout?(args?: { reason?: string }): Promise<DesktopAuthSnapshotV1>;
   getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
+  applyAutoConsumptionMode?(args: {
+    selectedMode?: Kt4ConsumptionModeCodeV1 | null;
+  }): Promise<DesktopConsumptionModePolicyV1 | null>;
   switchMyConsumptionMode(args: {
     selectedMode: Kt4ConsumptionModeCodeV1;
   }): Promise<DesktopConsumptionModeSwitchResult>;
@@ -10036,6 +10039,10 @@ function resolveQuotaPrimaryLabel(
 }
 
 type EntitlementSnapshotForQuotaDisplay = NonNullable<RuntimeSummary['entitlement']>['snapshot'];
+type EntitlementResourceForQuotaDisplay = NonNullable<NonNullable<RuntimeSummary['entitlement']>['resource']>;
+type EntitlementResourceAvailabilityForQuotaDisplay = NonNullable<
+  EntitlementResourceForQuotaDisplay['eligibility']['resources']
+>[number];
 
 function parseQuotaDisplayNumber(value: string | number | null | undefined) {
   if (typeof value === 'number') {
@@ -10052,14 +10059,100 @@ function parseQuotaDisplayNumber(value: string | number | null | undefined) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function normalizeQuotaAvailabilityResourceType(
+  value: string | null | undefined
+): Kt4ConsumptionModeCodeV1 | null {
+  switch (`${value ?? ''}`.trim()) {
+    case 'character':
+    case 'chars':
+      return 'character';
+    case 'port':
+    case 'ports':
+      return 'port';
+    case 'day':
+    case 'days':
+      return 'day';
+    default:
+      return null;
+  }
+}
+
+function isQuotaAvailabilityValidUntil(value: string | null | undefined) {
+  const normalized = `${value ?? ''}`.trim();
+  if (!normalized) {
+    return true;
+  }
+  const validUntilMs = Date.parse(normalized);
+  return !Number.isFinite(validUntilMs) || validUntilMs > Date.now();
+}
+
+function resolveQuotaAvailabilityAmount(resource: EntitlementResourceAvailabilityForQuotaDisplay | undefined) {
+  const amount = parseQuotaDisplayNumber(resource?.availableAmount);
+  return amount === null ? null : Math.max(0, Math.floor(amount));
+}
+
+function isQuotaAvailabilityUsable(resource: EntitlementResourceAvailabilityForQuotaDisplay | undefined) {
+  const amount = resolveQuotaAvailabilityAmount(resource);
+  return Boolean(resource && resource.allowed !== false && amount !== null && amount > 0 && isQuotaAvailabilityValidUntil(resource.validUntil));
+}
+
+function resolveQuotaAvailabilityForMode(
+  entitlementResource: EntitlementResourceForQuotaDisplay | null | undefined,
+  mode: Kt4ConsumptionModeCodeV1 | null | undefined
+) {
+  if (!mode) {
+    return undefined;
+  }
+  return entitlementResource?.eligibility.resources?.find(
+    (resource) => normalizeQuotaAvailabilityResourceType(resource.resourceType) === mode
+  );
+}
+
+function resolveUniqueAvailableQuotaConsumptionMode(
+  policy: DesktopConsumptionModePolicyV1 | null | undefined,
+  entitlementResource: EntitlementResourceForQuotaDisplay | null | undefined
+): Kt4ConsumptionModeCodeV1 | null {
+  if (!policy || policy.lockedReason === 'locked_by_institution') {
+    return null;
+  }
+  const availableModes = (policy.availableModes ?? []).filter(
+    (mode): mode is Kt4ConsumptionModeCodeV1 => mode === 'character' || mode === 'port' || mode === 'day'
+  );
+  const resources = entitlementResource?.eligibility.resources;
+  if (!availableModes.length || !Array.isArray(resources) || !resources.length) {
+    return null;
+  }
+  const usableModes = availableModes.filter((mode) => isQuotaAvailabilityUsable(resolveQuotaAvailabilityForMode(entitlementResource, mode)));
+  return usableModes.length === 1 ? usableModes[0] : null;
+}
+
+function buildQuotaAvailabilitySignature(entitlementResource: EntitlementResourceForQuotaDisplay | null | undefined) {
+  return (entitlementResource?.eligibility.resources ?? [])
+    .map((resource) => [
+      normalizeQuotaAvailabilityResourceType(resource.resourceType) ?? '',
+      resource.allowed === false ? '0' : '1',
+      resolveQuotaAvailabilityAmount(resource) ?? '',
+      resource.validUntil ?? ''
+    ].join(':'))
+    .join('|');
+}
+
 function resolveQuotaDisplayAmountForMode(
   statusBarSnapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined,
   entitlementSnapshot: EntitlementSnapshotForQuotaDisplay | null | undefined,
-  effectiveMode: Kt4ConsumptionModeCodeV1 | null | undefined
+  effectiveMode: Kt4ConsumptionModeCodeV1 | null | undefined,
+  entitlementResource?: EntitlementResourceForQuotaDisplay | null
 ) {
   const mode = effectiveMode ?? statusBarSnapshot?.displayResourceType ?? null;
   if (!mode) {
     return null;
+  }
+
+  const resourceAvailabilityAmount = resolveQuotaAvailabilityAmount(
+    resolveQuotaAvailabilityForMode(entitlementResource, mode)
+  );
+  if (resourceAvailabilityAmount !== null) {
+    return { amount: resourceAvailabilityAmount, resourceType: mode };
   }
 
   if (mode === 'day') {
@@ -10114,9 +10207,10 @@ function resolveQuotaStatusBarTextForConsumptionMode(
   statusBarSnapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined,
   entitlementSnapshot: EntitlementSnapshotForQuotaDisplay | null | undefined,
   effectiveMode: Kt4ConsumptionModeCodeV1 | null | undefined,
-  locale: Locale
+  locale: Locale,
+  entitlementResource?: EntitlementResourceForQuotaDisplay | null
 ) {
-  const resolved = resolveQuotaDisplayAmountForMode(statusBarSnapshot, entitlementSnapshot, effectiveMode);
+  const resolved = resolveQuotaDisplayAmountForMode(statusBarSnapshot, entitlementSnapshot, effectiveMode, entitlementResource);
   const statusBlocksCurrentDisplay =
     isQuotaStatusBarUnavailable(statusBarSnapshot) &&
     (!effectiveMode || statusBarSnapshot?.displayResourceType === resolved?.resourceType);
@@ -10206,9 +10300,10 @@ function renderQuotaAmountValueForConsumptionMode(
   entitlementSnapshot: EntitlementSnapshotForQuotaDisplay | null | undefined,
   effectiveMode: Kt4ConsumptionModeCodeV1 | null | undefined,
   locale: Locale,
-  fallbackText: string
+  fallbackText: string,
+  entitlementResource?: EntitlementResourceForQuotaDisplay | null
 ) {
-  const resolved = resolveQuotaDisplayAmountForMode(statusBarSnapshot, entitlementSnapshot, effectiveMode);
+  const resolved = resolveQuotaDisplayAmountForMode(statusBarSnapshot, entitlementSnapshot, effectiveMode, entitlementResource);
   if (!resolved) {
     if (isQuotaStatusBarUnavailable(statusBarSnapshot)) {
       return fallbackText;
@@ -10341,6 +10436,8 @@ export function App() {
   const summaryRenderSignatureRef = useRef('');
   const pluginResolutionRenderSignatureRef = useRef('');
   const quotaStatusBarRefreshInFlightRef = useRef(false);
+  const autoConsumptionModeApplyKeyRef = useRef('');
+  const autoConsumptionModeNoticeKeyRef = useRef('');
 
   const commitAuth = (nextAuth: DesktopAuthSnapshotV1 | null) => {
     const nextSignature = stableSerialize(nextAuth);
@@ -12129,6 +12226,74 @@ export function App() {
       active = false;
     };
   }, [bridge, auth?.status, auth?.userId]);
+
+  useEffect(() => {
+    if (!bridge?.applyAutoConsumptionMode || !isAuthenticated || !consumptionModePolicy || consumptionModeActionState === 'switching') {
+      return;
+    }
+
+    const entitlementResourceForAutoMode = summary?.entitlement?.resource ?? null;
+    const autoMode = resolveUniqueAvailableQuotaConsumptionMode(consumptionModePolicy, entitlementResourceForAutoMode);
+    const shouldApplyAutoMode = Boolean(autoMode && consumptionModePolicy.effectiveMode !== autoMode);
+    const shouldClearAutoMode = Boolean(!autoMode && consumptionModePolicy.autoSelectedMode);
+    if (!shouldApplyAutoMode && !shouldClearAutoMode) {
+      return;
+    }
+
+    const nextAutoMode = shouldApplyAutoMode ? autoMode : null;
+    const applyKey = [
+      auth?.userId ?? '',
+      consumptionModePolicy.institutionId,
+      nextAutoMode ?? 'clear',
+      consumptionModePolicy.effectiveMode,
+      consumptionModePolicy.autoSelectedMode ?? '',
+      buildQuotaAvailabilitySignature(entitlementResourceForAutoMode)
+    ].join('|');
+    if (autoConsumptionModeApplyKeyRef.current === applyKey) {
+      return;
+    }
+    autoConsumptionModeApplyKeyRef.current = applyKey;
+
+    let cancelled = false;
+    void bridge.applyAutoConsumptionMode({ selectedMode: nextAutoMode })
+      .then((policy) => {
+        if (cancelled) {
+          return;
+        }
+        setConsumptionModePolicy(policy);
+        if (!nextAutoMode) {
+          return;
+        }
+        const noticeKey = `${auth?.userId ?? ''}:${nextAutoMode}`;
+        if (autoConsumptionModeNoticeKeyRef.current === noticeKey) {
+          return;
+        }
+        autoConsumptionModeNoticeKeyRef.current = noticeKey;
+        showAppMessage(
+          isChineseDesktopUiLocale(locale)
+            ? `已自动切换为${formatConsumptionModeLabel(nextAutoMode, locale)}`
+            : `Automatically switched to ${formatConsumptionModeLabel(nextAutoMode, locale)}`,
+          'info'
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          autoConsumptionModeApplyKeyRef.current = '';
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    auth?.userId,
+    bridge,
+    consumptionModeActionState,
+    consumptionModePolicy,
+    isAuthenticated,
+    locale,
+    summary?.entitlement?.resource
+  ]);
 
   function resolveNetworkText() {
     const probes = diagnostics?.probes ?? [];
@@ -14584,6 +14749,7 @@ export function App() {
 
   const entitlementState = summary?.entitlement;
   const entitlementSnapshot = entitlementState?.snapshot;
+  const entitlementResource = entitlementState?.resource ?? null;
   const quotaStatusBarSnapshot = entitlementState?.statusBar ?? null;
   const effectiveConsumptionMode =
     consumptionModePolicy?.effectiveMode ?? resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
@@ -14592,7 +14758,8 @@ export function App() {
         quotaStatusBarSnapshot,
         entitlementSnapshot,
         effectiveConsumptionMode,
-        locale
+        locale,
+        entitlementResource
       )
     : statusQuotaText(locale, 'notSignedIn');
   const quotaStatusBarScopeLabel = isAuthenticated
@@ -14603,7 +14770,8 @@ export function App() {
     entitlementSnapshot,
     effectiveConsumptionMode,
     locale,
-    quotaStatusBarText
+    quotaStatusBarText,
+    entitlementResource
   );
   const quotaStatusBarTone = isAuthenticated ? resolveQuotaStatusBarTone(quotaStatusBarSnapshot) : 'degraded';
   const quotaStatusBarScopeIcon =
