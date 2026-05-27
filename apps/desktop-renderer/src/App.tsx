@@ -4713,6 +4713,9 @@ function socialQuickPhraseMediaAssetId(phrase: QuickPhraseV1) {
   return phrase.mediaAssetId || phrase.media?.assetId || '';
 }
 
+const SOCIAL_QUICK_PHRASE_FILTER_ALL = '__all__';
+const SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED = '__uncategorized__';
+
 function buildSocialQuickPhraseTagOptions(items: QuickPhraseV1[]) {
   const tagMap = new Map<string, { value: string; count: number }>();
   items.forEach((phrase) => {
@@ -4733,6 +4736,64 @@ function buildSocialQuickPhraseTagOptions(items: QuickPhraseV1[]) {
   return Array.from(tagMap.values())
     .sort((left, right) => right.count - left.count || left.value.localeCompare(right.value))
     .slice(0, 16);
+}
+
+function buildSocialQuickPhraseCategoryOptions(
+  locale: Locale,
+  categories: QuickPhraseCategoryV1[],
+  items: QuickPhraseV1[],
+  selectedCategoryFilter: string
+) {
+  const isChinese = isChineseDesktopUiLocale(locale);
+  const categoryMap = new Map<string, { label: string; sortOrder: number }>();
+  categories.forEach((category) => {
+    const id = `${category.id ?? ''}`.trim();
+    if (!id) {
+      return;
+    }
+    categoryMap.set(id, {
+      label: `${category.name ?? ''}`.trim() || (isChinese ? '未命名分类' : 'Untitled category'),
+      sortOrder: Number.isFinite(category.sortOrder) ? category.sortOrder : Number.MAX_SAFE_INTEGER
+    });
+  });
+  items.forEach((phrase) => {
+    const id = `${phrase.categoryId ?? ''}`.trim();
+    if (!id || categoryMap.has(id)) {
+      return;
+    }
+    categoryMap.set(id, {
+      label: `${phrase.categoryName ?? ''}`.trim() || (isChinese ? '未命名分类' : 'Untitled category'),
+      sortOrder: Number.MAX_SAFE_INTEGER
+    });
+  });
+  if (
+    selectedCategoryFilter &&
+    selectedCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_ALL &&
+    selectedCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED &&
+    !categoryMap.has(selectedCategoryFilter)
+  ) {
+    categoryMap.set(selectedCategoryFilter, {
+      label: isChinese ? '当前分类' : 'Current category',
+      sortOrder: Number.MAX_SAFE_INTEGER
+    });
+  }
+
+  return [
+    {
+      value: SOCIAL_QUICK_PHRASE_FILTER_ALL,
+      label: isChinese ? '全部分类' : 'All categories'
+    },
+    {
+      value: SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED,
+      label: isChinese ? '未分类' : 'Uncategorized'
+    },
+    ...Array.from(categoryMap.entries())
+      .sort((left, right) => left[1].sortOrder - right[1].sortOrder || left[1].label.localeCompare(right[1].label))
+      .map(([value, option]) => ({
+        value,
+        label: option.label
+      }))
+  ];
 }
 
 function socialQuickPhraseMediaRemark(phrase: QuickPhraseV1) {
@@ -10458,6 +10519,7 @@ export function App() {
   const [socialContactProfileDockOpen, setSocialContactProfileDockOpen] = useState(false);
   const [socialQuickPhraseQuery, setSocialQuickPhraseQuery] = useState('');
   const [socialQuickPhraseTag, setSocialQuickPhraseTag] = useState('');
+  const [socialQuickPhraseCategoryFilter, setSocialQuickPhraseCategoryFilter] = useState(SOCIAL_QUICK_PHRASE_FILTER_ALL);
   const [socialQuickPhraseTagOptions, setSocialQuickPhraseTagOptions] = useState<Array<{ value: string; count: number }>>([]);
   const [socialQuickPhraseCategories, setSocialQuickPhraseCategories] = useState<QuickPhraseCategoryV1[]>([]);
   const [socialQuickPhraseItems, setSocialQuickPhraseItems] = useState<QuickPhraseV1[]>([]);
@@ -10558,6 +10620,15 @@ export function App() {
     return normalizeDesktopUiLocale(persisted) ?? resolveDesktopUiLocale(navigator.language, 'zh-CN');
   });
   useRemoteDesktopLanguageMessages(bridge, locale);
+  const socialQuickPhraseCategoryOptions = useMemo(
+    () => buildSocialQuickPhraseCategoryOptions(
+      locale,
+      socialQuickPhraseCategories,
+      socialQuickPhraseItems,
+      socialQuickPhraseCategoryFilter
+    ),
+    [locale, socialQuickPhraseCategories, socialQuickPhraseCategoryFilter, socialQuickPhraseItems]
+  );
   const [announcementSnapshot, setAnnouncementSnapshot] = useState<ClientAnnouncementSnapshotV1 | null>(null);
   const [announcementModalItem, setAnnouncementModalItem] = useState<ClientAnnouncementV1 | null>(null);
   const [announcementModalSource, setAnnouncementModalSource] = useState<AnnouncementOpenSourceV1>('home_card');
@@ -13641,14 +13712,25 @@ export function App() {
         limit: 80,
         offset: 0
       };
+      const selectedCategoryId =
+        socialQuickPhraseCategoryFilter &&
+        socialQuickPhraseCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_ALL &&
+        socialQuickPhraseCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED
+          ? socialQuickPhraseCategoryFilter
+          : undefined;
+      const onlyUncategorized = socialQuickPhraseCategoryFilter === SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED;
+      const normalizePhraseItemsByCategory = (items: QuickPhraseV1[]) =>
+        onlyUncategorized ? items.filter((phrase) => !`${phrase.categoryId ?? ''}`.trim()) : items;
       void Promise.all([
-        quickPhraseClient.listCategories(),
+        quickPhraseClient.listCategories().catch(() => ({ items: [] as QuickPhraseCategoryV1[] })),
         quickPhraseClient.listPhrases({
           ...basePhraseRequest,
+          categoryId: selectedCategoryId,
           tag: socialQuickPhraseTag || undefined
         }),
         quickPhraseClient.listPhrases({
           ...basePhraseRequest,
+          categoryId: selectedCategoryId,
           limit: 160
         })
       ])
@@ -13656,9 +13738,13 @@ export function App() {
           if (cancelled) {
             return;
           }
+          const phraseItems = normalizePhraseItemsByCategory(Array.isArray(phraseResult.items) ? phraseResult.items : []);
+          const tagSourceItems = normalizePhraseItemsByCategory(
+            Array.isArray(tagSourceResult.items) ? tagSourceResult.items : []
+          );
           setSocialQuickPhraseCategories(Array.isArray(categoryResult.items) ? categoryResult.items : []);
-          setSocialQuickPhraseItems(Array.isArray(phraseResult.items) ? phraseResult.items : []);
-          setSocialQuickPhraseTagOptions(buildSocialQuickPhraseTagOptions(Array.isArray(tagSourceResult.items) ? tagSourceResult.items : []));
+          setSocialQuickPhraseItems(phraseItems);
+          setSocialQuickPhraseTagOptions(buildSocialQuickPhraseTagOptions(tagSourceItems));
         })
         .catch((error) => {
           if (cancelled) {
@@ -13683,6 +13769,7 @@ export function App() {
     canUseSocialQuickPhraseDock,
     selectedPlatform,
     socialQuickPhraseDockOpen,
+    socialQuickPhraseCategoryFilter,
     socialQuickPhraseQuery,
     socialQuickPhraseTag
   ]);
@@ -13742,6 +13829,7 @@ export function App() {
   useEffect(() => {
     setSocialQuickPhraseQuery('');
     setSocialQuickPhraseTag('');
+    setSocialQuickPhraseCategoryFilter(SOCIAL_QUICK_PHRASE_FILTER_ALL);
     setSocialQuickPhraseTagOptions([]);
     setSocialQuickPhraseFeedback('');
     setSocialQuickPhraseSentStates({});
@@ -20715,34 +20803,40 @@ export function App() {
                               </ActionIcon>
                             </Box>
                             <Box className="platform-quick-phrase-dock__controls">
-                              <TextInput
-                                size="xs"
-                                value={socialQuickPhraseQuery}
-                                placeholder={isChineseDesktopUiLocale(locale) ? '搜索标题/话术/备注' : 'Search title, text, remark'}
-                                leftSection={<IconSearch size={14} stroke={1.8} />}
-                                classNames={themedFieldClassNames}
-                                onChange={(event) => setSocialQuickPhraseQuery(event.currentTarget.value)}
-                              />
-                              <Select
-                                size="xs"
-                                value={socialQuickPhraseTag || '__all__'}
-                                data={[
-                                  {
-                                    value: '__all__',
-                                    label: isChineseDesktopUiLocale(locale) ? '全部标签' : 'All tags'
-                                  },
-                                  ...socialQuickPhraseTagOptions.map((tag) => ({
-                                    value: tag.value,
-                                    label: `${tag.value} (${tag.count})`
-                                  }))
-                                ]}
-                                leftSection={<IconTag size={14} stroke={1.8} />}
-                                className="platform-quick-phrase-dock__tag-select"
-                                classNames={themedFieldClassNames}
-                                allowDeselect={false}
-                                disabled={!socialQuickPhraseTagOptions.length && !socialQuickPhraseTag}
-                                onChange={(value) => setSocialQuickPhraseTag(value && value !== '__all__' ? value : '')}
-                              />
+                              <Group gap={6} grow wrap="nowrap" className="platform-quick-phrase-dock__filter-row">
+                                <Select
+                                  size="xs"
+                                  value={socialQuickPhraseTag || SOCIAL_QUICK_PHRASE_FILTER_ALL}
+                                  data={[
+                                    {
+                                      value: SOCIAL_QUICK_PHRASE_FILTER_ALL,
+                                      label: isChineseDesktopUiLocale(locale) ? '全部标签' : 'All tags'
+                                    },
+                                    ...socialQuickPhraseTagOptions.map((tag) => ({
+                                      value: tag.value,
+                                      label: `${tag.value} (${tag.count})`
+                                    }))
+                                  ]}
+                                  leftSection={<IconTag size={14} stroke={1.8} />}
+                                  className="platform-quick-phrase-dock__tag-select"
+                                  classNames={themedFieldClassNames}
+                                  allowDeselect={false}
+                                  disabled={!socialQuickPhraseTagOptions.length && !socialQuickPhraseTag}
+                                  onChange={(value) => setSocialQuickPhraseTag(
+                                    value && value !== SOCIAL_QUICK_PHRASE_FILTER_ALL ? value : ''
+                                  )}
+                                />
+                                <Select
+                                  size="xs"
+                                  value={socialQuickPhraseCategoryFilter}
+                                  data={socialQuickPhraseCategoryOptions}
+                                  leftSection={<IconPackage size={14} stroke={1.8} />}
+                                  className="platform-quick-phrase-dock__category-select"
+                                  classNames={themedFieldClassNames}
+                                  allowDeselect={false}
+                                  onChange={(value) => setSocialQuickPhraseCategoryFilter(value || SOCIAL_QUICK_PHRASE_FILTER_ALL)}
+                                />
+                              </Group>
                               <Group justify="space-between" gap="xs" wrap="nowrap" className="platform-quick-phrase-dock__switch-row">
                                 <Box>
                                   <Text className="platform-quick-phrase-dock__switch-title">
@@ -20761,6 +20855,22 @@ export function App() {
                             </Box>
                             <ScrollArea className="platform-quick-phrase-dock__body">
                               <Stack gap={4} className="platform-quick-phrase-dock__list">
+                                <Box className="platform-quick-phrase-dock__search-row">
+                                  <TextInput
+                                    size="xs"
+                                    value={socialQuickPhraseQuery}
+                                    placeholder={isChineseDesktopUiLocale(locale) ? '搜索标题/话术/备注' : 'Search title, text, remark'}
+                                    leftSection={<IconSearch size={14} stroke={1.8} />}
+                                    className="platform-quick-phrase-dock__search"
+                                    classNames={{
+                                      ...themedFieldClassNames,
+                                      wrapper: `${themedFieldClassNames.wrapper} platform-quick-phrase-dock__search-wrapper`,
+                                      input: `${themedFieldClassNames.input} platform-quick-phrase-dock__search-input`,
+                                      section: `${themedFieldClassNames.section} platform-quick-phrase-dock__search-section`
+                                    }}
+                                    onChange={(event) => setSocialQuickPhraseQuery(event.currentTarget.value)}
+                                  />
+                                </Box>
                                 {socialQuickPhraseLoading ? (
                                   <Text className="platform-quick-phrase-dock__state">
                                     {isChineseDesktopUiLocale(locale) ? '正在加载快捷话术...' : 'Loading quick phrases...'}

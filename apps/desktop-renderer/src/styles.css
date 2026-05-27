@@ -8821,7 +8821,15 @@ textarea.kt4-themed-field__input {
   line-height: 1.25;
 }
 
+.platform-quick-phrase-dock__filter-row {
+  width: 100%;
+}
+
 .platform-quick-phrase-dock__tag-select {
+  min-width: 0;
+}
+
+.platform-quick-phrase-dock__category-select {
   min-width: 0;
 }
 
@@ -8831,11 +8839,42 @@ textarea.kt4-themed-field__input {
 }
 
 .platform-quick-phrase-dock__body .mantine-ScrollArea-viewport {
-  padding: 7px 8px 10px;
+  padding: 0 8px 10px;
 }
 
 .platform-quick-phrase-dock__list {
   min-height: 100%;
+  padding-top: 7px;
+}
+
+.platform-quick-phrase-dock__search-row {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 2px 0 7px;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--inner-panel-bg, #000000) 96%, transparent) 0%,
+      color-mix(in srgb, var(--inner-panel-bg, #000000) 88%, transparent) 78%,
+      transparent 100%
+    );
+  backdrop-filter: blur(8px);
+}
+
+.platform-quick-phrase-dock__search {
+  width: 100%;
+}
+
+.platform-quick-phrase-dock__search-input {
+  min-height: 32px !important;
+  border-radius: 999px !important;
+  padding-inline-start: 34px !important;
+  padding-inline-end: 14px !important;
+}
+
+.platform-quick-phrase-dock__search-section {
+  color: var(--inner-text-muted, rgba(226, 232, 240, 0.68)) !important;
 }
 
 .platform-quick-phrase-dock__item {
