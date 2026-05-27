@@ -37,6 +37,7 @@ const MSI_PRODUCT_NAME = '宝金出海';
 const MSI_SHORTCUT_NAME = '宝金出海';
 const MSI_INSTALL_FOLDER_NAME = 'BJCH';
 const MSI_MANUFACTURER = 'KT4';
+const MSI_LAUNCH_AFTER_INSTALL_CHECKBOX_TEXT = '立即启动宝金出海';
 const MSI_UPGRADE_CODES = {
   x64: '58CFD5BF-50AC-5435-8589-B3EA96CEFE5D',
   arm64: '7AC60D94-4902-5F46-A3C6-6435C34125F0'
@@ -58,15 +59,22 @@ fs.mkdirSync(finalOutputDir, { recursive: true });
 
 const componentRefs = ['ApplicationShortcut', 'DesktopShortcut'];
 const installTree = renderDirectory(sourceDir, 'INSTALLFOLDER', '');
+const mainExecutableFileId = stableId('F', 'bjch.exe');
 const wxs = `<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="${MSI_PRODUCT_NAME}" Language="${MSI_LANGUAGE}" Version="${version}" Manufacturer="${MSI_MANUFACTURER}" UpgradeCode="${MSI_UPGRADE_CODES[arch]}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="${MSI_INSTALL_SCOPE}" />
     <Property Id="ARPNOREPAIR" Value="1" />
     <Property Id="DISABLEADVTSHORTCUTS" Value="1" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="${xmlAttr(MSI_LAUNCH_AFTER_INSTALL_CHECKBOX_TEXT)}" />
+    <Property Id="WixShellExecTarget" Value="[#${mainExecutableFileId}]" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of ${MSI_PRODUCT_NAME} is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <UIRef Id="WixUI_Minimal" />
+    <CustomAction Id="LaunchApplication" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed</Publish>
+    </UI>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="${MSI_INSTALL_ROOT_ID}">
         <Directory Id="LocalProgramsFolder" Name="Programs">
@@ -122,7 +130,7 @@ if (arch === 'arm64') {
 
 const wixlPath = findCommand('wixl');
 if (wixlPath) {
-  const wixl = spawnSync(wixlPath, ['--ext', 'ui', '-a', wixlArch, '-D', `SourceDir=${sourceDir}`, '-o', msiPath, wxsPath], {
+  const wixl = spawnSync(wixlPath, ['--ext', 'ui', '--ext', 'util', '-a', wixlArch, '-D', `SourceDir=${sourceDir}`, '-o', msiPath, wxsPath], {
     cwd: outputDir,
     stdio: 'inherit'
   });
@@ -154,6 +162,8 @@ if (wixlPath) {
     'build',
     '-ext',
     'WixToolset.UI.wixext',
+    '-ext',
+    'WixToolset.Util.wixext',
     '-arch',
     wixlArch,
     '-culture',

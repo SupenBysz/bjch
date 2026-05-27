@@ -28,6 +28,9 @@ function buildSearchDirs() {
   collectAncestorDirs(process.cwd(), dirs);
   collectAncestorDirs(__dirname, dirs);
   collectAncestorDirs(path.dirname(process.execPath), dirs);
+  if (typeof process.resourcesPath === 'string' && process.resourcesPath.trim()) {
+    collectAncestorDirs(process.resourcesPath, dirs);
+  }
   return dirs;
 }
 

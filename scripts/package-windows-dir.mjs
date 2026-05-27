@@ -39,6 +39,15 @@ function copyFileIfExists(source, destination) {
   fs.copyFileSync(source, destination);
 }
 
+function copyPackagedEnvDefaults(destinationDir) {
+  const source = path.join(stagingDir, '.env.defaults');
+  if (!fs.existsSync(source)) {
+    throw new Error(`Required packaged env defaults are missing: ${source}`);
+  }
+  fs.mkdirSync(destinationDir, { recursive: true });
+  fs.copyFileSync(source, path.join(destinationDir, '.env.defaults'));
+}
+
 function copyDesktopAppBuild(appName) {
   const sourceDir = path.join(rootDir, 'apps', appName);
   const targetDir = path.join(stagingDir, 'apps', appName);
@@ -139,3 +148,5 @@ await packager({
   prune: false,
   ignore: []
 });
+
+copyPackagedEnvDefaults(path.join(rootDir, 'release', `bjch-win32-${arch}`, 'resources'));

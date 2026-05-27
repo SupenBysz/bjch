@@ -94,6 +94,15 @@ function copyFileIfExists(source, destination) {
   fs.copyFileSync(source, destination);
 }
 
+function copyPackagedEnvDefaults(destinationDir) {
+  const source = path.join(stagingDir, '.env.defaults');
+  if (!fs.existsSync(source)) {
+    throw new Error(`Required packaged env defaults are missing: ${source}`);
+  }
+  fs.mkdirSync(destinationDir, { recursive: true });
+  fs.copyFileSync(source, path.join(destinationDir, '.env.defaults'));
+}
+
 function readRootPackageJson() {
   return JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
 }
@@ -223,6 +232,8 @@ if (generatedAppPath !== finalAppPath) {
   fs.rmSync(finalAppPath, { recursive: true, force: true });
   fs.renameSync(generatedAppPath, finalAppPath);
 }
+
+copyPackagedEnvDefaults(path.join(finalAppPath, 'Contents', 'Resources'));
 
 const infoPlistPath = path.join(finalAppPath, 'Contents', 'Info.plist');
 execFileSync(process.execPath, [
