@@ -279,7 +279,10 @@ import {
   resetConversationArchiveTranslationReuseState
 } from './conversation-archive-reuse-state';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
-import { createRuntimeControlRuntime } from './runtime-control-runtime';
+import {
+  createRuntimeControlRuntime,
+  type RuntimeControlAuthSessionVerification
+} from './runtime-control-runtime';
 import { createRuntimeIdentityRuntime } from './runtime-identity';
 import {
   getLocalPilotPluginById,
@@ -323,6 +326,98 @@ const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
 };
 type DesktopWindowTheme = 'light' | 'dark';
 
+function normalizeIpcAuthErrorText(error: unknown) {
+  const candidate = error as {
+    code?: unknown;
+    status?: unknown;
+    message?: unknown;
+    name?: unknown;
+  };
+  return [
+    candidate?.name,
+    candidate?.code,
+    candidate?.status,
+    candidate?.message,
+    error instanceof Error ? error.stack : undefined,
+    `${error ?? ''}`
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+}
+
+function isIpcAuthInvalidError(error: unknown) {
+  const candidate = error as { status?: unknown };
+  const status = Number(candidate?.status);
+  const text = normalizeIpcAuthErrorText(error);
+  return (
+    status === 401 ||
+    text.includes('401') ||
+    text.includes('auth_required') ||
+    text.includes('auth_invalid_token') ||
+    text.includes('auth_session_expired') ||
+    text.includes('auth_refresh_expired') ||
+    text.includes('auth_session_replaced') ||
+    text.includes('gateway_auth_invalid') ||
+    text.includes('org_service_auth_failed') ||
+    text.includes('support_auth_required') ||
+    text.includes('authorization token is invalid') ||
+    text.includes('invalid token') ||
+    text.includes('token is invalid') ||
+    text.includes('inactive session') ||
+    text.includes('inactive token') ||
+    text.includes('session replaced') ||
+    text.includes('replaced_by_new_login') ||
+    text.includes('账号已在其他位置登录') ||
+    text.includes('unauthorized')
+  );
+}
+
+function shouldForceLogoutForIpcAuthError(channel: string, error: unknown) {
+  const normalizedChannel = channel.trim().toLowerCase();
+  if (!normalizedChannel.startsWith('kt4-desktop:')) {
+    return false;
+  }
+  if (
+    normalizedChannel === 'kt4-desktop:auth-login' ||
+    normalizedChannel === 'kt4-desktop:auth-logout' ||
+    normalizedChannel === 'kt4-desktop:auth-force-logout' ||
+    normalizedChannel === 'kt4-desktop:auth-change-password' ||
+    normalizedChannel === 'kt4-desktop:get-auth-snapshot'
+  ) {
+    return false;
+  }
+  return isIpcAuthInvalidError(error);
+}
+
+async function forceLogoutForIpcAuthError(channel: string, error: unknown) {
+  if (!shouldForceLogoutForIpcAuthError(channel, error)) {
+    return;
+  }
+  const snapshot = authRuntime.snapshot();
+  const text = normalizeIpcAuthErrorText(error);
+  const reason =
+    text.includes('replaced') ||
+    text.includes('kicked') ||
+    text.includes('new_login') ||
+    text.includes('账号已在其他位置登录')
+      ? 'auth_session_replaced'
+      : 'auth_session_expired';
+  console.warn('[auth] ipc auth invalid detected', {
+    channel,
+    reason,
+    status: (error as { status?: unknown })?.status,
+    code: (error as { code?: unknown })?.code,
+    message: error instanceof Error ? error.message : String(error ?? '')
+  });
+  await forceLogoutForAuthSessionExpired(
+    reason,
+    `ipc:${channel.replace(/^kt4-desktop:/, '')}`,
+    error instanceof Error ? error.message : String(error ?? ''),
+    snapshot.session?.sessionId
+  );
+}
+
 function installIpcHandleRegistrationGuard(target: Pick<typeof ipcMain, 'handle'>) {
   const originalHandle = target.handle.bind(target);
   const registeredChannels = new Set<string>();
@@ -332,7 +427,14 @@ function installIpcHandleRegistrationGuard(target: Pick<typeof ipcMain, 'handle'
       return;
     }
     registeredChannels.add(channel);
-    originalHandle(channel, listener);
+    originalHandle(channel, async (...args: any[]) => {
+      try {
+        return await listener(...args);
+      } catch (error) {
+        await forceLogoutForIpcAuthError(channel, error);
+        throw error;
+      }
+    });
   }) as typeof target.handle;
 }
 
@@ -1341,6 +1443,114 @@ interface Kt4ApiEnvelope<T> {
   correlationId?: string;
 }
 
+interface Kt4AuthSessionStateData {
+  state?: string;
+  revocation_reason?: string;
+  revocationReason?: string;
+  session?: {
+    id?: string;
+    status?: string;
+    revocation_reason?: string;
+    revocationReason?: string;
+    replaced_by_session?: string;
+    replacedBySession?: string;
+  } | null;
+}
+
+function normalizeAuthSessionStateText(input: unknown) {
+  return `${input ?? ''}`.trim().toLowerCase();
+}
+
+function resolveAuthSessionStateInvalidReason(
+  response: Response,
+  payload: Kt4ApiEnvelope<Kt4AuthSessionStateData>,
+  data?: Kt4AuthSessionStateData
+) {
+  const state = normalizeAuthSessionStateText(data?.state);
+  const sessionStatus = normalizeAuthSessionStateText(data?.session?.status);
+  const text = [
+    response.status,
+    payload.code,
+    payload.message,
+    data?.state,
+    data?.revocation_reason,
+    data?.revocationReason,
+    data?.session?.status,
+    data?.session?.revocation_reason,
+    data?.session?.revocationReason,
+    data?.session?.replaced_by_session,
+    data?.session?.replacedBySession
+  ].map((item) => `${item ?? ''}`).join(' ').toLowerCase();
+  const inactiveByState = Boolean(state && state !== 'active');
+  const inactiveBySession = Boolean(sessionStatus && sessionStatus !== 'active');
+  const failedByEnvelope = payload.success === false || Boolean(payload.code && payload.code !== 'OK');
+
+  if (!response.ok || failedByEnvelope || inactiveByState || inactiveBySession) {
+    if (
+      text.includes('auth_session_replaced') ||
+      text.includes('replaced_by_new_login') ||
+      text.includes('replaced_by_session') ||
+      text.includes('new_login') ||
+      text.includes('账号已在其他位置登录')
+    ) {
+      return 'auth_session_replaced';
+    }
+    return 'auth_session_expired';
+  }
+
+  return undefined;
+}
+
+async function verifyAuthSessionStateForRuntimeControl(
+  correlationId: string
+): Promise<RuntimeControlAuthSessionVerification> {
+  const authSnapshot = authRuntime.snapshot();
+  const accessToken = authRuntime.getAccessToken();
+  const sessionId = authSnapshot.session?.sessionId;
+  if (authSnapshot.status !== 'authenticated' || !accessToken || !sessionId) {
+    return {
+      active: true,
+      sessionId
+    };
+  }
+
+  const response = await fetch(`${authSnapshot.authBaseUrl.replace(/\/$/, '')}/api/v1/auth/session-state`, {
+    method: 'GET',
+    headers: sanitizeHttpHeaders({
+      Authorization: `Bearer ${accessToken}`,
+      'X-Trace-ID': correlationId,
+      'X-Correlation-Id': correlationId,
+      'X-KTC-Device-Id': authSnapshot.deviceId
+    })
+  });
+  const text = await response.text();
+  let payload: Kt4ApiEnvelope<Kt4AuthSessionStateData>;
+  try {
+    payload = text.trim()
+      ? (JSON.parse(text) as Kt4ApiEnvelope<Kt4AuthSessionStateData>)
+      : ({} as Kt4ApiEnvelope<Kt4AuthSessionStateData>);
+  } catch {
+    payload = {
+      message: text.trim()
+    } as Kt4ApiEnvelope<Kt4AuthSessionStateData>;
+  }
+
+  const reason = resolveAuthSessionStateInvalidReason(response, payload, payload.data);
+  if (reason) {
+    return {
+      active: false,
+      reason,
+      message: payload.message || payload.code,
+      sessionId
+    };
+  }
+
+  return {
+    active: true,
+    sessionId
+  };
+}
+
 interface Kt4ListEnvelope<T> {
   items: T[];
 }
@@ -1401,6 +1611,7 @@ let authSessionExpiredSingleflightState: {
   reason: '',
   source: ''
 };
+let authSessionExpiredForceLogoutInFlight: Promise<DesktopAuthSnapshotV1> | null = null;
 
 function resetAuthSessionExpiredSingleflight() {
   authSessionExpiredSingleflightState = {
@@ -1410,6 +1621,7 @@ function resetAuthSessionExpiredSingleflight() {
     reason: '',
     source: ''
   };
+  authSessionExpiredForceLogoutInFlight = null;
 }
 
 function broadcastAuthSessionExpiredOnce(reason: string, source: string, message?: string) {
@@ -1420,7 +1632,6 @@ function broadcastAuthSessionExpiredOnce(reason: string, source: string, message
   if (
     last.prompted &&
     last.userId === userId &&
-    last.reason === reason &&
     now - last.notifiedAt < AUTH_SESSION_EXPIRED_SINGLEFLIGHT_COOLDOWN_MS
   ) {
     return false;
@@ -1450,6 +1661,51 @@ function broadcastAuthSessionExpiredOnce(reason: string, source: string, message
   return true;
 }
 
+async function forceLogoutForAuthSessionExpired(
+  reason: string,
+  source: string,
+  message?: string,
+  expectedSessionId?: string
+) {
+  const before = authRuntime.snapshot();
+  const guardSessionId = expectedSessionId ?? before.session?.sessionId;
+  if (expectedSessionId && before.status === 'authenticated' && before.session?.sessionId !== expectedSessionId) {
+    return before;
+  }
+  if (authSessionExpiredForceLogoutInFlight) {
+    return authSessionExpiredForceLogoutInFlight;
+  }
+
+  broadcastAuthSessionExpiredOnce(reason, source, message);
+  authSessionExpiredForceLogoutInFlight = (async () => {
+    const current = authRuntime.snapshot();
+    if (current.status !== 'authenticated') {
+      await clearSignedInDesktopState();
+      applyPrimaryWindowSizingForAuthState(primaryWindow, false);
+      void setPrimaryWindowAlwaysOnTop(false, false);
+      return current;
+    }
+    if (guardSessionId && current.session?.sessionId !== guardSessionId) {
+      return current;
+    }
+
+    const snapshot = await authRuntime.forceLogout(reason);
+    const publicBrandSnapshot = await authRuntime.refreshPublicBrandProfile({
+      status: snapshot.status,
+      lastError: snapshot.lastError
+    });
+    syncDesktopBrandPresentation(publicBrandSnapshot);
+    await clearSignedInDesktopState();
+    applyPrimaryWindowSizingForAuthState(primaryWindow, false);
+    void setPrimaryWindowAlwaysOnTop(false, false);
+    return publicBrandSnapshot;
+  })().finally(() => {
+    authSessionExpiredForceLogoutInFlight = null;
+  });
+
+  return authSessionExpiredForceLogoutInFlight;
+}
+
 function isTranslationGatewayAuthFailure(response: Response, payload: Kt4ApiEnvelope<unknown>) {
   const code = `${payload.code ?? ''}`.trim().toLowerCase();
   const message = `${payload.message ?? ''}`.trim().toLowerCase();
@@ -1472,6 +1728,22 @@ async function refreshTranslationGatewayAccessToken(reason: string) {
   try {
     return normalizeRuntimeText(await authRuntime.refreshAccessToken());
   } catch (error) {
+    if (isIpcAuthInvalidError(error)) {
+      const text = normalizeIpcAuthErrorText(error);
+      const forcedLogoutReason =
+        text.includes('replaced') ||
+        text.includes('kicked') ||
+        text.includes('new_login') ||
+        text.includes('账号已在其他位置登录')
+          ? 'auth_session_replaced'
+          : 'auth_session_expired';
+      await forceLogoutForAuthSessionExpired(
+        forcedLogoutReason,
+        reason,
+        error instanceof Error ? error.message : String(error ?? ''),
+        authRuntime.snapshot().session?.sessionId
+      );
+    }
     console.warn('[translation] gateway access token refresh failed', {
       reason,
       error: error instanceof Error ? error.message : String(error)
@@ -1529,6 +1801,12 @@ async function sendTeamGatewayRequest<T>(args: {
   }
   if (!response.ok || (payload.code && payload.code !== 'OK')) {
     if (isTeamGatewayAuthFailure(response, payload as Kt4ApiEnvelope<unknown>)) {
+      await forceLogoutForAuthSessionExpired(
+        'org_service_auth_failed',
+        'desktop-team',
+        payload.message || payload.code,
+        authSnapshot.session?.sessionId
+      );
       throw new Error('org_service_auth_failed');
     }
     const rawMessage = payload.message || payload.code || `${response.status} ${response.statusText}`;
@@ -1553,7 +1831,7 @@ async function sendTranslationGatewayRequest<T>(args: {
   const initialAccessToken = authRuntime.getAccessToken();
   const authSnapshot = authRuntime.snapshot();
   if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !initialAccessToken) {
-    broadcastAuthSessionExpiredOnce(
+    await forceLogoutForAuthSessionExpired(
       'translation_gateway_auth_unavailable',
       args.tracePrefix ?? 'desktop-translation',
       'translation_client_execution_auth_unavailable'
@@ -1607,10 +1885,11 @@ async function sendTranslationGatewayRequest<T>(args: {
     ) {
       const code = `${result.payload.code ?? ''}`.trim();
       const message = result.payload.message || code || `${result.response.status} ${result.response.statusText}`;
-      broadcastAuthSessionExpiredOnce(
+      await forceLogoutForAuthSessionExpired(
         'translation_gateway_auth_expired',
         args.tracePrefix ?? 'desktop-translation',
-        code ? `${code}:${message}` : message
+        code ? `${code}:${message}` : message,
+        authSnapshot.session?.sessionId
       );
       throw new Error('auth_session_expired');
     }
@@ -2401,8 +2680,9 @@ const runtimeControlRuntime = createRuntimeControlRuntime({
   clientVersion: APP_VERSION,
   platform: process.platform,
   serviceConfigured: deviceRuntimeServiceConfigured,
-  onForcedLogout: async (reason) => {
-    await handleForcedLogout(reason);
+  verifyAuthSession: verifyAuthSessionStateForRuntimeControl,
+  onForcedLogout: async (reason, sessionId) => {
+    await handleForcedLogout(reason, 'runtime-control', sessionId);
   }
 });
 
@@ -3914,7 +4194,7 @@ const remoteRuntimeTranslationProvider: TranslationProvider = createRemoteRuntim
   getAccessToken: () => authRuntime.getAccessToken(),
   refreshAccessToken: () => authRuntime.refreshAccessToken(),
   onAuthSessionExpired: (event) => {
-    broadcastAuthSessionExpiredOnce(event.reason, event.source, event.message);
+    void forceLogoutForAuthSessionExpired(event.reason, event.source, event.message);
   }
 });
 
@@ -3925,7 +4205,7 @@ const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTra
   getAccessToken: () => authRuntime.getAccessToken(),
   refreshAccessToken: () => authRuntime.refreshAccessToken(),
   onAuthSessionExpired: (event) => {
-    broadcastAuthSessionExpiredOnce(event.reason, event.source, event.message);
+    void forceLogoutForAuthSessionExpired(event.reason, event.source, event.message);
   },
   providerHint: 'ai-context',
   modes: ['translate_with_context', 'refine_translate', 'reply_suggest'],
@@ -7737,15 +8017,8 @@ async function clearSignedInDesktopState() {
   runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
 }
 
-async function handleForcedLogout(reason: string) {
-  const snapshot = await authRuntime.forceLogout(reason);
-  const publicBrandSnapshot = await authRuntime.refreshPublicBrandProfile({
-    status: snapshot.status,
-    lastError: snapshot.lastError
-  });
-  syncDesktopBrandPresentation(publicBrandSnapshot);
-  await clearSignedInDesktopState();
-  applyPrimaryWindowSizingForAuthState(primaryWindow, false);
+async function handleForcedLogout(reason: string, source = 'runtime-control', expectedSessionId?: string) {
+  await forceLogoutForAuthSessionExpired(reason, source, undefined, expectedSessionId);
 }
 
 function normalizeRuntimeText(input: unknown) {
@@ -21176,6 +21449,23 @@ ipcMain.handle('kt4-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV
   void setPrimaryWindowAlwaysOnTop(false, false);
   return publicBrandSnapshot;
 });
+
+ipcMain.handle(
+  'kt4-desktop:auth-force-logout',
+  async (_event, args?: { reason?: string }): Promise<DesktopAuthSnapshotV1> => {
+    const reason = `${args?.reason ?? 'auth_session_expired'}`.trim() || 'auth_session_expired';
+    const snapshot = await authRuntime.forceLogout(reason);
+    const publicBrandSnapshot = await authRuntime.refreshPublicBrandProfile({
+      status: snapshot.status,
+      lastError: snapshot.lastError
+    });
+    syncDesktopBrandPresentation(publicBrandSnapshot);
+    await clearSignedInDesktopState();
+    applyPrimaryWindowSizingForAuthState(primaryWindow, false);
+    void setPrimaryWindowAlwaysOnTop(false, false);
+    return publicBrandSnapshot;
+  }
+);
 
 ipcMain.handle('kt4-window:get-state', async (): Promise<DesktopWindowState> => {
   if (!primaryWindow || primaryWindow.isDestroyed()) {

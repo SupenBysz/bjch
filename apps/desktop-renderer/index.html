@@ -4,23 +4,26 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>宝金出海</title>
-    <style>
-      html[data-kt4-bootstrap-theme='dark'],
-      html[data-kt4-bootstrap-theme='dark'] body,
-      html[data-kt4-bootstrap-theme='dark'] #root {
-        color-scheme: dark;
-        background: #171717;
-      }
-
-      html[data-kt4-bootstrap-theme='light'],
-      html[data-kt4-bootstrap-theme='light'] body,
-      html[data-kt4-bootstrap-theme='light'] #root {
-        color-scheme: light;
-        background: #fff9ec;
-      }
-    </style>
     <script>
       (() => {
+        const style = document.createElement('style');
+        style.textContent = `
+          html[data-kt4-bootstrap-theme='dark'],
+          html[data-kt4-bootstrap-theme='dark'] body,
+          html[data-kt4-bootstrap-theme='dark'] #root {
+            color-scheme: dark;
+            background: #171717;
+          }
+
+          html[data-kt4-bootstrap-theme='light'],
+          html[data-kt4-bootstrap-theme='light'] body,
+          html[data-kt4-bootstrap-theme='light'] #root {
+            color-scheme: light;
+            background: #fff9ec;
+          }
+        `;
+        document.head.appendChild(style);
+
         try {
           const params = new URLSearchParams(window.location.search);
           if (!params.get('modal')) {

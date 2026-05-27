@@ -11,6 +11,13 @@ export interface RuntimeControlRuntimeSnapshot {
   lastForcedLogoutReason?: string;
 }
 
+export interface RuntimeControlAuthSessionVerification {
+  active: boolean;
+  reason?: string;
+  message?: string;
+  sessionId?: string;
+}
+
 export interface RuntimeControlRuntime {
   snapshot(): RuntimeControlRuntimeSnapshot;
   start(): RuntimeControlRuntimeSnapshot;
@@ -27,7 +34,8 @@ interface RuntimeControlRuntimeOptions {
   serviceConfigured?: boolean;
   syncIntervalMs?: number;
   maxBackoffMs?: number;
-  onForcedLogout?: (reason: string) => Promise<void> | void;
+  verifyAuthSession?: (correlationId: string) => Promise<RuntimeControlAuthSessionVerification>;
+  onForcedLogout?: (reason: string, sessionId?: string) => Promise<void> | void;
 }
 
 export function createRuntimeControlRuntime(
@@ -80,7 +88,38 @@ export function createRuntimeControlRuntime(
     return `${error instanceof Error ? error.message : error ?? ''}`.toLowerCase().includes('401');
   }
 
-  async function triggerForcedLogout(reason: string) {
+  function isAuthSessionInvalidError(error: unknown) {
+    const text = `${error instanceof Error ? error.message : error ?? ''}`.toLowerCase();
+    return (
+      text.includes('401') ||
+      text.includes('auth_invalid_token') ||
+      text.includes('auth_session_expired') ||
+      text.includes('auth_refresh_expired') ||
+      text.includes('auth_session_replaced') ||
+      text.includes('session replaced') ||
+      text.includes('replaced_by_new_login') ||
+      text.includes('authorization token is invalid') ||
+      text.includes('inactive session') ||
+      text.includes('inactive token') ||
+      text.includes('unauthorized')
+    );
+  }
+
+  function resolveAuthSessionInvalidReason(error: unknown) {
+    const text = `${error instanceof Error ? error.message : error ?? ''}`.toLowerCase();
+    if (
+      text.includes('auth_session_replaced') ||
+      text.includes('session replaced') ||
+      text.includes('replaced_by_new_login') ||
+      text.includes('new_login') ||
+      text.includes('账号已在其他位置登录')
+    ) {
+      return 'auth_session_replaced';
+    }
+    return 'auth_session_expired';
+  }
+
+  async function triggerForcedLogout(reason: string, sessionId?: string) {
     if (forcingLogout) {
       return;
     }
@@ -93,7 +132,7 @@ export function createRuntimeControlRuntime(
         lastForcedLogoutReason: reason,
         lastError: reason
       };
-      await options.onForcedLogout?.(reason);
+      await options.onForcedLogout?.(reason, sessionId);
     } finally {
       forcingLogout = false;
     }
@@ -124,6 +163,25 @@ export function createRuntimeControlRuntime(
       return state;
     }
 
+    if (options.verifyAuthSession) {
+      try {
+        const verification = await options.verifyAuthSession(`${correlationId}-auth-session-state`);
+        if (!verification.active) {
+          await triggerForcedLogout(
+            verification.reason || 'auth_session_expired',
+            verification.sessionId || currentSessionId
+          );
+          return state;
+        }
+      } catch (error) {
+        if (isAuthSessionInvalidError(error)) {
+          await triggerForcedLogout(resolveAuthSessionInvalidReason(error), currentSessionId);
+          return state;
+        }
+        throw error;
+      }
+    }
+
     const heartbeat = await options.client.heartbeat(
       {
         sessionId: currentSessionId,
@@ -140,7 +198,7 @@ export function createRuntimeControlRuntime(
 
     if (heartbeat.session.status === 'kicked') {
       const forcedLogoutReason = heartbeat.session.kick_reason || 'kt4_runtime_session_not_active';
-      await triggerForcedLogout(forcedLogoutReason);
+      await triggerForcedLogout(forcedLogoutReason, currentSessionId);
       return state;
     }
 
@@ -148,7 +206,7 @@ export function createRuntimeControlRuntime(
     const currentSessionPresent = clients.clients.some((client) => client.id === currentSessionId);
 
     if (!currentSessionPresent) {
-      await triggerForcedLogout('kt4_runtime_session_not_active');
+      await triggerForcedLogout('kt4_runtime_session_not_active', currentSessionId);
       return state;
     }
 
@@ -165,14 +223,31 @@ export function createRuntimeControlRuntime(
   }
 
   async function doSyncWithDeviceTokenRetry(correlationId: string) {
+    const sessionId = options.authRuntime.snapshot().session?.sessionId;
     try {
       return await doSync(correlationId);
     } catch (error) {
       if (!isUnauthorizedRuntimeError(error)) {
         throw error;
       }
-      await options.authRuntime.refreshDeviceToken();
-      return doSync(`${correlationId}-retry`);
+      try {
+        await options.authRuntime.refreshDeviceToken();
+      } catch (refreshError) {
+        if (isAuthSessionInvalidError(refreshError)) {
+          await triggerForcedLogout('auth_session_expired', sessionId);
+          return state;
+        }
+        throw refreshError;
+      }
+      try {
+        return await doSync(`${correlationId}-retry`);
+      } catch (retryError) {
+        if (isUnauthorizedRuntimeError(retryError)) {
+          await triggerForcedLogout('auth_session_expired', sessionId);
+          return state;
+        }
+        throw retryError;
+      }
     }
   }
 

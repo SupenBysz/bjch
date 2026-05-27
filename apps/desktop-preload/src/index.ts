@@ -652,6 +652,7 @@ export interface DesktopBridgeApi {
   registerAccount(args: Kt4InvitationAcceptRequestV1): Promise<Kt4InvitationAcceptResultV1>;
   changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  forceLogout(args?: { reason?: string }): Promise<DesktopAuthSnapshotV1>;
   getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
   switchMyConsumptionMode(args: {
     selectedMode: Kt4ConsumptionModeCodeV1;
@@ -1365,6 +1366,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async logout() {
     return invokeDesktopChannel('auth-logout');
+  },
+  async forceLogout(args) {
+    return invokeDesktopChannel('auth-force-logout', args);
   },
   async getMyConsumptionModePolicy() {
     return invokeDesktopChannel('get-my-consumption-mode-policy');

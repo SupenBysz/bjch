@@ -620,6 +620,7 @@ type DesktopBridgeApi = {
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  forceLogout?(args?: { reason?: string }): Promise<DesktopAuthSnapshotV1>;
   getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
   switchMyConsumptionMode(args: {
     selectedMode: Kt4ConsumptionModeCodeV1;
@@ -10348,6 +10349,7 @@ export function App() {
   const [isLogoutSubmitting, setIsLogoutSubmitting] = useState(false);
   const [isAuthSessionExpiredOpen, setIsAuthSessionExpiredOpen] = useState(false);
   const [isAuthSessionExpiredSubmitting, setIsAuthSessionExpiredSubmitting] = useState(false);
+  const [authSessionExpiredPayload, setAuthSessionExpiredPayload] = useState<DesktopAuthSessionExpiredPayload | null>(null);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const [changePasswordCurrent, setChangePasswordCurrent] = useState('');
   const [changePasswordNext, setChangePasswordNext] = useState('');
@@ -10761,11 +10763,12 @@ export function App() {
     setAppMessage(null);
   };
 
-  const openAuthSessionExpiredPrompt = () => {
+  const openAuthSessionExpiredPrompt = (payload?: DesktopAuthSessionExpiredPayload | null) => {
     if (authSessionExpiredPromptedRef.current) {
       return;
     }
     authSessionExpiredPromptedRef.current = true;
+    setAuthSessionExpiredPayload(payload ?? null);
     clearAppMessageTimer();
     setAppMessage(null);
     setError(null);
@@ -11268,8 +11271,8 @@ export function App() {
     if (!bridge?.onAuthSessionExpired) {
       return undefined;
     }
-    return bridge.onAuthSessionExpired(() => {
-      openAuthSessionExpiredPrompt();
+    return bridge.onAuthSessionExpired((payload) => {
+      openAuthSessionExpiredPrompt(payload);
     });
   }, [bridge]);
 
@@ -11280,6 +11283,7 @@ export function App() {
     authSessionExpiredPromptedRef.current = false;
     setIsAuthSessionExpiredOpen(false);
     setIsAuthSessionExpiredSubmitting(false);
+    setAuthSessionExpiredPayload(null);
   }, [isAuthenticated, auth?.userId]);
 
   useEffect(() => {
@@ -12261,12 +12265,28 @@ export function App() {
   }
 
   async function handleConfirmAuthSessionExpired() {
-    if (isAuthSessionExpiredSubmitting) {
+    if (!bridge || isAuthSessionExpiredSubmitting) {
       return;
     }
     setIsAuthSessionExpiredSubmitting(true);
     try {
-      await handleLogout();
+      const snapshot = bridge.forceLogout
+        ? await bridge.forceLogout({ reason: authSessionExpiredPayload?.reason ?? 'auth_session_expired' })
+        : await bridge.logout();
+      commitAuth(snapshot);
+      commitSummary(null);
+      commitPluginResolutionSnapshot(null);
+      setPluginDebugSessionId('');
+      setPluginActionError(null);
+      setPluginActionResult(null);
+      if ((isDevelopmentOrDebugMode || isEngineeringModeEnabled) && DEFAULT_DEBUG_LOGIN_ACCOUNT) {
+        setUsername(DEFAULT_DEBUG_LOGIN_ACCOUNT.username);
+        setPassword(DEFAULT_DEBUG_LOGIN_ACCOUNT.password);
+        didAutofillDebugCredentialsRef.current = true;
+      } else {
+        setPassword('');
+      }
+      setAuthSessionExpiredPayload(null);
       setIsAuthSessionExpiredOpen(false);
     } finally {
       setIsAuthSessionExpiredSubmitting(false);
@@ -12890,6 +12910,17 @@ export function App() {
   }
 
   function authSessionExpiredMessage() {
+    const reason = `${authSessionExpiredPayload?.reason ?? ''} ${authSessionExpiredPayload?.message ?? ''}`.toLowerCase();
+    if (
+      reason.includes('replaced') ||
+      reason.includes('kicked') ||
+      reason.includes('new_login') ||
+      reason.includes('kt4_runtime_session_not_active')
+    ) {
+      return isChineseDesktopUiLocale(locale)
+        ? '当前账号已在其他设备登录，本设备已下线，请重新登录。'
+        : 'This account has signed in on another device. This device has been signed out. Please sign in again.';
+    }
     return teamWorkspaceText(locale, 'sessionExpired');
   }
 
@@ -12959,7 +12990,11 @@ export function App() {
     setPluginActionError(null);
     setPluginActionResult(null);
 
-    openAuthSessionExpiredPrompt();
+    openAuthSessionExpiredPrompt({
+      reason: 'org_service_auth_failed',
+      source: 'desktop-team',
+      occurredAt: new Date().toISOString()
+    });
     return true;
   }
 
