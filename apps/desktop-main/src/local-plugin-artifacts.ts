@@ -18321,6 +18321,10 @@ const telegramAdapterStyles = String.raw`
   margin-top: 28px !important;
 }
 
+#MiddleColumn .middle-column-footer::before {
+  top: -2.25rem !important;
+}
+
 .kt4-telegram-managed-composer-host {
   position: relative !important;
   overflow: visible !important;
