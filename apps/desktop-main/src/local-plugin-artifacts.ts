@@ -2319,6 +2319,7 @@ KT4Runtime.define({
     let conversationListDecorationRerunRequested = false;
     let conversationListDecorationLastFingerprint = '';
     let conversationListDecorationForceRefresh = false;
+    let conversationListDecorationRenderFrame = 0;
     const conversationListDecorationRenderCache = new Map();
     let conversationEditButtonScheduled = false;
     let conversationEditButtonLastFingerprint = '';
@@ -4202,12 +4203,106 @@ ${contactProfileInjectedPanelRuntime}
       if (forcedDecoration) {
         return forcedDecoration;
       }
-      const cacheKey = buildConversationRenderCacheKey(conversation);
-      if (!cacheKey) {
+      const cacheKeys = collectConversationRenderCacheKeys(conversation);
+      if (!cacheKeys.size) {
         return null;
       }
-      const decoration = conversationListDecorationRenderCache.get(cacheKey);
-      return decoration && Array.isArray(decoration.chips) ? decoration : null;
+      for (const cacheKey of cacheKeys) {
+        const decoration = conversationListDecorationRenderCache.get(cacheKey);
+        if (decoration && Array.isArray(decoration.chips)) {
+          return decoration;
+        }
+      }
+      return null;
+    }
+
+    function collectConversationRenderCacheKeys(conversation) {
+      const cacheKeys = new Set();
+      if (!conversation) {
+        return cacheKeys;
+      }
+
+      const addCacheKey = (value) => {
+        collectConversationIdentityCandidates(typeof value === 'string' ? value : '')
+          .forEach((candidate) => {
+            const cacheKey = buildConversationRenderCacheKey({ conversationId: candidate });
+            if (cacheKey) {
+              cacheKeys.add(cacheKey);
+            }
+          });
+      };
+
+      addCacheKey(conversation.conversationId);
+      addCacheKey(conversation.peerId);
+      if (conversation.node instanceof HTMLElement) {
+        addCacheKey(conversation.node.dataset.kt4StableConversationId);
+        addCacheKey(conversation.node.dataset.kt4StableConversationPeerId);
+        addCacheKey(extractConversationPeerId(conversation.node));
+        addCacheKey(extractConversationIdentity(
+          conversation.node,
+          conversation.title || extractTitleFromNode(conversation.node)
+        ));
+      }
+      return cacheKeys;
+    }
+
+    function hasConversationDecorationRenderCacheEntry(conversation) {
+      if (getForcedLocalConversationDecoration(conversation)) {
+        return true;
+      }
+      const cacheKeys = collectConversationRenderCacheKeys(conversation);
+      for (const cacheKey of cacheKeys) {
+        if (conversationListDecorationRenderCache.has(cacheKey)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function rememberConversationRowStableIdentity(row) {
+      if (!row || !(row.node instanceof HTMLElement)) {
+        return;
+      }
+      if (typeof row.conversationId === 'string' && row.conversationId.trim()) {
+        setElementDatasetValue(row.node, 'kt4StableConversationId', row.conversationId.trim());
+      }
+      if (typeof row.peerId === 'string' && row.peerId.trim()) {
+        setElementDatasetValue(row.node, 'kt4StableConversationPeerId', row.peerId.trim());
+      }
+    }
+
+    function doesRenderedConversationDecorationBelongToRow(row, decoration) {
+      if (!row || !(row.node instanceof HTMLElement) || !decoration) {
+        return false;
+      }
+      const rowKeys = collectConversationRenderCacheKeys(row);
+      const decorationKeys = collectConversationIdentityCandidates(
+        typeof decoration.conversationId === 'string' ? decoration.conversationId : ''
+      )
+        .map((candidate) => buildConversationRenderCacheKey({ conversationId: candidate }))
+        .filter(Boolean);
+      if (decorationKeys.some((cacheKey) => rowKeys.has(cacheKey))) {
+        return true;
+      }
+
+      return false;
+    }
+
+    function preserveOrClearMissingConversationDecoration(row) {
+      if (!row || !(row.node instanceof HTMLElement)) {
+        return false;
+      }
+      const renderedDecoration = extractRenderedConversationDecoration(row.node);
+      if (!renderedDecoration || !Array.isArray(renderedDecoration.chips) || renderedDecoration.chips.length === 0) {
+        return false;
+      }
+      if (doesRenderedConversationDecorationBelongToRow(row, renderedDecoration)) {
+        row.node.dataset.kt4ConversationDecorationState = 'unknown';
+        return true;
+      }
+      row.node.dataset.kt4ConversationDecorationState = 'identity_changed';
+      clearConversationTagStrip(row.node);
+      return false;
     }
 
     const conversationListDecorationLocallyPatchedKeys = new Map();
@@ -4781,9 +4876,20 @@ ${contactProfileInjectedPanelRuntime}
       for (const row of rows) {
         const decoration = getCachedConversationDecoration(row);
         rowDecorationMap.set(row, decoration);
+        rememberConversationRowStableIdentity(row);
         if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
-          clearConversationTagStrip(row.node);
+          if (hasConversationDecorationRenderCacheEntry(row)) {
+            if (row.node instanceof HTMLElement) {
+              row.node.dataset.kt4ConversationDecorationState = 'empty';
+            }
+            clearConversationTagStrip(row.node);
+          } else {
+            preserveOrClearMissingConversationDecoration(row);
+          }
           continue;
+        }
+        if (row.node instanceof HTMLElement) {
+          row.node.dataset.kt4ConversationDecorationState = 'ready';
         }
         renderConversationTagStrip(row.node, decoration);
       }
@@ -4813,6 +4919,19 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       applyConversationDecorationsFromCache(rows, activeConversation);
+    }
+
+    function scheduleRenderVisibleConversationDecorationsFromCache() {
+      if (conversationListDecorationRenderFrame) {
+        return;
+      }
+      const scheduleFrame = typeof window.requestAnimationFrame === 'function'
+        ? window.requestAnimationFrame.bind(window)
+        : (callback) => window.setTimeout(callback, 16);
+      conversationListDecorationRenderFrame = scheduleFrame(() => {
+        conversationListDecorationRenderFrame = 0;
+        renderVisibleConversationDecorationsFromCache();
+      });
     }
 
     function normalizeTelegramConversationPreviewText(value) {
@@ -6982,11 +7101,25 @@ ${contactProfileInjectedPanelRuntime}
         const rowDecorationMap = new Map();
 
         for (const row of rows) {
-          const decoration = resolveConversationDecoration(decorationMap, rows, row);
+          const decorationRecord = resolveConversationDecorationRecord(decorationMap, rows, row);
+          const decoration = decorationRecord && Array.isArray(decorationRecord.chips) && decorationRecord.chips.length > 0
+            ? decorationRecord
+            : undefined;
           rowDecorationMap.set(row, decoration);
-          if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
-            clearConversationTagStrip(row.node);
+          rememberConversationRowStableIdentity(row);
+          if (!decoration) {
+            if (decorationRecord && Array.isArray(decorationRecord.chips)) {
+              if (row.node instanceof HTMLElement) {
+                row.node.dataset.kt4ConversationDecorationState = 'empty';
+              }
+              clearConversationTagStrip(row.node);
+            } else {
+              preserveOrClearMissingConversationDecoration(row);
+            }
             continue;
+          }
+          if (row.node instanceof HTMLElement) {
+            row.node.dataset.kt4ConversationDecorationState = 'ready';
           }
           renderConversationTagStrip(row.node, decoration);
         }
@@ -7019,7 +7152,7 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function scheduleConversationListDecorationUpdate(force) {
-      renderVisibleConversationDecorationsFromCache();
+      scheduleRenderVisibleConversationDecorationsFromCache();
       if (force) {
         conversationListDecorationForceRefresh = true;
       }
@@ -17384,8 +17517,8 @@ ${contactProfileInjectedPanelRuntime}
         window.addEventListener('focus', scheduleLiveDomProbe, true);
         window.addEventListener('click', scheduleLiveDomProbe, true);
         window.addEventListener('keyup', scheduleLiveDomProbe, true);
-        window.addEventListener('scroll', renderVisibleConversationDecorationsFromCache, true);
-        window.addEventListener('resize', renderVisibleConversationDecorationsFromCache, true);
+        window.addEventListener('scroll', scheduleRenderVisibleConversationDecorationsFromCache, true);
+        window.addEventListener('resize', scheduleRenderVisibleConversationDecorationsFromCache, true);
         window.addEventListener('scroll', scheduleConversationListDecorationUpdate, true);
         window.addEventListener('resize', scheduleConversationListDecorationUpdate, true);
         window.addEventListener('scroll', scheduleConversationEditButtonUpdate, true);

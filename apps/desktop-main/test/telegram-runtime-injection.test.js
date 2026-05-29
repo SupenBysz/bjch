@@ -672,6 +672,33 @@ test('local telegram runtime forces conversation tags refresh immediately after 
   assert.match(runtimeSnippet, /conversationListDecorationRenderCache\.clear\(\);/);
 });
 
+test('local telegram conversation tags preserve rendered chips during scroll cache misses', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  const runtimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(runtimeEnd, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeEnd);
+  const applyCacheStart = runtimeSnippet.indexOf('function applyConversationDecorationsFromCache(rows, activeConversation) {');
+  const refreshStart = runtimeSnippet.indexOf('async function refreshConversationListDecorations() {');
+  assert.notEqual(applyCacheStart, -1);
+  assert.notEqual(refreshStart, -1);
+  const applyCacheSnippet = runtimeSnippet.slice(applyCacheStart, applyCacheStart + 1600);
+  const refreshSnippet = runtimeSnippet.slice(refreshStart, refreshStart + 7000);
+
+  assert.match(runtimeSnippet, /function preserveOrClearMissingConversationDecoration\(row\) \{/);
+  assert.match(runtimeSnippet, /function doesRenderedConversationDecorationBelongToRow\(row, decoration\) \{/);
+  assert.match(runtimeSnippet, /row\.node\.dataset\.kt4ConversationDecorationState = 'unknown'/);
+  assert.match(runtimeSnippet, /row\.node\.dataset\.kt4ConversationDecorationState = 'identity_changed'/);
+  assert.match(runtimeSnippet, /function scheduleRenderVisibleConversationDecorationsFromCache\(\) \{/);
+  assert.match(runtimeSnippet, /window\.addEventListener\('scroll', scheduleRenderVisibleConversationDecorationsFromCache, true\)/);
+  assert.match(applyCacheSnippet, /hasConversationDecorationRenderCacheEntry\(row\)[\s\S]*clearConversationTagStrip\(row\.node\)/);
+  assert.match(applyCacheSnippet, /preserveOrClearMissingConversationDecoration\(row\)/);
+  assert.match(refreshSnippet, /const decorationRecord = resolveConversationDecorationRecord\(decorationMap, rows, row\)/);
+  assert.match(refreshSnippet, /if \(decorationRecord && Array\.isArray\(decorationRecord\.chips\)\) \{[\s\S]*clearConversationTagStrip\(row\.node\)/);
+  assert.match(refreshSnippet, /preserveOrClearMissingConversationDecoration\(row\)/);
+});
+
 test('local telegram runtime translates visible conversation list last-message summaries on UI locale changes', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
