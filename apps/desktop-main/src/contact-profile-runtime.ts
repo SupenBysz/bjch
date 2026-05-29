@@ -1469,13 +1469,16 @@ function buildConversationListDecoration(
   matchedContactId: string | undefined,
   detail: ContactProfileDetailV1 | null,
   displayItems: ContactTagSchemaV1['items'],
-  values: ContactTagsResponseV1,
+  values: ContactTagsResponseV1 | null | undefined,
   fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
   fieldSchemaColorMap: Map<string, string>,
   preferences?: ConversationListDecorationPreferences,
   profileDataFallback?: Record<string, unknown> | null
 ): ContactConversationListDecorationsResponseV1['decorations'][number] {
-  const valuesByItemId = new Map(values.values.map((entry) => [entry.itemId.trim(), entry]));
+  const tagValueEntries = Array.isArray(values?.values)
+    ? values.values.filter((entry) => entry && typeof entry.itemId === 'string' && entry.itemId.trim())
+    : [];
+  const valuesByItemId = new Map(tagValueEntries.map((entry) => [entry.itemId.trim(), entry]));
   const chips: ContactConversationListChipV1[] = [];
   const consumedItemIds = new Set<string>();
   const handledProfileFieldKeys = new Set<string>();

@@ -399,6 +399,37 @@ test('resolveConversationListDecorations can bypass cached chips during forced r
   assert.ok(forcedResult.decorations[0].chips.some((chip) => chip.label === '年龄' && chip.text === '31'));
 });
 
+test('resolveConversationListDecorations tolerates null tag values from the service', async () => {
+  const { runtime } = createRuntimeHarness({
+    cacheRuntime: {
+      async findCachedMatch() {
+        return {
+          matched: CONTACT,
+          detail: createDetail()
+        };
+      }
+    },
+    client: {
+      async getContactProfile() {
+        return createDetail();
+      },
+      async getContactTags() {
+        return {
+          version: TAG_SCHEMA.version,
+          values: null
+        };
+      }
+    }
+  });
+
+  const result = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
+    { conversationId: 'peer-1', peerId: 'peer-1', title: 'Alice' }
+  ], undefined, { bypassCache: true });
+
+  assert.equal(result.decorations[0].matchedContactId, CONTACT.id);
+  assert.ok(result.decorations[0].chips.some((chip) => chip.label === '姓名' && chip.text === 'Alice'));
+});
+
 test('resolveConversationListDecorations shares first-page lookup and caps title lookup fan-out', async () => {
   const listRequests = [];
   const { runtime } = createRuntimeHarness({
