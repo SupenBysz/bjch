@@ -189,6 +189,7 @@ import {
   normalizeWhatsAppPhoneInput,
   sanitizeWhatsAppDirectChatPhoneInput
 } from '../../../packages/contracts/src/whatsapp-direct-chat';
+import { buildReadableAvatarLetters } from '../../../packages/contracts/src/avatar-initials';
 import { resolveDisplayTranslationTargetLanguage } from '../../../packages/contracts/src/desktop-ui-locale';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
 import facebookIcon from './assets/platform-icons/figma/facebook.png';
@@ -8491,98 +8492,12 @@ function hashAvatarSeed(input: string) {
   return Math.abs(hash);
 }
 
-function pickFirstLatinLetter(input: string) {
-  const match = input.match(/[A-Za-z]/);
-  return match ? match[0].toUpperCase() : null;
-}
-
-function pickFirstDigit(input: string) {
-  const match = input.match(/[0-9]/);
-  return match ? match[0] : null;
-}
-
-function splitAvatarGraphemes(input: string) {
-  const segmenter =
-    (Intl as unknown as {
-      Segmenter?: new (
-        locale?: string,
-        options?: { granularity?: 'grapheme' }
-      ) => { segment(value: string): Iterable<{ segment: string }> };
-    }).Segmenter;
-
-  if (!segmenter) {
-    return Array.from(input);
-  }
-
-  return Array.from(new segmenter(undefined, { granularity: 'grapheme' }).segment(input), (item) => item.segment);
-}
-
-function readableAvatarCharacters(input: string) {
-  return splitAvatarGraphemes(input).flatMap((segment) => {
-    const chinese = segment.match(/[\u3400-\u9fff]/)?.[0];
-    if (chinese) {
-      return [chinese];
-    }
-
-    const latin = pickFirstLatinLetter(segment);
-    if (latin) {
-      return [latin];
-    }
-
-    const digit = pickFirstDigit(segment);
-    return digit ? [digit] : [];
-  });
-}
-
 function normalizeAvatarFallbackLetters(input?: string | null) {
-  const normalized = input?.trim();
-  if (!normalized) {
-    return null;
-  }
-
-  const readable = readableAvatarCharacters(normalized);
-  if (!readable.length) {
-    return null;
-  }
-
-  return readable.slice(0, 2).join('').toUpperCase();
+  return buildReadableAvatarLetters(input) || null;
 }
 
 function buildUserAvatarLetters(input?: string | null) {
-  const normalized = input?.trim();
-  if (!normalized) {
-    return null;
-  }
-
-  const containsChinese = /[\u3400-\u9fff]/.test(normalized);
-  const englishWords = normalized
-    .split(/\s+/)
-    .map((segment) => segment.trim())
-    .filter(Boolean)
-    .filter((segment) => /[A-Za-z]/.test(segment) && !/[\u3400-\u9fff]/.test(segment));
-
-  if (!containsChinese && englishWords.length >= 2) {
-    const first = pickFirstLatinLetter(englishWords[0]);
-    const second = pickFirstLatinLetter(englishWords[1]);
-    const letters = `${first ?? ''}${second ?? ''}`.trim();
-    if (letters) {
-      return letters.toUpperCase();
-    }
-  }
-
-  if (containsChinese) {
-    const firstChinese = normalized.match(/[\u3400-\u9fff]/)?.[0];
-    if (firstChinese) {
-      return firstChinese;
-    }
-  }
-
-  const firstLatinLetter = pickFirstLatinLetter(normalized);
-  if (firstLatinLetter) {
-    return firstLatinLetter.toUpperCase();
-  }
-
-  return pickFirstDigit(normalized);
+  return buildReadableAvatarLetters(input) || null;
 }
 
 function resolveUserAvatarBackground(seed?: string | null) {
@@ -13939,11 +13854,11 @@ export function App() {
     socialQuickPhrasePlatformActive &&
     isQuickPhraseVisible(quickPhraseCapability);
   const socialQuickPhraseObservedPlatformState =
-    selectedSection === 'platform'
+    selectedSection === 'platform' && selectedInstance
       ? summary?.pluginObserved?.platforms.find(
           (platformState) =>
-            platformState.targetPlatform === selectedPlatform &&
-            (!selectedInstance || !platformState.accountId || platformState.accountId === selectedInstance.instanceId)
+            platformState.targetPlatform === selectedInstance.platform &&
+            platformState.accountId === selectedInstance.instanceId
         ) ?? null
       : null;
   const socialQuickPhraseConversationKey = useMemo(() => {
@@ -14707,6 +14622,19 @@ export function App() {
   }
   const resolveObservedPlatformInstanceState = (platformId: string, instanceId: string) =>
     observedPlatformStateByInstance.get(`${platformId}:${instanceId}`) ?? null;
+  const resolvePlatformInstanceAvatarUrl = (
+    instance: DesktopPlatformInstanceV1,
+    observedState?: ObservedPluginPlatformState | null
+  ) => {
+    if (
+      !observedState ||
+      observedState.targetPlatform !== instance.platform ||
+      observedState.accountId !== instance.instanceId
+    ) {
+      return instance.cachedAvatarUrl ?? undefined;
+    }
+    return observedState.identity?.avatarUrl ?? instance.cachedAvatarUrl ?? undefined;
+  };
   const resolvePlatformInstanceUnreadCount = (platformId: string, instanceId: string) =>
     normalizeUnreadCount(resolveObservedPlatformInstanceState(platformId, instanceId)?.unreadCount);
   const platformUnreadCountMap = new Map<string, number>();
@@ -15455,12 +15383,8 @@ export function App() {
   );
   const platformHomeIsFiltering = platformHomeSearchTerm.length > 0 || platformHomeStatusFilter !== 'all';
   const selectedObservedPlatformState =
-    selectedSection === 'platform'
-      ? summary?.pluginObserved?.platforms.find(
-          (platformState) =>
-            platformState.targetPlatform === selectedPlatform &&
-            (!selectedInstance || !platformState.accountId || platformState.accountId === selectedInstance.instanceId)
-        ) ?? null
+    selectedSection === 'platform' && selectedInstance
+      ? resolveObservedPlatformInstanceState(selectedInstance.platform, selectedInstance.instanceId)
       : null;
   const selectedObservedIdentity = selectedObservedPlatformState?.identity;
   const selectedObservedInstanceStatus =
@@ -15496,9 +15420,7 @@ export function App() {
         : 'Phone'
       : 'UID';
   const selectedInstanceIdentityAvatarUrl =
-    selectedObservedIdentity?.avatarUrl ??
-    selectedInstance?.cachedAvatarUrl ??
-    null;
+    selectedInstance ? resolvePlatformInstanceAvatarUrl(selectedInstance, selectedObservedPlatformState) ?? null : null;
   const selectedInstanceAvatarLetters = buildUserAvatarLetters(
     selectedInstanceIdentityName ?? selectedObservedIdentity?.username ?? selectedInstance?.cachedDisplayName
   );
@@ -15875,7 +15797,7 @@ export function App() {
         identityName,
         identityUid: identityDisplay.socialUserId ?? '',
         avatarLetters: identityDisplay.avatarLetters,
-        avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl ?? undefined,
+        avatarUrl: resolvePlatformInstanceAvatarUrl(instance, observedState),
         platformLabel: resolvePlatformLabel(instance.platform),
         loggedIn: effectiveStatus === 'authenticated',
         authState: effectiveStatus
@@ -19506,7 +19428,7 @@ export function App() {
                             instance,
                             platformId,
                             platformLabel,
-                            avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
+                            avatarUrl: resolvePlatformInstanceAvatarUrl(instance, observedState),
                             fallbackLetters: identityDisplay.avatarLetters,
                             identityName: identityDisplay.avatarName,
                             identityUid: identityDisplay.avatarUid,
@@ -20657,7 +20579,7 @@ export function App() {
                                   instance,
                                   platformId: platform.id,
                                   platformLabel: platform.label,
-                                  avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
+                                  avatarUrl: resolvePlatformInstanceAvatarUrl(instance, observedState),
                                   fallbackLetters: identityDisplay.avatarLetters,
                                   identityName: identityDisplay.avatarName,
                                   identityUid: identityDisplay.avatarUid,
@@ -21020,7 +20942,7 @@ export function App() {
                                               {renderPlatformInstanceAvatarContent({
                                                 platformId: instance.platform,
                                                 platformLabel: selectedRuntimePlatformLabel,
-                                                avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
+                                                avatarUrl: resolvePlatformInstanceAvatarUrl(instance, observedState),
                                                 fallbackLetters: identityDisplay.avatarLetters,
                                                 identityName,
                                                 identityUid,

@@ -186,6 +186,7 @@ import type {
   QuickPhraseV1
 } from '@kt4/contracts';
 import {
+  READABLE_AVATAR_INITIALS_BROWSER_RUNTIME_SOURCE,
   buildWhatsAppDirectChatUrl,
   isChineseDesktopUiLocale,
   normalizeDesktopUiLocale,
@@ -6043,6 +6044,8 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
           return normalized;
         };
 
+        ${READABLE_AVATAR_INITIALS_BROWSER_RUNTIME_SOURCE}
+
         const selectors = [
           '.topbar .chat-info .title',
           '.topbar .chat-info h3',
@@ -6157,7 +6160,7 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
               continue;
             }
             const computed = window.getComputedStyle(node);
-            const nextInitials = readText(node.textContent).replace(/\s+/g, '').slice(0, 3);
+            const nextInitials = buildKt4ReadableAvatarLetters(readText(node && node.textContent), 3);
             const nextColor =
               readColor(computed.backgroundColor) ||
               readColor(node.getAttribute('data-color')) ||
@@ -9555,6 +9558,37 @@ function shouldClearCachedPlatformDisplayName(platform: string, value?: string |
   return Boolean(platform === 'whatsapp' && normalized && !isPlausibleWhatsAppPersistedDisplayName(normalized));
 }
 
+function readObservedIdentityRawString(raw: Record<string, unknown> | undefined, key: string) {
+  const value = raw?.[key];
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function isObservedIdentityAvatarTrusted(platform: string, raw: Record<string, unknown> | undefined) {
+  if (raw?.pilot === true) {
+    return true;
+  }
+
+  const source = readObservedIdentityRawString(raw, 'source');
+  if (platform === 'telegram' || platform === 'telegram-cn') {
+    return source === 'workspace-identity-probe' || source === 'transport-signal';
+  }
+
+  if (platform === 'whatsapp') {
+    if (source !== 'whatsapp-auth-state' || raw?.avatarTrusted !== true) {
+      return false;
+    }
+    const avatarSource = readObservedIdentityRawString(raw, 'avatarSource');
+    return (
+      avatarSource === 'whatsapp-store' ||
+      avatarSource === 'profile-pushname' ||
+      avatarSource === 'profile-home' ||
+      avatarSource === 'profile-panel'
+    );
+  }
+
+  return false;
+}
+
 function sanitizeObservedIdentityForPlatform(
   platform: string,
   identity?: HostPluginObservedIdentitySnapshot
@@ -9617,7 +9651,8 @@ async function persistObservedPlatformIdentity(
       : typeof raw?.phone === 'string' && raw.phone.trim()
         ? raw.phone.trim()
         : undefined);
-  const hasAvatarInput = typeof input.avatarUrl === 'string' && input.avatarUrl.trim().length > 0;
+  const isAvatarTrusted = isObservedIdentityAvatarTrusted(binding.platform, raw);
+  const hasAvatarInput = isAvatarTrusted && typeof input.avatarUrl === 'string' && input.avatarUrl.trim().length > 0;
   const nextAvatarUrl = hasAvatarInput
     ? (await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl)) ?? null
     : undefined;
@@ -10060,7 +10095,10 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
     identity: {
       async upsert(input) {
         const raw = input.raw && typeof input.raw === 'object' ? input.raw : undefined;
-        const localizedAvatarUrl = await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl);
+        const isAvatarTrusted = isObservedIdentityAvatarTrusted(binding.platform, raw);
+        const localizedAvatarUrl = isAvatarTrusted
+          ? await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl)
+          : undefined;
         const displayName = normalizeObservedPlatformDisplayName(binding.platform, input.displayName);
         const identityPatch: HostPluginObservedIdentitySnapshot = {
           accountId: input.accountId,

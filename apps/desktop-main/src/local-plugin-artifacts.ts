@@ -1,3 +1,4 @@
+import { READABLE_AVATAR_INITIALS_BROWSER_RUNTIME_SOURCE } from '@kt4/contracts';
 import type { PluginPreparedArtifacts } from '@kt4/plugin-host';
 
 function createPreparedArtifacts(runtime: string, styles?: string): PluginPreparedArtifacts {
@@ -4100,12 +4101,14 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
+    ${READABLE_AVATAR_INITIALS_BROWSER_RUNTIME_SOURCE}
+
     function buildConversationAvatarInitials(title) {
       const normalized = normalizeWhitespace(typeof title === 'string' ? title : '');
       if (!normalized) {
         return '';
       }
-      return normalized.slice(0, 2).toUpperCase();
+      return buildKt4ReadableAvatarLetters(normalized, 2);
     }
 
     function getConversationListRowNodeId(node) {
@@ -7140,7 +7143,7 @@ ${contactProfileInjectedPanelRuntime}
           active: isActiveRow,
           avatarUrl: isActiveRow ? activeConversation.avatarUrl : row.avatarUrl,
           avatarInitials: isActiveRow
-            ? activeConversation.avatarInitials || normalizeWhitespace(activeConversation.title).slice(0, 2).toUpperCase()
+            ? activeConversation.avatarInitials || buildConversationAvatarInitials(activeConversation.title)
             : row.avatarInitials,
           avatarColor: isActiveRow ? activeConversation.avatarColor : row.avatarColor,
           firstVisibleMessageDate: isActiveRow ? activeConversation.firstVisibleMessageDate : row.firstVisibleMessageDate
@@ -7157,7 +7160,7 @@ ${contactProfileInjectedPanelRuntime}
           kind: activeConversation.kind,
           active: true,
           avatarUrl: activeConversation.avatarUrl,
-          avatarInitials: activeConversation.avatarInitials || normalizeWhitespace(activeConversation.title).slice(0, 2).toUpperCase(),
+          avatarInitials: activeConversation.avatarInitials || buildConversationAvatarInitials(activeConversation.title),
           avatarColor: activeConversation.avatarColor,
           firstVisibleMessageDate: activeConversation.firstVisibleMessageDate
         });
@@ -7191,7 +7194,7 @@ ${contactProfileInjectedPanelRuntime}
           kind: activeConversation.kind,
           active: true,
           avatarUrl: activeConversation.avatarUrl,
-          avatarInitials: activeConversation.avatarInitials || normalizeWhitespace(activeConversation.title).slice(0, 2).toUpperCase(),
+          avatarInitials: activeConversation.avatarInitials || buildConversationAvatarInitials(activeConversation.title),
           avatarColor: activeConversation.avatarColor,
           firstVisibleMessageDate: activeConversation.firstVisibleMessageDate
         });
@@ -22380,7 +22383,7 @@ ${contactProfileInjectedPanelRuntime}
           continue;
         }
         const rawInitials = normalizeText(node.textContent || '').replace(/\s+/g, '');
-        const avatarInitials = /^[\p{L}\p{N}]{1,3}$/u.test(rawInitials) ? rawInitials : '';
+        const avatarInitials = buildKt4ReadableAvatarLetters(rawInitials, 3);
         const style = window.getComputedStyle(node);
         const avatarColor =
           style.backgroundColor && !/rgba?\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)|transparent/i.test(style.backgroundColor)
@@ -23274,31 +23277,32 @@ ${contactProfileInjectedPanelRuntime}
       const visibleAvatarIdentity = readWhatsAppVisibleAccountAvatarCandidate();
       const storageIdentity = readWhatsAppLocalStorageIdentityCandidate();
       const storageDisplayNameIdentity = readWhatsAppLocalStorageDisplayNameCandidate();
+      const trustedProfileIdentity = accountProfileProbeInFlight ? profileIdentity : null;
+      const avatarIdentity =
+        (storeIdentity && storeIdentity.avatarUrl ? storeIdentity : null) ||
+        (trustedProfileIdentity && trustedProfileIdentity.avatarUrl ? trustedProfileIdentity : null);
       const phone =
-        (profileIdentity && profileIdentity.phone) ||
+        (trustedProfileIdentity && trustedProfileIdentity.phone) ||
         (storeIdentity && storeIdentity.phone) ||
         (storageIdentity && storageIdentity.phone) ||
         '';
       const displayName =
-        (profileIdentity && profileIdentity.displayName) ||
+        (trustedProfileIdentity && trustedProfileIdentity.displayName) ||
         (storeIdentity && storeIdentity.displayName) ||
         (storageDisplayNameIdentity && storageDisplayNameIdentity.displayName) ||
         '';
       const businessName =
-        (profileIdentity && profileIdentity.businessName) ||
+        (trustedProfileIdentity && trustedProfileIdentity.businessName) ||
         (storeIdentity && storeIdentity.businessName) ||
         '';
-      const avatarUrl =
-        (profileIdentity && profileIdentity.avatarUrl) ||
-        (storeIdentity && storeIdentity.avatarUrl) ||
-        (visibleAvatarIdentity && visibleAvatarIdentity.avatarUrl) ||
-        '';
+      const avatarUrl = avatarIdentity && avatarIdentity.avatarUrl || '';
+      const avatarSource = avatarIdentity && avatarIdentity.source || '';
       const avatarInitials =
-        (profileIdentity && profileIdentity.avatarInitials) ||
+        (trustedProfileIdentity && trustedProfileIdentity.avatarInitials) ||
         (visibleAvatarIdentity && visibleAvatarIdentity.avatarInitials) ||
         '';
       const avatarColor =
-        (profileIdentity && profileIdentity.avatarColor) ||
+        (trustedProfileIdentity && trustedProfileIdentity.avatarColor) ||
         (visibleAvatarIdentity && visibleAvatarIdentity.avatarColor) ||
         '';
       const account = {
@@ -23316,6 +23320,8 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (avatarUrl) {
         account.avatarUrl = avatarUrl;
+        account.avatarSource = avatarSource;
+        account.avatarTrusted = true;
       }
       if (avatarInitials) {
         account.avatarInitials = avatarInitials;
@@ -23330,8 +23336,8 @@ ${contactProfileInjectedPanelRuntime}
         window.__kt4WhatsAppAccountIdentity = {
           ...account,
           profileFingerprint: buildWhatsAppAccountProfileFingerprint(account),
-          source: profileIdentity && (profileIdentity.displayName || profileIdentity.phone || profileIdentity.avatarUrl)
-            ? profileIdentity.source
+          source: trustedProfileIdentity && (trustedProfileIdentity.displayName || trustedProfileIdentity.phone || trustedProfileIdentity.avatarUrl)
+            ? trustedProfileIdentity.source
             : storeIdentity && (storeIdentity.displayName || storeIdentity.phone || storeIdentity.avatarUrl)
               ? storeIdentity.source
             : storageDisplayNameIdentity && storageDisplayNameIdentity.displayName
@@ -23343,7 +23349,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       scheduleWhatsAppAccountProfileProbeConversationListRestore(
         account,
-        profileIdentity && (profileIdentity.displayName || profileIdentity.phone || profileIdentity.avatarUrl || profileIdentity.avatarInitials)
+        trustedProfileIdentity && (trustedProfileIdentity.displayName || trustedProfileIdentity.phone || trustedProfileIdentity.avatarUrl || trustedProfileIdentity.avatarInitials)
           ? 'account_profile_probe_profile_identity_restored'
           : 'account_profile_probe_chats_restored'
       );
@@ -28340,12 +28346,14 @@ ${contactProfileInjectedPanelRuntime}
       scheduleWhatsAppTranslationPreviewRender(0);
     };
 
+    ${READABLE_AVATAR_INITIALS_BROWSER_RUNTIME_SOURCE}
+
     function buildWhatsAppConversationAvatarInitials(title) {
       const normalized = normalizeText(typeof title === 'string' ? title : '');
       if (!normalized) {
         return '';
       }
-      return normalized.slice(0, 2).toUpperCase();
+      return buildKt4ReadableAvatarLetters(normalized, 2);
     }
 
     function getWhatsAppConversationRowNodeId(node) {

@@ -190,7 +190,9 @@ function readWhatsAppAccountIdentityHints(fallbackAccountId: string, account?: W
     accountDisplayName: readStringRecordField(record, 'displayName') ?? readStringRecordField(record, 'businessName'),
     accountLabel: readStringRecordField(record, 'displayName') ?? readStringRecordField(record, 'businessName'),
     businessName: readStringRecordField(record, 'businessName'),
-    avatarUrl: readStringRecordField(record, 'avatarUrl')
+    avatarUrl: readStringRecordField(record, 'avatarUrl'),
+    avatarSource: readStringRecordField(record, 'avatarSource'),
+    avatarTrusted: record?.avatarTrusted === true
   };
 }
 
@@ -202,10 +204,24 @@ async function upsertWhatsAppAccountIdentity(
   if (!account || typeof account !== 'object') {
     return;
   }
-  const { accountId, accountUid: phone, accountDisplayName: displayName, businessName, avatarUrl } =
+  const { accountId, accountUid: phone, accountDisplayName: displayName, businessName, avatarUrl, avatarSource, avatarTrusted } =
     readWhatsAppAccountIdentityHints(fallbackAccountId, account);
   if (!phone && !displayName && !businessName && !avatarUrl) {
     return;
+  }
+
+  const raw: Record<string, unknown> = {
+    source: 'whatsapp-auth-state',
+    phone,
+    businessName,
+    avatarUrl,
+    accountId
+  };
+  if (avatarSource) {
+    raw.avatarSource = avatarSource;
+  }
+  if (avatarTrusted) {
+    raw.avatarTrusted = true;
   }
 
   await hostApi.identity.upsert({
@@ -215,13 +231,7 @@ async function upsertWhatsAppAccountIdentity(
     displayName,
     avatarUrl,
     fetchedAt: new Date().toISOString(),
-    raw: {
-      source: 'whatsapp-auth-state',
-      phone,
-      businessName,
-      avatarUrl,
-      accountId
-    }
+    raw
   });
 }
 

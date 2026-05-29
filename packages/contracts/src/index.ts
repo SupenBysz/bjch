@@ -11,6 +11,7 @@ export * from './contact-profile';
 export * from './quick-phrase';
 export * from './asset';
 export * from './announcement';
+export * from './avatar-initials';
 export * from './conversation-event';
 export * from './conversation-archive';
 export * from './checkpoint';
