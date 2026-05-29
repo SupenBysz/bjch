@@ -205,6 +205,8 @@ export interface QuickPhraseImportSummaryV1 {
   totalRows: number;
   validRows: number;
   duplicateRows: number;
+  fileDuplicateRows?: number;
+  existingDuplicateRows?: number;
   errorRows: number;
   committedRows?: number;
   skippedRows?: number;

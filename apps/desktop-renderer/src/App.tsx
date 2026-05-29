@@ -52,6 +52,7 @@ import {
   IconBug,
   IconChevronDown,
   IconDownload,
+  IconEdit,
   IconBrandChrome,
   IconBrandFacebook,
   IconBrandInstagram,
@@ -253,7 +254,7 @@ import {
   type Locale
 } from './components/shared/platform-port-dialog';
 import { ThemedWindowShell, type DesktopWindowTheme } from './components/shared/window-appearance';
-import { isQuickPhraseVisible, quickPhraseClient } from './quickPhraseClient';
+import { isQuickPhraseVisible, isQuickPhraseWritable, quickPhraseClient } from './quickPhraseClient';
 import {
   SUPPORT_FEEDBACK_SEEN_STORAGE_KEY,
   resolveLatestPublicReplyMessage,
@@ -10620,6 +10621,10 @@ export function App() {
   const [contactsToolImportError, setContactsToolImportError] = useState<string | null>(null);
   const [quickPhraseCapability, setQuickPhraseCapability] = useState<QuickPhraseCapabilitySnapshotV1 | null>(null);
   const [quickPhraseCapabilityError, setQuickPhraseCapabilityError] = useState<string | null>(null);
+  const [quickPhraseEditRequest, setQuickPhraseEditRequest] = useState<{
+    phrase: QuickPhraseV1;
+    nonce: number;
+  } | null>(null);
   const [socialQuickPhraseDockOpen, setSocialQuickPhraseDockOpen] = useState(false);
   const [socialCustomerPortraitDockOpen, setSocialCustomerPortraitDockOpen] = useState(false);
   const [socialContactProfileDockOpen, setSocialContactProfileDockOpen] = useState(false);
@@ -10629,6 +10634,7 @@ export function App() {
   const [socialQuickPhraseTagOptions, setSocialQuickPhraseTagOptions] = useState<Array<{ value: string; count: number }>>([]);
   const [socialQuickPhraseCategories, setSocialQuickPhraseCategories] = useState<QuickPhraseCategoryV1[]>([]);
   const [socialQuickPhraseItems, setSocialQuickPhraseItems] = useState<QuickPhraseV1[]>([]);
+  const [socialQuickPhraseRefreshNonce, setSocialQuickPhraseRefreshNonce] = useState(0);
   const [socialQuickPhraseLoading, setSocialQuickPhraseLoading] = useState(false);
   const [socialQuickPhraseError, setSocialQuickPhraseError] = useState<string | null>(null);
   const [socialQuickPhraseInsertingId, setSocialQuickPhraseInsertingId] = useState<string | null>(null);
@@ -13853,6 +13859,7 @@ export function App() {
     Boolean(selectedInstance) &&
     socialQuickPhrasePlatformActive &&
     isQuickPhraseVisible(quickPhraseCapability);
+  const canEditSocialQuickPhraseItems = isQuickPhraseWritable(quickPhraseCapability);
   const socialQuickPhraseObservedPlatformState =
     selectedSection === 'platform' && selectedInstance
       ? summary?.pluginObserved?.platforms.find(
@@ -13980,6 +13987,7 @@ export function App() {
     socialQuickPhraseDockOpen,
     socialQuickPhraseCategoryFilter,
     socialQuickPhraseQuery,
+    socialQuickPhraseRefreshNonce,
     socialQuickPhraseTag
   ]);
 
@@ -14355,6 +14363,44 @@ export function App() {
       writeSocialQuickPhraseSendState
     ]
   );
+
+  const handleEditSocialQuickPhrase = useCallback(
+    (phrase: QuickPhraseV1) => {
+      if (!phrase.id) {
+        return;
+      }
+      if (!isQuickPhraseWritable(quickPhraseCapability)) {
+        const message = isChineseDesktopUiLocale(locale)
+          ? '当前账号没有编辑快捷话术权限'
+          : 'No permission to edit quick phrases';
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+        return;
+      }
+      if (socialQuickPhraseClickTimerRef.current !== null) {
+        window.clearTimeout(socialQuickPhraseClickTimerRef.current);
+        socialQuickPhraseClickTimerRef.current = null;
+      }
+      stopSocialQuickPhraseVoicePreview();
+      setQuickPhraseEditRequest({ phrase, nonce: Date.now() });
+      setSocialQuickPhraseDockOpen(false);
+      openWorkbenchTool('quick-phrase');
+    },
+    [
+      locale,
+      openWorkbenchTool,
+      quickPhraseCapability,
+      showAppMessage,
+      stopSocialQuickPhraseVoicePreview
+    ]
+  );
+
+  const handleQuickPhraseWorkspaceSaved = useCallback((phrase: QuickPhraseV1) => {
+    setSocialQuickPhraseItems((current) =>
+      current.map((item) => (item.id === phrase.id ? { ...item, ...phrase } : item))
+    );
+    setSocialQuickPhraseRefreshNonce((current) => current + 1);
+  }, []);
 
   const handleSocialQuickPhraseClick = useCallback(
     (phrase: QuickPhraseV1) => {
@@ -21163,6 +21209,33 @@ export function App() {
                                             {phrase.title || (isChineseDesktopUiLocale(locale) ? '未命名话术' : 'Untitled phrase')}
                                           </Text>
                                           <Group gap={5} wrap="nowrap" className="platform-quick-phrase-dock__item-tags">
+                                            {canEditSocialQuickPhraseItems ? (
+                                              <Tooltip
+                                                label={isChineseDesktopUiLocale(locale) ? '编辑' : 'Edit'}
+                                                position="top"
+                                                withArrow
+                                              >
+                                                <ActionIcon
+                                                  size={20}
+                                                  radius={5}
+                                                  variant="subtle"
+                                                  color="gray"
+                                                  className="platform-quick-phrase-dock__item-edit"
+                                                  aria-label={isChineseDesktopUiLocale(locale) ? '编辑快捷话术' : 'Edit quick phrase'}
+                                                  onClick={(event) => {
+                                                    event.preventDefault();
+                                                    event.stopPropagation();
+                                                    handleEditSocialQuickPhrase(phrase);
+                                                  }}
+                                                  onDoubleClick={(event) => {
+                                                    event.preventDefault();
+                                                    event.stopPropagation();
+                                                  }}
+                                                >
+                                                  <IconEdit size={13} stroke={1.8} />
+                                                </ActionIcon>
+                                              </Tooltip>
+                                            ) : null}
                                             {sent ? (
                                               <Text
                                                 component="span"
@@ -22372,6 +22445,8 @@ export function App() {
                           platform={selectedPlatform}
                           capability={quickPhraseCapability}
                           theme={colorMode}
+                          editRequest={quickPhraseEditRequest}
+                          onPhraseSaved={handleQuickPhraseWorkspaceSaved}
                         />
                       ) : selectedWorkbenchTool === 'settings' ? (
                         <Box className="home-settings-workspace">

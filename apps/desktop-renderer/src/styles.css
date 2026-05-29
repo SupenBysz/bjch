@@ -2656,6 +2656,12 @@ select {
   color: color-mix(in srgb, #ff6b6b 78%, var(--kt4-window-text));
 }
 
+.quick-phrase-feedback[data-tone='warning'] {
+  border-color: color-mix(in srgb, #f59f00 46%, var(--kt4-window-border));
+  background: color-mix(in srgb, #f59f00 14%, var(--kt4-window-surface-soft));
+  color: color-mix(in srgb, #f59f00 82%, var(--kt4-window-text));
+}
+
 .quick-phrase-tree-panel {
   flex: 1 1 auto;
   min-height: 0;
@@ -9309,6 +9315,16 @@ textarea.kt4-themed-field__input {
 .platform-quick-phrase-dock__item-tags {
   flex: 0 0 auto;
   min-width: 0;
+}
+
+.platform-quick-phrase-dock__item-edit {
+  flex: 0 0 auto;
+  color: var(--inner-text-muted, rgba(226, 232, 240, 0.68));
+}
+
+.platform-quick-phrase-dock__item-edit:hover {
+  color: var(--home-toolbar-active, #f5c77e);
+  background: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 14%, transparent);
 }
 
 .platform-quick-phrase-dock__item-sent {

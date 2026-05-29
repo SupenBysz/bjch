@@ -69,11 +69,18 @@ interface QuickPhraseWorkspaceProps {
   platform?: string | null;
   capability?: QuickPhraseCapabilitySnapshotV1 | null;
   theme: DesktopWindowTheme;
+  editRequest?: QuickPhraseExternalEditRequest | null;
+  onPhraseSaved?: (phrase: QuickPhraseV1) => void;
 }
 
 type QuickPhraseEditorMode = 'idle' | 'create' | 'edit';
 type QuickPhraseCategoryEditorMode = 'idle' | 'create' | 'rename';
 type TreeCategoryKey = string;
+
+interface QuickPhraseExternalEditRequest {
+  phrase: QuickPhraseV1;
+  nonce: number;
+}
 
 interface QuickPhraseDraft {
   replyType: QuickPhraseReplyTypeV1;
@@ -210,7 +217,10 @@ type QuickPhraseTextKey =
   | 'summary.total'
   | 'summary.valid'
   | 'summary.duplicate'
+  | 'summary.existingDuplicate'
+  | 'summary.fileDuplicate'
   | 'summary.error'
+  | 'import.noCommit'
   | 'line'
   | 'reason'
   | 'close'
@@ -1140,6 +1150,32 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
 'es-ES': '{count} duplicados',
     'pt-BR': '{count} duplicados'
   },
+  'summary.existingDuplicate': {
+    'zh-CN': '本人重复 {count}',
+    'en-US': '{count} already exists',
+    'zh-TW': '本人重複 {count}',
+    'ja-JP': '既存 {count}',
+    'ko-KR': '기존 중복 {count}',
+    'th-TH': 'มีอยู่แล้ว {count}',
+    'vi-VN': 'Đã có {count}',
+    'id-ID': '{count} sudah ada',
+        'my': '{count} ရှိပြီးသား',
+'es-ES': '{count} existentes',
+    'pt-BR': '{count} existentes'
+  },
+  'summary.fileDuplicate': {
+    'zh-CN': '文件重复 {count}',
+    'en-US': '{count} duplicated in file',
+    'zh-TW': '檔案重複 {count}',
+    'ja-JP': 'ファイル内重複 {count}',
+    'ko-KR': '파일 내 중복 {count}',
+    'th-TH': 'ซ้ำในไฟล์ {count}',
+    'vi-VN': 'Trùng trong tệp {count}',
+    'id-ID': '{count} duplikat dalam file',
+        'my': 'ဖိုင်တွင်း ထပ်နေသည် {count}',
+'es-ES': '{count} duplicados en archivo',
+    'pt-BR': '{count} duplicados no arquivo'
+  },
   'summary.error': {
     'zh-CN': '错误 {count}',
     'en-US': '{count} error',
@@ -1152,6 +1188,19 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
         'my': 'အမှား {count}',
 'es-ES': '{count} errores',
     'pt-BR': '{count} erros'
+  },
+  'import.noCommit': {
+    'zh-CN': '没有可提交的新文本话术。该文件中的文本已全部存在或在文件内重复，图片、语音、视频等媒体内容已按规则忽略。',
+    'en-US': 'There are no new text quick replies to import. Text rows already exist or are duplicated in the file, and media rows are ignored by rule.',
+    'zh-TW': '沒有可提交的新文字話術。檔案中的文字已全部存在或在檔案內重複，圖片、語音、影片等媒體內容已按規則忽略。',
+    'ja-JP': 'インポートできる新しいテキスト定型文はありません。テキストは既存またはファイル内で重複しており、メディア行はルールにより無視されます。',
+    'ko-KR': '가져올 새 텍스트 문구가 없습니다. 텍스트는 이미 있거나 파일 안에서 중복되었으며 미디어 항목은 규칙에 따라 무시됩니다.',
+    'th-TH': 'ไม่มีข้อความตอบกลับด่วนใหม่ให้ยืนยันนำเข้า ข้อความมีอยู่แล้วหรือซ้ำในไฟล์ และสื่อถูกข้ามตามกฎ',
+    'vi-VN': 'Không có câu trả lời nhanh dạng văn bản mới để nhập. Văn bản đã tồn tại hoặc bị trùng trong tệp, còn nội dung media được bỏ qua theo quy tắc.',
+    'id-ID': 'Tidak ada balasan cepat teks baru untuk diimpor. Baris teks sudah ada atau duplikat di file, dan media diabaikan sesuai aturan.',
+        'my': 'တင်သွင်းရန် စာသား quick reply အသစ်မရှိပါ။ စာသားများ ရှိပြီးသား သို့မဟုတ် ဖိုင်ထဲတွင် ထပ်နေပြီး မီဒီယာများကို စည်းမျဉ်းအရ လျစ်လျူရှုထားသည်။',
+'es-ES': 'No hay nuevas respuestas rápidas de texto para importar. Los textos ya existen o están duplicados en el archivo, y los medios se ignoran por regla.',
+    'pt-BR': 'Não há novas respostas rápidas de texto para importar. Os textos já existem ou estão duplicados no arquivo, e mídias são ignoradas pela regra.'
   },
   line: {
     'zh-CN': '行号',
@@ -1493,7 +1542,9 @@ export function QuickPhraseWorkspace({
   locale,
   platform,
   capability: outerCapability,
-  theme
+  theme,
+  editRequest,
+  onPhraseSaved
 }: QuickPhraseWorkspaceProps) {
   const [capability, setCapability] = useState<QuickPhraseCapabilitySnapshotV1 | null>(outerCapability ?? null);
   const [categories, setCategories] = useState<QuickPhraseCategoryV1[]>([]);
@@ -1519,6 +1570,7 @@ export function QuickPhraseWorkspace({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const requestSeqRef = useRef(0);
   const initialTreeAutoExpandedRef = useRef(false);
+  const externalEditRequestNonceRef = useRef<number | null>(null);
   const [voicePlayback, setVoicePlayback] = useState<{ phraseId: string; current: number; duration: number; loading: boolean }>({
     phraseId: '',
     current: 0,
@@ -1739,6 +1791,38 @@ export function QuickPhraseWorkspace({
     setEditorMode('edit');
   }
 
+  useEffect(() => {
+    if (!editRequest?.phrase?.id) {
+      return;
+    }
+    if (externalEditRequestNonceRef.current === editRequest.nonce) {
+      return;
+    }
+    externalEditRequestNonceRef.current = editRequest.nonce;
+    if (!writable) {
+      setError(formatCapabilityHint(capability, locale));
+      return;
+    }
+
+    const categoryKey = editRequest.phrase.categoryId || UNCATEGORIZED_KEY;
+    setError(null);
+    setImportPreview(null);
+    setCategoryEditorMode('idle');
+    setEditingCategoryId(null);
+    setSearchInput('');
+    setSearchQuery('');
+    setStatusFilter(editRequest.phrase.status === 'disabled' ? 'disabled' : 'enabled');
+    setReplyTypeFilter('all');
+    setTagFilter('');
+    setPlatformFilter('');
+    setExpandedCategoryIds((current) => {
+      const next = new Set(current);
+      next.add(categoryKey);
+      return next;
+    });
+    beginEditPhrase(editRequest.phrase);
+  }, [capability, editRequest, locale, writable]);
+
   async function handleSelectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>) {
     if (!writable) {
       return;
@@ -1834,14 +1918,16 @@ export function QuickPhraseWorkspace({
     setSaving(true);
     setError(null);
     try {
+      let savedPhrase: QuickPhraseV1;
       if (editorMode === 'edit' && selectedPhraseId) {
-        await quickPhraseClient.updatePhrase(selectedPhraseId, payload as UpdateQuickPhraseRequestV1);
+        savedPhrase = await quickPhraseClient.updatePhrase(selectedPhraseId, payload as UpdateQuickPhraseRequestV1);
       } else {
-        await quickPhraseClient.createPhrase(payload);
+        savedPhrase = await quickPhraseClient.createPhrase(payload);
       }
       setEditorMode('idle');
       setSelectedPhraseId(null);
       setDraft(buildEmptyDraft());
+      onPhraseSaved?.(savedPhrase);
       await loadData('save');
     } catch (saveError) {
       setError(normalizeQuickPhraseError(saveError));
@@ -2531,6 +2617,16 @@ export function QuickPhraseWorkspace({
               <Badge variant="light">{quickPhraseText(locale, 'summary.total', { count: importPreview.summary.totalRows })}</Badge>
               <Badge color="green" variant="light">{quickPhraseText(locale, 'summary.valid', { count: importPreview.summary.validRows })}</Badge>
               <Badge color="yellow" variant="light">{quickPhraseText(locale, 'summary.duplicate', { count: importPreview.summary.duplicateRows })}</Badge>
+              {importPreview.summary.existingDuplicateRows ? (
+                <Badge color="yellow" variant="outline">
+                  {quickPhraseText(locale, 'summary.existingDuplicate', { count: importPreview.summary.existingDuplicateRows })}
+                </Badge>
+              ) : null}
+              {importPreview.summary.fileDuplicateRows ? (
+                <Badge color="yellow" variant="outline">
+                  {quickPhraseText(locale, 'summary.fileDuplicate', { count: importPreview.summary.fileDuplicateRows })}
+                </Badge>
+              ) : null}
               <Badge color="red" variant="light">{quickPhraseText(locale, 'summary.error', { count: importPreview.summary.errorRows })}</Badge>
               {importPreview.summary.ignoredRows ? (
                 <Badge color="gray" variant="light">忽略 {importPreview.summary.ignoredRows}</Badge>
@@ -2551,6 +2647,11 @@ export function QuickPhraseWorkspace({
                 <Badge color="teal" variant="light">摘要标题 {importPreview.summary.fallbackTitleRows}</Badge>
               ) : null}
             </Group>
+            {importPreview.status !== 'committed' && importPreview.summary.validRows === 0 ? (
+              <Box className="quick-phrase-feedback" data-tone="warning">
+                <Text size="sm">{quickPhraseText(locale, 'import.noCommit')}</Text>
+              </Box>
+            ) : null}
             <Divider />
             <ScrollArea h={360} type="auto" className="quick-phrase-import-scroll">
               <Table striped highlightOnHover className="quick-phrase-import-table">
