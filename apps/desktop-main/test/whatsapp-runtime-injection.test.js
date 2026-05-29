@@ -300,6 +300,8 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /function setWhatsAppComposerInputTextImmediately\(inputNode, text, options\)/);
   assert.match(source, /async function setWhatsAppComposerInputText\(inputNode, text, options\)/);
   assert.match(source, /async function setWhatsAppComposerInputTextViaHost\(inputNode, text, options\)/);
+  assert.match(source, /const forceHost = !!\(options && options\.forceHost\)/);
+  assert.match(source, /preserveFocus && !forceHost/);
   assert.match(source, /const preserveFocus = !!\(options && options\.preserveFocus\)/);
   assert.match(source, /function rememberWhatsAppPreparedOutgoingTranslation\(input\)/);
   assert.match(source, /function resolveWhatsAppPreparedOutgoingTranslation\(input\)/);
@@ -316,6 +318,9 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /function canReplayWhatsAppNativeText\(inputNode, expectedText\)/);
   assert.match(source, /setWhatsAppComposerInputText\(inputNode, '', \{\n\s*preserveFocus: true,\n\s*source: 'native_composer_cleanup'\n\s*\}\)/);
   assert.match(source, /setWhatsAppComposerInputTextImmediately\(inputNode, '', \{\n\s*preserveFocus: true,\n\s*source: 'queued_send_clear_native_source_immediate'\n\s*\}\)/);
+  assert.match(source, /source: 'queued_send_clear_native_source_host'/);
+  assert.match(source, /forceHost: true/);
+  assert.match(source, /queued_send_clear_verified/);
   assert.match(source, /scheduleResidualClear\(inputNode, 'queued_send_clear_native_source_residual'\)/);
   assert.match(source, /setWhatsAppComposerInputText\(inputNode, '', \{\n\s*preserveFocus: true,\n\s*source: 'post_send_native_residue_cleanup'\n\s*\}\)/);
   assert.match(source, /function scheduleWhatsAppNativeComposerIdleCleanup\(inputNode, reason, delayMs\)/);

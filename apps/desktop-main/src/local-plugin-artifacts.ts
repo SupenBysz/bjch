@@ -31899,7 +31899,8 @@ ${contactProfileInjectedPanelRuntime}
         return false;
       }
       const preserveFocus = !!(options && options.preserveFocus);
-      if (preserveFocus) {
+      const forceHost = !!(options && options.forceHost);
+      if (preserveFocus && !forceHost) {
         return false;
       }
       const normalizedText = String(text || '');
@@ -31908,7 +31909,9 @@ ${contactProfileInjectedPanelRuntime}
       try {
         window.__kt4ComposerInjectionIntent = {
           targetKind: 'native',
-          source: 'whatsapp_native_transport',
+          source: options && typeof options.source === 'string' && options.source
+            ? options.source
+            : 'whatsapp_native_transport',
           createdAt: Date.now()
         };
         try {
@@ -31933,7 +31936,7 @@ ${contactProfileInjectedPanelRuntime}
         if (whatsappComposerTextsEqual(readWhatsAppComposerText(inputNode), normalizedText)) {
           updateOutgoingSendDiagnostics('native_transport_host_inject', {
             composerTargetKind: 'native',
-            lastInjectedSource: 'whatsapp_native_transport',
+            lastInjectedSource: options && options.source || 'whatsapp_native_transport',
             lastInjectedReplaceExisting: true,
             lastInjectedTextCharCount: normalizedText.length,
             lastInjectedResultCharCount: normalizedText.length
@@ -31946,7 +31949,7 @@ ${contactProfileInjectedPanelRuntime}
       if (hostWriteMatched) {
         updateOutgoingSendDiagnostics('native_transport_host_inject', {
           composerTargetKind: 'native',
-          lastInjectedSource: 'whatsapp_native_transport',
+          lastInjectedSource: options && options.source || 'whatsapp_native_transport',
           lastInjectedReplaceExisting: true,
           lastInjectedTextCharCount: normalizedText.length,
           lastInjectedResultCharCount: normalizedText.length
@@ -32734,15 +32737,29 @@ ${contactProfileInjectedPanelRuntime}
         if (!(targetNode instanceof HTMLElement)) {
           return;
         }
-        [60, 180, 420].forEach((delay) => {
-          window.setTimeout(() => {
+        [60, 180, 420, 760].forEach((delay, index) => {
+          window.setTimeout(async () => {
             const currentText = readWhatsAppNativeOutgoingSourceText(targetNode) || readWhatsAppComposerText(targetNode);
             if (!shouldClearResidual(currentText)) {
               return;
             }
-            setWhatsAppComposerInputTextImmediately(targetNode, '', {
+            const hostCleared = await setWhatsAppComposerInputText(targetNode, '', {
               preserveFocus: true,
+              forceHost: true,
               source
+            });
+            const afterHostText = readWhatsAppNativeOutgoingSourceText(targetNode) || readWhatsAppComposerText(targetNode);
+            if (!hostCleared && shouldClearResidual(afterHostText)) {
+              setWhatsAppComposerInputTextImmediately(targetNode, '', {
+                preserveFocus: true,
+                source: source + '_dom_fallback'
+              });
+            }
+            const afterText = readWhatsAppNativeOutgoingSourceText(targetNode) || readWhatsAppComposerText(targetNode);
+            updateOutgoingSendDiagnostics(shouldClearResidual(afterText) ? 'queued_send_clear_verify_failed' : 'queued_send_clear_verified', {
+              lastInjectedSource: source,
+              lastQueuedClearAttempt: index + 1,
+              lastQueuedClearRemainingCharCount: normalizeText(afterText).length
             });
             scheduleWhatsAppTranslationPreviewRender(0);
           }, delay);
@@ -32772,6 +32789,22 @@ ${contactProfileInjectedPanelRuntime}
         setWhatsAppComposerInputTextImmediately(inputNode, '', {
           preserveFocus: true,
           source: 'queued_send_clear_native_source_immediate'
+        });
+        void setWhatsAppComposerInputText(inputNode, '', {
+          preserveFocus: true,
+          forceHost: true,
+          source: 'queued_send_clear_native_source_host'
+        }).then((hostCleared) => {
+          const currentText = readWhatsAppNativeOutgoingSourceText(inputNode) || readWhatsAppComposerText(inputNode);
+          updateOutgoingSendDiagnostics(hostCleared && !shouldClearResidual(currentText) ? 'queued_send_clear_host_verified' : 'queued_send_clear_host_pending', {
+            lastInjectedSource: 'queued_send_clear_native_source_host',
+            lastQueuedClearRemainingCharCount: normalizeText(currentText).length
+          });
+        }).catch((error) => {
+          updateOutgoingSendDiagnostics('queued_send_clear_host_failed', {
+            lastInjectedSource: 'queued_send_clear_native_source_host',
+            lastErrorMessage: error instanceof Error ? error.message : String(error)
+          });
         });
         scheduleResidualClear(inputNode, 'queued_send_clear_native_source_residual');
         clearWhatsAppPreparedOutgoingTranslation();
