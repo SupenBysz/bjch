@@ -48,6 +48,7 @@ export interface ConversationTranslationPreviewContextRequestV1 {
 
 export type EffectiveCustomerLanguageSourceV1 =
   | 'profile'
+  | 'phone_country_auto'
   | 'port_default'
   | 'user_default'
   | 'manual_override'
@@ -65,6 +66,8 @@ export interface ConversationTranslationPreviewContextV1 {
   targetLang?: string | null;
   targetLangLabel?: string | null;
   targetLangSource?: EffectiveCustomerLanguageSourceV1;
+  targetLangConfidence?: 'high' | 'medium' | 'low' | null;
+  phoneCountryCode?: string | null;
   selectedProvider: TranslationLocalProviderIdV1;
   selectedProviderLabel: string;
   availableLocalProviders: ConversationTranslationPreviewProviderOptionV1[];

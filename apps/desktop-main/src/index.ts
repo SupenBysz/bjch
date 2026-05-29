@@ -18681,12 +18681,21 @@ function applyConversationTranslationPreviewEffectiveCustomerLanguage(
   request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1,
   context: ConversationTranslationPreviewContextV1
 ): ConversationTranslationPreviewContextV1 {
+  const phoneCountryLanguage =
+    context.targetLangSource === 'phone_country_auto'
+      ? context.targetLang
+      : null;
+  const profileLanguage =
+    context.targetLangSource === 'phone_country_auto'
+      ? null
+      : context.targetLang;
   const effective = resolveEffectiveCustomerLanguage({
-    profileLanguage: context.targetLang,
-    portDefaultLanguage: context.targetLang
+    profileLanguage,
+    phoneCountryLanguage,
+    portDefaultLanguage: profileLanguage || phoneCountryLanguage
       ? null
       : resolveConversationPreviewPortDefaultCustomerLanguage(request),
-    userDefaultLanguage: context.targetLang
+    userDefaultLanguage: profileLanguage || phoneCountryLanguage
       ? null
       : localPersistenceRuntime.snapshot().workspacePreference?.defaultCustomerLanguage ?? null
   });
@@ -18696,7 +18705,9 @@ function applyConversationTranslationPreviewEffectiveCustomerLanguage(
       ...context,
       targetLang: null,
       targetLangLabel: null,
-      targetLangSource: 'missing'
+      targetLangSource: 'missing',
+      targetLangConfidence: null,
+      phoneCountryCode: null
     };
   }
 
@@ -18705,6 +18716,8 @@ function applyConversationTranslationPreviewEffectiveCustomerLanguage(
     targetLang: effective.targetLang,
     targetLangLabel: effective.targetLangLabel,
     targetLangSource: effective.source,
+    targetLangConfidence: effective.source === 'phone_country_auto' ? context.targetLangConfidence ?? 'high' : null,
+    phoneCountryCode: effective.source === 'phone_country_auto' ? context.phoneCountryCode ?? null : null,
     enabled: true,
     disabledReason: null
   };

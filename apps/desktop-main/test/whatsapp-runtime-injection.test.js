@@ -1168,6 +1168,8 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /function resolveWhatsAppTranslationPreviewTargetLanguageSourceLabel\(context\)/);
   assert.match(runtimeSnippet, /source === 'port_default'/);
   assert.match(runtimeSnippet, /source === 'user_default'/);
+  assert.match(runtimeSnippet, /source === 'phone_country_auto'/);
+  assert.match(runtimeSnippet, /手机号 ' \+ callingCode \+ ' 自动识别/);
   assert.doesNotMatch(runtimeSnippet, /label \+ ' · ' \+ sourceLabel/);
   assert.match(runtimeSnippet, /function formatWhatsAppTranslationPreviewLanguageDisplay\(label, languageCode\)/);
   assert.match(runtimeSnippet, /'美国': '🇺🇸'/);

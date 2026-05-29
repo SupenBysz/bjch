@@ -148,6 +148,7 @@ test('resolveEffectiveCustomerLanguage follows manual, profile, user default, po
   assert.deepEqual(resolveEffectiveCustomerLanguage({
     manualOverrideLanguage: 'ja-JP',
     profileLanguage: 'en-US',
+    phoneCountryLanguage: 'my',
     portDefaultLanguage: 'fr-FR',
     userDefaultLanguage: 'de-DE'
   }), {
@@ -158,12 +159,23 @@ test('resolveEffectiveCustomerLanguage follows manual, profile, user default, po
 
   assert.deepEqual(resolveEffectiveCustomerLanguage({
     profileLanguage: 'en-US',
+    phoneCountryLanguage: 'my',
     portDefaultLanguage: 'fr-FR',
     userDefaultLanguage: 'de-DE'
   }), {
     targetLang: 'en-us',
     targetLangLabel: '英语（美国）',
     source: 'profile'
+  });
+
+  assert.deepEqual(resolveEffectiveCustomerLanguage({
+    phoneCountryLanguage: 'my',
+    portDefaultLanguage: 'fr-FR',
+    userDefaultLanguage: 'de-DE'
+  }), {
+    targetLang: 'my',
+    targetLangLabel: '缅甸语',
+    source: 'phone_country_auto'
   });
 
   assert.deepEqual(resolveEffectiveCustomerLanguage({
@@ -223,6 +235,38 @@ test('resolveConversationTranslationPreviewContext disables preview when custome
   assert.deepEqual(context.availableLocalProviders, [
     { id: 'google-local', label: 'Google', enabled: true }
   ]);
+});
+
+test('resolveConversationTranslationPreviewContext auto selects target language from WhatsApp phone country', async () => {
+  const context = await resolveConversationTranslationPreviewContext({
+    platform: 'whatsapp',
+    accountId: 'whatsapp:account-1',
+    request: {
+      conversationId: 'wa:959123456789',
+      peerId: '959123456789',
+      title: 'Myanmar Customer'
+    },
+    contactProfileRuntime: {
+      async resolveObservedConversation() {
+        return {
+          matched: { id: 'contact-1' },
+          detail: {
+            profileData: {}
+          }
+        };
+      }
+    },
+    selectedProvider: 'google-local',
+    availableProviders: ['google-local']
+  });
+
+  assert.equal(context.enabled, true);
+  assert.equal(context.targetLang, 'my');
+  assert.equal(context.targetLangLabel, '缅甸语');
+  assert.equal(context.targetLangSource, 'phone_country_auto');
+  assert.equal(context.targetLangConfidence, 'high');
+  assert.equal(context.phoneCountryCode, '+95');
+  assert.equal(context.disabledReason, null);
 });
 
 test('resolveConversationTranslationPreviewContext reports contact_not_matched when conversation identity is missing', async () => {

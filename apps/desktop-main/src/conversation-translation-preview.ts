@@ -13,6 +13,7 @@ import type {
 } from '@kt4/contracts';
 import type { ContactProfileRuntime } from './contact-profile-runtime';
 import { isTranslationBypassText } from './translation-bypass-text';
+import { inferTargetLanguageFromPhone } from './phone-country-language';
 
 const PREVIEW_SOURCE_LANG = 'zh-Hans-CN';
 
@@ -519,12 +520,30 @@ export async function resolveConversationTranslationPreviewContext(input: {
     title: input.request.title
   });
 
+  const profileData = resolved.detail?.profileData && typeof resolved.detail.profileData === 'object'
+    ? resolved.detail.profileData as Record<string, unknown>
+    : null;
   const targetLangRaw =
     typeof resolved.detail?.profileData?.language === 'string'
       ? resolved.detail.profileData.language
       : null;
-  const targetLang = normalizePreviewLanguageCode(targetLangRaw);
+  const profileTargetLang = normalizePreviewLanguageCode(targetLangRaw);
+  const phoneLanguage = profileTargetLang
+    ? null
+    : inferTargetLanguageFromPhone({
+        platform: input.platform,
+        profileData,
+        conversationId: input.request.conversationId,
+        peerId: input.request.peerId,
+        title: input.request.title
+      });
+  const targetLang = profileTargetLang ?? phoneLanguage?.targetLang ?? null;
   const targetLangLabel = resolvePreviewLanguageLabel(targetLang);
+  const targetLangSource = profileTargetLang
+    ? 'profile'
+    : phoneLanguage
+      ? 'phone_country_auto'
+      : 'missing';
   const creatablePayload = resolved.matched?.id
     ? null
     : buildConversationTranslationPreviewCreateContactPayload({ request: input.request });
@@ -550,7 +569,9 @@ export async function resolveConversationTranslationPreviewContext(input: {
     sourceLangLabel,
     targetLang,
     targetLangLabel,
-    targetLangSource: targetLang ? 'profile' : 'missing',
+    targetLangSource,
+    targetLangConfidence: phoneLanguage?.confidence ?? null,
+    phoneCountryCode: phoneLanguage?.countryCallingCode ?? null,
     selectedProvider,
     selectedProviderLabel: PROVIDER_LABELS[selectedProvider],
     availableLocalProviders,

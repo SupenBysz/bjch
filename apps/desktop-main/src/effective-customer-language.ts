@@ -6,6 +6,7 @@ export interface EffectiveCustomerLanguageInput {
   portDefaultLanguage?: string | null;
   userDefaultLanguage?: string | null;
   manualOverrideLanguage?: string | null;
+  phoneCountryLanguage?: string | null;
 }
 
 export interface EffectiveCustomerLanguageResult {
@@ -20,6 +21,7 @@ const LANGUAGE_PRIORITY: Array<{
 }> = [
   { source: 'manual_override', key: 'manualOverrideLanguage' },
   { source: 'profile', key: 'profileLanguage' },
+  { source: 'phone_country_auto', key: 'phoneCountryLanguage' },
   { source: 'user_default', key: 'userDefaultLanguage' },
   { source: 'port_default', key: 'portDefaultLanguage' }
 ];

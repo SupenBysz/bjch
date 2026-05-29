@@ -12736,6 +12736,12 @@ ${contactProfileInjectedPanelRuntime}
       if (source === 'manual_override') {
         return '手动选择';
       }
+      if (source === 'phone_country_auto') {
+        const callingCode = context && typeof context.phoneCountryCode === 'string'
+          ? context.phoneCountryCode
+          : '';
+        return callingCode ? '手机号 ' + callingCode + ' 自动识别' : '手机号自动识别';
+      }
       return '';
     }
 
@@ -26164,6 +26170,12 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (source === 'manual_override') {
         return '手动选择';
+      }
+      if (source === 'phone_country_auto') {
+        const callingCode = context && typeof context.phoneCountryCode === 'string'
+          ? context.phoneCountryCode
+          : '';
+        return callingCode ? '手机号 ' + callingCode + ' 自动识别' : '手机号自动识别';
       }
       return '';
     }

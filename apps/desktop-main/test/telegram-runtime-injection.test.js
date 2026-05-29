@@ -775,6 +775,8 @@ test('local telegram runtime keeps translation preview language pill selectable 
   assert.match(source, /function resolveTranslationPreviewTargetLanguageSourceLabel\(context\)/);
   assert.match(source, /source === 'port_default'/);
   assert.match(source, /source === 'user_default'/);
+  assert.match(source, /source === 'phone_country_auto'/);
+  assert.match(source, /手机号 ' \+ callingCode \+ ' 自动识别/);
   assert.doesNotMatch(source, /label \+ ' · ' \+ sourceLabel/);
   assert.match(source, /function formatTranslationPreviewLanguageDisplay\(label, languageCode\)/);
   assert.match(source, /'美国': '🇺🇸'/);
