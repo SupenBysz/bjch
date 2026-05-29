@@ -5006,14 +5006,10 @@ ${contactProfileInjectedPanelRuntime}
       const currentText = normalizeTelegramConversationPreviewText(summaryNode.textContent || '');
       const storedDisplayText = normalizeTelegramConversationPreviewText(summaryNode.dataset.kt4PreviewDisplayText || '');
       const storedSourceText = normalizeTelegramConversationPreviewText(summaryNode.dataset.kt4PreviewSourceText || '');
-      if (
-        storedSourceText &&
-        (
-          summaryNode.dataset.kt4PreviewState ||
-          currentText === TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT ||
-          (storedDisplayText && currentText === storedDisplayText)
-        )
-      ) {
+      if (storedSourceText && currentText === TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT) {
+        return storedSourceText;
+      }
+      if (storedSourceText && storedDisplayText && currentText === storedDisplayText) {
         return storedSourceText;
       }
       if (currentText && currentText !== TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT) {
@@ -5067,14 +5063,16 @@ ${contactProfileInjectedPanelRuntime}
       const sourceText = normalizeTelegramConversationPreviewText(summaryNode.dataset.kt4PreviewSourceText || '');
       const displayText = normalizeTelegramConversationPreviewText(summaryNode.dataset.kt4PreviewDisplayText || '');
       const currentText = normalizeTelegramConversationPreviewText(summaryNode.textContent || '');
-      if (sourceText && (!displayText || currentText === displayText || currentText === TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT || summaryNode.dataset.kt4PreviewState)) {
+      if (sourceText && ((displayText && currentText === displayText) || currentText === TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT)) {
         setElementTextContent(summaryNode, sourceText);
       }
+      delete summaryNode.dataset.kt4PreviewSourceText;
       delete summaryNode.dataset.kt4PreviewState;
       delete summaryNode.dataset.kt4PreviewFingerprint;
       delete summaryNode.dataset.kt4PreviewTargetLang;
       delete summaryNode.dataset.kt4PreviewDisplayText;
       delete summaryNode.dataset.kt4PreviewRequestedAt;
+      delete summaryNode.dataset.kt4PreviewReady;
       summaryNode.removeAttribute('aria-busy');
     }
 
@@ -5169,13 +5167,13 @@ ${contactProfileInjectedPanelRuntime}
         }
         summaryNode.removeAttribute('aria-busy');
         summaryNode.dataset.kt4PreviewDisplayText = nextText;
-        setElementTextContent(summaryNode, nextText);
+        summaryNode.dataset.kt4PreviewReady = 'true';
         return true;
       }
       if (state === 'pending') {
         summaryNode.setAttribute('aria-busy', 'true');
         delete summaryNode.dataset.kt4PreviewDisplayText;
-        setElementTextContent(summaryNode, TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT);
+        delete summaryNode.dataset.kt4PreviewReady;
         return true;
       }
       summaryNode.removeAttribute('aria-busy');
@@ -6498,8 +6496,8 @@ ${contactProfileInjectedPanelRuntime}
       return nearestRow instanceof HTMLElement ? nearestRow : null;
     }
 
-    function findActiveConversationRowNode() {
-      const selectors = [
+    function getActiveConversationRowSelectors() {
+      return [
         'a.chatlist-chat[aria-selected="true"]',
         'a.ListItem-button[aria-selected="true"]',
         'a[href*="im?p="][aria-selected="true"]',
@@ -6522,33 +6520,161 @@ ${contactProfileInjectedPanelRuntime}
         '[data-peer-id].active',
         '[data-dialog-id].active'
       ];
+    }
 
-      for (const selector of selectors) {
-        const candidate = normalizeConversationRowNode(document.querySelector(selector));
-        if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate)) {
-          continue;
-        }
-        return candidate;
-      }
-
-      const routeIdentity = extractConversationRouteIdentity();
-      if (routeIdentity) {
-        const seen = new Set();
-        const candidates = document.querySelectorAll('.ListItem.Chat, a.ListItem-button[href^="#"], a[href*="im?p="], [data-peer-id], [data-dialog-id]');
+    function collectSelectedConversationRowNodes() {
+      const rows = [];
+      const seen = new Set();
+      for (const selector of getActiveConversationRowSelectors()) {
+        const candidates = document.querySelectorAll(selector);
         for (const candidate of candidates) {
           const row = normalizeConversationRowNode(candidate);
           if (!(row instanceof HTMLElement) || seen.has(row) || !isElementVisible(row)) {
             continue;
           }
           seen.add(row);
-          const title = extractTitleFromNode(row);
-          const identityCandidates = [
-            ...collectConversationIdentityCandidates(extractConversationIdentity(row, title)),
-            ...collectConversationIdentityCandidates(extractConversationPeerId(row) || '')
-          ];
-          if (identityCandidates.includes(routeIdentity)) {
-            return row;
+          rows.push(row);
+        }
+      }
+      return rows;
+    }
+
+    function doesConversationRowMatchRouteIdentity(row, routeIdentity) {
+      if (!(row instanceof HTMLElement) || !routeIdentity) {
+        return false;
+      }
+      const title = extractTitleFromNode(row);
+      const identityCandidates = [
+        ...collectConversationIdentityCandidates(extractConversationIdentity(row, title)),
+        ...collectConversationIdentityCandidates(extractConversationPeerId(row) || '')
+      ];
+      return identityCandidates.includes(routeIdentity);
+    }
+
+    function findConversationRowByRouteIdentity(routeIdentity) {
+      if (!routeIdentity) {
+        return null;
+      }
+      const seen = new Set();
+      const candidates = document.querySelectorAll(
+        '.ListItem.Chat, a.ListItem-button[href^="#"], a[href*="im?p="], [data-peer-id], [data-dialog-id]'
+      );
+      for (const candidate of candidates) {
+        const row = normalizeConversationRowNode(candidate);
+        if (!(row instanceof HTMLElement) || seen.has(row) || !isElementVisible(row)) {
+          continue;
+        }
+        seen.add(row);
+        if (doesConversationRowMatchRouteIdentity(row, routeIdentity)) {
+          return row;
+        }
+      }
+      return null;
+    }
+
+    function clearTelegramConversationSelectedMarkers(row) {
+      if (!(row instanceof HTMLElement)) {
+        return false;
+      }
+      const markerNodes = [row];
+      for (const candidate of row.querySelectorAll(
+        'a.ListItem-button, a.chatlist-chat, [aria-selected="true"]'
+      )) {
+        if (candidate instanceof HTMLElement) {
+          markerNodes.push(candidate);
+        }
+      }
+      let changed = false;
+      for (const markerNode of markerNodes) {
+        for (const className of ['selected', 'active', 'is-active', 'is-selected']) {
+          if (markerNode.classList.contains(className)) {
+            markerNode.classList.remove(className);
+            changed = true;
           }
+        }
+        if (markerNode.getAttribute('aria-selected') === 'true') {
+          markerNode.setAttribute('aria-selected', 'false');
+          changed = true;
+        }
+      }
+      if (changed) {
+        row.dataset.kt4StaleSelectedClearedAt = new Date().toISOString();
+      }
+      return changed;
+    }
+
+    function normalizeTelegramSelectedConversationRows(routeIdentity, selectedRows) {
+      if (!routeIdentity || !Array.isArray(selectedRows) || selectedRows.length <= 1) {
+        return 0;
+      }
+      let clearedCount = 0;
+      for (const row of selectedRows) {
+        if (!(row instanceof HTMLElement) || doesConversationRowMatchRouteIdentity(row, routeIdentity)) {
+          continue;
+        }
+        if (clearTelegramConversationSelectedMarkers(row)) {
+          clearedCount += 1;
+        }
+      }
+      return clearedCount;
+    }
+
+    function reportTelegramMultipleSelectedRows(routeIdentity, selectedRows, clearedCount) {
+      const rows = Array.isArray(selectedRows) ? selectedRows : [];
+      if (rows.length <= 1) {
+        return;
+      }
+      const samples = rows.slice(0, 6).map((row) => ({
+        rowId: getConversationListRowNodeId(row),
+        title: extractTitleFromNode(row),
+        identity: extractConversationIdentity(row, extractTitleFromNode(row)),
+        peerId: extractConversationPeerId(row) || '',
+        routeMatched: doesConversationRowMatchRouteIdentity(row, routeIdentity)
+      }));
+      const payload = {
+        reason: 'telegram_multiple_selected_rows_detected',
+        routeIdentity,
+        selectedCount: rows.length,
+        clearedCount: Math.max(0, Number(clearedCount || 0)),
+        samples,
+        observedAt: new Date().toISOString()
+      };
+      window.__kt4TelegramMultipleSelectedRowsDetected = payload;
+      const fingerprint = [
+        routeIdentity,
+        rows.map((row) => getConversationListRowNodeId(row)).join('|'),
+        payload.clearedCount
+      ].join('::');
+      if (window.__kt4TelegramMultipleSelectedRowsFingerprint === fingerprint) {
+        return;
+      }
+      window.__kt4TelegramMultipleSelectedRowsFingerprint = fingerprint;
+      if (bridge && typeof bridge.log === 'function') {
+        void bridge.log('warn', 'telegram_multiple_selected_rows_detected', payload).catch(() => {});
+      }
+    }
+
+    function findActiveConversationRowNode() {
+      const routeIdentity = extractConversationRouteIdentity();
+      const selectedRows = collectSelectedConversationRowNodes();
+      let clearedSelectedCount = 0;
+      if (selectedRows.length > 1 && routeIdentity) {
+        clearedSelectedCount = normalizeTelegramSelectedConversationRows(routeIdentity, selectedRows);
+        reportTelegramMultipleSelectedRows(routeIdentity, selectedRows, clearedSelectedCount);
+      }
+
+      if (routeIdentity) {
+        const routeMatchedRow =
+          findConversationRowByRouteIdentity(routeIdentity) ||
+          selectedRows.find((row) => doesConversationRowMatchRouteIdentity(row, routeIdentity));
+        if (routeMatchedRow instanceof HTMLElement) {
+          return routeMatchedRow;
+        }
+      }
+
+      for (const row of selectedRows) {
+        if (row instanceof HTMLElement && isElementVisible(row)) {
+          return row;
         }
       }
 

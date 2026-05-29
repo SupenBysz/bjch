@@ -723,7 +723,9 @@ test('local telegram runtime translates visible conversation list last-message s
   assert.match(runtimeSnippet, /function shouldSkipTelegramConversationPreviewTranslationForText\(sourceText, targetLang\) \{/);
   assert.match(runtimeSnippet, /\^@\[\\w\.\]\{2,\}\$/);
   assert.match(runtimeSnippet, /\[A-Za-z0-9\._%\+-\]\+@\[A-Za-z0-9\._%\+-\]\*/);
-  assert.match(runtimeSnippet, /setElementTextContent\(summaryNode, TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT\)/);
+  assert.doesNotMatch(runtimeSnippet, /setElementTextContent\(summaryNode, TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT\)/);
+  assert.doesNotMatch(runtimeSnippet, /setElementTextContent\(summaryNode, nextText\)/);
+  assert.match(runtimeSnippet, /summaryNode\.dataset\.kt4PreviewReady = 'true'/);
   assert.match(runtimeSnippet, /applyTelegramConversationPreviewTranslationsFromCache\(rows\)/);
   assert.match(runtimeSnippet, /restoreStaleTelegramConversationPreviewPendingNodes\(8000\)/);
   assert.match(runtimeSnippet, /restoreStaleTelegramConversationPreviewPendingNodes\(0\)/);
@@ -740,6 +742,20 @@ test('local telegram runtime translates visible conversation list last-message s
   assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.scheduledAt = Date\.now\(\)/);
   assert.match(runtimeSnippet, /renderVisibleConversationDecorationsFromCache\(\);[\s\S]*scheduleTelegramConversationPreviewTranslationUpdate\('ui_locale_changed', 0\)/);
   assert.match(runtimeSnippet, /bridge\.resolveMessageDisplayTranslations\(\{[\s\S]*conversationId,[\s\S]*targetLang,[\s\S]*mode: 'translate'/);
+  assert.match(runtimeSnippet, /function findConversationRowByRouteIdentity\(routeIdentity\) \{/);
+  assert.match(runtimeSnippet, /function collectSelectedConversationRowNodes\(\) \{/);
+  assert.match(runtimeSnippet, /function normalizeTelegramSelectedConversationRows\(routeIdentity, selectedRows\) \{/);
+  assert.match(runtimeSnippet, /telegram_multiple_selected_rows_detected/);
+  const activeRowStart = runtimeSnippet.indexOf('function findActiveConversationRowNode() {');
+  const routeIdentityStart = runtimeSnippet.indexOf('const routeIdentity = extractConversationRouteIdentity();', activeRowStart);
+  const selectedRowsStart = runtimeSnippet.indexOf('const selectedRows = collectSelectedConversationRowNodes();', activeRowStart);
+  const routeMatchedStart = runtimeSnippet.indexOf('findConversationRowByRouteIdentity(routeIdentity)', activeRowStart);
+  const selectedFallbackStart = runtimeSnippet.indexOf('for (const row of selectedRows)', activeRowStart);
+  assert.ok(activeRowStart > 0);
+  assert.ok(routeIdentityStart > activeRowStart);
+  assert.ok(selectedRowsStart > routeIdentityStart);
+  assert.ok(routeMatchedStart > selectedRowsStart);
+  assert.ok(selectedFallbackStart > routeMatchedStart);
 });
 
 test('local telegram runtime keeps translation preview language pill selectable through KT4 state', () => {
