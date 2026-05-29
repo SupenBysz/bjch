@@ -17392,7 +17392,8 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   grid-template-columns: 1fr;
   gap: 13px;
   margin: 0;
-  padding: 0;
+  padding: 0 0 0 32px;
+  box-sizing: border-box;
   text-align: left;
 }
 
@@ -17479,4 +17480,40 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 .startup-splash-window__actions {
   width: min(100%, var(--startup-splash-content-width));
   justify-content: flex-start;
+}
+
+.startup-splash-window__panel {
+  position: relative;
+  overflow: hidden;
+}
+
+.startup-splash-window__brand-row,
+.startup-splash-window__security-stage,
+.startup-splash-window__bottom {
+  position: relative;
+  z-index: 1;
+}
+
+.startup-splash-window__watermark {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  z-index: 0;
+  width: 230px;
+  height: 86px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.28;
+}
+
+.startup-splash-window__watermark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.startup-splash-window[data-startup-theme='light'] .startup-splash-window__watermark {
+  opacity: 0.2;
 }

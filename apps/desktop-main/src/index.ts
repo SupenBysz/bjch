@@ -11316,8 +11316,20 @@ function buildStartupRendererQuery(status: DesktopStartupStatusPayload): Record<
 }
 
 function updateStartupStatus(next: Omit<DesktopStartupStatusPayload, 'updatedAt'>) {
+  const shouldCarrySecuritySnapshot =
+    next.phase !== 'starting' &&
+    next.securityChecks === undefined &&
+    Array.isArray(currentStartupStatus.securityChecks) &&
+    currentStartupStatus.securityChecks.length > 0;
+
   currentStartupStatus = {
     ...next,
+    ...(shouldCarrySecuritySnapshot
+      ? {
+          securityChecks: currentStartupStatus.securityChecks,
+          securitySummary: currentStartupStatus.securitySummary ?? null
+        }
+      : {}),
     updatedAt: new Date().toISOString()
   };
   if (startupWindow && !startupWindow.isDestroyed() && !startupWindow.webContents.isDestroyed()) {

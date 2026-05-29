@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_DESKTOP_UI_LOCALE, normalizeDesktopUiLocale, type DesktopUiLocale } from './i18n/locales';
 import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 import { t } from './i18n/t';
+import startupWatermarkLogo from './assets/home/home-top-logo-vector.svg';
 
 type StartupPhase =
   | 'starting'
@@ -203,6 +204,7 @@ export function StartupSplashWindowApp() {
   const [status, setStatus] = useState<StartupStatusPayload>(() => readInitialStatus(params));
   const [showSecurityDetails, setShowSecurityDetails] = useState(false);
   const [securityCountdownSeconds, setSecurityCountdownSeconds] = useState<number | null>(null);
+  const [retainedSecurityChecks, setRetainedSecurityChecks] = useState<StartupSecurityCheckSnapshot[]>([]);
   const autoContinueInvokedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -222,6 +224,12 @@ export function StartupSplashWindowApp() {
       unsubscribe?.();
     };
   }, [bridge]);
+
+  useEffect(() => {
+    if (status.securityChecks?.length) {
+      setRetainedSecurityChecks(status.securityChecks);
+    }
+  }, [status.securityChecks]);
 
   useEffect(() => {
     document.documentElement.classList.add('startup-splash-page');
@@ -273,7 +281,7 @@ export function StartupSplashWindowApp() {
   const statusText = resolveCopy(status, locale);
   const isFailed = status.phase === 'failed';
   const needsSecurityConfirmation = Boolean(status.securityConfirmationRequired);
-  const securityChecks = status.securityChecks || [];
+  const securityChecks = status.securityChecks?.length ? status.securityChecks : retainedSecurityChecks;
   const securityIssues = securityChecks.filter(isSecurityIssue);
   const canShowSecurityDetails = securityIssues.length > 0;
   const issueCountText = t(locale, 'startup.security.issueCount', { count: securityIssues.length });
@@ -306,6 +314,10 @@ export function StartupSplashWindowApp() {
             <h1>{title}</h1>
             {version ? <p>{t(locale, 'startup.version', { version })}</p> : null}
           </div>
+        </div>
+
+        <div className="startup-splash-window__watermark" aria-hidden="true">
+          <img src={startupWatermarkLogo} alt="" />
         </div>
 
         <div className="startup-splash-window__security-stage">
