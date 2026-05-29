@@ -11038,6 +11038,189 @@ ${contactProfileInjectedPanelRuntime}
       return changed;
     }
 
+    function applyWhatsAppOutgoingTranslationBackfillToPendingEchoes(prepareRequest, preparedTranslation) {
+      if (!prepareRequest || !preparedTranslation) {
+        return 0;
+      }
+      const clientMessageId = normalizeText(prepareRequest.clientMessageId);
+      const conversationId = normalizeText(prepareRequest.conversationId);
+      const sourceText = normalizeOutgoingEchoMatchText(prepareRequest.sourceText);
+      const translatedText = normalizeText(preparedTranslation.translatedText);
+      if (!translatedText || (!clientMessageId && !conversationId)) {
+        return 0;
+      }
+      let updatedCount = 0;
+      const nowMs = Date.now();
+      const applyToEcho = (pending) => {
+        if (!pending || pending.__kt4BackfilledTranslationApplied) {
+          return false;
+        }
+        const matchesClient = clientMessageId && normalizeText(pending.clientMessageId) === clientMessageId;
+        const matchesText = conversationId &&
+          normalizeText(pending.conversationId) === conversationId &&
+          outgoingEchoTextsMatch(pending, sourceText);
+        if (!matchesClient && !matchesText) {
+          return false;
+        }
+        pending.translatedText = translatedText;
+        pending.detectedSourceLang = preparedTranslation.detectedSourceLang || pending.detectedSourceLang;
+        pending.targetLang = preparedTranslation.targetLang || prepareRequest.targetLang || pending.targetLang;
+        pending.deliveredLang = pending.deliveredLang || pending.targetLang;
+        pending.provider = preparedTranslation.provider || prepareRequest.provider || pending.provider;
+        pending.translationId = preparedTranslation.translationId || pending.translationId;
+        pending.translationStatus = preparedTranslation.translationStatus || 'completed';
+        pending.billingStatus = preparedTranslation.billingStatus || pending.billingStatus;
+        pending.billingLedgerId = preparedTranslation.billingLedgerId || pending.billingLedgerId;
+        pending.reservationId = preparedTranslation.reservationId || pending.reservationId;
+        pending.__kt4BackfilledTranslationApplied = true;
+        pending.expiresAt = Math.max(Number(pending.expiresAt || 0), nowMs + 5 * 60 * 1000);
+        rememberOutgoingSentEchoCache(pending);
+        updatedCount += 1;
+        return true;
+      };
+      for (const pending of outgoingSendPendingEchoes) {
+        applyToEcho(pending);
+      }
+      for (const cached of outgoingSentEchoCache.values()) {
+        applyToEcho(cached);
+      }
+      return updatedCount;
+    }
+
+    function renderWhatsAppOutgoingTranslationBackfillForVisibleMessages(prepareRequest, preparedTranslation) {
+      if (!prepareRequest || !preparedTranslation || !normalizeText(preparedTranslation.translatedText)) {
+        return 0;
+      }
+      const conversationId = normalizeText(prepareRequest.conversationId);
+      const sourceText = normalizeOutgoingEchoMatchText(prepareRequest.sourceText);
+      const translatedText = normalizeText(preparedTranslation.translatedText);
+      let renderedCount = 0;
+      for (const root of collectMessageRoots()) {
+        if (!(root instanceof HTMLElement) || readMessageDirection(root) !== 'outgoing') {
+          continue;
+        }
+        const rootText = normalizeOutgoingEchoMatchText(readMessageText(root));
+        if (!rootText || !sourceText || !outgoingEchoTextsMatch({
+          conversationId,
+          deliveredText: prepareRequest.sourceText,
+          matchText: sourceText,
+          matchTextVariants: buildOutgoingEchoMatchTextVariants(sourceText)
+        }, rootText)) {
+          continue;
+        }
+        const sessionSnapshot = readConversationSnapshot();
+        if (conversationId && normalizeText(sessionSnapshot && sessionSnapshot.conversationId) !== conversationId) {
+          continue;
+        }
+        const targetLang = preparedTranslation.targetLang || prepareRequest.targetLang || resolveWhatsAppMessageDisplayTranslationTargetLang();
+        const payload = {
+          conversationId,
+          messageId: normalizeText(
+            root.getAttribute('data-id') ||
+              root.dataset.id ||
+              root.getAttribute('data-testid') ||
+              ''
+          ) || [
+            conversationId,
+            'outgoing',
+            normalizeText(root.getAttribute('data-pre-plain-text') || ''),
+            rootText.slice(0, 96)
+          ].join('|'),
+          clientMessageId: prepareRequest.clientMessageId,
+          direction: 'outgoing',
+          text: readMessageText(root),
+          sourceText: prepareRequest.sourceText,
+          translatedText,
+          deliveredText: prepareRequest.sourceText,
+          detectedSourceLang: preparedTranslation.detectedSourceLang,
+          targetLang,
+          deliveredLang: targetLang,
+          translationId: preparedTranslation.translationId,
+          translationStatus: preparedTranslation.translationStatus || 'completed',
+          deliveryStatus: 'sent'
+        };
+        writePendingOutgoingSentEchoDataset(root, payload, payload.text);
+        renderWhatsAppMessageDisplayTranslationSlot(root, 'ready', translatedText, {
+          fingerprint: buildWhatsAppMessageDisplayFingerprint(payload, targetLang),
+          reasonCode: 'outgoing_async_translation_backfill',
+          requestedAt: Date.now(),
+          clientMessageId: prepareRequest.clientMessageId,
+          provider: preparedTranslation.provider || prepareRequest.provider,
+          targetLang,
+          localeGeneration: resolveWhatsAppMessageDisplayTranslationLocaleGeneration(),
+          translationId: preparedTranslation.translationId,
+          direction: 'outgoing'
+        });
+        renderedCount += 1;
+      }
+      return renderedCount;
+    }
+
+    function scheduleWhatsAppPostSendObservationRefresh(reason) {
+      const delays = [0, 60, 160, 360, 800, 1400, 2400, 4200];
+      delays.forEach((delay) => {
+        window.setTimeout(() => {
+          scheduleLiveDomProbe();
+          scheduleLiveMessageObservation();
+          schedulePendingOutgoingSentEchoScan(0);
+          scheduleWhatsAppMessageDisplayTranslationOverlay(0, reason || 'post_send_refresh');
+        }, delay);
+      });
+    }
+
+    function backfillWhatsAppOutgoingTranslationAfterSend(prepareRequest, context, inputNode) {
+      if (!prepareRequest || !prepareRequest.sourceText) {
+        return;
+      }
+      updateOutgoingSendDiagnostics('outgoing_translation_backfill_started', {
+        lastPrepareAllowed: true,
+        lastPrepareMode: 'send_first_async_report',
+        lastPrepareReasonCode: 'translation_backfill_started',
+        lastConversationId: prepareRequest.conversationId,
+        lastClientMessageId: prepareRequest.clientMessageId
+      });
+      void requestWhatsAppOutgoingTranslationForQueuedSend(prepareRequest, context)
+        .then((preparedTranslation) => {
+          if (!preparedTranslation || !normalizeText(preparedTranslation.translatedText)) {
+            updateOutgoingSendDiagnostics('outgoing_translation_backfill_empty', {
+              lastPrepareReasonCode: 'translation_backfill_empty',
+              lastErrorMessage: 'translation backfill returned empty result'
+            });
+            return;
+          }
+          const updatedCount = applyWhatsAppOutgoingTranslationBackfillToPendingEchoes(prepareRequest, preparedTranslation);
+          const renderedCount = renderWhatsAppOutgoingTranslationBackfillForVisibleMessages(prepareRequest, preparedTranslation);
+          updateOutgoingSendDiagnostics('outgoing_translation_backfilled', {
+            lastTranslationId: preparedTranslation.translationId,
+            lastTargetLang: preparedTranslation.targetLang || prepareRequest.targetLang,
+            lastProvider: preparedTranslation.provider || prepareRequest.provider,
+            lastSendTextCharCount: normalizeText(preparedTranslation.translatedText).length,
+            lastBackfilledEchoCount: updatedCount,
+            lastBackfilledRenderCount: renderedCount,
+            lastErrorMessage: undefined
+          });
+          scheduleWhatsAppPostSendObservationRefresh('outgoing_translation_backfilled');
+        })
+        .catch((error) => {
+          updateOutgoingSendDiagnostics('outgoing_translation_backfill_failed', {
+            failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
+            lastPrepareReasonCode: 'translation_backfill_failed',
+            lastErrorMessage: error instanceof Error ? error.message : String(error)
+          });
+          if (bridge && typeof bridge.log === 'function') {
+            void bridge.log('warn', 'whatsapp outgoing translation backfill failed after source send', {
+              clientMessageId: prepareRequest.clientMessageId,
+              conversationId: prepareRequest.conversationId,
+              error: error instanceof Error ? error.message : String(error)
+            });
+          }
+          setWhatsAppOutgoingSendStatus(inputNode, '消息已发送，翻译稍后重试', 'ready', {
+            conversationId: prepareRequest.conversationId,
+            sendText: prepareRequest.sourceText
+          });
+        });
+    }
+
     function applyPersistedOutgoingSentEchoDatasetToPayload(payload, node) {
       if (!payload || !(node instanceof HTMLElement)) {
         return payload;
@@ -19861,6 +20044,49 @@ KT4Runtime.define({
       ? window.__kt4WhatsAppOutgoingSentEchoCache
       : new Map();
     window.__kt4WhatsAppOutgoingSentEchoCache = outgoingSentEchoCache;
+    const outgoingSendRecentDispatches = window.__kt4WhatsAppOutgoingSendRecentDispatches instanceof Map
+      ? window.__kt4WhatsAppOutgoingSendRecentDispatches
+      : new Map();
+    window.__kt4WhatsAppOutgoingSendRecentDispatches = outgoingSendRecentDispatches;
+    function buildWhatsAppOutgoingSendDedupeKey(input, sourceText) {
+      const sessionSnapshot = input && input.sessionSnapshot ? input.sessionSnapshot : readConversationSnapshot();
+      const conversationId = normalizeText(
+        sessionSnapshot && sessionSnapshot.conversationId
+      ) || 'whatsapp:active-conversation';
+      const textKey = normalizeOutgoingEchoMatchText(sourceText);
+      return textKey ? conversationId + '|' + textKey : '';
+    }
+
+    function shouldSuppressDuplicateWhatsAppOutgoingSend(input, sourceText) {
+      const key = buildWhatsAppOutgoingSendDedupeKey(input, sourceText);
+      if (!key) {
+        return false;
+      }
+      const nowMs = Date.now();
+      for (const entry of Array.from(outgoingSendRecentDispatches.entries())) {
+        if (nowMs - Number(entry[1] || 0) > 1500) {
+          outgoingSendRecentDispatches.delete(entry[0]);
+        }
+      }
+      const lastDispatchedAt = Number(outgoingSendRecentDispatches.get(key) || 0);
+      if (lastDispatchedAt && nowMs - lastDispatchedAt >= 0 && nowMs - lastDispatchedAt < 900) {
+        updateOutgoingSendDiagnostics('queued_send_duplicate_suppressed', {
+          duplicateSuppressedCount: (outgoingSendDiagnostics.duplicateSuppressedCount || 0) + 1,
+          lastDuplicateSuppressedAt: new Date(nowMs).toISOString(),
+          lastDuplicateSuppressedTextCharCount: normalizeText(sourceText).length
+        });
+        return true;
+      }
+      outgoingSendRecentDispatches.set(key, nowMs);
+      while (outgoingSendRecentDispatches.size > 40) {
+        const firstKey = outgoingSendRecentDispatches.keys().next().value;
+        if (!firstKey) {
+          break;
+        }
+        outgoingSendRecentDispatches.delete(firstKey);
+      }
+      return false;
+    }
     const outgoingSendDiagnostics =
       window.__kt4WhatsAppOutgoingSendDiagnostics &&
       typeof window.__kt4WhatsAppOutgoingSendDiagnostics === 'object'
@@ -32142,6 +32368,11 @@ ${contactProfileInjectedPanelRuntime}
         setWhatsAppManagedComposerState('idle', 'queued_send_empty_source');
         return;
       }
+      if (shouldSuppressDuplicateWhatsAppOutgoingSend(queuedInput, queuedInput.sourceText)) {
+        clearWhatsAppComposerAfterQueuedSend(input && input.inputNode, queuedInput.sourceText, nativeSourceText);
+        clearWhatsAppOutgoingSendStatus();
+        return;
+      }
       outgoingSendQueue.push(queuedInput);
       clearWhatsAppComposerAfterQueuedSend(input && input.inputNode, queuedInput.sourceText, nativeSourceText);
       updateOutgoingSendDiagnostics('queued_send_enqueued', {
@@ -32350,59 +32581,40 @@ ${contactProfileInjectedPanelRuntime}
           lastTargetLang: prepareRequest.targetLang,
           lastProvider: prepareRequest.provider
         });
-        let preparedTranslation = prepareRequest.preparedTranslation;
-        if (!preparedTranslation || !preparedTranslation.translatedText) {
+        const preparedTranslation = prepareRequest.preparedTranslation;
+        const hasPreparedTranslation = !!(preparedTranslation && normalizeText(preparedTranslation.translatedText));
+        let sendText = hasPreparedTranslation
+          ? normalizeText(preparedTranslation && preparedTranslation.translatedText)
+          : sourceText;
+        let shouldBackfillTranslation = false;
+        if (!hasPreparedTranslation) {
           const pendingStatus = resolveWhatsAppOutgoingPendingStatus(input.inputNode);
           updateOutgoingSendDiagnostics('queued_translation_waiting', {
             queuedSendCount: outgoingSendQueue.length,
             lastPrepareAllowed: true,
             lastPrepareMode: 'send_first_async_report',
-            lastPrepareReasonCode: 'translation_preview_not_ready_queued',
-            lastPrepareMessage: pendingStatus.pending ? pendingStatus.message : 'translation preview is not ready; queued translation request started',
-            lastSendTextCharCount: 0,
+            lastPrepareReasonCode: 'translation_preview_not_ready_send_source_first',
+            lastPrepareMessage: pendingStatus.pending ? pendingStatus.message : 'translation preview is not ready; source text will be sent first',
+            lastSendTextCharCount: sendText.length,
             lastErrorMessage: undefined
           });
           clearWhatsAppOutgoingSendStatus();
-          preparedTranslation = await requestWhatsAppOutgoingTranslationForQueuedSend(prepareRequest, context);
-          if (!preparedTranslation || !preparedTranslation.translatedText) {
-            updateOutgoingSendDiagnostics('queued_translation_failed', {
-              failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
-              lastPrepareAllowed: false,
-              lastPrepareMode: 'send_first_async_report',
-              lastPrepareReasonCode: 'queued_translation_failed',
-              lastSendTextCharCount: 0,
-              lastErrorMessage: 'queued translation failed'
-            });
-            await bridge.log('warn', 'whatsapp live outgoing queued translation failed; message not sent', {
-              clientMessageId,
-              conversationId: prepareRequest.conversationId
-            });
-            setWhatsAppOutgoingSendStatus(input.inputNode, '翻译失败，未发送', 'error', {
-              conversationId: prepareRequest.conversationId
-            });
-            setWhatsAppManagedComposerState('failed', 'managed_composer_queued_translation_failed', {
-              lastSourceTextCharCount: sourceText.length,
-              lastErrorMessage: 'queued translation failed'
-            });
-            return;
-          }
-          prepareRequest.preparedTranslation = preparedTranslation;
+          shouldBackfillTranslation = true;
         }
-        const sendText = normalizeText(preparedTranslation && preparedTranslation.translatedText);
         const prepareResult = {
           allowed: true,
           mode: 'send_first_async_report',
           clientMessageId: prepareRequest.clientMessageId,
           sourceText: prepareRequest.sourceText,
-          translatedText: sendText,
+          translatedText: hasPreparedTranslation ? sendText : '',
           sendText,
           requestedSourceLang: prepareRequest.requestedSourceLang,
-          detectedSourceLang: preparedTranslation && preparedTranslation.detectedSourceLang,
+          detectedSourceLang: hasPreparedTranslation ? preparedTranslation && preparedTranslation.detectedSourceLang : undefined,
           targetLang: (preparedTranslation && preparedTranslation.targetLang) || prepareRequest.targetLang,
           provider: (preparedTranslation && preparedTranslation.provider) || prepareRequest.provider,
           translationId: preparedTranslation && preparedTranslation.translationId,
-          translationStatus: preparedTranslation && preparedTranslation.translationStatus,
-          billingStatus: preparedTranslation && preparedTranslation.billingStatus,
+          translationStatus: hasPreparedTranslation ? preparedTranslation && preparedTranslation.translationStatus : 'pending',
+          billingStatus: hasPreparedTranslation ? preparedTranslation && preparedTranslation.billingStatus : 'consume_pending',
           billingLedgerId: preparedTranslation && preparedTranslation.billingLedgerId,
           reservationId: preparedTranslation && preparedTranslation.reservationId
         };
@@ -32465,6 +32677,10 @@ ${contactProfileInjectedPanelRuntime}
         if (sent) {
           clearWhatsAppManagedComposerDraft(prepareRequest.conversationId);
           scheduleWhatsAppNativeComposerCleanup(input.inputNode, sendText);
+          scheduleWhatsAppPostSendObservationRefresh('native_replayed');
+          if (shouldBackfillTranslation) {
+            backfillWhatsAppOutgoingTranslationAfterSend(prepareRequest, context, input.inputNode);
+          }
           if (shouldRestoreNativeDraftAfterReplay) {
             window.setTimeout(() => {
               void setWhatsAppComposerInputText(input.inputNode, nativeDraftBeforeReplay, {
@@ -32496,7 +32712,7 @@ ${contactProfileInjectedPanelRuntime}
             clientMessageId,
             translationId: prepareResult.translationId
           });
-          setWhatsAppOutgoingSendStatus(input.inputNode, '译文已写入，请再次发送', 'ready', {
+          setWhatsAppOutgoingSendStatus(input.inputNode, hasPreparedTranslation ? '译文已写入，请再次发送' : '消息已写入，请再次发送', 'ready', {
             conversationId: prepareRequest.conversationId,
             sendText
           });

@@ -528,6 +528,7 @@ export async function prepareOutgoingMessageWithTranslation(
   let translationExecutionSide: TranslationUsageV1['executionSide'] | undefined;
   let translationRequestFingerprint: string | undefined;
   let translationContextDigest: string | null = null;
+  let translationPendingBackfill = false;
 
   if (translationNotRequired) {
     translatedText = sourceText;
@@ -555,25 +556,24 @@ export async function prepareOutgoingMessageWithTranslation(
     translationRequestFingerprint = preparedTranslation.requestFingerprint;
     translationContextDigest = 'preview-reuse';
   } else {
-    return appendFailedEvent({
-      request,
-      eventBase,
-      appendEvent: options.appendEvent,
-      now,
-      nextSeq,
-      sourceText,
-      sourceLang: sourceLang ?? undefined,
-      targetLang,
-      provider,
-      failureStage: 'translation',
-      reasonCode: 'translation_preview_not_ready',
-      message: '译文还未准备好，请稍后再发送'
-    });
+    translatedText = sourceText;
+    resolvedProvider = provider;
+    detectedSourceLang = sourceLang || undefined;
+    translationMode = 'translate';
+    translationBillingStatus = 'consume_pending';
+    translationUsageVersion = 'translation-usage-v1';
+    translationExecutionSide = 'client';
+    translationContextDigest = 'send-first:translation-backfill-pending';
+    translationPendingBackfill = true;
   }
 
   const translationId = translationNotRequired
     ? `${translationRequestId}:not-required`
-    : preparedTranslation?.translationId ?? `${translationRequestId}:completed`;
+    : preparedTranslation?.translationId ?? (
+        translationPendingBackfill
+          ? `${translationRequestId}:pending`
+          : `${translationRequestId}:completed`
+      );
 
   if (!translatedText) {
     return appendFailedEvent({
@@ -593,41 +593,72 @@ export async function prepareOutgoingMessageWithTranslation(
     });
   }
 
-  await options.appendEvent({
-    eventId: translationId,
-    conversationId: request.conversationId,
-    platform: request.platform,
-    accountId: request.accountId,
-    eventType: 'translation.completed',
-    messageId: request.clientMessageId,
-    clientMessageId: request.clientMessageId,
-    seq: nextSeq(),
-    occurredAt: now(),
-    payload: {
-      requestId: translationRequestId,
-      text: sourceText,
-      sourceLang: sourceLang ?? undefined,
-      targetLang,
-      detectedSourceLang,
-      translatedText,
-      provider: resolvedProvider,
-      mode: translationMode,
-      translationPurpose: 'outgoing_prepare',
-      billableCharCount: translationBillableCharCount,
-      chargedCharCount: translationChargedCharCount,
-      billingStatus: translationBillingStatus,
-      billingLedgerId: translationBillingLedgerId,
-      reservationId: translationReservationId,
-      usageVersion: translationUsageVersion,
-      executionSide: translationExecutionSide,
-      credentialTranslationId: preparedTranslation?.translationId,
-      contextDigest: translationContextDigest,
-      requestFingerprint: translationRequestFingerprint,
-      previewReused: Boolean(preparedTranslation),
-      translationNotRequired,
-      translationNotRequiredReason: translationNotRequired ? 'no_translatable_letters' : undefined
-    }
-  });
+  if (!translationPendingBackfill) {
+    await options.appendEvent({
+      eventId: translationId,
+      conversationId: request.conversationId,
+      platform: request.platform,
+      accountId: request.accountId,
+      eventType: 'translation.completed',
+      messageId: request.clientMessageId,
+      clientMessageId: request.clientMessageId,
+      seq: nextSeq(),
+      occurredAt: now(),
+      payload: {
+        requestId: translationRequestId,
+        text: sourceText,
+        sourceLang: sourceLang ?? undefined,
+        targetLang,
+        detectedSourceLang,
+        translatedText,
+        provider: resolvedProvider,
+        mode: translationMode,
+        translationPurpose: 'outgoing_prepare',
+        billableCharCount: translationBillableCharCount,
+        chargedCharCount: translationChargedCharCount,
+        billingStatus: translationBillingStatus,
+        billingLedgerId: translationBillingLedgerId,
+        reservationId: translationReservationId,
+        usageVersion: translationUsageVersion,
+        executionSide: translationExecutionSide,
+        credentialTranslationId: preparedTranslation?.translationId,
+        contextDigest: translationContextDigest,
+        requestFingerprint: translationRequestFingerprint,
+        previewReused: Boolean(preparedTranslation),
+        translationNotRequired,
+        translationNotRequiredReason: translationNotRequired ? 'no_translatable_letters' : undefined
+      }
+    });
+  } else {
+    await options.appendEvent({
+      eventId: translationId,
+      conversationId: request.conversationId,
+      platform: request.platform,
+      accountId: request.accountId,
+      eventType: 'translation.requested',
+      messageId: request.clientMessageId,
+      clientMessageId: request.clientMessageId,
+      seq: nextSeq(),
+      occurredAt: now(),
+      payload: {
+        requestId: translationRequestId,
+        text: sourceText,
+        sourceLang: sourceLang ?? undefined,
+        targetLang,
+        detectedSourceLang,
+        translatedText: '',
+        provider: resolvedProvider,
+        mode: translationMode,
+        translationPurpose: 'outgoing_prepare',
+        billingStatus: translationBillingStatus,
+        usageVersion: translationUsageVersion,
+        executionSide: translationExecutionSide,
+        contextDigest: translationContextDigest,
+        previewReused: false,
+        translationBackfillPending: true
+      }
+    });
+  }
 
   const preflightEvent = buildMessageEvent({
     request,
@@ -648,7 +679,8 @@ export async function prepareOutgoingMessageWithTranslation(
       deliveredText: translatedText,
       detectedSourceLang,
       translationId,
-      translationStatus: translationNotRequired ? 'not_required' : 'completed',
+      translationStatus: translationPendingBackfill ? 'pending' : translationNotRequired ? 'not_required' : 'completed',
+      translationBackfillPending: translationPendingBackfill,
       translationNotRequired,
       translationNotRequiredReason: translationNotRequired ? 'no_translatable_letters' : undefined,
       deliveryStatus: 'preflight'
@@ -698,7 +730,9 @@ export async function prepareOutgoingMessageWithTranslation(
     provider: resolvedProvider,
     translationId
   };
-  if (preparedTranslation?.billingStatus) {
+  if (translationPendingBackfill) {
+    allowedResult.billingStatus = 'consume_pending';
+  } else if (preparedTranslation?.billingStatus) {
     allowedResult.billingStatus = preparedTranslation.billingStatus;
   } else if (translationNotRequired) {
     allowedResult.billingStatus = 'not_required';

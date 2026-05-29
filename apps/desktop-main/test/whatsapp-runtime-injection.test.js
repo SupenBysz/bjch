@@ -271,7 +271,16 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(liveSnippet, /const prepareRequest = buildOutgoingPrepareRequest/);
   assert.match(source, /preparedTranslation: resolveWhatsAppPreparedOutgoingTranslation\(/);
   assert.match(liveSnippet, /const context = input\.context \|\|/);
-  assert.match(liveSnippet, /let preparedTranslation = prepareRequest\.preparedTranslation/);
+  assert.match(liveSnippet, /const preparedTranslation = prepareRequest\.preparedTranslation/);
+  assert.match(liveSnippet, /const hasPreparedTranslation = !!\(preparedTranslation && normalizeText\(preparedTranslation\.translatedText\)\)/);
+  assert.match(liveSnippet, /let sendText = hasPreparedTranslation/);
+  assert.match(liveSnippet, /translation_preview_not_ready_send_source_first/);
+  assert.doesNotMatch(liveSnippet, /preparedTranslation = await requestWhatsAppOutgoingTranslationForQueuedSend/);
+  assert.match(source, /function backfillWhatsAppOutgoingTranslationAfterSend\(prepareRequest, context, inputNode\)/);
+  assert.match(source, /backfillWhatsAppOutgoingTranslationAfterSend\(prepareRequest, context, input\.inputNode\)/);
+  assert.match(source, /function shouldSuppressDuplicateWhatsAppOutgoingSend\(input, sourceText\)/);
+  assert.match(source, /queued_send_duplicate_suppressed/);
+  assert.match(source, /function scheduleWhatsAppPostSendObservationRefresh\(reason\)/);
   assert.match(liveSnippet, /mode: 'send_first_async_report'/);
   assert.doesNotMatch(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
   assert.match(source, /function setWhatsAppOutgoingSendStatus\(inputNode, message, state, details\)/);
@@ -355,7 +364,7 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /rightActionRect\.top - footerRect\.top \+ rightActionRect\.height \/ 2 - height \/ 2/);
   assert.match(source, /layoutMode = 'native-action-row'/);
   assert.doesNotMatch(source, /nativeRect\.height \+ 18/);
-  assert.match(liveSnippet, /!preparedTranslation \|\| !preparedTranslation\.translatedText/);
+  assert.match(liveSnippet, /const hasPreparedTranslation = !!\(preparedTranslation && normalizeText\(preparedTranslation\.translatedText\)\)/);
   assert.match(source, /provider: activePreviewProvider === 'ai-context' \? 'ai-context' : context\.selectedProvider/);
   assert.match(source, /const outgoingSendQueue = Array\.isArray\(window\.__kt4WhatsAppOutgoingSendQueue\)/);
   assert.match(source, /async function processWhatsAppOutgoingSendQueue\(\)/);
@@ -365,7 +374,10 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /function requestWhatsAppOutgoingTranslationForQueuedSend\(prepareRequest, context\)/);
   assert.doesNotMatch(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '正在翻译，完成后自动发送', 'loading'/);
   assert.match(liveSnippet, /clearWhatsAppOutgoingSendStatus\(\)/);
-  assert.match(liveSnippet, /preparedTranslation = await requestWhatsAppOutgoingTranslationForQueuedSend\(prepareRequest, context\)/);
+  assert.doesNotMatch(liveSnippet, /preparedTranslation = await requestWhatsAppOutgoingTranslationForQueuedSend\(prepareRequest, context\)/);
+  assert.match(source, /function backfillWhatsAppOutgoingTranslationAfterSend\(prepareRequest, context, inputNode\)/);
+  assert.match(source, /function shouldSuppressDuplicateWhatsAppOutgoingSend\(input, sourceText\)/);
+  assert.match(source, /function scheduleWhatsAppPostSendObservationRefresh\(reason\)/);
   assert.match(source, /queued_send_restore_native_draft/);
   assert.doesNotMatch(liveSnippet, /译文还未准备好，请稍后重试/);
   assert.match(liveSnippet, /mode: 'send_first_async_report'/);
