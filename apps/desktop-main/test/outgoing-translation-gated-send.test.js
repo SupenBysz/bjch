@@ -165,7 +165,7 @@ test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt w
   assert.equal(harness.gateEvents.length, 0);
 });
 
-test('prepareOutgoingMessageWithTranslation sends source text when preview translation is missing', async () => {
+test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt when preview translation is missing', async () => {
   let translateCallCount = 0;
   const harness = createHarness({
     async translate() {
@@ -181,20 +181,15 @@ test('prepareOutgoingMessageWithTranslation sends source text when preview trans
 
   assert.deepEqual(
     harness.events.map((event) => event.eventType),
-    ['message.outgoing.draft', 'translation.requested', 'message.outgoing.preflight']
+    ['message.outgoing.draft', 'message.outgoing.failed']
   );
   assert.equal(translateCallCount, 0);
-  assert.equal(harness.events[1].payload.translationBackfillPending, true);
-  assert.equal(harness.events[1].payload.billingStatus, 'consume_pending');
-  assert.equal(harness.events[2].payload.translationStatus, 'pending');
-  assert.equal(harness.events[2].payload.translationBackfillPending, true);
-  assert.equal(harness.events[2].payload.sendText, '你好');
-  assert.equal(harness.gateEvents.length, 1);
-  assert.equal(harness.gateEvents[0].payload.sendText, '你好');
-  assert.equal(result.allowed, true);
-  assert.equal(result.sendText, '你好');
-  assert.equal(result.translatedText, '你好');
-  assert.equal(result.billingStatus, 'consume_pending');
+  assert.equal(harness.events[1].payload.failureStage, 'translation');
+  assert.equal(harness.events[1].payload.reasonCode, 'translation_preview_not_ready');
+  assert.equal(result.allowed, false);
+  assert.equal(result.reasonCode, 'translation_preview_not_ready');
+  assert.equal(result.message, '译文还未准备好，请稍后再发送');
+  assert.equal(harness.gateEvents.length, 0);
 });
 
 test('prepareOutgoingMessageWithTranslation allows number and emoji only text without translation preview', async () => {
@@ -340,7 +335,7 @@ test('prepareOutgoingMessageWithTranslation reuses prepared preview translation 
   assert.equal(result.sendText, 'hello from preview');
 });
 
-test('prepareOutgoingMessageWithTranslation ignores AI prepared preview without execution credential and sends source text', async () => {
+test('prepareOutgoingMessageWithTranslation blocks AI prepared preview without execution credential', async () => {
   let translateCallCount = 0;
   const harness = createHarness({
     provider: 'ai-context',
@@ -367,18 +362,12 @@ test('prepareOutgoingMessageWithTranslation ignores AI prepared preview without 
   assert.equal(translateCallCount, 0);
   assert.deepEqual(
     harness.events.map((event) => event.eventType),
-    ['message.outgoing.draft', 'translation.requested', 'message.outgoing.preflight']
+    ['message.outgoing.draft', 'message.outgoing.failed']
   );
-  assert.equal(harness.events[1].payload.translationBackfillPending, true);
-  assert.equal(harness.events[1].payload.translatedText, '');
-  assert.equal(harness.events[2].payload.translationStatus, 'pending');
-  assert.equal(harness.events[2].payload.translationBackfillPending, true);
-  assert.equal(harness.events[2].payload.sendText, '你好');
-  assert.equal(harness.gateEvents.length, 1);
-  assert.equal(result.allowed, true);
-  assert.equal(result.sendText, '你好');
-  assert.equal(result.translatedText, '你好');
-  assert.equal(result.billingStatus, 'consume_pending');
+  assert.equal(harness.events[1].payload.failureStage, 'translation');
+  assert.equal(harness.events[1].payload.reasonCode, 'translation_preview_not_ready');
+  assert.equal(result.allowed, false);
+  assert.equal(result.reasonCode, 'translation_preview_not_ready');
 });
 
 test('prepareOutgoingMessageWithTranslation reuses AI prepared preview with valid execution credential', async () => {
