@@ -870,6 +870,21 @@ interface WhatsAppDuplicateFanDetailWindowHandle {
   payload: WhatsAppDuplicateFanDetailWindowPayloadV1;
 }
 
+interface QuickPhraseEditWindowPayload {
+  phrase: QuickPhraseV1;
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+  platform?: string | null;
+  nonce: number;
+}
+
+interface QuickPhraseEditWindowHandle {
+  window: BrowserWindow;
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+  payload: QuickPhraseEditWindowPayload;
+}
+
 function resolveRuntimeBootstrapMode(): HostRuntimeContext['options']['mode'] {
   if (process.env.KT4_ENGINEERING_MODE === '1' || process.env.KT4_ENGINEERING_MODE === 'true') {
     return 'development';
@@ -2747,6 +2762,9 @@ function applyWorkspaceZoomFactor(zoomFactor: number) {
   currentAppliedWorkspaceZoomFactor = nextZoomFactor;
   for (const handle of workspaceBrowserViewHandles.values()) {
     applyZoomFactorToWebContents(handle.view?.webContents, nextZoomFactor);
+  }
+  if (quickPhraseEditWindowHandle && !quickPhraseEditWindowHandle.window.isDestroyed()) {
+    applyZoomFactorToWebContents(quickPhraseEditWindowHandle.window.webContents, nextZoomFactor);
   }
   return nextZoomFactor;
 }
@@ -5364,6 +5382,7 @@ let appUpdateWindowHandle: AppUpdateWindowHandle | null = null;
 let supportFeedbackWindowHandle: SupportFeedbackWindowHandle | null = null;
 let duplicateFanDetectionWindowHandle: DuplicateFanDetectionWindowHandle | null = null;
 let whatsAppDuplicateFanDetailWindowHandle: WhatsAppDuplicateFanDetailWindowHandle | null = null;
+let quickPhraseEditWindowHandle: QuickPhraseEditWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
 let isHandlingPrimaryWindowClose = false;
@@ -17327,6 +17346,21 @@ function closeWhatsAppDuplicateFanDetailWindow() {
   }
 }
 
+function closeQuickPhraseEditWindow() {
+  const currentHandle = quickPhraseEditWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (quickPhraseEditWindowHandle === currentHandle) {
+    quickPhraseEditWindowHandle = null;
+  }
+}
+
 function syncSupportFeedbackWindowTheme(theme: DesktopWindowTheme) {
   const currentHandle = supportFeedbackWindowHandle;
   if (!currentHandle || currentHandle.window.isDestroyed()) {
@@ -17369,6 +17403,29 @@ function syncWhatsAppDuplicateFanDetailWindowTheme(theme: DesktopWindowTheme) {
   currentHandle.theme = theme;
   currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
   currentHandle.window.webContents.send('kt4-desktop:whatsapp-duplicate-fan-detail-theme-changed', { theme });
+}
+
+function syncQuickPhraseEditWindowTheme(theme: DesktopWindowTheme) {
+  const currentHandle = quickPhraseEditWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  currentHandle.theme = theme;
+  currentHandle.payload = {
+    ...currentHandle.payload,
+    theme
+  };
+  currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
+  currentHandle.window.webContents.send('kt4-desktop:quick-phrase-edit-window-theme-changed', { theme });
+}
+
+function broadcastQuickPhraseSaved(phrase: QuickPhraseV1) {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      sendDesktopChannel(window.webContents, 'kt4-desktop:quick-phrase-saved', { phrase });
+    }
+  }
 }
 
 function resizeAnnouncementsPanelWindow(height: number) {
@@ -18037,6 +18094,111 @@ async function openWhatsAppDuplicateFanDetailWindow(
       whatsAppDuplicateFanDetailWindowHandle = null;
     }
     console.error('[whatsapp-duplicate-fan-detail] failed to load detail window', error);
+  });
+}
+
+async function openQuickPhraseEditWindow(
+  args: {
+    phrase?: QuickPhraseV1 | null;
+    locale?: DesktopBrandLocale | null;
+    theme?: DesktopWindowTheme | string | null;
+    platform?: string | null;
+  },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  if (!args?.phrase?.id) {
+    throw new Error('quick_phrase_required');
+  }
+
+  const locale = normalizeDesktopBrandLocale(args.locale) ?? resolveDesktopBrandLocale();
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+  const payload: QuickPhraseEditWindowPayload = {
+    phrase: args.phrase,
+    locale,
+    theme,
+    platform: typeof args.platform === 'string' ? args.platform.trim() || null : null,
+    nonce: Date.now()
+  };
+
+  if (quickPhraseEditWindowHandle && !quickPhraseEditWindowHandle.window.isDestroyed()) {
+    quickPhraseEditWindowHandle.payload = payload;
+    quickPhraseEditWindowHandle.locale = locale;
+    if (quickPhraseEditWindowHandle.theme !== theme) {
+      syncQuickPhraseEditWindowTheme(theme);
+    }
+    quickPhraseEditWindowHandle.window.webContents.send(
+      'kt4-desktop:quick-phrase-edit-window-payload-changed',
+      payload
+    );
+    quickPhraseEditWindowHandle.window.show();
+    quickPhraseEditWindowHandle.window.focus();
+    return;
+  }
+
+  closeQuickPhraseEditWindow();
+
+  const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
+  const editWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: false,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    resizable: true,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: false,
+    width: 760,
+    height: 720,
+    minWidth: 620,
+    minHeight: 560,
+    backgroundColor: windowBackgroundColor,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: isChineseDesktopUiLocale(locale) ? '编辑话术' : 'Edit quick phrase'
+  });
+  applyZoomFactorToWebContents(editWindow.webContents, getCurrentWorkspaceZoomFactor());
+
+  const handle: QuickPhraseEditWindowHandle = {
+    window: editWindow,
+    locale,
+    theme,
+    payload
+  };
+  quickPhraseEditWindowHandle = handle;
+
+  editWindow.on('closed', () => {
+    if (quickPhraseEditWindowHandle === handle) {
+      quickPhraseEditWindowHandle = null;
+    }
+  });
+
+  editWindow.once('ready-to-show', () => {
+    if (!editWindow.isDestroyed() && !resolvedParent.isDestroyed()) {
+      centerChildWindowInParent(editWindow, resolvedParent, 0);
+      editWindow.show();
+      editWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(editWindow, buildThemedRendererQuery({
+    modal: 'quick-phrase-edit',
+    locale
+  }, theme)).catch((error) => {
+    if (!editWindow.isDestroyed()) {
+      editWindow.destroy();
+    }
+    if (quickPhraseEditWindowHandle === handle) {
+      quickPhraseEditWindowHandle = null;
+    }
+    console.error('[quick-phrase-edit] failed to load edit window', error);
   });
 }
 
@@ -21220,6 +21382,41 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:open-quick-phrase-edit-window',
+  async (
+    event,
+    args: {
+      phrase?: QuickPhraseV1 | null;
+      locale?: DesktopBrandLocale | null;
+      theme?: DesktopWindowTheme | string | null;
+      platform?: string | null;
+    }
+  ) => {
+    await openQuickPhraseEditWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:get-quick-phrase-edit-window-payload',
+  async (): Promise<QuickPhraseEditWindowPayload | null> => {
+    return quickPhraseEditWindowHandle?.payload ?? null;
+  }
+);
+
+ipcMain.handle('kt4-desktop:close-quick-phrase-edit-window', async (): Promise<void> => {
+  closeQuickPhraseEditWindow();
+});
+
+ipcMain.handle(
+  'kt4-desktop:notify-quick-phrase-edit-window-saved',
+  async (_event, args?: { phrase?: QuickPhraseV1 | null }): Promise<void> => {
+    if (args?.phrase?.id) {
+      broadcastQuickPhraseSaved(args.phrase);
+    }
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:open-announcements-panel',
   async (
     event,
@@ -21701,6 +21898,7 @@ ipcMain.handle(
     syncSupportFeedbackWindowTheme(workspaceRuntimeTheme);
     syncDuplicateFanDetectionWindowTheme(workspaceRuntimeTheme);
     syncWhatsAppDuplicateFanDetailWindowTheme(workspaceRuntimeTheme);
+    syncQuickPhraseEditWindowTheme(workspaceRuntimeTheme);
     await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
 );

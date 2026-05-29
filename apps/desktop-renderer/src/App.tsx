@@ -927,6 +927,15 @@ type DesktopBridgeApi = {
   previewQuickPhraseImportFile(args: QuickPhraseImportPreviewFileRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
+  openQuickPhraseEditWindow?(args: {
+    phrase: QuickPhraseV1;
+    locale: Locale;
+    theme?: DesktopWindowTheme;
+    platform?: string | null;
+  }): Promise<void>;
+  onQuickPhraseSaved?(
+    listener: (payload: { phrase: QuickPhraseV1 }) => void
+  ): () => void;
   onQuickPhraseCapabilityChanged(
     listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void
   ): () => void;
@@ -11711,6 +11720,22 @@ export function App() {
   }, [bridge, isAuthenticated]);
 
   useEffect(() => {
+    if (!bridge || !isAuthenticated || typeof bridge.onQuickPhraseSaved !== 'function') {
+      return;
+    }
+
+    return bridge.onQuickPhraseSaved(({ phrase }) => {
+      if (!phrase?.id) {
+        return;
+      }
+      setSocialQuickPhraseItems((current) =>
+        current.map((item) => (item.id === phrase.id ? { ...item, ...phrase } : item))
+      );
+      setSocialQuickPhraseRefreshNonce((current) => current + 1);
+    });
+  }, [bridge, isAuthenticated]);
+
+  useEffect(() => {
     const items = resolveTeamSectionItems(teamOverview, selectedTeamSection);
     setSelectedTeamId((current) => {
       if (current && items.some((item) => item.id === current)) {
@@ -14382,14 +14407,31 @@ export function App() {
         socialQuickPhraseClickTimerRef.current = null;
       }
       stopSocialQuickPhraseVoicePreview();
-      setQuickPhraseEditRequest({ phrase, nonce: Date.now() });
-      setSocialQuickPhraseDockOpen(false);
-      openWorkbenchTool('quick-phrase');
+      if (typeof bridge?.openQuickPhraseEditWindow !== 'function') {
+        const message = isChineseDesktopUiLocale(locale)
+          ? '快捷话术编辑窗口不可用'
+          : 'Quick phrase editor window is unavailable';
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+        return;
+      }
+      void bridge.openQuickPhraseEditWindow({
+        phrase,
+        locale,
+        theme: colorMode,
+        platform: selectedPlatform
+      }).catch((error) => {
+        const message = normalizeDesktopBridgeError(error);
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+      });
     },
     [
+      bridge,
+      colorMode,
       locale,
-      openWorkbenchTool,
       quickPhraseCapability,
+      selectedPlatform,
       showAppMessage,
       stopSocialQuickPhraseVoicePreview
     ]

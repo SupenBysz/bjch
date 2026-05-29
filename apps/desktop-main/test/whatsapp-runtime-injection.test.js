@@ -1005,6 +1005,21 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(runtimeSnippet, /scheduleWhatsAppConversationPreviewTranslationUpdate\('conversation_rows_rendered', 220\)/);
 });
 
+test('local whatsapp outgoing send queue popover follows desktop theme and uses compact divider list', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+
+  assert.match(source, /function renderWhatsAppOutgoingSendQueuePopover\(anchor\)/);
+  assert.match(source, /popover\.className = 'kt4-whatsapp-outgoing-send-queue-popover'/);
+  assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-popover \{[\s\S]*background: var\(--kt4-wa-preview-menu-bg/);
+  assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-popover \{[\s\S]*color: var\(--kt4-wa-preview-panel-fg/);
+  assert.match(source, /:root\[data-kt4-desktop-theme="light"\] \.kt4-whatsapp-outgoing-send-queue-popover/);
+  assert.match(source, /body\[data-kt4-desktop-theme="dark"\] \.kt4-whatsapp-outgoing-send-queue-popover/);
+  assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-item \{[\s\S]*border-bottom: 1px solid var\(--kt4-wa-preview-control-border/);
+  assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-item \{[\s\S]*background: transparent;/);
+  assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-item:last-child \{[\s\S]*border-bottom: 0;/);
+  assert.doesNotMatch(source, /\.kt4-whatsapp-outgoing-send-queue-item \{[\s\S]*border-radius: 8px;[\s\S]*background: rgba\(255, 255, 255, 0\.06\)/);
+});
+
 test('local whatsapp runtime skips quoted media nodes when resolving WhatsApp message display text', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');

@@ -149,6 +149,14 @@ type DesktopConsumptionModeSwitchResult = {
 
 type DesktopWindowTheme = 'light' | 'dark';
 
+export interface QuickPhraseEditWindowPayload {
+  phrase: QuickPhraseV1;
+  locale: DesktopUiLocale;
+  theme?: DesktopWindowTheme;
+  platform?: string | null;
+  nonce?: number;
+}
+
 export interface DesktopAuthSessionExpiredPayload {
   reason: string;
   source: string;
@@ -1058,8 +1066,21 @@ export interface DesktopBridgeApi {
   previewQuickPhraseImportFile(args: QuickPhraseImportPreviewFileRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
+  openQuickPhraseEditWindow(args: QuickPhraseEditWindowPayload): Promise<void>;
+  getQuickPhraseEditWindowPayload(): Promise<QuickPhraseEditWindowPayload | null>;
+  closeQuickPhraseEditWindow(): Promise<void>;
+  notifyQuickPhraseEditWindowSaved(args: { phrase: QuickPhraseV1 }): Promise<void>;
   onQuickPhraseCapabilityChanged(
     listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void
+  ): () => void;
+  onQuickPhraseSaved(
+    listener: (payload: { phrase: QuickPhraseV1 }) => void
+  ): () => void;
+  onQuickPhraseEditWindowPayloadChanged(
+    listener: (payload: QuickPhraseEditWindowPayload) => void
+  ): () => void;
+  onQuickPhraseEditWindowThemeChanged(
+    listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
   onSupportFeedbackThemeChanged(
     listener: (payload: { theme: DesktopWindowTheme }) => void
@@ -1890,6 +1911,18 @@ const bridgeApi: DesktopBridgeApi = {
   async exportQuickPhrases() {
     return invokeDesktopChannel('quick-phrase-export');
   },
+  async openQuickPhraseEditWindow(args) {
+    return invokeDesktopChannel('open-quick-phrase-edit-window', args);
+  },
+  async getQuickPhraseEditWindowPayload() {
+    return invokeDesktopChannel('get-quick-phrase-edit-window-payload');
+  },
+  async closeQuickPhraseEditWindow() {
+    return invokeDesktopChannel('close-quick-phrase-edit-window');
+  },
+  async notifyQuickPhraseEditWindowSaved(args) {
+    return invokeDesktopChannel('notify-quick-phrase-edit-window-saved', args);
+  },
   onAnnouncementSnapshotChanged(listener) {
     const handler = (
       _event: Electron.IpcRendererEvent,
@@ -1907,6 +1940,33 @@ const bridgeApi: DesktopBridgeApi = {
       listener(snapshot);
     };
     return onDesktopChannel('quick-phrase-capability-changed', handler);
+  },
+  onQuickPhraseSaved(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { phrase: QuickPhraseV1 }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('quick-phrase-saved', handler);
+  },
+  onQuickPhraseEditWindowPayloadChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: QuickPhraseEditWindowPayload
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('quick-phrase-edit-window-payload-changed', handler);
+  },
+  onQuickPhraseEditWindowThemeChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { theme: DesktopWindowTheme }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('quick-phrase-edit-window-theme-changed', handler);
   },
   onSupportFeedbackThemeChanged(listener) {
     const handler = (

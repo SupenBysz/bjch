@@ -1,5 +1,5 @@
 import { resolveDesktopUiLocalizedText } from './i18n/locales';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
   Badge,
@@ -82,7 +82,7 @@ interface QuickPhraseExternalEditRequest {
   nonce: number;
 }
 
-interface QuickPhraseDraft {
+export interface QuickPhraseDraft {
   replyType: QuickPhraseReplyTypeV1;
   title: string;
   content: string;
@@ -1256,7 +1256,7 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
   }
 };
 
-function quickPhraseText(locale: Locale, key: QuickPhraseTextKey, values?: Record<string, string | number>) {
+export function quickPhraseText(locale: Locale, key: QuickPhraseTextKey, values?: Record<string, string | number>) {
   let text = resolveDesktopUiLocalizedText(locale, QUICK_PHRASE_TEXT[key]);
   if (values) {
     for (const [name, value] of Object.entries(values)) {
@@ -1341,7 +1341,7 @@ function setPlatformScopeValues(values: string[]) {
   return normalized.filter((item, index, array) => array.indexOf(item) === index).join(', ');
 }
 
-function buildDraftFromPhrase(phrase: QuickPhraseV1): QuickPhraseDraft {
+export function buildDraftFromPhrase(phrase: QuickPhraseV1): QuickPhraseDraft {
   return {
     replyType: phrase.replyType ?? 'text',
     title: phrase.title,
@@ -1361,7 +1361,7 @@ function buildDraftFromPhrase(phrase: QuickPhraseV1): QuickPhraseDraft {
   };
 }
 
-function normalizePhrasePayload(
+export function normalizePhrasePayload(
   draft: QuickPhraseDraft,
   options: { includeEmptyCategoryId?: boolean } = {}
 ): CreateQuickPhraseRequestV1 {
@@ -1400,7 +1400,7 @@ function formatCapabilityLabel(
   return quickPhraseText(locale, keyByStatus[status] ?? 'capability.disabled');
 }
 
-function formatCapabilityHint(
+export function formatCapabilityHint(
   capability: QuickPhraseCapabilitySnapshotV1 | null,
   locale: Locale
 ) {
@@ -1536,6 +1536,189 @@ function buildTreeSections(
   }
 
   return sections.sort((left, right) => left.sortOrder - right.sortOrder || left.label.localeCompare(right.label));
+}
+
+export interface QuickPhraseEditorFormProps {
+  locale: Locale;
+  writable: boolean;
+  saving: boolean;
+  draft: QuickPhraseDraft;
+  setDraft: Dispatch<SetStateAction<QuickPhraseDraft>>;
+  categoryOptions: Array<{ value: string; label: string }>;
+  onSelectMedia: (replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>) => void;
+  onCancel: () => void;
+  onSave: () => void;
+}
+
+export function QuickPhraseEditorForm({
+  locale,
+  writable,
+  saving,
+  draft,
+  setDraft,
+  categoryOptions,
+  onSelectMedia,
+  onCancel,
+  onSave
+}: QuickPhraseEditorFormProps) {
+  return (
+    <Stack gap="sm" className="quick-phrase-modal-body">
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+        <Select
+          classNames={themedSelectClassNames}
+          comboboxProps={themedComboboxProps}
+          label={quickPhraseText(locale, 'replyType')}
+          value={draft.replyType}
+          data={[
+            { value: 'text', label: quickPhraseText(locale, 'type.text') },
+            { value: 'image', label: quickPhraseText(locale, 'type.image') },
+            { value: 'voice', label: quickPhraseText(locale, 'type.voice') }
+          ]}
+          disabled={!writable}
+          onChange={(value) => {
+            const replyType = value === 'image' || value === 'voice' ? value : 'text';
+            setDraft((current) => ({
+              ...current,
+              replyType,
+              content: replyType === 'text' ? current.content : '',
+              mediaAssetId: replyType === current.replyType && replyType !== 'text' ? current.mediaAssetId : '',
+              mediaObjectKey: replyType === current.replyType && replyType !== 'text' ? current.mediaObjectKey : '',
+              mediaMimeType: replyType === current.replyType && replyType !== 'text' ? current.mediaMimeType : '',
+              mediaFileName: replyType === current.replyType && replyType !== 'text' ? current.mediaFileName : '',
+              mediaFileSize: replyType === current.replyType && replyType !== 'text' ? current.mediaFileSize : 0,
+              durationSeconds: replyType === current.replyType && replyType === 'voice' ? current.durationSeconds : 0
+            }));
+          }}
+        />
+        <TextInput
+          classNames={themedFieldClassNames}
+          label={quickPhraseText(locale, 'phraseTitle')}
+          value={draft.title}
+          disabled={!writable}
+          onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
+        />
+      </SimpleGrid>
+      {draft.replyType === 'text' ? (
+        <Textarea
+          classNames={themedFieldClassNames}
+          label={quickPhraseText(locale, 'content')}
+          minRows={3}
+          maxRows={10}
+          autosize
+          value={draft.content}
+          disabled={!writable}
+          onChange={(event) => setDraft((current) => ({ ...current, content: event.currentTarget.value }))}
+        />
+      ) : (
+        <Stack gap={8} className="quick-phrase-media-editor">
+          <Group justify="space-between" align="center" wrap="nowrap">
+            <Box miw={0}>
+              <Text size="sm" fw={650}>
+                {draft.mediaFileName || quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : 'selectImage')}
+              </Text>
+              <Text size="xs" c="dimmed" truncate>
+                {draft.mediaFileName
+                  ? quickPhraseText(locale, 'mediaSelected', { name: draft.mediaFileName })
+                  : draft.replyType === 'voice'
+                    ? 'OGG'
+                    : 'JPG, PNG, WebP'}
+              </Text>
+              {draft.replyType === 'voice' && draft.durationSeconds ? (
+                <Text size="xs" c="dimmed">
+                  {quickPhraseText(locale, 'voiceDuration', { seconds: formatDurationSeconds(draft.durationSeconds) })}
+                </Text>
+              ) : null}
+            </Box>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={draft.replyType === 'voice' ? <IconVolume size={14} /> : <IconPhoto size={14} />}
+              disabled={!writable || saving}
+              onClick={() => onSelectMedia(draft.replyType === 'voice' ? 'voice' : 'image')}
+            >
+              {quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : 'selectImage')}
+            </Button>
+          </Group>
+          <Textarea
+            classNames={themedFieldClassNames}
+            label={quickPhraseText(locale, 'remark')}
+            minRows={2}
+            maxRows={5}
+            autosize
+            value={draft.remark}
+            disabled={!writable}
+            onChange={(event) => setDraft((current) => ({ ...current, remark: event.currentTarget.value }))}
+          />
+        </Stack>
+      )}
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+        <Select
+          classNames={themedSelectClassNames}
+          comboboxProps={themedComboboxProps}
+          label={quickPhraseText(locale, 'category')}
+          value={draft.categoryId}
+          data={categoryOptions}
+          disabled={!writable}
+          onChange={(value) => setDraft((current) => ({ ...current, categoryId: value ?? '' }))}
+        />
+        <Select
+          classNames={themedSelectClassNames}
+          comboboxProps={themedComboboxProps}
+          label={quickPhraseText(locale, 'table.status')}
+          value={draft.status}
+          data={[
+            { value: 'enabled', label: quickPhraseText(locale, 'status.enabled') },
+            { value: 'disabled', label: quickPhraseText(locale, 'status.disabled') }
+          ]}
+          disabled={!writable}
+          onChange={(value) => setDraft((current) => ({ ...current, status: value === 'disabled' ? 'disabled' : 'enabled' }))}
+        />
+      </SimpleGrid>
+      <MultiSelect
+        classNames={themedSelectClassNames}
+        comboboxProps={themedComboboxProps}
+        label={quickPhraseText(locale, 'platformScope')}
+        description={quickPhraseText(locale, 'platformScopeDescription')}
+        value={normalizePlatformScopeValues(draft.platformScopeText)}
+        data={QUICK_PHRASE_PLATFORM_OPTIONS}
+        searchable
+        clearable={false}
+        disabled={!writable}
+        onChange={(values) => setDraft((current) => {
+          const currentValues = normalizePlatformScopeValues(current.platformScopeText);
+          const nextValues =
+            values.includes('all') && currentValues.includes('all') && values.length > 1
+              ? values.filter((value) => value !== 'all')
+              : values.includes('all')
+                ? ['all']
+                : values;
+          return { ...current, platformScopeText: setPlatformScopeValues(nextValues) };
+        })}
+      />
+      <TextInput
+        classNames={themedFieldClassNames}
+        label={quickPhraseText(locale, 'table.tags')}
+        value={draft.tagsText}
+        disabled={!writable}
+        onChange={(event) => setDraft((current) => ({ ...current, tagsText: event.currentTarget.value }))}
+      />
+      <TextInput
+        classNames={themedFieldClassNames}
+        label={quickPhraseText(locale, 'variables')}
+        value={draft.variablesText}
+        disabled={!writable}
+        onChange={(event) => setDraft((current) => ({ ...current, variablesText: event.currentTarget.value }))}
+      />
+      <Group justify="flex-end" mt="sm">
+        <Button variant="subtle" onClick={onCancel}>
+          {quickPhraseText(locale, 'cancel')}
+        </Button>
+        <Button disabled={!writable || saving} onClick={onSave}>
+          {quickPhraseText(locale, saving ? 'saving' : 'save')}
+        </Button>
+      </Group>
+    </Stack>
+  );
 }
 
 export function QuickPhraseWorkspace({
@@ -2441,162 +2624,19 @@ export function QuickPhraseWorkspace({
         onClose={() => setEditorMode('idle')}
         classNames={quickPhraseModalClassNames}
       >
-        <Stack gap="sm" className="quick-phrase-modal-body">
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-            <Select
-              classNames={themedSelectClassNames}
-              comboboxProps={themedComboboxProps}
-              label={quickPhraseText(locale, 'replyType')}
-              value={draft.replyType}
-              data={[
-                { value: 'text', label: quickPhraseText(locale, 'type.text') },
-                { value: 'image', label: quickPhraseText(locale, 'type.image') },
-                { value: 'voice', label: quickPhraseText(locale, 'type.voice') }
-              ]}
-              disabled={!writable}
-              onChange={(value) => {
-                const replyType = value === 'image' || value === 'voice' ? value : 'text';
-                setDraft((current) => ({
-                  ...current,
-                  replyType,
-                  content: replyType === 'text' ? current.content : '',
-                  mediaAssetId: replyType === current.replyType && replyType !== 'text' ? current.mediaAssetId : '',
-                  mediaObjectKey: replyType === current.replyType && replyType !== 'text' ? current.mediaObjectKey : '',
-                  mediaMimeType: replyType === current.replyType && replyType !== 'text' ? current.mediaMimeType : '',
-                  mediaFileName: replyType === current.replyType && replyType !== 'text' ? current.mediaFileName : '',
-                  mediaFileSize: replyType === current.replyType && replyType !== 'text' ? current.mediaFileSize : 0,
-                  durationSeconds: replyType === current.replyType && replyType === 'voice' ? current.durationSeconds : 0
-                }));
-              }}
-            />
-            <TextInput
-              classNames={themedFieldClassNames}
-              label={quickPhraseText(locale, 'phraseTitle')}
-              value={draft.title}
-              disabled={!writable}
-              onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
-            />
-          </SimpleGrid>
-          {draft.replyType === 'text' ? (
-            <Textarea
-              classNames={themedFieldClassNames}
-              label={quickPhraseText(locale, 'content')}
-              minRows={3}
-              maxRows={10}
-              autosize
-              value={draft.content}
-              disabled={!writable}
-              onChange={(event) => setDraft((current) => ({ ...current, content: event.currentTarget.value }))}
-            />
-          ) : (
-            <Stack gap={8} className="quick-phrase-media-editor">
-              <Group justify="space-between" align="center" wrap="nowrap">
-                <Box miw={0}>
-                  <Text size="sm" fw={650}>
-                    {draft.mediaFileName || quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : 'selectImage')}
-                  </Text>
-                  <Text size="xs" c="dimmed" truncate>
-                    {draft.mediaFileName
-                      ? quickPhraseText(locale, 'mediaSelected', { name: draft.mediaFileName })
-                      : draft.replyType === 'voice'
-                        ? 'OGG'
-                        : 'JPG, PNG, WebP'}
-                  </Text>
-                  {draft.replyType === 'voice' && draft.durationSeconds ? (
-                    <Text size="xs" c="dimmed">
-                      {quickPhraseText(locale, 'voiceDuration', { seconds: formatDurationSeconds(draft.durationSeconds) })}
-                    </Text>
-                  ) : null}
-                </Box>
-                <Button
-                  size="xs"
-                  variant="light"
-                  leftSection={draft.replyType === 'voice' ? <IconVolume size={14} /> : <IconPhoto size={14} />}
-                  disabled={!writable || saving}
-                  onClick={() => void handleSelectMedia(draft.replyType === 'voice' ? 'voice' : 'image')}
-                >
-                  {quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : 'selectImage')}
-                </Button>
-              </Group>
-              <Textarea
-                classNames={themedFieldClassNames}
-                label={quickPhraseText(locale, 'remark')}
-                minRows={2}
-                maxRows={5}
-                autosize
-                value={draft.remark}
-                disabled={!writable}
-                onChange={(event) => setDraft((current) => ({ ...current, remark: event.currentTarget.value }))}
-              />
-            </Stack>
-          )}
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-            <Select
-              classNames={themedSelectClassNames}
-              comboboxProps={themedComboboxProps}
-              label={quickPhraseText(locale, 'category')}
-              value={draft.categoryId}
-              data={categoryOptions}
-              disabled={!writable}
-              onChange={(value) => setDraft((current) => ({ ...current, categoryId: value ?? '' }))}
-            />
-            <Select
-              classNames={themedSelectClassNames}
-              comboboxProps={themedComboboxProps}
-              label={quickPhraseText(locale, 'table.status')}
-              value={draft.status}
-              data={[
-                { value: 'enabled', label: quickPhraseText(locale, 'status.enabled') },
-                { value: 'disabled', label: quickPhraseText(locale, 'status.disabled') }
-              ]}
-              disabled={!writable}
-              onChange={(value) => setDraft((current) => ({ ...current, status: value === 'disabled' ? 'disabled' : 'enabled' }))}
-            />
-          </SimpleGrid>
-          <MultiSelect
-            classNames={themedSelectClassNames}
-            comboboxProps={themedComboboxProps}
-            label={quickPhraseText(locale, 'platformScope')}
-            description={quickPhraseText(locale, 'platformScopeDescription')}
-            value={normalizePlatformScopeValues(draft.platformScopeText)}
-            data={QUICK_PHRASE_PLATFORM_OPTIONS}
-            searchable
-            clearable={false}
-            disabled={!writable}
-            onChange={(values) => setDraft((current) => {
-              const currentValues = normalizePlatformScopeValues(current.platformScopeText);
-              const nextValues =
-                values.includes('all') && currentValues.includes('all') && values.length > 1
-                  ? values.filter((value) => value !== 'all')
-                  : values.includes('all')
-                    ? ['all']
-                    : values;
-              return { ...current, platformScopeText: setPlatformScopeValues(nextValues) };
-            })}
+        {editorMode !== 'idle' ? (
+          <QuickPhraseEditorForm
+            locale={locale}
+            writable={writable}
+            saving={saving}
+            draft={draft}
+            setDraft={setDraft}
+            categoryOptions={categoryOptions}
+            onSelectMedia={(replyType) => void handleSelectMedia(replyType)}
+            onCancel={() => setEditorMode('idle')}
+            onSave={() => void handleSavePhrase()}
           />
-          <TextInput
-            classNames={themedFieldClassNames}
-            label={quickPhraseText(locale, 'table.tags')}
-            value={draft.tagsText}
-            disabled={!writable}
-            onChange={(event) => setDraft((current) => ({ ...current, tagsText: event.currentTarget.value }))}
-          />
-          <TextInput
-            classNames={themedFieldClassNames}
-            label={quickPhraseText(locale, 'variables')}
-            value={draft.variablesText}
-            disabled={!writable}
-            onChange={(event) => setDraft((current) => ({ ...current, variablesText: event.currentTarget.value }))}
-          />
-          <Group justify="flex-end" mt="sm">
-            <Button variant="subtle" onClick={() => setEditorMode('idle')}>
-              {quickPhraseText(locale, 'cancel')}
-            </Button>
-            <Button disabled={!writable || saving} onClick={() => void handleSavePhrase()}>
-              {quickPhraseText(locale, saving ? 'saving' : 'save')}
-            </Button>
-          </Group>
-        </Stack>
+        ) : null}
       </ThemedModal>
 
       <ThemedModal
@@ -2657,18 +2697,18 @@ export function QuickPhraseWorkspace({
               <Table striped highlightOnHover className="quick-phrase-import-table">
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>{quickPhraseText(locale, 'line')}</Table.Th>
-                    <Table.Th>{quickPhraseText(locale, 'phraseTitle')}</Table.Th>
-                    <Table.Th>{quickPhraseText(locale, 'table.status')}</Table.Th>
-                    <Table.Th>{quickPhraseText(locale, 'reason')}</Table.Th>
+                    <Table.Th className="quick-phrase-import-table__line">{quickPhraseText(locale, 'line')}</Table.Th>
+                    <Table.Th className="quick-phrase-import-table__title">{quickPhraseText(locale, 'phraseTitle')}</Table.Th>
+                    <Table.Th className="quick-phrase-import-table__status">{quickPhraseText(locale, 'table.status')}</Table.Th>
+                    <Table.Th className="quick-phrase-import-table__reason">{quickPhraseText(locale, 'reason')}</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
                   {importPreview.rows.slice(0, 160).map((row) => (
                     <Table.Tr key={`${row.line}-${row.status}`}>
-                      <Table.Td>{row.line}</Table.Td>
-                      <Table.Td>{(row.phrase as QuickPhraseImportRowInputV1 | undefined)?.title ?? '-'}</Table.Td>
-                      <Table.Td>
+                      <Table.Td className="quick-phrase-import-table__line">{row.line}</Table.Td>
+                      <Table.Td className="quick-phrase-import-table__title">{(row.phrase as QuickPhraseImportRowInputV1 | undefined)?.title ?? '-'}</Table.Td>
+                      <Table.Td className="quick-phrase-import-table__status">
                         <Badge
 	                          size="xs"
 	                          color={importRowStatusColor(row.status)}
@@ -2677,7 +2717,7 @@ export function QuickPhraseWorkspace({
                           {row.status}
                         </Badge>
                       </Table.Td>
-                      <Table.Td>{row.reason || '-'}</Table.Td>
+                      <Table.Td className="quick-phrase-import-table__reason">{row.reason || '-'}</Table.Td>
                     </Table.Tr>
                   ))}
                 </Table.Tbody>

@@ -2587,13 +2587,72 @@ select {
   height: 100%;
 }
 
-.quick-phrase-workspace {
+.quick-phrase-workspace,
+.quick-phrase-edit-window-shell {
   color-scheme: dark;
   --quick-phrase-radius-lg: var(--kt4-window-radius);
   --quick-phrase-radius-md: 10px;
   --quick-phrase-radius-sm: 9px;
   gap: 16px;
   color: var(--kt4-window-text);
+}
+
+.quick-phrase-edit-window-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 10% 0%, color-mix(in srgb, var(--kt4-window-accent) 12%, transparent), transparent 34%),
+    var(--kt4-window-bg);
+}
+
+.quick-phrase-edit-window-shell[data-window-theme='light'] {
+  color-scheme: light;
+}
+
+.quick-phrase-edit-window__header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 58px;
+  padding: 14px 16px 12px 18px;
+  border-bottom: 1px solid var(--kt4-window-border);
+  background: color-mix(in srgb, var(--kt4-window-surface) 92%, transparent);
+}
+
+.quick-phrase-edit-window__header .mantine-Title-root,
+.quick-phrase-edit-window-shell .mantine-Text-root {
+  color: var(--kt4-window-text);
+}
+
+.quick-phrase-edit-window__header .mantine-Text-root[data-c='dimmed'],
+.quick-phrase-edit-window-shell .mantine-Text-root[data-c='dimmed'] {
+  color: var(--kt4-window-text-muted) !important;
+}
+
+.quick-phrase-edit-window__header .mantine-ActionIcon-root {
+  color: var(--kt4-window-text-muted) !important;
+  background: transparent;
+}
+
+.quick-phrase-edit-window__header .mantine-ActionIcon-root:hover {
+  color: var(--kt4-window-accent) !important;
+  background: var(--kt4-window-accent-soft) !important;
+}
+
+.quick-phrase-edit-window__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 16px 18px 18px;
+}
+
+.quick-phrase-edit-window__body .mantine-ScrollArea-viewport > div {
+  display: block !important;
 }
 
 .quick-phrase-hero,
@@ -2883,7 +2942,32 @@ select {
 }
 
 .quick-phrase-import-table {
-  min-width: 620px;
+  min-width: 760px;
+}
+
+.quick-phrase-import-table__line {
+  width: 72px;
+  min-width: 72px;
+  white-space: nowrap;
+}
+
+.quick-phrase-import-table__title {
+  min-width: 220px;
+}
+
+.quick-phrase-import-table__status {
+  width: 112px;
+  min-width: 112px;
+  white-space: nowrap;
+}
+
+.quick-phrase-import-table__reason {
+  min-width: 220px;
+}
+
+.quick-phrase-import-table__status .mantine-Badge-root {
+  max-width: none;
+  white-space: nowrap;
 }
 
 .quick-phrase-tree-scroll,
@@ -7841,6 +7925,91 @@ textarea.kt4-themed-field__input {
 .kt4-themed-modal .quick-phrase-modal-body .mantine-ActionIcon-root:hover:not(:disabled) {
   color: var(--kt4-window-accent) !important;
   background: var(--kt4-window-accent-soft) !important;
+}
+
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-field__label,
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-field__description,
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-field__section,
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-select__empty {
+  color: var(--kt4-window-text-muted) !important;
+}
+
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-field__label {
+  color: var(--kt4-window-accent) !important;
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-field__input,
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-select__dropdown {
+  min-height: 36px;
+  border: 1px solid var(--kt4-window-field-border) !important;
+  border-radius: var(--quick-phrase-radius-sm, 9px) !important;
+  background: var(--kt4-window-field-bg) !important;
+  color: var(--kt4-window-text) !important;
+  box-shadow: none !important;
+}
+
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-field__input::placeholder {
+  color: var(--kt4-window-text-subtle) !important;
+}
+
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-field__input:hover,
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-field__input:focus,
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-field__input:focus-within,
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-field__input[data-focus='true'] {
+  border-color: var(--kt4-window-accent-border) !important;
+  background: var(--kt4-window-field-bg) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--kt4-window-accent) 16%, transparent) !important;
+}
+
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-select__option {
+  color: var(--kt4-window-text);
+  border-radius: var(--quick-phrase-radius-sm, 9px);
+}
+
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-select__option:hover,
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-select__option[data-combobox-active='true'],
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-select__option[data-checked='true'],
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .kt4-themed-select__option[data-combobox-selected='true'] {
+  color: var(--kt4-window-accent);
+  background: var(--kt4-window-accent-soft);
+}
+
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .mantine-Button-root {
+  min-height: 30px;
+  border-radius: var(--quick-phrase-radius-sm, 9px) !important;
+  font-size: 12px;
+  font-weight: 850;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .mantine-Button-root[data-variant='light'],
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .mantine-Button-root[data-variant='subtle'],
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .mantine-Button-root:not([data-variant]) {
+  border-color: var(--kt4-window-accent-border) !important;
+  background: var(--kt4-window-accent-soft) !important;
+  color: var(--kt4-window-accent) !important;
+}
+
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .mantine-Button-root:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--kt4-window-accent-border) !important;
+  background: var(--kt4-window-accent-soft) !important;
+  color: var(--kt4-window-accent) !important;
+}
+
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .mantine-Button-root:disabled,
+.quick-phrase-edit-window-shell .quick-phrase-modal-body .mantine-Button-root[data-disabled='true'] {
+  border-color: color-mix(in srgb, var(--kt4-window-border) 70%, transparent) !important;
+  background: color-mix(in srgb, var(--kt4-window-surface-soft) 72%, transparent) !important;
+  color: var(--kt4-window-text-subtle) !important;
+  opacity: 0.58;
+  transform: none;
 }
 
 .kt4-themed-modal__content.quick-phrase-modal-content {

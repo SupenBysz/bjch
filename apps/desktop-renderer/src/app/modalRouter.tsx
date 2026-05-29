@@ -47,6 +47,9 @@ const MODAL_COMPONENTS: Record<string, ComponentType> = {
   ),
   'app-update': lazy(() =>
     import('../AppUpdateWindowApp').then((module) => ({ default: module.AppUpdateWindowApp }))
+  ),
+  'quick-phrase-edit': lazy(() =>
+    import('../QuickPhraseEditWindowApp').then((module) => ({ default: module.QuickPhraseEditWindowApp }))
   )
 };
 
