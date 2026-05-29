@@ -484,7 +484,7 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
     if (!manifestPath) {
       return app.isPackaged
         ? unknownCheck('program-integrity', '未找到启动安全清单，无法确认程序完整性')
-        : warningCheck('program-integrity', '开发环境未启用完整性清单');
+        : passedCheck('program-integrity', '开发环境已跳过完整性清单校验');
     }
     const manifest = readJSON<StartupSecurityManifest>(await readFile(manifestPath, 'utf8'));
     if (!manifest || manifest.schemaVersion !== 1 || !Array.isArray(manifest.files)) {

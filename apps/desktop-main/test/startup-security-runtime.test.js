@@ -102,6 +102,25 @@ test('startup security blocks packaged high risk injection args', async () => {
   assert.equal(report.checks.find((item) => item.id === 'anti-injection')?.riskLevel, 'blocking');
 });
 
+test('startup security does not block source-tree development when manifest is absent', async () => {
+  const tmpDir = path.join(os.tmpdir(), `kt4-startup-security-dev-missing-manifest-${Date.now()}`);
+  const runtime = createStartupSecurityRuntime({
+    app: createAppStub(tmpDir, false),
+    platform: 'darwin',
+    argv: ['electron', 'apps/desktop-main/dist/index.js'],
+    execArgv: [],
+    env: {},
+    execPath: path.join(tmpDir, 'Electron'),
+    appRoot: tmpDir,
+    resourcesPath: tmpDir
+  });
+
+  const report = await runtime.runStartupSecurityChecks();
+  const integrityCheck = report.checks.find((item) => item.id === 'program-integrity');
+  assert.equal(integrityCheck?.status, 'passed');
+  assert.equal(report.status, 'passed');
+});
+
 test('startup security warning summary includes unknown checks', async () => {
   const tmpDir = path.join(os.tmpdir(), `kt4-startup-security-missing-manifest-${Date.now()}`);
   const runtime = createStartupSecurityRuntime({

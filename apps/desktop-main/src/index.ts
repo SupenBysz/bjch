@@ -7963,26 +7963,39 @@ async function hydrateAuthenticatedDesktopState(
   lastConversationArchiveHydrationState = null;
   runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
   persistedPlatformIdentityFingerprints.clear();
-  await localPersistenceRuntime.restore({
+  await runStartupHydrationStep('恢复本地偏好', () => localPersistenceRuntime.restore({
     userId: snapshot.userId
-  });
-  await syncContactProfileSummaryVisibilityPreferenceFromServer(`desktop-${phase}`);
+  }), { timeoutMs: 5000 });
+  await runStartupHydrationStep(
+    '同步客户摘要显示设置',
+    () => syncContactProfileSummaryVisibilityPreferenceFromServer(`desktop-${phase}`),
+    { timeoutMs: 1500 }
+  );
 
-  if (snapshot.userId) {
-    await conversationArchiveRuntime.open(snapshot.userId);
-    await syncConversationAssetRuntimeFromArchiveQueue();
-    const recoveredRiskMirrorCount = await conversationArchiveRuntime.recoverAbandonedRiskMirrorEvents().catch((error) => {
-      riskMirrorSnapshot = {
-        status: 'failed',
-        lastBatchSize: 0,
-        lastError: error instanceof Error ? error.message : 'risk_mirror_recover_failed'
-      };
-      console.warn('[kt4-desktop-client] conversation-risk-mirror-recover-failed', {
-        phase,
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return 0;
-    });
+  const userId = snapshot.userId;
+  if (userId) {
+    await runStartupHydrationStep('打开会话归档', () => conversationArchiveRuntime.open(userId), { timeoutMs: 5000 });
+    await runStartupHydrationStep(
+      '恢复附件队列',
+      () => syncConversationAssetRuntimeFromArchiveQueue(),
+      { timeoutMs: 1500 }
+    );
+    const recoveredRiskMirrorCount = await runStartupHydrationStep(
+      '恢复封控镜像队列',
+      () => conversationArchiveRuntime.recoverAbandonedRiskMirrorEvents().catch((error) => {
+        riskMirrorSnapshot = {
+          status: 'failed',
+          lastBatchSize: 0,
+          lastError: error instanceof Error ? error.message : 'risk_mirror_recover_failed'
+        };
+        console.warn('[kt4-desktop-client] conversation-risk-mirror-recover-failed', {
+          phase,
+          error: error instanceof Error ? error.message : String(error)
+        });
+        return 0;
+      }),
+      { timeoutMs: 1500 }
+    ) ?? 0;
     if (recoveredRiskMirrorCount > 0) {
       riskMirrorSnapshot = {
         status: 'idle',
@@ -7991,7 +8004,7 @@ async function hydrateAuthenticatedDesktopState(
         recoverableCount: recoveredRiskMirrorCount
       };
     }
-    await flushRiskMirrorOutbox(`desktop-${phase}`).catch((error) => {
+    await runStartupHydrationStep('同步封控镜像队列', () => flushRiskMirrorOutbox(`desktop-${phase}`).catch((error) => {
       riskMirrorSnapshot = {
         status: 'failed',
         lastBatchSize: 0,
@@ -8003,16 +8016,36 @@ async function hydrateAuthenticatedDesktopState(
         phase,
         error: error instanceof Error ? error.message : String(error)
       });
-    });
-    scheduleCurrentUserAvatarCacheMaintenance(snapshot.userId);
+    }), { timeoutMs: 1500 });
+    scheduleCurrentUserAvatarCacheMaintenance(userId);
   }
 
-  await runtimeIdentityRuntime.sync(`desktop-${phase}-identity`);
-  await entitlementRuntime.sync(`desktop-entitlement-${phase}`);
-  await consumptionModeRuntime.sync(`desktop-consumption-mode-${phase}`);
-  await syncPrivateServiceContext(true);
+  await runStartupHydrationStep(
+    '同步运行身份',
+    () => runtimeIdentityRuntime.sync(`desktop-${phase}-identity`),
+    { timeoutMs: 2000 }
+  );
+  await runStartupHydrationStep(
+    '同步权益信息',
+    () => entitlementRuntime.sync(`desktop-entitlement-${phase}`),
+    { timeoutMs: 2500 }
+  );
+  await runStartupHydrationStep(
+    '同步消费模式',
+    () => consumptionModeRuntime.sync(`desktop-consumption-mode-${phase}`),
+    { timeoutMs: 2000 }
+  );
+  await runStartupHydrationStep(
+    '同步私有化上下文',
+    () => syncPrivateServiceContext(true),
+    { timeoutMs: 2500 }
+  );
   runtimeControlRuntime.start();
-  await runtimeControlRuntime.sync(`desktop-runtime-control-${phase}`);
+  await runStartupHydrationStep(
+    '同步运行控制',
+    () => runtimeControlRuntime.sync(`desktop-runtime-control-${phase}`),
+    { timeoutMs: 2000 }
+  );
 }
 
 async function clearSignedInDesktopState() {
@@ -11405,6 +11438,81 @@ function delay(ms: number) {
   return new Promise<void>((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+interface StartupHydrationStepOptions {
+  timeoutMs?: number;
+  required?: boolean;
+  target?: DesktopStartupStatusPayload['target'];
+}
+
+async function runStartupHydrationStep<T>(
+  label: string,
+  task: () => Promise<T>,
+  options: StartupHydrationStepOptions = {}
+): Promise<T | undefined> {
+  const timeoutMs = options.timeoutMs ?? 2500;
+  const startedAt = Date.now();
+  updateStartupStatus({
+    phase: 'loading-local-data',
+    target: options.target ?? 'workspace',
+    message: `正在加载本地工作区：${label}`
+  });
+
+  const taskPromise = Promise.resolve().then(task);
+  const outcome = await Promise.race([
+    taskPromise.then(
+      (value) => ({ type: 'value' as const, value }),
+      (error) => ({ type: 'error' as const, error })
+    ),
+    delay(timeoutMs).then(() => ({ type: 'timeout' as const }))
+  ]);
+
+  const durationMs = Date.now() - startedAt;
+  if (outcome.type === 'value') {
+    console.info('[startup-hydration] step completed', {
+      label,
+      durationMs
+    });
+    return outcome.value;
+  }
+
+  if (outcome.type === 'timeout') {
+    const timeoutError = new Error(`${label} timed out after ${timeoutMs}ms`);
+    console.warn('[startup-hydration] step timed out; continuing startup', {
+      label,
+      timeoutMs,
+      durationMs
+    });
+    taskPromise.then(
+      () => {
+        console.info('[startup-hydration] timed-out step later completed', {
+          label,
+          durationMs: Date.now() - startedAt
+        });
+      },
+      (error) => {
+        console.warn('[startup-hydration] timed-out step later failed', {
+          label,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    );
+    if (options.required) {
+      throw timeoutError;
+    }
+    return undefined;
+  }
+
+  console.warn('[startup-hydration] step failed; continuing startup', {
+    label,
+    durationMs,
+    error: outcome.error instanceof Error ? outcome.error.message : String(outcome.error)
+  });
+  if (options.required) {
+    throw outcome.error;
+  }
+  return undefined;
 }
 
 function startupSecurityProgressVisibleMs(report: StartupSecurityReport) {

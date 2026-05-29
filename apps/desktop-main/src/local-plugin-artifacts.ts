@@ -19731,6 +19731,7 @@ KT4Runtime.define({
     let lastSessionFingerprint = '';
     let lastInputFingerprint = '';
     let lastConversationEditFingerprint = '';
+    let lastConversationEditEmptyClearTimer = 0;
     let lastUnreadCountFingerprint = '';
     let conversationListDecorationScheduled = false;
     let conversationListDecorationInFlight = false;
@@ -19789,6 +19790,33 @@ KT4Runtime.define({
       : new Map();
     window.__kt4WhatsAppManagedComposerDrafts = managedComposerDrafts;
     const conversationListDecorationRenderCache = new Map();
+    const conversationListDecorationLastRenderedCache = new Map();
+    const conversationListDecorationSnapshotRecords = new Map();
+    const conversationListDecorationTitleOwners = new Map();
+    const WHATSAPP_CONVERSATION_DECORATION_SNAPSHOT_VERSION = 1;
+    const WHATSAPP_CONVERSATION_DECORATION_SNAPSHOT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+    const WHATSAPP_CONVERSATION_DECORATION_TITLE_COLLISION = '__collision__';
+    const whatsAppConversationDecorationSnapshotState = {
+      loaded: false,
+      storageKey: '',
+      persistTimer: 0
+    };
+    const whatsAppConversationDecorationSnapshotStats =
+      window.__kt4WhatsAppConversationDecorationSnapshotStats &&
+      typeof window.__kt4WhatsAppConversationDecorationSnapshotStats === 'object'
+        ? window.__kt4WhatsAppConversationDecorationSnapshotStats
+        : {
+            loadedEntries: 0,
+            snapshotHit: 0,
+            snapshotMiss: 0,
+            weakTitleHit: 0,
+            weakTitleSkipped: 0,
+            renderSkip: 0,
+            renderPatch: 0,
+            explicitClear: 0,
+            persistedEntries: 0
+          };
+    window.__kt4WhatsAppConversationDecorationSnapshotStats = whatsAppConversationDecorationSnapshotStats;
     let whatsAppDuplicateFanDecorationScheduled = false;
     let whatsAppDuplicateFanDecorationInFlight = false;
     let whatsAppDuplicateFanDecorationRerunRequested = false;
@@ -21286,10 +21314,26 @@ ${contactProfileInjectedPanelRuntime}
       if (!React || typeof React.createElement !== 'function' || !row) {
         return null;
       }
-      const chipsToRender = decoration && Array.isArray(decoration.chips)
-        ? decoration.chips.filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
+      const effectiveDecoration = decoration && Array.isArray(decoration.chips)
+        ? decoration
+        : hasProtectedLocalWhatsAppConversationDecorationPatch(row)
+          ? null
+          : getLastRenderedWhatsAppConversationDecoration(row);
+      const renderDecoration = effectiveDecoration
+        ? {
+            ...effectiveDecoration,
+            conversationId: normalizeText(effectiveDecoration.conversationId) || row.conversationId,
+            chatId: normalizeText(effectiveDecoration.chatId) || row.chatId
+          }
+        : null;
+      const chipsToRender = renderDecoration && Array.isArray(renderDecoration.chips)
+        ? renderDecoration.chips.filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
         : [];
-      const signature = decoration ? buildWhatsAppConversationDecorationSignature(decoration) : '';
+      if (chipsToRender.length === 0) {
+        return null;
+      }
+      rememberWhatsAppConversationDecorationRender(row, renderDecoration);
+      const signature = buildWhatsAppConversationDecorationSignature(renderDecoration);
       const strip = chipsToRender.length > 0
         ? React.createElement(
             'div',
@@ -21329,8 +21373,8 @@ ${contactProfileInjectedPanelRuntime}
           'data-kt4-title': row.title,
           'data-kt4-decoration-signature': signature || undefined,
           'data-kt4-matched-contact-id':
-            decoration && typeof decoration.matchedContactId === 'string' && decoration.matchedContactId.trim()
-              ? decoration.matchedContactId.trim()
+            renderDecoration && typeof renderDecoration.matchedContactId === 'string' && renderDecoration.matchedContactId.trim()
+              ? renderDecoration.matchedContactId.trim()
               : undefined
         },
         strip
@@ -27879,26 +27923,359 @@ ${contactProfileInjectedPanelRuntime}
       );
     }
 
+    function recordWhatsAppConversationDecorationSnapshotStat(name, delta) {
+      if (!name || !whatsAppConversationDecorationSnapshotStats) {
+        return;
+      }
+      const current = Number(whatsAppConversationDecorationSnapshotStats[name] || 0);
+      whatsAppConversationDecorationSnapshotStats[name] = current + (typeof delta === 'number' ? delta : 1);
+    }
+
+    function normalizeWhatsAppConversationDecorationTitleKey(title) {
+      const normalized = normalizeText(title).toLowerCase();
+      return normalized ? 'title:' + normalized : '';
+    }
+
+    function collectWhatsAppConversationDecorationStrongCacheKeys(source) {
+      const cacheKeys = new Set();
+      const addKey = (value, prefix) => {
+        const normalized = normalizeText(value);
+        if (!normalized) {
+          return;
+        }
+        cacheKeys.add(normalized);
+        if (prefix) {
+          cacheKeys.add(prefix + normalized);
+        }
+      };
+      addKey(source && source.conversationId, 'conversation:');
+      addKey(source && source.peerId, 'peer:');
+      addKey(source && source.chatId, 'chat:');
+      addKey(source && source.matchedContactId, 'contact:');
+      return cacheKeys;
+    }
+
+    function resolveWhatsAppConversationDecorationSnapshotStorageKey() {
+      const targetAccountId = normalizeText(target && target.accountId) || 'default';
+      return 'kt4:whatsapp:conversation-decoration-snapshot:v'
+        + WHATSAPP_CONVERSATION_DECORATION_SNAPSHOT_VERSION
+        + ':' + targetAccountId;
+    }
+
+    function normalizeWhatsAppConversationDecorationForCache(decoration, row) {
+      if (!decoration || typeof decoration !== 'object') {
+        return null;
+      }
+      const conversationId = normalizeText(
+        decoration.conversationId ||
+        (row && row.conversationId) ||
+        ''
+      );
+      const peerId = normalizeText(
+        decoration.peerId ||
+        (row && (row.peerId || row.chatId)) ||
+        ''
+      );
+      const chatId = normalizeText(
+        decoration.chatId ||
+        (row && (row.chatId || row.peerId)) ||
+        (conversationId ? conversationId.replace(/^whatsapp:/i, '') : '')
+      );
+      const title = normalizeText(decoration.title || (row && row.title) || '');
+      const matchedContactId = normalizeText(decoration.matchedContactId || '');
+      const chips = Array.isArray(decoration.chips)
+        ? decoration.chips
+            .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
+            .map((chip) => ({
+              text: chip.text.trim(),
+              color: typeof chip.color === 'string' && chip.color.trim() ? chip.color.trim() : undefined,
+              label: typeof chip.label === 'string' && chip.label.trim() ? chip.label.trim() : undefined
+            }))
+        : [];
+      return {
+        ...decoration,
+        conversationId,
+        peerId,
+        chatId,
+        title,
+        matchedContactId: matchedContactId || undefined,
+        chips
+      };
+    }
+
+    function indexWhatsAppConversationDecorationTitleAlias(title, strongKey, decoration) {
+      const titleKey = normalizeWhatsAppConversationDecorationTitleKey(title);
+      if (!titleKey || !strongKey || !decoration) {
+        return;
+      }
+      const currentOwner = conversationListDecorationTitleOwners.get(titleKey);
+      if (!currentOwner) {
+        conversationListDecorationTitleOwners.set(titleKey, strongKey);
+        conversationListDecorationRenderCache.set(titleKey, decoration);
+        return;
+      }
+      if (currentOwner === strongKey) {
+        conversationListDecorationRenderCache.set(titleKey, decoration);
+        return;
+      }
+      conversationListDecorationTitleOwners.set(titleKey, WHATSAPP_CONVERSATION_DECORATION_TITLE_COLLISION);
+      conversationListDecorationRenderCache.delete(titleKey);
+    }
+
+    function queueWhatsAppConversationDecorationSnapshotPersist() {
+      if (whatsAppConversationDecorationSnapshotState.persistTimer) {
+        return;
+      }
+      whatsAppConversationDecorationSnapshotState.persistTimer = window.setTimeout(() => {
+        whatsAppConversationDecorationSnapshotState.persistTimer = 0;
+        persistWhatsAppConversationDecorationSnapshot();
+      }, 600);
+    }
+
+    function persistWhatsAppConversationDecorationSnapshot() {
+      try {
+        const storageKey = whatsAppConversationDecorationSnapshotState.storageKey || resolveWhatsAppConversationDecorationSnapshotStorageKey();
+        const nowMs = Date.now();
+        const entries = Array.from(conversationListDecorationSnapshotRecords.values())
+          .filter((entry) => entry && nowMs - Number(entry.updatedAt || 0) < WHATSAPP_CONVERSATION_DECORATION_SNAPSHOT_TTL_MS)
+          .slice(-800);
+        window.localStorage.setItem(storageKey, JSON.stringify({
+          version: WHATSAPP_CONVERSATION_DECORATION_SNAPSHOT_VERSION,
+          updatedAt: nowMs,
+          entries
+        }));
+        whatsAppConversationDecorationSnapshotStats.persistedEntries = entries.length;
+      } catch (_error) {}
+    }
+
+    function resetWhatsAppConversationDecorationSnapshotMemory(storageKey) {
+      conversationListDecorationRenderCache.clear();
+      conversationListDecorationLastRenderedCache.clear();
+      conversationListDecorationSnapshotRecords.clear();
+      conversationListDecorationTitleOwners.clear();
+      conversationListDecorationLastFingerprint = '';
+      whatsAppConversationDecorationSnapshotState.storageKey = storageKey;
+    }
+
+    function ensureWhatsAppConversationDecorationSnapshotLoaded() {
+      const storageKey = resolveWhatsAppConversationDecorationSnapshotStorageKey();
+      if (
+        whatsAppConversationDecorationSnapshotState.loaded &&
+        whatsAppConversationDecorationSnapshotState.storageKey === storageKey
+      ) {
+        return;
+      }
+      if (
+        whatsAppConversationDecorationSnapshotState.storageKey &&
+        whatsAppConversationDecorationSnapshotState.storageKey !== storageKey
+      ) {
+        resetWhatsAppConversationDecorationSnapshotMemory(storageKey);
+      } else {
+        whatsAppConversationDecorationSnapshotState.storageKey = storageKey;
+      }
+      whatsAppConversationDecorationSnapshotState.loaded = true;
+      try {
+        const raw = window.localStorage.getItem(storageKey);
+        if (!raw) {
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        const entries = parsed &&
+          parsed.version === WHATSAPP_CONVERSATION_DECORATION_SNAPSHOT_VERSION &&
+          Array.isArray(parsed.entries)
+            ? parsed.entries
+            : [];
+        const nowMs = Date.now();
+        let loadedCount = 0;
+        for (const entry of entries) {
+          if (!entry || nowMs - Number(entry.updatedAt || 0) > WHATSAPP_CONVERSATION_DECORATION_SNAPSHOT_TTL_MS) {
+            continue;
+          }
+          const decoration = normalizeWhatsAppConversationDecorationForCache(entry.decoration, entry.row);
+          if (!decoration) {
+            continue;
+          }
+          cacheWhatsAppConversationDecorationRecord(decoration, entry.row, {
+            source: 'snapshot',
+            skipPersist: true
+          });
+          loadedCount += 1;
+        }
+        whatsAppConversationDecorationSnapshotStats.loadedEntries = loadedCount;
+      } catch (_error) {}
+    }
+
     function getCachedWhatsAppConversationDecoration(row) {
-      const primaryKey = buildWhatsAppConversationDecorationCacheKey({
-        conversationId: row && row.conversationId,
-        chatId: row && row.chatId
-      });
-      if (primaryKey) {
-        const cached = conversationListDecorationRenderCache.get(primaryKey);
+      ensureWhatsAppConversationDecorationSnapshotLoaded();
+      const cacheKeys = collectWhatsAppConversationDecorationCacheKeys(row);
+      for (const cacheKey of cacheKeys) {
+        const cached = conversationListDecorationRenderCache.get(cacheKey);
         if (cached && Array.isArray(cached.chips)) {
+          if (cacheKey.indexOf('title:') === 0) {
+            recordWhatsAppConversationDecorationSnapshotStat('weakTitleHit');
+          } else if (conversationListDecorationSnapshotRecords.has(cacheKey)) {
+            recordWhatsAppConversationDecorationSnapshotStat('snapshotHit');
+          }
+          return cached;
+        }
+        if (cacheKey.indexOf('title:') === 0) {
+          recordWhatsAppConversationDecorationSnapshotStat('weakTitleSkipped');
+        }
+      }
+      recordWhatsAppConversationDecorationSnapshotStat('snapshotMiss');
+      return null;
+    }
+
+    function collectWhatsAppConversationDecorationCacheKeys(row) {
+      const cacheKeys = new Set();
+      collectWhatsAppConversationDecorationStrongCacheKeys(row).forEach((cacheKey) => cacheKeys.add(cacheKey));
+      if (!cacheKeys.size && row && row.node instanceof HTMLElement) {
+        collectWhatsAppConversationDecorationStrongCacheKeys({
+          conversationId: row.node.dataset.kt4StableConversationId,
+          chatId: row.node.dataset.kt4StableChatId
+        }).forEach((cacheKey) => cacheKeys.add(cacheKey));
+      }
+      const titleKey = normalizeWhatsAppConversationDecorationTitleKey(row && row.title);
+      if (titleKey && conversationListDecorationTitleOwners.get(titleKey) !== WHATSAPP_CONVERSATION_DECORATION_TITLE_COLLISION) {
+        cacheKeys.add(titleKey);
+      }
+      return cacheKeys;
+    }
+
+    function hasWhatsAppConversationDecorationRenderCacheEntry(row) {
+      const cacheKeys = collectWhatsAppConversationDecorationCacheKeys(row);
+      for (const cacheKey of cacheKeys) {
+        if (conversationListDecorationRenderCache.has(cacheKey)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function rememberWhatsAppConversationDecorationRender(row, decoration) {
+      if (!decoration || typeof decoration !== 'object' || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
+        return;
+      }
+      const renderableDecoration = {
+        ...decoration,
+        conversationId: normalizeText(decoration.conversationId || (row && row.conversationId)),
+        chatId: normalizeText(decoration.chatId || (row && row.chatId))
+      };
+      collectWhatsAppConversationDecorationCacheKeys({
+        ...(row && typeof row === 'object' ? row : {}),
+        conversationId: renderableDecoration.conversationId,
+        chatId: renderableDecoration.chatId,
+        peerId: renderableDecoration.chatId
+      }).forEach((cacheKey) => {
+        conversationListDecorationLastRenderedCache.set(cacheKey, renderableDecoration);
+      });
+    }
+
+    function forgetWhatsAppConversationDecorationRender(row) {
+      collectWhatsAppConversationDecorationCacheKeys(row).forEach((cacheKey) => {
+        conversationListDecorationLastRenderedCache.delete(cacheKey);
+      });
+    }
+
+    function getLastRenderedWhatsAppConversationDecoration(row) {
+      const cacheKeys = collectWhatsAppConversationDecorationCacheKeys(row);
+      for (const cacheKey of cacheKeys) {
+        const cached = conversationListDecorationLastRenderedCache.get(cacheKey);
+        if (
+          cached &&
+          Array.isArray(cached.chips) &&
+          cached.chips.length > 0 &&
+          doesRenderedWhatsAppConversationDecorationBelongToRow(row, cached)
+        ) {
           return cached;
         }
       }
+      return null;
+    }
 
-      const fallbackKey = buildWhatsAppConversationDecorationCacheKey({
-        peerId: row && row.chatId
-      });
-      if (!fallbackKey || fallbackKey === primaryKey) {
-        return null;
+    function hasProtectedLocalWhatsAppConversationDecorationPatch(row) {
+      const cacheKeys = collectWhatsAppConversationDecorationCacheKeys(row);
+      for (const cacheKey of cacheKeys) {
+        if (shouldProtectLocalWhatsAppConversationDecoration(cacheKey)) {
+          return true;
+        }
       }
-      const cached = conversationListDecorationRenderCache.get(fallbackKey);
-      return cached && Array.isArray(cached.chips) ? cached : null;
+      return false;
+    }
+
+    function rememberWhatsAppConversationRowStableIdentity(row) {
+      if (!row || !(row.node instanceof HTMLElement)) {
+        return;
+      }
+      if (typeof row.conversationId === 'string' && row.conversationId.trim()) {
+        setWhatsAppDatasetValue(row.node, 'kt4StableConversationId', row.conversationId.trim());
+      }
+      if (typeof row.chatId === 'string' && row.chatId.trim()) {
+        setWhatsAppDatasetValue(row.node, 'kt4StableChatId', row.chatId.trim());
+      }
+    }
+
+    function extractRenderedWhatsAppConversationDecoration(rowHost) {
+      if (!(rowHost instanceof HTMLElement)) {
+        return undefined;
+      }
+      const rowId = getWhatsAppConversationRowNodeId(rowHost);
+      const slot = getOwnedWhatsAppConversationTagSlots(rowHost, rowId)
+        .find((candidate) => candidate instanceof HTMLElement);
+      if (!(slot instanceof HTMLElement)) {
+        return undefined;
+      }
+      const decoration = parseWhatsAppConversationDecorationSignature(slot.dataset.kt4DecorationSignature || '');
+      if (!decoration || !Array.isArray(decoration.chips)) {
+        return undefined;
+      }
+      return {
+        ...decoration,
+        conversationId: decoration.conversationId || normalizeText(slot.dataset.kt4ConversationId),
+        chatId: normalizeText(slot.dataset.kt4ChatId)
+      };
+    }
+
+    function doesRenderedWhatsAppConversationDecorationBelongToRow(row, decoration) {
+      if (!row || !decoration) {
+        return false;
+      }
+      const rowKeys = collectWhatsAppConversationDecorationCacheKeys(row);
+      const decorationKeys = [
+        decoration.conversationId,
+        decoration.peerId,
+        decoration.chatId
+      ]
+        .map((value) => buildWhatsAppConversationDecorationCacheKey({
+          conversationId: value,
+          peerId: value,
+          chatId: value
+        }))
+        .filter(Boolean);
+      return decorationKeys.some((cacheKey) => rowKeys.has(cacheKey));
+    }
+
+    function preserveOrClearMissingWhatsAppConversationDecoration(row) {
+      if (!row || !(row.node instanceof HTMLElement)) {
+        return false;
+      }
+      const rowHost = normalizeWhatsAppConversationRowNode(row.node);
+      const renderedDecoration = extractRenderedWhatsAppConversationDecoration(rowHost);
+      if (!renderedDecoration || !Array.isArray(renderedDecoration.chips) || renderedDecoration.chips.length === 0) {
+        return false;
+      }
+      if (doesRenderedWhatsAppConversationDecorationBelongToRow(row, renderedDecoration)) {
+        row.node.dataset.kt4ConversationDecorationState = 'unknown';
+        rememberWhatsAppConversationDecorationRender(row, renderedDecoration);
+        return true;
+      }
+      row.node.dataset.kt4ConversationDecorationState = 'identity_changed';
+      renderWhatsAppConversationTagDecoration(row.node, row, {
+        conversationId: row.conversationId,
+        chatId: row.chatId,
+        chips: []
+      });
+      return false;
     }
 
     const conversationListDecorationLocallyPatchedKeys = new Map();
@@ -27926,14 +28303,16 @@ ${contactProfileInjectedPanelRuntime}
         ...previousDecoration,
         ...nextDecoration
       };
+      const hasDuplicateFanField = Object.prototype.hasOwnProperty.call(nextDecoration, 'duplicateFan');
+      const hasExplicitMatchedContactId = Object.prototype.hasOwnProperty.call(nextDecoration, 'matchedContactId');
       if (
         (!Array.isArray(nextDecoration.chips) || nextDecoration.chips.length === 0) &&
         Array.isArray(previousDecoration.chips) &&
-        previousDecoration.chips.length > 0
+        previousDecoration.chips.length > 0 &&
+        !hasExplicitMatchedContactId
       ) {
         merged.chips = previousDecoration.chips;
       }
-      const hasDuplicateFanField = Object.prototype.hasOwnProperty.call(nextDecoration, 'duplicateFan');
       if (!hasDuplicateFanField && previousDecoration.duplicateFan) {
         merged.duplicateFan = previousDecoration.duplicateFan;
       } else if (hasDuplicateFanField && !nextDecoration.duplicateFan) {
@@ -27942,30 +28321,112 @@ ${contactProfileInjectedPanelRuntime}
       return merged;
     }
 
-    function cacheWhatsAppConversationDecorations(decorations) {
+    function cacheWhatsAppConversationDecorationRecord(decoration, row, options) {
+      const normalizedDecoration = normalizeWhatsAppConversationDecorationForCache(decoration, row);
+      if (!normalizedDecoration) {
+        return false;
+      }
+      const strongKeys = collectWhatsAppConversationDecorationStrongCacheKeys({
+        conversationId: normalizedDecoration.conversationId,
+        peerId: normalizedDecoration.peerId,
+        chatId: normalizedDecoration.chatId,
+        matchedContactId: normalizedDecoration.matchedContactId
+      });
+      if (!strongKeys.size) {
+        return false;
+      }
+      for (const key of strongKeys) {
+        if (shouldProtectLocalWhatsAppConversationDecoration(key)) {
+          return false;
+        }
+      }
+
+      const primaryKey =
+        buildWhatsAppConversationDecorationCacheKey({ conversationId: normalizedDecoration.conversationId }) ||
+        buildWhatsAppConversationDecorationCacheKey({ chatId: normalizedDecoration.chatId }) ||
+        Array.from(strongKeys)[0];
+      const previousDecoration = conversationListDecorationRenderCache.get(primaryKey);
+      const previousSignature = buildWhatsAppConversationDecorationSignature(previousDecoration);
+      const nextDecoration = mergeWhatsAppConversationDecorationForCache(previousDecoration, normalizedDecoration);
+      const nextSignature = buildWhatsAppConversationDecorationSignature(nextDecoration);
+
+      strongKeys.forEach((cacheKey) => {
+        conversationListDecorationRenderCache.set(cacheKey, nextDecoration);
+      });
+      if (nextDecoration.chips && nextDecoration.chips.length > 0) {
+        rememberWhatsAppConversationDecorationRender({
+          conversationId: nextDecoration.conversationId,
+          peerId: nextDecoration.peerId,
+          chatId: nextDecoration.chatId,
+          title: nextDecoration.title
+        }, nextDecoration);
+      } else {
+        strongKeys.forEach((cacheKey) => conversationListDecorationLastRenderedCache.delete(cacheKey));
+      }
+
+      indexWhatsAppConversationDecorationTitleAlias(nextDecoration.title, primaryKey, nextDecoration);
+      conversationListDecorationSnapshotRecords.set(primaryKey, {
+        updatedAt: Date.now(),
+        row: {
+          conversationId: nextDecoration.conversationId,
+          peerId: nextDecoration.peerId,
+          chatId: nextDecoration.chatId,
+          title: nextDecoration.title
+        },
+        decoration: nextDecoration
+      });
+      if (!(options && options.skipPersist)) {
+        queueWhatsAppConversationDecorationSnapshotPersist();
+      }
+      return previousSignature !== nextSignature || options && options.source === 'snapshot';
+    }
+
+    function buildWhatsAppConversationDecorationRowsByConversationId(rows) {
+      const rowsByConversationId = new Map();
+      const rowsByPeerId = new Map();
+      for (const row of Array.isArray(rows) ? rows : []) {
+        const conversationId = normalizeText(row && row.conversationId);
+        const peerId = normalizeText(row && (row.peerId || row.chatId));
+        if (conversationId && !rowsByConversationId.has(conversationId)) {
+          rowsByConversationId.set(conversationId, row);
+        }
+        if (peerId && !rowsByPeerId.has(peerId)) {
+          rowsByPeerId.set(peerId, row);
+        }
+      }
+      return {
+        rowsByConversationId,
+        rowsByPeerId
+      };
+    }
+
+    function resolveWhatsAppConversationDecorationSourceRow(decoration, rowIndexes) {
+      if (!decoration || !rowIndexes) {
+        return null;
+      }
+      const conversationId = normalizeText(decoration.conversationId);
+      const peerId = normalizeText(decoration.peerId || decoration.chatId || '').replace(/^whatsapp:/i, '');
+      return (
+        (conversationId && rowIndexes.rowsByConversationId.get(conversationId)) ||
+        (peerId && rowIndexes.rowsByPeerId.get(peerId)) ||
+        null
+      );
+    }
+
+    function cacheWhatsAppConversationDecorations(decorations, rows) {
       if (!Array.isArray(decorations)) {
         return;
       }
+      ensureWhatsAppConversationDecorationSnapshotLoaded();
+      const rowIndexes = buildWhatsAppConversationDecorationRowsByConversationId(rows);
       let changed = false;
       for (const decoration of decorations) {
         if (!decoration || typeof decoration !== 'object') {
           continue;
         }
-        const primaryKey = buildWhatsAppConversationDecorationCacheKey({
-          conversationId: decoration.conversationId
-        });
-        if (primaryKey) {
-          if (shouldProtectLocalWhatsAppConversationDecoration(primaryKey)) {
-            continue;
-          }
-          const previousDecoration = conversationListDecorationRenderCache.get(primaryKey);
-          const previousSignature = buildWhatsAppConversationDecorationSignature(previousDecoration);
-          const nextDecoration = mergeWhatsAppConversationDecorationForCache(previousDecoration, decoration);
-          const nextSignature = buildWhatsAppConversationDecorationSignature(nextDecoration);
-          conversationListDecorationRenderCache.set(primaryKey, nextDecoration);
-          if (previousSignature !== nextSignature) {
-            changed = true;
-          }
+        const row = resolveWhatsAppConversationDecorationSourceRow(decoration, rowIndexes);
+        if (cacheWhatsAppConversationDecorationRecord(decoration, row, { source: 'bridge' })) {
+          changed = true;
         }
       }
       if (changed) {
@@ -27989,7 +28450,10 @@ ${contactProfileInjectedPanelRuntime}
       }
       const nextDecoration = {
         ...decoration,
-        conversationId
+        conversationId,
+        peerId: normalizeText(conversation && (conversation.peerId || conversation.chatId)) || normalizeText(decoration.peerId),
+        chatId: normalizeText(conversation && (conversation.chatId || conversation.peerId)) || normalizeText(decoration.chatId),
+        title: normalizeText(conversation && conversation.title) || normalizeText(decoration.title)
       };
       const keys = new Set();
       const addCacheKey = (value) => {
@@ -28006,6 +28470,7 @@ ${contactProfileInjectedPanelRuntime}
       addCacheKey(conversation && conversation.conversationId);
       addCacheKey(conversation && conversation.peerId);
       addCacheKey(conversation && conversation.chatId);
+      collectWhatsAppConversationDecorationStrongCacheKeys(nextDecoration).forEach((key) => keys.add(key));
 
       const targetTitle = normalizeText(conversation && conversation.title).toLowerCase();
       const targetKeys = new Set(keys);
@@ -28056,10 +28521,32 @@ ${contactProfileInjectedPanelRuntime}
         return false;
       }
       const expiresAt = Date.now() + 5000;
+      const primaryKey =
+        buildWhatsAppConversationDecorationCacheKey({ conversationId: nextDecoration.conversationId }) ||
+        buildWhatsAppConversationDecorationCacheKey({ chatId: nextDecoration.chatId }) ||
+        Array.from(keys)[0];
       keys.forEach((key) => {
         conversationListDecorationRenderCache.set(key, nextDecoration);
         conversationListDecorationLocallyPatchedKeys.set(key, expiresAt);
+        if (nextDecoration.chips.length === 0) {
+          conversationListDecorationLastRenderedCache.delete(key);
+        }
       });
+      if (nextDecoration.chips.length > 0) {
+        rememberWhatsAppConversationDecorationRender(nextDecoration, nextDecoration);
+      }
+      indexWhatsAppConversationDecorationTitleAlias(nextDecoration.title, primaryKey, nextDecoration);
+      conversationListDecorationSnapshotRecords.set(primaryKey, {
+        updatedAt: Date.now(),
+        row: {
+          conversationId: nextDecoration.conversationId,
+          peerId: nextDecoration.peerId,
+          chatId: nextDecoration.chatId,
+          title: nextDecoration.title
+        },
+        decoration: nextDecoration
+      });
+      queueWhatsAppConversationDecorationSnapshotPersist();
       conversationListDecorationLastFingerprint = '';
       notifyWhatsAppConversationDecorationReactSubscribers('contact-profile-patch');
       renderVisibleWhatsAppConversationDecorationsFromCache();
@@ -28793,6 +29280,30 @@ ${contactProfileInjectedPanelRuntime}
       });
     }
 
+    function cancelWhatsAppConversationEditEmptyClear() {
+      if (!lastConversationEditEmptyClearTimer) {
+        return;
+      }
+      window.clearTimeout(lastConversationEditEmptyClearTimer);
+      lastConversationEditEmptyClearTimer = 0;
+    }
+
+    function scheduleWhatsAppConversationEditEmptyClear() {
+      if (lastConversationEditEmptyClearTimer) {
+        return;
+      }
+      lastConversationEditEmptyClearTimer = window.setTimeout(() => {
+        lastConversationEditEmptyClearTimer = 0;
+        if (collectVisibleWhatsAppConversationRows(1).length > 0) {
+          return;
+        }
+        if (lastConversationEditFingerprint) {
+          lastConversationEditFingerprint = '';
+          clearAllWhatsAppConversationEditButtons();
+        }
+      }, 800);
+    }
+
     function removeWhatsAppConversationEditButton(node) {
       const rowHost = normalizeWhatsAppConversationRowNode(node);
       if (!(rowHost instanceof HTMLElement)) {
@@ -29262,6 +29773,7 @@ ${contactProfileInjectedPanelRuntime}
         if (rowHost instanceof HTMLElement) {
           restoreWhatsAppConversationTitleForTagRow(rowHost);
         }
+        recordWhatsAppConversationDecorationSnapshotStat('explicitClear');
         delete slot.dataset.kt4DecorationSignature;
         delete slot.dataset.kt4MatchedContactId;
         slot.replaceChildren();
@@ -29272,10 +29784,13 @@ ${contactProfileInjectedPanelRuntime}
       if (rowHost instanceof HTMLElement) {
         hideWhatsAppConversationTitleForTagRow(rowHost);
       }
+      rememberWhatsAppConversationDecorationRender(row, decoration);
       const signature = buildWhatsAppConversationDecorationSignature(decoration);
       if (slot.dataset.kt4DecorationSignature === signature) {
+        recordWhatsAppConversationDecorationSnapshotStat('renderSkip');
         return;
       }
+      recordWhatsAppConversationDecorationSnapshotStat('renderPatch');
 
       slot.dataset.kt4DecorationSignature = signature;
       if (typeof decoration.matchedContactId === 'string' && decoration.matchedContactId.trim()) {
@@ -30026,7 +30541,38 @@ ${contactProfileInjectedPanelRuntime}
 
     function applyWhatsAppConversationDecorationsFromCache(rows, activeConversation) {
       for (const row of Array.isArray(rows) ? rows : []) {
-        renderWhatsAppConversationTagDecoration(row && row.node, row, getCachedWhatsAppConversationDecoration(row));
+        const cachedDecoration = getCachedWhatsAppConversationDecoration(row);
+        rememberWhatsAppConversationRowStableIdentity(row);
+        const hasLocalPatch = hasProtectedLocalWhatsAppConversationDecorationPatch(row);
+        const decoration = cachedDecoration && Array.isArray(cachedDecoration.chips) && cachedDecoration.chips.length > 0
+          ? cachedDecoration
+          : hasLocalPatch
+            ? cachedDecoration
+            : getLastRenderedWhatsAppConversationDecoration(row) || cachedDecoration;
+        if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
+          const hasCacheEntry = hasWhatsAppConversationDecorationRenderCacheEntry(row);
+          if (!hasLocalPatch && preserveOrClearMissingWhatsAppConversationDecoration(row)) {
+            continue;
+          }
+          if (hasCacheEntry) {
+            if (row && row.node instanceof HTMLElement) {
+              row.node.dataset.kt4ConversationDecorationState = 'empty';
+            }
+            if (hasLocalPatch) {
+              forgetWhatsAppConversationDecorationRender(row);
+            }
+            renderWhatsAppConversationTagDecoration(row && row.node, row, decoration || {
+              conversationId: row && row.conversationId,
+              chatId: row && row.chatId,
+              chips: []
+            });
+          }
+          continue;
+        }
+        if (row && row.node instanceof HTMLElement) {
+          row.node.dataset.kt4ConversationDecorationState = 'ready';
+        }
+        renderWhatsAppConversationTagDecoration(row && row.node, row, decoration);
       }
       if (applyWhatsAppConversationPreviewTranslationsFromCache(rows)) {
         scheduleWhatsAppConversationPreviewTranslationUpdate('conversation_rows_rendered', 220);
@@ -30126,7 +30672,7 @@ ${contactProfileInjectedPanelRuntime}
           force: forceRefresh,
           decorationMode: 'duplicate_only'
         });
-        cacheWhatsAppConversationDecorations(response && response.decorations);
+        cacheWhatsAppConversationDecorations(response && response.decorations, requestRows);
         applyWhatsAppConversationDecorationsFromCache(
           collectVisibleWhatsAppConversationRows(80),
           readConversationSnapshot()
@@ -30444,7 +30990,7 @@ ${contactProfileInjectedPanelRuntime}
           force: forceRefresh
         });
         const responseStale = Boolean(response && response.stale);
-        cacheWhatsAppConversationDecorations(response && response.decorations);
+        cacheWhatsAppConversationDecorations(response && response.decorations, forceRefresh ? requestRows : rowsNeedingPrefetch);
         showWhatsAppConversationDecorationFeedback(response && response.feedback);
         applyWhatsAppConversationDecorationsFromCache(rows, activeConversation);
         conversationListDecorationLastFingerprint = responseStale ? '' : requestFingerprint;
@@ -30493,13 +31039,27 @@ ${contactProfileInjectedPanelRuntime}
 
     window.__kt4ResetConversationListDecorationCache = () => {
       conversationListDecorationRenderCache.clear();
+      conversationListDecorationLastRenderedCache.clear();
+      conversationListDecorationSnapshotRecords.clear();
+      conversationListDecorationTitleOwners.clear();
       conversationListDecorationLastFingerprint = '';
       conversationListDecorationForceRefresh = true;
+      try {
+        const storageKey = resolveWhatsAppConversationDecorationSnapshotStorageKey();
+        window.localStorage.removeItem(storageKey);
+      } catch (_error) {}
       clearWhatsAppConversationHeaderTagStrip();
       notifyWhatsAppConversationDecorationReactSubscribers('cache-reset');
       renderVisibleWhatsAppConversationDecorationsFromCache();
       scheduleWhatsAppConversationDecorationUpdate(true);
     };
+
+    window.__kt4InspectConversationListDecorationSnapshot = () => ({
+      stats: { ...whatsAppConversationDecorationSnapshotStats },
+      storageKey: whatsAppConversationDecorationSnapshotState.storageKey,
+      records: Array.from(conversationListDecorationSnapshotRecords.values()),
+      titleOwners: Array.from(conversationListDecorationTitleOwners.entries())
+    });
 
     window.__kt4PatchConversationDecorationLanguage = (payload) => {
       try {
@@ -30525,18 +31085,15 @@ ${contactProfileInjectedPanelRuntime}
     function renderWhatsAppConversationEditButtons() {
       const rows = collectVisibleWhatsAppConversationRows(80);
       if (!rows.length) {
-        if (lastConversationEditFingerprint) {
-          lastConversationEditFingerprint = '';
-          clearAllWhatsAppConversationEditButtons();
-        }
+        scheduleWhatsAppConversationEditEmptyClear();
         return;
       }
+      cancelWhatsAppConversationEditEmptyClear();
       const fingerprint = buildWhatsAppConversationEditButtonFingerprint(rows);
       if (fingerprint === lastConversationEditFingerprint) {
         return;
       }
       lastConversationEditFingerprint = fingerprint;
-      clearAllWhatsAppConversationEditButtons();
       for (const row of rows) {
         renderWhatsAppConversationEditButton(row.node, row);
         renderWhatsAppConversationTagSlot(row.node, row);
@@ -34108,6 +34665,7 @@ ${contactProfileInjectedPanelRuntime}
           markWhatsAppMessageDisplayConversationOpenReuse(snapshot);
           scheduleWhatsAppMessageDisplayTranslationOverlay(220, reason || 'probe');
         } else if (lastConversationEditFingerprint) {
+          cancelWhatsAppConversationEditEmptyClear();
           lastConversationEditFingerprint = '';
           clearAllWhatsAppConversationEditButtons();
         }
