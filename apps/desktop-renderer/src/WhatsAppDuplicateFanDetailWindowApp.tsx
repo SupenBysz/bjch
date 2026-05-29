@@ -51,15 +51,52 @@ function maskAccountDisplay(value: unknown) {
   });
 }
 
+function maskPhoneDisplay(value: unknown) {
+  const text = normalizeText(value);
+  if (!text || /[*＊•]/.test(text)) {
+    return text;
+  }
+  const source = text.split('@')[0] || text;
+  const digits = source.replace(/\D/g, '');
+  if (digits.length < 7) {
+    return text;
+  }
+  const keepFirst = /^\s*\+/.test(source) || digits.length > 11
+    ? Math.min(5, Math.max(1, digits.length - 4))
+    : Math.min(3, Math.max(1, digits.length - 4));
+  const prefix = /^\s*\+/.test(source) ? '+' : '';
+  return `${prefix}${digits.slice(0, keepFirst)}****${digits.slice(-4)}`;
+}
+
+function maskCustomerNameDisplay(value: unknown) {
+  const text = normalizeText(value);
+  if (!text || text === '-' || /[*＊•]/.test(text)) {
+    return text;
+  }
+  const maskedPhone = maskPhoneDisplay(text);
+  if (maskedPhone !== text) {
+    return maskedPhone;
+  }
+  const chars = Array.from(text);
+  if (chars.length <= 1) {
+    return text;
+  }
+  if (chars.length === 2) {
+    return `${chars[0]}*`;
+  }
+  return `${chars[0]}${'*'.repeat(Math.max(1, chars.length - 2))}${chars[chars.length - 1]}`;
+}
+
 function normalizeRecord(record: WhatsAppDuplicateFanDetailRecordV1, index: number): Required<WhatsAppDuplicateFanDetailRecordV1> {
   const rawBusinessAccount = normalizeText(record.businessAccount) || '-';
   const businessAccount = maskAccountDisplay(rawBusinessAccount) || '-';
-  const customerName = normalizeText(record.customerName) || normalizeText(record.phone) || '-';
-  const phone = normalizeText(record.phone) || '-';
+  const rawPhone = normalizeText(record.phone) || '-';
+  const phone = maskPhoneDisplay(rawPhone) || '-';
+  const customerName = maskCustomerNameDisplay(normalizeText(record.customerName) || rawPhone || '-') || '-';
   const lastContactedAt = normalizeText(record.lastContactedAt) || normalizeText(record.rawTime);
   const lastContactedAtText = normalizeText(record.lastContactedAtText) || normalizeText(record.recent) || '-';
   return {
-    key: normalizeText(record.key) || `${rawBusinessAccount}|${phone}|${index}`,
+    key: `duplicate-fan:${index}:${businessAccount}|${phone}`,
     businessAccount,
     customerName,
     phone,
@@ -73,7 +110,7 @@ function normalizeRecord(record: WhatsAppDuplicateFanDetailRecordV1, index: numb
 function normalizePayload(payload: WhatsAppDuplicateFanDetailWindowPayloadV1 | null | undefined) {
   const records = (Array.isArray(payload?.records) ? payload.records : []).map(normalizeRecord);
   return {
-    phone: normalizeText(payload?.phone) || normalizeText(records[0]?.phone) || '-',
+    phone: maskPhoneDisplay(payload?.phone) || maskPhoneDisplay(records[0]?.phone) || '-',
     records
   };
 }

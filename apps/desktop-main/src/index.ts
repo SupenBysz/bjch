@@ -17809,17 +17809,57 @@ function maskWhatsAppDuplicateFanDetailWindowAccount(value: unknown) {
   });
 }
 
+function maskWhatsAppDuplicateFanDetailWindowPhone(value: unknown) {
+  const text = normalizeWhatsAppDuplicateFanDetailWindowText(value);
+  if (!text || /[*＊•]/.test(text)) {
+    return text;
+  }
+  const source = text.split('@')[0] || text;
+  const digits = source.replace(/\D/g, '');
+  if (digits.length < 7) {
+    return text;
+  }
+  const keepFirst = /^\s*\+/.test(source) || digits.length > 11
+    ? Math.min(5, Math.max(1, digits.length - 4))
+    : Math.min(3, Math.max(1, digits.length - 4));
+  const prefix = /^\s*\+/.test(source) ? '+' : '';
+  return `${prefix}${digits.slice(0, keepFirst)}****${digits.slice(-4)}`;
+}
+
+function maskWhatsAppDuplicateFanDetailWindowCustomerName(value: unknown) {
+  const text = normalizeWhatsAppDuplicateFanDetailWindowText(value);
+  if (!text || text === '-' || /[*＊•]/.test(text)) {
+    return text;
+  }
+  const maskedPhone = maskWhatsAppDuplicateFanDetailWindowPhone(text);
+  if (maskedPhone !== text) {
+    return maskedPhone;
+  }
+  const chars = Array.from(text);
+  if (chars.length <= 1) {
+    return text;
+  }
+  if (chars.length === 2) {
+    return `${chars[0]}*`;
+  }
+  return `${chars[0]}${'*'.repeat(Math.max(1, chars.length - 2))}${chars[chars.length - 1]}`;
+}
+
 function normalizeWhatsAppDuplicateFanDetailWindowRecord(
   record: WhatsAppDuplicateFanDetailRecordV1,
   index: number
 ): WhatsAppDuplicateFanDetailRecordV1 {
   const rawBusinessAccount = normalizeWhatsAppDuplicateFanDetailWindowText(record.businessAccount) || '-';
   const businessAccount = maskWhatsAppDuplicateFanDetailWindowAccount(rawBusinessAccount) || '-';
-  const customerName =
+  const rawPhone = normalizeWhatsAppDuplicateFanDetailWindowText(record.phone) || '-';
+  const phone = maskWhatsAppDuplicateFanDetailWindowPhone(rawPhone) || '-';
+  const rawCustomerName =
     normalizeWhatsAppDuplicateFanDetailWindowText(record.customerName) ||
-    normalizeWhatsAppDuplicateFanDetailWindowText(record.phone) ||
+    rawPhone ||
     '-';
-  const phone = normalizeWhatsAppDuplicateFanDetailWindowText(record.phone) || '-';
+  const customerName =
+    maskWhatsAppDuplicateFanDetailWindowCustomerName(rawCustomerName) ||
+    '-';
   const lastContactedAt =
     normalizeWhatsAppDuplicateFanDetailWindowText(record.lastContactedAt) ||
     normalizeWhatsAppDuplicateFanDetailWindowText(record.rawTime);
@@ -17828,7 +17868,7 @@ function normalizeWhatsAppDuplicateFanDetailWindowRecord(
     normalizeWhatsAppDuplicateFanDetailWindowText(record.recent) ||
     '-';
   return {
-    key: normalizeWhatsAppDuplicateFanDetailWindowText(record.key) || `${rawBusinessAccount}|${phone}|${index}`,
+    key: `duplicate-fan:${index}:${businessAccount}|${phone}`,
     businessAccount,
     customerName,
     phone,
@@ -17849,8 +17889,8 @@ function normalizeWhatsAppDuplicateFanDetailWindowPayload(
     locale: normalizeDesktopBrandLocale(args.locale) ?? resolveDesktopBrandLocale(),
     theme: args.theme === 'light' || args.theme === 'dark' ? args.theme : workspaceRuntimeTheme,
     phone:
-      normalizeWhatsAppDuplicateFanDetailWindowText(args.phone) ||
-      normalizeWhatsAppDuplicateFanDetailWindowText(records[0]?.phone) ||
+      maskWhatsAppDuplicateFanDetailWindowPhone(args.phone) ||
+      maskWhatsAppDuplicateFanDetailWindowPhone(records[0]?.phone) ||
       '-',
     source: args.source,
     records

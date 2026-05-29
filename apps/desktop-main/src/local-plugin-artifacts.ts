@@ -28686,17 +28686,58 @@ ${contactProfileInjectedPanelRuntime}
       });
     }
 
-    function normalizeWhatsAppDuplicateFanDetailRecord(match) {
+    function maskWhatsAppDuplicateFanDetailPhone(value) {
+      const text = normalizeText(value);
+      if (!text || /[*＊•]/.test(text)) {
+        return text;
+      }
+      const source = text.split('@')[0] || text;
+      const digits = source.replace(/\D/g, '');
+      if (digits.length < 7) {
+        return text;
+      }
+      const keepFirst = /^\s*\+/.test(source) || digits.length > 11
+        ? Math.min(5, Math.max(1, digits.length - 4))
+        : Math.min(3, Math.max(1, digits.length - 4));
+      const prefix = /^\s*\+/.test(source) ? '+' : '';
+      return prefix + digits.slice(0, keepFirst) + '****' + digits.slice(-4);
+    }
+
+    function maskWhatsAppDuplicateFanCustomerName(value) {
+      const text = normalizeText(value);
+      if (!text || text === '-' || /[*＊•]/.test(text)) {
+        return text;
+      }
+      const maskedPhone = maskWhatsAppDuplicateFanDetailPhone(text);
+      if (maskedPhone !== text) {
+        return maskedPhone;
+      }
+      const chars = Array.from(text);
+      if (chars.length <= 1) {
+        return text;
+      }
+      if (chars.length === 2) {
+        return chars[0] + '*';
+      }
+      return chars[0] + '*'.repeat(Math.max(1, chars.length - 2)) + chars[chars.length - 1];
+    }
+
+    function normalizeWhatsAppDuplicateFanDetailRecord(match, index) {
       const rawBusinessAccount = normalizeText(match && match.businessAccountDisplayName) || '-';
       const businessAccount = maskWhatsAppDuplicateFanAccountDisplay(rawBusinessAccount) || '-';
-      const customerName =
+      const rawPhone =
+        normalizeText(match && match.normalizedValue) ||
+        normalizeText(match && match.matchedValue) ||
+        '-';
+      const phone = maskWhatsAppDuplicateFanDetailPhone(rawPhone) || '-';
+      const rawCustomerName =
         normalizeText(match && match.customerName) ||
         normalizeText(match && match.socialAccountName) ||
         normalizeText(match && match.matchedValue) ||
+        rawPhone ||
         '-';
-      const phone =
-        normalizeText(match && match.normalizedValue) ||
-        normalizeText(match && match.matchedValue) ||
+      const customerName =
+        maskWhatsAppDuplicateFanCustomerName(rawCustomerName) ||
         '-';
       const rawTime = normalizeText(match && match.lastContactedAt);
       let recent = '-';
@@ -28707,7 +28748,7 @@ ${contactProfileInjectedPanelRuntime}
           : rawTime;
       }
       return {
-        key: normalizeText(match && match.matchId) || rawBusinessAccount + '|' + phone,
+        key: 'duplicate-fan:' + Number(index || 0) + ':' + businessAccount + '|' + phone,
         businessAccount,
         customerName,
         phone,
@@ -28787,7 +28828,12 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       closeWhatsAppDuplicateFanDetailPopover();
-      const phone = normalizeText(duplicateFan && duplicateFan.normalizedValue) || records[0].phone || normalizeText(row && row.chatId).replace(/\D/g, '') || '-';
+      const phone = maskWhatsAppDuplicateFanDetailPhone(
+        normalizeText(duplicateFan && duplicateFan.normalizedValue) ||
+        records[0].phone ||
+        normalizeText(row && row.chatId).replace(/\D/g, '') ||
+        '-'
+      ) || '-';
       const rowsHtml = records.map((record) => (
         '<div class="kt4-whatsapp-duplicate-fan-detail__row" role="row">' +
           '<span role="cell" title="' + escapeWhatsAppDuplicateFanDetailHtml(record.businessAccount) + '">' + escapeWhatsAppDuplicateFanDetailHtml(record.businessAccount) + '</span>' +
@@ -28846,7 +28892,12 @@ ${contactProfileInjectedPanelRuntime}
       if (!records.length) {
         return;
       }
-      const phone = normalizeText(duplicateFan && duplicateFan.normalizedValue) || records[0].phone || normalizeText(row && row.chatId).replace(/\D/g, '') || '-';
+      const phone = maskWhatsAppDuplicateFanDetailPhone(
+        normalizeText(duplicateFan && duplicateFan.normalizedValue) ||
+        records[0].phone ||
+        normalizeText(row && row.chatId).replace(/\D/g, '') ||
+        '-'
+      ) || '-';
       void emit('duplicate_fan_detail_request', {
         locale: 'zh-CN',
         source: 'conversation-list-badge',

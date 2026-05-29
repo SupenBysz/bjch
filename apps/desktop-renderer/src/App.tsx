@@ -406,6 +406,42 @@ function maskWhatsAppDuplicateFanAccountDisplay(value: unknown) {
   });
 }
 
+function maskWhatsAppDuplicateFanDetailPhoneDisplay(value: unknown) {
+  const text = normalizeWhatsAppDuplicateFanDetailText(value);
+  if (!text || /[*＊•]/.test(text)) {
+    return text;
+  }
+  const source = text.split('@')[0] || text;
+  const digits = source.replace(/\D/g, '');
+  if (digits.length < 7) {
+    return text;
+  }
+  const keepFirst = /^\s*\+/.test(source) || digits.length > 11
+    ? Math.min(5, Math.max(1, digits.length - 4))
+    : Math.min(3, Math.max(1, digits.length - 4));
+  const prefix = /^\s*\+/.test(source) ? '+' : '';
+  return `${prefix}${digits.slice(0, keepFirst)}****${digits.slice(-4)}`;
+}
+
+function maskWhatsAppDuplicateFanCustomerNameDisplay(value: unknown) {
+  const text = normalizeWhatsAppDuplicateFanDetailText(value);
+  if (!text || text === '-' || /[*＊•]/.test(text)) {
+    return text;
+  }
+  const maskedPhone = maskWhatsAppDuplicateFanDetailPhoneDisplay(text);
+  if (maskedPhone !== text) {
+    return maskedPhone;
+  }
+  const chars = Array.from(text);
+  if (chars.length <= 1) {
+    return text;
+  }
+  if (chars.length === 2) {
+    return `${chars[0]}*`;
+  }
+  return `${chars[0]}${'*'.repeat(Math.max(1, chars.length - 2))}${chars[chars.length - 1]}`;
+}
+
 function buildWhatsAppDuplicateFanSelfSets(selfContext: WhatsAppDuplicateFanSelfContext) {
   const ids = new Set<string>();
   const phones = new Set<string>();
@@ -505,21 +541,24 @@ function buildWhatsAppDuplicateFanDetailRecords(
   matches: DesktopDuplicateFanBatchMatchV1[] | null | undefined,
   selfContext: WhatsAppDuplicateFanSelfContext
 ): WhatsAppDuplicateFanDetailRecord[] {
-  return filterWhatsAppDuplicateFanMatches(matches, selfContext).map((match) => {
+  return filterWhatsAppDuplicateFanMatches(matches, selfContext).map((match, index) => {
     const rawBusinessAccount = normalizeWhatsAppDuplicateFanDetailText(match.businessAccountDisplayName) || '-';
     const businessAccount = maskWhatsAppDuplicateFanAccountDisplay(rawBusinessAccount) || '-';
-    const customerName =
-      normalizeWhatsAppDuplicateFanDetailText(match.customerName) ||
-      normalizeWhatsAppDuplicateFanDetailText(match.socialAccountName) ||
-      normalizeWhatsAppDuplicateFanDetailText(match.matchedValue) ||
-      '-';
-    const phone =
+    const rawPhone =
       normalizeWhatsAppDuplicateFanDetailText(match.normalizedValue) ||
       normalizeWhatsAppDuplicateFanDetailText(match.matchedValue) ||
       '-';
+    const phone = maskWhatsAppDuplicateFanDetailPhoneDisplay(rawPhone) || '-';
+    const rawCustomerName =
+      normalizeWhatsAppDuplicateFanDetailText(match.customerName) ||
+      normalizeWhatsAppDuplicateFanDetailText(match.socialAccountName) ||
+      normalizeWhatsAppDuplicateFanDetailText(match.matchedValue) ||
+      rawPhone ||
+      '-';
+    const customerName = maskWhatsAppDuplicateFanCustomerNameDisplay(rawCustomerName) || '-';
     const lastContactedAt = normalizeWhatsAppDuplicateFanDetailText(match.lastContactedAt);
     return {
-      key: normalizeWhatsAppDuplicateFanDetailText(match.matchId) || rawBusinessAccount + '|' + phone,
+      key: `duplicate-fan:${index}:${businessAccount}|${phone}`,
       businessAccount,
       customerName,
       phone,
@@ -15757,9 +15796,9 @@ export function App() {
       theme: colorMode,
       source: fallbackPhone ? 'top-search-badge' : 'statusbar-badge',
       phone:
-        normalizeWhatsAppDuplicateFanDetailText(fallbackPhone) ||
-        normalizeWhatsAppDuplicateFanDetailText(state.normalizedValue) ||
-        normalizeWhatsAppDuplicateFanDetailText(records[0]?.phone) ||
+        maskWhatsAppDuplicateFanDetailPhoneDisplay(fallbackPhone) ||
+        maskWhatsAppDuplicateFanDetailPhoneDisplay(state.normalizedValue) ||
+        maskWhatsAppDuplicateFanDetailPhoneDisplay(records[0]?.phone) ||
         '-',
       records
     });
