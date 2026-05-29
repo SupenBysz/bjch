@@ -278,11 +278,16 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.doesNotMatch(liveSnippet, /translation_preview_not_ready_send_source_first/);
   assert.match(source, /function shouldSuppressDuplicateWhatsAppOutgoingSend\(input, sourceText\)/);
   assert.match(source, /queued_send_duplicate_suppressed/);
+  assert.match(source, /const outgoingSendActiveDedupeLocks = window\.__kt4WhatsAppOutgoingSendActiveDedupeLocks instanceof Map/);
+  assert.match(source, /function releaseWhatsAppOutgoingSendDedupeLock\(input, reason\)/);
+  assert.match(source, /lastDuplicateSuppressedReason: 'active_queue_lock'/);
   assert.match(source, /function scheduleWhatsAppPostSendObservationRefresh\(reason\)/);
   assert.match(source, /function requestWhatsAppOutgoingTranslationPreviewForQueuedSend\(prepareRequest, context, options\)/);
   assert.match(source, /fallbackReason: 'ai_timeout_google_fallback'/);
   assert.match(source, /kt4-whatsapp-translation-preview-queue-pill/);
   assert.match(source, /function renderWhatsAppOutgoingSendQueuePopover\(anchor\)/);
+  assert.match(source, /rerenderWhatsAppOutgoingSendQueuePopoverIfOpen\(\)/);
+  assert.match(source, /resolveWhatsAppOutgoingSendQueueTranslatedText\(item\)/);
   assert.match(liveSnippet, /mode: 'send_first_async_report'/);
   assert.doesNotMatch(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
   assert.match(source, /function setWhatsAppOutgoingSendStatus\(inputNode, message, state, details\)/);
@@ -311,6 +316,7 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /function canReplayWhatsAppNativeText\(inputNode, expectedText\)/);
   assert.match(source, /setWhatsAppComposerInputText\(inputNode, '', \{\n\s*preserveFocus: true,\n\s*source: 'native_composer_cleanup'\n\s*\}\)/);
   assert.match(source, /setWhatsAppComposerInputTextImmediately\(inputNode, '', \{\n\s*preserveFocus: true,\n\s*source: 'queued_send_clear_native_source_immediate'\n\s*\}\)/);
+  assert.match(source, /scheduleResidualClear\(inputNode, 'queued_send_clear_native_source_residual'\)/);
   assert.match(source, /setWhatsAppComposerInputText\(inputNode, '', \{\n\s*preserveFocus: true,\n\s*source: 'post_send_native_residue_cleanup'\n\s*\}\)/);
   assert.match(source, /function scheduleWhatsAppNativeComposerIdleCleanup\(inputNode, reason, delayMs\)/);
   assert.match(source, /function readWhatsAppNativeOutgoingSourceText\(inputNode\)/);
@@ -377,6 +383,8 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '正在翻译，完成后自动发送', 'loading'/);
   assert.match(liveSnippet, /preparedTranslation = await requestWhatsAppOutgoingTranslationForQueuedSend\(prepareRequest, context\)/);
   assert.match(source, /function shouldSuppressDuplicateWhatsAppOutgoingSend\(input, sourceText\)/);
+  assert.match(source, /input\.translatedText = sendText/);
+  assert.match(source, /releaseWhatsAppOutgoingSendDedupeLock\(input, 'native_replayed'\)/);
   assert.match(source, /function scheduleWhatsAppPostSendObservationRefresh\(reason\)/);
   assert.match(source, /queued_send_restore_native_draft/);
   assert.doesNotMatch(liveSnippet, /译文还未准备好，请稍后重试/);
