@@ -298,6 +298,12 @@ import { createWhatsAppRuntimeInjectionController, type WhatsAppRuntimeInjection
 import { loadDesktopEnv } from './dotenv';
 import { createNetworkLogRuntime } from './network-log-runtime';
 import { createDesktopAppUpdateRuntime, type DesktopAppUpdateRuntime } from './app-update-runtime';
+import {
+  createStartupSecurityPendingChecks,
+  createStartupSecurityRuntime,
+  type StartupSecurityCheckSnapshot,
+  type StartupSecurityReport
+} from './startup-security-runtime';
 import { GENERATED_APP_VERSION } from './generated-app-version';
 
 loadDesktopEnv();
@@ -460,6 +466,7 @@ setCommunicationNetworkLogObserver((entry) => {
   networkLogRuntime.append(entry);
 });
 
+const startupSecurityRuntime = createStartupSecurityRuntime({ app });
 let appUpdateRuntime: DesktopAppUpdateRuntime | null = null;
 
 function broadcastAppUpdateState(state: DesktopAppUpdateStateV1) {
@@ -524,6 +531,7 @@ interface DesktopWindowState {
 
 type DesktopStartupPhase =
   | 'starting'
+  | 'security-checking'
   | 'restoring-auth'
   | 'loading-local-data'
   | 'opening-login'
@@ -536,6 +544,14 @@ interface DesktopStartupStatusPayload {
   target?: 'unknown' | 'login' | 'workspace' | 'failed';
   updatedAt: string;
   error?: string | null;
+  securityChecks?: StartupSecurityCheckSnapshot[];
+  securitySummary?: {
+    status: StartupSecurityReport['status'];
+    blockingCount: number;
+    warningCount: number;
+  } | null;
+  securityConfirmationRequired?: boolean;
+  securityAutoContinueAt?: string | null;
 }
 
 type TranslationArchiveAwareRequest = TranslationRequestV1 & {
@@ -5323,9 +5339,17 @@ let startupWindow: BrowserWindow | null = null;
 let mainWindowCreateInFlight: Promise<BrowserWindow> | null = null;
 let appStartupInFlight: Promise<void> | null = null;
 let appActivateHandlerRegistered = false;
+let startupSecurityWarningConfirmation: (() => void) | null = null;
+let startupSecurityWarningAutoContinueTimer: NodeJS.Timeout | null = null;
+const STARTUP_SECURITY_INITIAL_VISIBLE_MS = 160;
+const STARTUP_SECURITY_RUNNING_VISIBLE_MS = 520;
+const STARTUP_SECURITY_RESULT_VISIBLE_MS = 260;
+const STARTUP_SECURITY_WARNING_AUTO_CONTINUE_MS = 10_000;
 let currentStartupStatus: DesktopStartupStatusPayload = {
   phase: 'starting',
   target: 'unknown',
+  securityChecks: createStartupSecurityPendingChecks(process.platform),
+  securitySummary: null,
   updatedAt: new Date().toISOString()
 };
 let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
@@ -11273,11 +11297,11 @@ async function createStartupWindow(): Promise<BrowserWindow | null> {
   const iconPath = resolveDesktopRuntimeIconPath();
   const window = new BrowserWindow({
     width: 420,
-    height: 310,
+    height: 520,
     minWidth: 420,
-    minHeight: 310,
+    minHeight: 520,
     maxWidth: 420,
-    maxHeight: 310,
+    maxHeight: 520,
     show: false,
     frame: false,
     transparent: true,
@@ -11349,6 +11373,146 @@ function closeStartupWindow() {
   const window = startupWindow;
   startupWindow = null;
   window.destroy();
+}
+
+function startupSecuritySummaryFromReport(report: StartupSecurityReport): NonNullable<DesktopStartupStatusPayload['securitySummary']> {
+  return {
+    status: report.status,
+    blockingCount: report.blockingReasons.length,
+    warningCount: report.warningReasons.length
+  };
+}
+
+function startupSecurityMessage(report: StartupSecurityReport) {
+  const runningCheck = report.checks.find((check) => check.status === 'running');
+  if (runningCheck) {
+    return runningCheck.message || `正在执行${runningCheck.label}`;
+  }
+
+  if (report.status === 'blocked') {
+    return '启动安全检查未通过';
+  }
+  if (report.status === 'warning') {
+    return '启动安全检查发现需要关注的项目';
+  }
+  if (report.status === 'passed') {
+    return '启动安全检查已通过';
+  }
+  return '正在执行启动安全检查';
+}
+
+function delay(ms: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function startupSecurityProgressVisibleMs(report: StartupSecurityReport) {
+  if (report.checks.every((check) => check.status === 'pending')) {
+    return STARTUP_SECURITY_INITIAL_VISIBLE_MS;
+  }
+  if (report.checks.some((check) => check.status === 'running')) {
+    return STARTUP_SECURITY_RUNNING_VISIBLE_MS;
+  }
+  return STARTUP_SECURITY_RESULT_VISIBLE_MS;
+}
+
+function updateStartupSecurityProgress(
+  report: StartupSecurityReport,
+  options: { confirmationRequired?: boolean; autoContinueAt?: string | null } = {}
+) {
+  updateStartupStatus({
+    phase: 'security-checking',
+    target: 'unknown',
+    message: startupSecurityMessage(report),
+    securityChecks: report.checks,
+    securitySummary: startupSecuritySummaryFromReport(report),
+    securityConfirmationRequired: Boolean(options.confirmationRequired),
+    securityAutoContinueAt: options.autoContinueAt ?? null
+  });
+}
+
+function startupSecurityAllowsCountdownContinue(report: StartupSecurityReport) {
+  return report.status === 'warning';
+}
+
+async function waitStartupSecurityWarningConfirmation(timeoutMs?: number) {
+  await new Promise<void>((resolve) => {
+    const finish = () => {
+      if (startupSecurityWarningAutoContinueTimer) {
+        clearTimeout(startupSecurityWarningAutoContinueTimer);
+        startupSecurityWarningAutoContinueTimer = null;
+      }
+      resolve();
+    };
+    startupSecurityWarningConfirmation = finish;
+    if (timeoutMs && timeoutMs > 0) {
+      startupSecurityWarningAutoContinueTimer = setTimeout(finish, timeoutMs);
+    }
+  });
+  startupSecurityWarningConfirmation = null;
+  if (startupSecurityWarningAutoContinueTimer) {
+    clearTimeout(startupSecurityWarningAutoContinueTimer);
+    startupSecurityWarningAutoContinueTimer = null;
+  }
+}
+
+function pauseStartupSecurityWarningAutoContinue() {
+  if (!startupSecurityWarningConfirmation || !currentStartupStatus.securityConfirmationRequired) {
+    return;
+  }
+  if (startupSecurityWarningAutoContinueTimer) {
+    clearTimeout(startupSecurityWarningAutoContinueTimer);
+    startupSecurityWarningAutoContinueTimer = null;
+  }
+  const { updatedAt: _updatedAt, ...nextStatus } = currentStartupStatus;
+  void _updatedAt;
+  updateStartupStatus({
+    ...nextStatus,
+    securityConfirmationRequired: true,
+    securityAutoContinueAt: null
+  });
+}
+
+async function runStartupSecurityGate() {
+  let progressPlayback = Promise.resolve();
+  const enqueueProgress = (nextReport: StartupSecurityReport) => {
+    progressPlayback = progressPlayback.then(async () => {
+      updateStartupSecurityProgress(nextReport);
+      await delay(startupSecurityProgressVisibleMs(nextReport));
+    });
+  };
+
+  const report = await startupSecurityRuntime.runStartupSecurityChecks({
+    onProgress(nextReport) {
+      enqueueProgress(nextReport);
+    }
+  });
+
+  await progressPlayback;
+
+  if (report.status === 'blocked') {
+    updateStartupSecurityProgress(report);
+    throw new Error(report.blockingReasons[0] || '启动安全检查未通过');
+  }
+
+  if (report.status === 'warning') {
+    const autoContinueAt = new Date(Date.now() + STARTUP_SECURITY_WARNING_AUTO_CONTINUE_MS).toISOString();
+    updateStartupSecurityProgress(report, {
+      confirmationRequired: true,
+      autoContinueAt
+    });
+    console.warn('[startup-security] completed with warnings', {
+      warningReasons: report.warningReasons,
+      logPath: report.logPath
+    });
+    if (startupSecurityAllowsCountdownContinue(report)) {
+      await waitStartupSecurityWarningConfirmation(STARTUP_SECURITY_WARNING_AUTO_CONTINUE_MS);
+    }
+    return;
+  }
+
+  updateStartupSecurityProgress(report);
 }
 
 interface ThemedChildWindowOptions {
@@ -21401,6 +21565,14 @@ ipcMain.handle('kt4-desktop:retry-startup', async () => {
   }
 });
 
+ipcMain.handle('kt4-desktop:continue-startup-security-warning', async () => {
+  startupSecurityWarningConfirmation?.();
+});
+
+ipcMain.handle('kt4-desktop:pause-startup-security-auto-continue', async () => {
+  pauseStartupSecurityWarningAutoContinue();
+});
+
 ipcMain.handle('kt4-desktop:exit-startup', async () => {
   await exitApplication('startup_exit');
 });
@@ -21611,6 +21783,7 @@ async function runDesktopStartupSequence(source = 'startup') {
         void applyWorkspaceRuntimeUiLocaleToAll(locale);
       });
       await createStartupWindow();
+      await runStartupSecurityGate();
       applyMacOSDockIcon();
       configureGeolocationPermissions();
       if (!defaultSessionHookInstalled) {
@@ -21690,7 +21863,9 @@ async function runDesktopStartupSequence(source = 'startup') {
       updateStartupStatus({
         phase: 'failed',
         target: 'failed',
-        error: error instanceof Error ? error.message : String(error)
+        error: error instanceof Error ? error.message : String(error),
+        securityChecks: currentStartupStatus.securityChecks,
+        securitySummary: currentStartupStatus.securitySummary
       });
       await createStartupWindow();
     } finally {

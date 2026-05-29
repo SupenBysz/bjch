@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
+import { execFileSync } from 'node:child_process';
 import { packager } from '@electron/packager';
 import { createRequire } from 'node:module';
 import { writeDesktopPackageEnvDefaults } from './desktop-package-env-defaults.mjs';
@@ -46,6 +47,18 @@ function copyPackagedEnvDefaults(destinationDir) {
   }
   fs.mkdirSync(destinationDir, { recursive: true });
   fs.copyFileSync(source, path.join(destinationDir, '.env.defaults'));
+}
+
+function writeStartupSecurityManifest(outputResourcesDir) {
+  execFileSync(process.execPath, [
+    path.join(rootDir, 'scripts', 'generate-desktop-startup-security-manifest.mjs'),
+    'win32',
+    outputResourcesDir,
+    outputResourcesDir,
+    rootPackage.version ?? '0.0.0'
+  ], {
+    stdio: 'inherit'
+  });
 }
 
 function copyDesktopAppBuild(appName) {
@@ -149,4 +162,6 @@ await packager({
   ignore: []
 });
 
-copyPackagedEnvDefaults(path.join(rootDir, 'release', `bjch-win32-${arch}`, 'resources'));
+const outputResourcesDir = path.join(rootDir, 'release', `bjch-win32-${arch}`, 'resources');
+copyPackagedEnvDefaults(outputResourcesDir);
+writeStartupSecurityManifest(outputResourcesDir);

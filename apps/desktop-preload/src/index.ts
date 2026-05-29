@@ -159,11 +159,25 @@ export interface DesktopAuthSessionExpiredPayload {
 
 export type DesktopStartupPhase =
   | 'starting'
+  | 'security-checking'
   | 'restoring-auth'
   | 'loading-local-data'
   | 'opening-login'
   | 'opening-workspace'
   | 'failed';
+
+export type DesktopStartupSecurityCheckStatus = 'pending' | 'running' | 'passed' | 'warning' | 'unknown' | 'failed';
+export type DesktopStartupSecurityRiskLevel = 'none' | 'warning' | 'high' | 'blocking';
+
+export interface DesktopStartupSecurityCheckSnapshot {
+  id: string;
+  label: string;
+  status: DesktopStartupSecurityCheckStatus;
+  riskLevel: DesktopStartupSecurityRiskLevel;
+  message?: string | null;
+  detail?: string | null;
+  durationMs?: number;
+}
 
 export interface DesktopStartupStatusPayload {
   phase: DesktopStartupPhase;
@@ -171,6 +185,14 @@ export interface DesktopStartupStatusPayload {
   target?: 'unknown' | 'login' | 'workspace' | 'failed';
   updatedAt: string;
   error?: string | null;
+  securityChecks?: DesktopStartupSecurityCheckSnapshot[];
+  securitySummary?: {
+    status: 'running' | 'passed' | 'warning' | 'blocked';
+    blockingCount: number;
+    warningCount: number;
+  } | null;
+  securityConfirmationRequired?: boolean;
+  securityAutoContinueAt?: string | null;
 }
 
 interface ContactProfileCachedMatchRequest {
@@ -641,6 +663,8 @@ export interface DesktopBridgeApi {
   ping(): string;
   getStartupStatus(): Promise<DesktopStartupStatusPayload>;
   retryStartup(): Promise<void>;
+  continueStartupSecurityWarning(): Promise<void>;
+  pauseStartupSecurityAutoContinue(): Promise<void>;
   exitStartup(): Promise<void>;
   onStartupStatusChanged(listener: (status: DesktopStartupStatusPayload) => void): () => void;
   onAuthSessionExpired(listener: (payload: DesktopAuthSessionExpiredPayload) => void): () => void;
@@ -1335,6 +1359,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async retryStartup() {
     await invokeDesktopChannel('retry-startup');
+  },
+  async continueStartupSecurityWarning() {
+    await invokeDesktopChannel('continue-startup-security-warning');
+  },
+  async pauseStartupSecurityAutoContinue() {
+    await invokeDesktopChannel('pause-startup-security-auto-continue');
   },
   async exitStartup() {
     await invokeDesktopChannel('exit-startup');

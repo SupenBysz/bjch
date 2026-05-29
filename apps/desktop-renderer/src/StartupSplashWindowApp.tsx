@@ -1,15 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_DESKTOP_UI_LOCALE, normalizeDesktopUiLocale, type DesktopUiLocale } from './i18n/locales';
 import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 import { t } from './i18n/t';
 
 type StartupPhase =
   | 'starting'
+  | 'security-checking'
   | 'restoring-auth'
   | 'loading-local-data'
   | 'opening-login'
   | 'opening-workspace'
   | 'failed';
+
+type StartupSecurityCheckStatus = 'pending' | 'running' | 'passed' | 'warning' | 'unknown' | 'failed';
+type StartupSecurityRiskLevel = 'none' | 'warning' | 'high' | 'blocking';
+
+type StartupSecurityCheckSnapshot = {
+  id: string;
+  label: string;
+  status: StartupSecurityCheckStatus;
+  riskLevel: StartupSecurityRiskLevel;
+  message?: string | null;
+  detail?: string | null;
+  durationMs?: number;
+};
 
 type StartupStatusPayload = {
   phase: StartupPhase;
@@ -17,6 +31,14 @@ type StartupStatusPayload = {
   target?: 'unknown' | 'login' | 'workspace' | 'failed';
   updatedAt: string;
   error?: string | null;
+  securityChecks?: StartupSecurityCheckSnapshot[];
+  securitySummary?: {
+    status: 'running' | 'passed' | 'warning' | 'blocked';
+    blockingCount: number;
+    warningCount: number;
+  } | null;
+  securityConfirmationRequired?: boolean;
+  securityAutoContinueAt?: string | null;
 };
 
 type StartupTheme = 'light' | 'dark';
@@ -24,6 +46,8 @@ type StartupTheme = 'light' | 'dark';
 type StartupBridgeApi = {
   getStartupStatus?(): Promise<StartupStatusPayload>;
   retryStartup?(): Promise<void>;
+  continueStartupSecurityWarning?(): Promise<void>;
+  pauseStartupSecurityAutoContinue?(): Promise<void>;
   exitStartup?(): Promise<void>;
   getUiLanguageMessages?(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; messages?: Record<string, string> }>;
   onStartupStatusChanged?(listener: (status: StartupStatusPayload) => void): () => void;
@@ -53,6 +77,7 @@ function readInitialStatus(params: URLSearchParams): StartupStatusPayload {
   const phaseParam = params.get('phase');
   const phase: StartupPhase =
     phaseParam === 'restoring-auth' ||
+    phaseParam === 'security-checking' ||
     phaseParam === 'loading-local-data' ||
     phaseParam === 'opening-login' ||
     phaseParam === 'opening-workspace' ||
@@ -72,6 +97,8 @@ function startupPhaseKey(phase: StartupPhase) {
   switch (phase) {
     case 'restoring-auth':
       return 'startup.phase.restoringAuth';
+    case 'security-checking':
+      return 'startup.phase.securityChecking';
     case 'loading-local-data':
       return 'startup.phase.loadingLocalData';
     case 'opening-login':
@@ -93,6 +120,55 @@ function resolveCopy(status: StartupStatusPayload, locale: DesktopUiLocale) {
   return t(locale, startupPhaseKey(status.phase));
 }
 
+function securityStatusLabel(status: StartupSecurityCheckStatus, locale: DesktopUiLocale) {
+  switch (status) {
+    case 'pending':
+      return t(locale, 'startup.security.status.pending');
+    case 'running':
+      return t(locale, 'startup.security.status.running');
+    case 'passed':
+      return t(locale, 'startup.security.status.passed');
+    case 'warning':
+      return t(locale, 'startup.security.status.warning');
+    case 'unknown':
+      return t(locale, 'startup.security.status.unknown');
+    case 'failed':
+      return t(locale, 'startup.security.status.failed');
+    default:
+      return String(status);
+  }
+}
+
+function securityCheckClassName(check: StartupSecurityCheckSnapshot) {
+  return [
+    'startup-splash-window__security-item',
+    `startup-splash-window__security-item--${check.status}`,
+    check.riskLevel !== 'none' ? `startup-splash-window__security-item--risk-${check.riskLevel}` : ''
+  ].filter(Boolean).join(' ');
+}
+
+function isSecurityIssue(check: StartupSecurityCheckSnapshot) {
+  return check.status === 'warning' || check.status === 'unknown' || check.status === 'failed' || check.riskLevel !== 'none';
+}
+
+function formatDuration(durationMs?: number) {
+  if (typeof durationMs !== 'number' || Number.isNaN(durationMs)) {
+    return null;
+  }
+  return `${Math.max(0, Math.round(durationMs))} ms`;
+}
+
+function calculateCountdownSeconds(autoContinueAt?: string | null) {
+  if (!autoContinueAt) {
+    return null;
+  }
+  const target = new Date(autoContinueAt).getTime();
+  if (!Number.isFinite(target)) {
+    return null;
+  }
+  return Math.max(0, Math.ceil((target - Date.now()) / 1000));
+}
+
 export function StartupSplashWindowApp() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const bridge = (window as Window & { kt4Desktop?: StartupBridgeApi }).kt4Desktop;
@@ -104,6 +180,9 @@ export function StartupSplashWindowApp() {
   const logoText = (params.get('logoText') || title).trim().slice(0, 4) || 'KT4';
   const startupTheme = useMemo(() => readStartupTheme(params), [params]);
   const [status, setStatus] = useState<StartupStatusPayload>(() => readInitialStatus(params));
+  const [showSecurityDetails, setShowSecurityDetails] = useState(false);
+  const [securityCountdownSeconds, setSecurityCountdownSeconds] = useState<number | null>(null);
+  const autoContinueInvokedRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -136,8 +215,54 @@ export function StartupSplashWindowApp() {
     };
   }, [startupTheme]);
 
+  useEffect(() => {
+    if (!status.securityConfirmationRequired || !status.securityAutoContinueAt || showSecurityDetails) {
+      setSecurityCountdownSeconds(null);
+      autoContinueInvokedRef.current = null;
+      return undefined;
+    }
+
+    const tick = () => {
+      const seconds = calculateCountdownSeconds(status.securityAutoContinueAt);
+      setSecurityCountdownSeconds(seconds);
+      if (seconds === 0 && autoContinueInvokedRef.current !== status.securityAutoContinueAt) {
+        autoContinueInvokedRef.current = status.securityAutoContinueAt || null;
+        void bridge?.continueStartupSecurityWarning?.();
+      }
+    };
+
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [bridge, showSecurityDetails, status.securityAutoContinueAt, status.securityConfirmationRequired]);
+
+  useEffect(() => {
+    if (!showSecurityDetails) {
+      return undefined;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowSecurityDetails(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showSecurityDetails]);
+
   const statusText = resolveCopy(status, locale);
   const isFailed = status.phase === 'failed';
+  const needsSecurityConfirmation = Boolean(status.securityConfirmationRequired);
+  const securityChecks = status.securityChecks || [];
+  const securityIssues = securityChecks.filter(isSecurityIssue);
+  const canShowSecurityDetails = securityIssues.length > 0;
+  const issueCountText = t(locale, 'startup.security.issueCount', { count: securityIssues.length });
+  const isSecurityAutoContinuePaused = needsSecurityConfirmation && !status.securityAutoContinueAt;
+  const openSecurityDetails = () => {
+    setShowSecurityDetails(true);
+    if (needsSecurityConfirmation) {
+      void bridge?.pauseStartupSecurityAutoContinue?.();
+    }
+  };
 
   return (
     <main className="startup-splash-window window-drag-region" data-phase={status.phase} data-startup-theme={startupTheme}>
@@ -156,14 +281,55 @@ export function StartupSplashWindowApp() {
           <div className="startup-splash-window__spinner" aria-hidden="true" />
           <div>
             <strong>{statusText}</strong>
-            <span>{isFailed ? (status.error || t(locale, 'startup.retryOrExit')) : t(locale, 'startup.pleaseWait')}</span>
+            <span>
+              {isFailed
+                ? (status.error || t(locale, 'startup.retryOrExit'))
+                : needsSecurityConfirmation
+                  ? isSecurityAutoContinuePaused || showSecurityDetails
+                    ? t(locale, 'startup.security.confirmToContinue')
+                    : t(locale, 'startup.security.autoContinue', { seconds: securityCountdownSeconds ?? 10 })
+                  : t(locale, 'startup.pleaseWait')}
+            </span>
           </div>
         </div>
 
-        {isFailed ? (
+        {securityChecks.length > 0 ? (
+          <div className="startup-splash-window__security-list" aria-label={t(locale, 'startup.security.title')}>
+            {securityChecks.map((check) => (
+              <div key={check.id} className={securityCheckClassName(check)} title={check.detail || check.message || check.label}>
+                <span className="startup-splash-window__security-dot" aria-hidden="true" />
+                <span className="startup-splash-window__security-label">{check.label}</span>
+                <span className="startup-splash-window__security-state">{securityStatusLabel(check.status, locale)}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {canShowSecurityDetails ? (
+          <div className="startup-splash-window__security-issue-bar window-no-drag">
+            <div>
+              <strong>{issueCountText}</strong>
+              <span>{needsSecurityConfirmation ? t(locale, 'startup.security.confirmToContinue') : t(locale, 'startup.security.viewDetails')}</span>
+            </div>
+            <button type="button" onClick={openSecurityDetails}>
+              {t(locale, 'startup.security.viewDetails')}
+            </button>
+          </div>
+        ) : null}
+
+        {isFailed || needsSecurityConfirmation ? (
           <div className="startup-splash-window__actions window-no-drag">
-            <button type="button" onClick={() => void bridge?.retryStartup?.()}>
-              {t(locale, 'common.retry')}
+            <button
+              type="button"
+              onClick={() => {
+                if (needsSecurityConfirmation) {
+                  void bridge?.continueStartupSecurityWarning?.();
+                } else {
+                  void bridge?.retryStartup?.();
+                }
+              }}
+            >
+              {needsSecurityConfirmation ? t(locale, 'startup.security.continue') : t(locale, 'common.retry')}
             </button>
             <button type="button" data-secondary="true" onClick={() => void bridge?.exitStartup?.()}>
               {t(locale, 'common.exit')}
@@ -171,6 +337,53 @@ export function StartupSplashWindowApp() {
           </div>
         ) : null}
       </section>
+
+      {canShowSecurityDetails && showSecurityDetails ? (
+        <div className="startup-splash-window__security-modal window-no-drag" role="presentation" onClick={() => setShowSecurityDetails(false)}>
+          <section
+            className="startup-splash-window__security-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t(locale, 'startup.security.issueSummary')}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="startup-splash-window__security-dialog-header">
+              <div>
+                <strong>{t(locale, 'startup.security.issueSummary')}</strong>
+                <span>{issueCountText}</span>
+              </div>
+              <button type="button" aria-label={t(locale, 'common.close')} onClick={() => setShowSecurityDetails(false)}>
+                x
+              </button>
+            </header>
+            <div className="startup-splash-window__security-detail-list">
+              {securityIssues.map((check) => (
+                <div key={check.id} className="startup-splash-window__security-detail-item">
+                  <div className="startup-splash-window__security-detail-head">
+                    <strong>{check.label}</strong>
+                    <span>{securityStatusLabel(check.status, locale)}</span>
+                  </div>
+                  {check.message ? <p>{check.message}</p> : null}
+                  {check.detail ? <p>{check.detail}</p> : null}
+                  {formatDuration(check.durationMs) ? (
+                    <small>{t(locale, 'startup.security.issueDuration', { duration: formatDuration(check.durationMs) || '-' })}</small>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+            <footer className="startup-splash-window__security-dialog-footer">
+              <button type="button" data-secondary={needsSecurityConfirmation ? 'true' : undefined} onClick={() => setShowSecurityDetails(false)}>
+                {t(locale, 'common.close')}
+              </button>
+              {needsSecurityConfirmation ? (
+                <button type="button" onClick={() => void bridge?.continueStartupSecurityWarning?.()}>
+                  {t(locale, 'startup.security.continue')}
+                </button>
+              ) : null}
+            </footer>
+          </section>
+        </div>
+      ) : null}
     </main>
   );
 }

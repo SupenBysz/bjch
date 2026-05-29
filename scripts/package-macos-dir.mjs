@@ -103,6 +103,18 @@ function copyPackagedEnvDefaults(destinationDir) {
   fs.copyFileSync(source, path.join(destinationDir, '.env.defaults'));
 }
 
+function writeStartupSecurityManifest(outputResourcesDir) {
+  execFileSync(process.execPath, [
+    path.join(rootDir, 'scripts', 'generate-desktop-startup-security-manifest.mjs'),
+    'darwin',
+    outputResourcesDir,
+    outputResourcesDir,
+    readRootPackageJson().version ?? '0.0.0'
+  ], {
+    stdio: 'inherit'
+  });
+}
+
 function readRootPackageJson() {
   return JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
 }
@@ -255,6 +267,8 @@ fs.copyFileSync(finalIconSourcePath, finalIconTargetPath);
 execFileSync('/usr/bin/plutil', ['-replace', 'CFBundleIconFile', '-string', finalIconFileName, infoPlistPath], {
   stdio: 'inherit'
 });
+
+writeStartupSecurityManifest(path.join(finalAppPath, 'Contents', 'Resources'));
 
 execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', finalAppPath], {
   stdio: 'inherit'

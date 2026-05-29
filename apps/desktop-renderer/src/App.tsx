@@ -8452,13 +8452,61 @@ function hashAvatarSeed(input: string) {
   return Math.abs(hash);
 }
 
-function isChineseCharacter(input: string) {
-  return /[\u3400-\u9fff]/.test(input);
-}
-
 function pickFirstLatinLetter(input: string) {
   const match = input.match(/[A-Za-z]/);
   return match ? match[0].toUpperCase() : null;
+}
+
+function pickFirstDigit(input: string) {
+  const match = input.match(/[0-9]/);
+  return match ? match[0] : null;
+}
+
+function splitAvatarGraphemes(input: string) {
+  const segmenter =
+    (Intl as unknown as {
+      Segmenter?: new (
+        locale?: string,
+        options?: { granularity?: 'grapheme' }
+      ) => { segment(value: string): Iterable<{ segment: string }> };
+    }).Segmenter;
+
+  if (!segmenter) {
+    return Array.from(input);
+  }
+
+  return Array.from(new segmenter(undefined, { granularity: 'grapheme' }).segment(input), (item) => item.segment);
+}
+
+function readableAvatarCharacters(input: string) {
+  return splitAvatarGraphemes(input).flatMap((segment) => {
+    const chinese = segment.match(/[\u3400-\u9fff]/)?.[0];
+    if (chinese) {
+      return [chinese];
+    }
+
+    const latin = pickFirstLatinLetter(segment);
+    if (latin) {
+      return [latin];
+    }
+
+    const digit = pickFirstDigit(segment);
+    return digit ? [digit] : [];
+  });
+}
+
+function normalizeAvatarFallbackLetters(input?: string | null) {
+  const normalized = input?.trim();
+  if (!normalized) {
+    return null;
+  }
+
+  const readable = readableAvatarCharacters(normalized);
+  if (!readable.length) {
+    return null;
+  }
+
+  return readable.slice(0, 2).join('').toUpperCase();
 }
 
 function buildUserAvatarLetters(input?: string | null) {
@@ -8467,7 +8515,6 @@ function buildUserAvatarLetters(input?: string | null) {
     return null;
   }
 
-  const firstChar = Array.from(normalized)[0] ?? '';
   const containsChinese = /[\u3400-\u9fff]/.test(normalized);
   const englishWords = normalized
     .split(/\s+/)
@@ -8484,8 +8531,11 @@ function buildUserAvatarLetters(input?: string | null) {
     }
   }
 
-  if (containsChinese && isChineseCharacter(firstChar)) {
-    return firstChar;
+  if (containsChinese) {
+    const firstChinese = normalized.match(/[\u3400-\u9fff]/)?.[0];
+    if (firstChinese) {
+      return firstChinese;
+    }
   }
 
   const firstLatinLetter = pickFirstLatinLetter(normalized);
@@ -8493,7 +8543,7 @@ function buildUserAvatarLetters(input?: string | null) {
     return firstLatinLetter.toUpperCase();
   }
 
-  return firstChar || null;
+  return pickFirstDigit(normalized);
 }
 
 function resolveUserAvatarBackground(seed?: string | null) {
@@ -19006,7 +19056,7 @@ export function App() {
 
     const platformConfig = supportedPlatformMap.get(args.platformId);
     const avatarLetters =
-      (args.fallbackLetters?.trim() || '').slice(0, 2) || (args.loggedIn ? buildUserAvatarLetters(args.identityName) : null);
+      normalizeAvatarFallbackLetters(args.fallbackLetters) || (args.loggedIn ? buildUserAvatarLetters(args.identityName) : null);
     if (args.preferPlatformGlyphFallback && !avatarLetters) {
       return (
         <PlatformGlyph
