@@ -12070,7 +12070,10 @@ ${contactProfileInjectedPanelRuntime}
       return payload;
     }
 
-    function setOutgoingSendStatus(inputNode, message, state) {
+    function setOutgoingSendStatus(inputNode, message, state, options) {
+      if (options && options.queueStatus === true) {
+        return false;
+      }
       const mount = findTranslationPreviewMount(inputNode) || findVisibleTranslationPreviewHost();
       const shell = mount instanceof HTMLElement ? ensureTranslationPreviewShell(mount) : null;
       if (shell instanceof HTMLElement) {
@@ -12078,10 +12081,15 @@ ${contactProfileInjectedPanelRuntime}
           state: state || 'idle',
           meta: ''
         });
+        return true;
       }
+      return false;
     }
 
-    function clearOutgoingSendStatus(inputNode, reason) {
+    function clearOutgoingSendStatus(inputNode, reason, options) {
+      if (options && options.queueStatus === true) {
+        return false;
+      }
       const mount = findTranslationPreviewMount(inputNode) || findVisibleTranslationPreviewHost();
       const shell = mount instanceof HTMLElement ? ensureTranslationPreviewShell(mount) : null;
       if (shell instanceof HTMLElement) {
@@ -12093,7 +12101,9 @@ ${contactProfileInjectedPanelRuntime}
             reason: normalizeText(reason) || 'sent'
           })
         });
+        return true;
       }
+      return false;
     }
 
     function resolveTelegramOutgoingReplayStatusMessage(prepareRequest, prepareResult) {
@@ -12940,7 +12950,8 @@ ${contactProfileInjectedPanelRuntime}
         outgoingSendQueue.length > 1 || outgoingSendQueueProcessing
           ? '已加入发送队列，将按顺序发送'
           : '正在翻译，完成后自动发送',
-        'loading'
+        'loading',
+        { queueStatus: true }
       );
       updateTelegramOutgoingSendQueueControls('queued_send_enqueued');
       void processTelegramOutgoingSendQueue();
@@ -13069,27 +13080,6 @@ ${contactProfileInjectedPanelRuntime}
         fallbackProvider: requestOptions.fallbackProvider || '',
         fallbackReason: requestOptions.fallbackReason || ''
       };
-      rememberTelegramPreparedOutgoingTranslation({
-        conversationId: prepareRequest.conversationId || '',
-        sourceText: prepareRequest.sourceText,
-        sourceMode: prepareRequest.sourceMode,
-        requestedSourceLang: requestSourceLang,
-        targetLang: prepareRequest.targetLang,
-        provider: preparedTranslation.provider,
-        translatedText,
-        detectedSourceLang: preparedTranslation.detectedSourceLang,
-        translationId: preparedTranslation.translationId,
-        mode: preparedTranslation.mode,
-        billingStatus: preparedTranslation.billingStatus,
-        billingLedgerId: preparedTranslation.billingLedgerId,
-        reservationId: preparedTranslation.reservationId,
-        usageVersion: preparedTranslation.usageVersion,
-        executionSide: preparedTranslation.executionSide,
-        billableCharCount: preparedTranslation.billableCharCount,
-        chargedCharCount: preparedTranslation.chargedCharCount,
-        aiSourceKind: preparedTranslation.aiSourceKind,
-        aiRequestFingerprint: preparedTranslation.aiRequestFingerprint
-      });
       return preparedTranslation;
     }
 
@@ -13183,7 +13173,7 @@ ${contactProfileInjectedPanelRuntime}
           lastErrorMessage: 'bridge unavailable',
           lastTrigger: input && input.trigger
         });
-        setOutgoingSendStatus(input.inputNode, '发送通道不可用，已阻止发送', 'error');
+        setOutgoingSendStatus(input.inputNode, '发送通道不可用，已阻止发送', 'error', { queueStatus: true });
         setTelegramManagedComposerState('failed', 'prepare_unavailable', {
           lastErrorMessage: 'bridge unavailable'
         });
@@ -13249,7 +13239,7 @@ ${contactProfileInjectedPanelRuntime}
             lastSendTextCharCount: 0,
             lastErrorMessage: undefined
           });
-          setOutgoingSendStatus(input.inputNode, '正在翻译，完成后自动发送', 'loading');
+          setOutgoingSendStatus(input.inputNode, '正在翻译，完成后自动发送', 'loading', { queueStatus: true });
           preparedTranslation = await requestTelegramOutgoingTranslationForQueuedSend(prepareRequest, context);
           if (!preparedTranslation || !preparedTranslation.translatedText) {
             updateOutgoingSendDiagnostics('queued_translation_failed', {
@@ -13264,7 +13254,7 @@ ${contactProfileInjectedPanelRuntime}
               clientMessageId,
               conversationId: prepareRequest.conversationId
             });
-            setOutgoingSendStatus(input.inputNode, '翻译失败，未发送', 'error');
+            setOutgoingSendStatus(input.inputNode, '翻译失败，未发送', 'error', { queueStatus: true });
           setTelegramManagedComposerState('failed', 'queued_translation_failed', {
             lastErrorMessage: 'queued translation failed'
           });
@@ -13314,7 +13304,7 @@ ${contactProfileInjectedPanelRuntime}
           sendText
         });
         input.sentPendingEcho = pendingEcho || null;
-        setOutgoingSendStatus(input.inputNode, resolveTelegramOutgoingReplayStatusMessage(prepareRequest, prepareResult), 'ready');
+        setOutgoingSendStatus(input.inputNode, resolveTelegramOutgoingReplayStatusMessage(prepareRequest, prepareResult), 'ready', { queueStatus: true });
         setTelegramManagedComposerState('sending', 'telegram_internal_send_requested', {
           lastSendTextCharCount: sendText.length
         });
@@ -13332,7 +13322,7 @@ ${contactProfileInjectedPanelRuntime}
             clientMessageId,
             translationId: prepareResult.translationId
           });
-          setOutgoingSendStatus(input.inputNode, '发送未完成，请重试', 'error');
+          setOutgoingSendStatus(input.inputNode, '发送未完成，请重试', 'error', { queueStatus: true });
           setTelegramManagedComposerState('failed', 'telegram_internal_send_unavailable', {
             lastErrorMessage: 'telegram internal send unavailable'
           });
@@ -13358,7 +13348,7 @@ ${contactProfileInjectedPanelRuntime}
             rememberTelegramOutgoingQueueFailure(input, prepareRequest, 'echo_timeout', '已触发发送，但当前对话未确认回显', {
               sentPendingEcho: pendingEcho || null
             });
-            setOutgoingSendStatus(input.inputNode, '已触发发送，等待回显超时', 'error');
+            setOutgoingSendStatus(input.inputNode, '已触发发送，等待回显超时', 'error', { queueStatus: true });
             setTelegramManagedComposerState('failed', 'telegram_internal_send_echo_timeout', {
               lastErrorMessage: 'sent message echo timeout',
               lastSendTextCharCount: sendText.length
@@ -13366,7 +13356,7 @@ ${contactProfileInjectedPanelRuntime}
             return false;
           }
           input.status = 'echo_confirmed';
-          clearOutgoingSendStatus(input.inputNode, 'telegram_internal_send_success');
+          clearOutgoingSendStatus(input.inputNode, 'telegram_internal_send_success', { queueStatus: true });
           updateTelegramOutgoingSendQueueControls('queued_send_echo_confirmed');
           return true;
         }
@@ -13378,7 +13368,7 @@ ${contactProfileInjectedPanelRuntime}
         await bridge.log('error', 'telegram live outgoing prepare failed; internal send blocked', {
           error: error instanceof Error ? error.message : String(error)
         });
-        setOutgoingSendStatus(input.inputNode, '发送校验失败，已阻止发送', 'error');
+        setOutgoingSendStatus(input.inputNode, '发送校验失败，已阻止发送', 'error', { queueStatus: true });
         setTelegramManagedComposerState('failed', 'prepare_failed', {
           lastErrorMessage: error instanceof Error ? error.message : String(error)
         });
@@ -21511,6 +21501,12 @@ KT4Runtime.define({
         ? window.__kt4WhatsAppOutgoingSendReplayGuard
         : {};
     window.__kt4WhatsAppOutgoingSendReplayGuard = outgoingSendReplayGuard;
+    const outgoingSendReplayPreviewGuard =
+      window.__kt4WhatsAppOutgoingSendReplayPreviewGuard &&
+      typeof window.__kt4WhatsAppOutgoingSendReplayPreviewGuard === 'object'
+        ? window.__kt4WhatsAppOutgoingSendReplayPreviewGuard
+        : {};
+    window.__kt4WhatsAppOutgoingSendReplayPreviewGuard = outgoingSendReplayPreviewGuard;
     const outgoingSendPendingEchoes = Array.isArray(window.__kt4WhatsAppOutgoingSendPendingEchoes)
       ? window.__kt4WhatsAppOutgoingSendPendingEchoes
       : [];
@@ -28387,7 +28383,10 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
-    function clearWhatsAppOutgoingSendStatus(inputNode, reason) {
+    function clearWhatsAppOutgoingSendStatus(inputNode, reason, options) {
+      if (options && options.queueStatus === true) {
+        return false;
+      }
       translationPreviewOutgoingStatus = null;
       const footer = findWhatsAppTranslationPreviewFooterHost();
       const shell = footer instanceof HTMLElement ? ensureWhatsAppTranslationPreviewShell(footer) : null;
@@ -28401,7 +28400,9 @@ ${contactProfileInjectedPanelRuntime}
             sourceText: inputNode instanceof HTMLElement ? readWhatsAppOutgoingSourceText(inputNode) : ''
           })
         });
+        return true;
       }
+      return false;
     }
 
     function maybeResetWhatsAppOutgoingSendStatus(inputNode) {
@@ -28426,10 +28427,13 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function setWhatsAppOutgoingSendStatus(inputNode, message, state, details) {
+      if (details && details.queueStatus === true) {
+        return false;
+      }
       const footer = findWhatsAppTranslationPreviewFooterHost();
       const shell = footer instanceof HTMLElement ? ensureWhatsAppTranslationPreviewShell(footer) : null;
       if (!(shell instanceof HTMLElement)) {
-        return;
+        return false;
       }
       const sourceText = readWhatsAppOutgoingSourceText(inputNode);
       translationPreviewOutgoingStatus = {
@@ -28462,6 +28466,7 @@ ${contactProfileInjectedPanelRuntime}
           state: translationPreviewOutgoingStatus.state
         })
       });
+      return true;
     }
 
     function resolveWhatsAppOutgoingReplayStatusMessage(prepareRequest, prepareResult) {
@@ -29230,6 +29235,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!(shell instanceof HTMLElement) || !(inputNode instanceof HTMLElement)) {
         return;
       }
+      if (isWhatsAppQueuedReplayPreviewMuted(inputNode)) {
+        return;
+      }
       const context = await resolveWhatsAppTranslationPreviewContext(shell);
       syncWhatsAppTranslationPreviewProviderPill(shell, context);
       syncWhatsAppTranslationPreviewProviderMenu(shell, context);
@@ -29603,6 +29611,9 @@ ${contactProfileInjectedPanelRuntime}
         if (translationPreviewComposing) {
           return;
         }
+        if (isWhatsAppQueuedReplayPreviewMuted(inputNode)) {
+          return;
+        }
         translationPreviewActiveProvider = resolveWhatsAppTranslationPreviewEffectiveProvider(translationPreviewContext);
         maybeResetWhatsAppOutgoingSendStatus(inputNode);
         scheduleWhatsAppTranslationPreviewRender(180);
@@ -29612,6 +29623,9 @@ ${contactProfileInjectedPanelRuntime}
       };
       translationPreviewBoundCompositionEndHandler = () => {
         translationPreviewComposing = false;
+        if (isWhatsAppQueuedReplayPreviewMuted(inputNode)) {
+          return;
+        }
         translationPreviewActiveProvider = resolveWhatsAppTranslationPreviewEffectiveProvider(translationPreviewContext);
         maybeResetWhatsAppOutgoingSendStatus(inputNode);
         scheduleWhatsAppTranslationPreviewRender(80);
@@ -33986,6 +34000,82 @@ ${contactProfileInjectedPanelRuntime}
       }, 5000);
     }
 
+    function beginWhatsAppQueuedReplayPreviewGuard(inputNode, sourceText, sendText) {
+      const currentText = inputNode instanceof HTMLElement
+        ? normalizeText(readWhatsAppComposerText(inputNode))
+        : '';
+      const normalizedSourceText = normalizeText(sourceText);
+      const normalizedSendText = normalizeText(sendText);
+      const restoreText = currentText &&
+        currentText !== normalizedSourceText &&
+        currentText !== normalizedSendText
+        ? currentText
+        : '';
+      outgoingSendReplayPreviewGuard.activeUntil = Date.now() + 2600;
+      outgoingSendReplayPreviewGuard.sourceText = normalizedSourceText;
+      outgoingSendReplayPreviewGuard.sendText = normalizedSendText;
+      outgoingSendReplayPreviewGuard.restoreText = restoreText;
+      updateOutgoingSendDiagnostics('queued_replay_preview_guard_started', {
+        lastQueuedReplayRestoreTextCharCount: restoreText.length,
+        lastQueuedReplaySendTextCharCount: normalizedSendText.length
+      });
+      return {
+        sourceText: normalizedSourceText,
+        sendText: normalizedSendText,
+        restoreText
+      };
+    }
+
+    function isWhatsAppQueuedReplayPreviewMuted(inputNode) {
+      const guard = outgoingSendReplayPreviewGuard || {};
+      const activeUntil = Number(guard.activeUntil || 0);
+      if (!activeUntil || Date.now() > activeUntil) {
+        guard.activeUntil = 0;
+        guard.sourceText = '';
+        guard.sendText = '';
+        guard.restoreText = '';
+        return false;
+      }
+      const sendText = normalizeText(guard.sendText);
+      const currentText = inputNode instanceof HTMLElement
+        ? normalizeText(readWhatsAppComposerText(inputNode))
+        : '';
+      return !!sendText && !!currentText && currentText === sendText;
+    }
+
+    function scheduleWhatsAppQueuedReplayDraftRestore(inputNode, guard, reason) {
+      const restoreText = normalizeText(guard && guard.restoreText);
+      const sendText = normalizeText(guard && guard.sendText);
+      if (!(inputNode instanceof HTMLElement) || !restoreText || !sendText) {
+        return;
+      }
+      [0, 80, 180, 420].forEach((delay, index) => {
+        window.setTimeout(() => {
+          const currentText = normalizeText(readWhatsAppComposerText(inputNode));
+          if (currentText && currentText !== sendText) {
+            return;
+          }
+          void setWhatsAppComposerInputText(inputNode, restoreText, {
+            preserveFocus: true,
+            source: 'queued_send_restore_native_draft'
+          }).then((restored) => {
+            if (restored) {
+              outgoingSendReplayPreviewGuard.activeUntil = 0;
+              outgoingSendReplayPreviewGuard.sourceText = '';
+              outgoingSendReplayPreviewGuard.sendText = '';
+              outgoingSendReplayPreviewGuard.restoreText = '';
+              translationPreviewInFlightToken += 1;
+              scheduleWhatsAppTranslationPreviewRender(0);
+            }
+            updateOutgoingSendDiagnostics(restored ? 'queued_replay_draft_restored' : 'queued_replay_draft_restore_skipped', {
+              lastQueuedReplayRestoreAttempt: index + 1,
+              lastQueuedReplayRestoreReason: normalizeText(reason)
+            });
+          });
+        }, delay);
+      });
+    }
+
     function isAllowedWhatsAppPreviewMirrorText(sourceText) {
       const cached = translationPreviewForwardCache;
       const mirrorText = normalizeText(cached && cached.translatedText);
@@ -34464,27 +34554,6 @@ ${contactProfileInjectedPanelRuntime}
         fallbackProvider: requestOptions.fallbackProvider || '',
         fallbackReason: requestOptions.fallbackReason || ''
       };
-      rememberWhatsAppPreparedOutgoingTranslation({
-        conversationId: prepareRequest.conversationId || '',
-        sourceText: prepareRequest.sourceText,
-        sourceMode: prepareRequest.sourceMode,
-        requestedSourceLang: requestSourceLang,
-        targetLang: prepareRequest.targetLang,
-        provider: preparedTranslation.provider,
-        translatedText,
-        detectedSourceLang: preparedTranslation.detectedSourceLang,
-        translationId: preparedTranslation.translationId,
-        mode: preparedTranslation.mode,
-        billingStatus: preparedTranslation.billingStatus,
-        billingLedgerId: preparedTranslation.billingLedgerId,
-        reservationId: preparedTranslation.reservationId,
-        usageVersion: preparedTranslation.usageVersion,
-        executionSide: preparedTranslation.executionSide,
-        billableCharCount: preparedTranslation.billableCharCount,
-        chargedCharCount: preparedTranslation.chargedCharCount,
-        aiSourceKind: preparedTranslation.aiSourceKind,
-        aiRequestFingerprint: preparedTranslation.aiRequestFingerprint
-      });
       return preparedTranslation;
     }
 
@@ -34581,7 +34650,7 @@ ${contactProfileInjectedPanelRuntime}
         setWhatsAppManagedComposerState('failed', 'managed_composer_prepare_unavailable', {
           lastErrorMessage: 'bridge unavailable'
         });
-        setWhatsAppOutgoingSendStatus(input.inputNode, '发送通道不可用，已阻止发送', 'error');
+        setWhatsAppOutgoingSendStatus(input.inputNode, '发送通道不可用，已阻止发送', 'error', { queueStatus: true });
         rememberWhatsAppOutgoingQueueFailure(input, null, 'send_failed', '发送通道不可用');
         return;
       }
@@ -34656,7 +34725,8 @@ ${contactProfileInjectedPanelRuntime}
           });
           setWhatsAppOutgoingSendStatus(input.inputNode, '正在翻译，完成后自动发送', 'loading', {
             conversationId: prepareRequest.conversationId,
-            sendText: ''
+            sendText: '',
+            queueStatus: true
           });
           preparedTranslation = await requestWhatsAppOutgoingTranslationForQueuedSend(prepareRequest, context);
           if (!preparedTranslation || !normalizeText(preparedTranslation.translatedText)) {
@@ -34673,7 +34743,8 @@ ${contactProfileInjectedPanelRuntime}
               conversationId: prepareRequest.conversationId
             });
             setWhatsAppOutgoingSendStatus(input.inputNode, '翻译失败，未发送', 'error', {
-              conversationId: prepareRequest.conversationId
+              conversationId: prepareRequest.conversationId,
+              queueStatus: true
           });
           setWhatsAppManagedComposerState('failed', 'managed_composer_queued_translation_failed', {
             lastSourceTextCharCount: sourceText.length,
@@ -34711,16 +34782,13 @@ ${contactProfileInjectedPanelRuntime}
           reservationId: preparedTranslation && preparedTranslation.reservationId
         };
 
-        const nativeDraftBeforeReplay = input && input.clearInputOnEnqueue && input.inputNode instanceof HTMLElement
-          ? normalizeText(readWhatsAppComposerText(input.inputNode))
-          : '';
-        const shouldRestoreNativeDraftAfterReplay = !!(
-          nativeDraftBeforeReplay &&
-          nativeDraftBeforeReplay !== sourceText &&
-          nativeDraftBeforeReplay !== sendText
-        );
-        const written = await setWhatsAppComposerInputText(input.inputNode, sendText);
+        const replayDraftGuard = beginWhatsAppQueuedReplayPreviewGuard(input.inputNode, sourceText, sendText);
+        const written = await setWhatsAppComposerInputText(input.inputNode, sendText, {
+          preserveFocus: true,
+          source: 'queued_send_replay_write'
+        });
         if (!written) {
+          scheduleWhatsAppQueuedReplayDraftRestore(input.inputNode, replayDraftGuard, 'write_failed');
           updateOutgoingSendDiagnostics('write_failed', {
             failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
             lastPrepareAllowed: true,
@@ -34735,7 +34803,8 @@ ${contactProfileInjectedPanelRuntime}
           });
           setWhatsAppOutgoingSendStatus(input.inputNode, '写入译文失败，已阻止发送', 'error', {
             conversationId: prepareRequest.conversationId,
-            sendText
+            sendText,
+            queueStatus: true
           });
           setWhatsAppManagedComposerState('failed', 'managed_composer_write_failed', {
             lastSourceTextCharCount: sourceText.length,
@@ -34766,26 +34835,20 @@ ${contactProfileInjectedPanelRuntime}
         });
         setWhatsAppOutgoingSendStatus(input.inputNode, resolveWhatsAppOutgoingReplayStatusMessage(prepareRequest, prepareResult), 'ready', {
           conversationId: prepareRequest.conversationId,
-          sendText
+          sendText,
+          queueStatus: true
         });
         input.status = 'sending';
         updateWhatsAppOutgoingSendDedupeLock(input, 'sending');
         updateWhatsAppOutgoingSendQueueControls('queued_send_sending');
         const sent = await triggerNativeOutgoingSend(input.inputNode, input.sendButton, input.trigger, sendText);
+        scheduleWhatsAppQueuedReplayDraftRestore(input.inputNode, replayDraftGuard, sent ? 'native_replayed' : 'native_replay_unavailable');
         if (sent) {
           input.status = 'sent';
           releaseWhatsAppOutgoingSendDedupeLock(input, 'native_replayed');
           clearWhatsAppManagedComposerDraft(prepareRequest.conversationId);
           scheduleWhatsAppNativeComposerCleanup(input.inputNode, sendText);
           scheduleWhatsAppPostSendObservationRefresh('native_replayed');
-          if (shouldRestoreNativeDraftAfterReplay) {
-            window.setTimeout(() => {
-              void setWhatsAppComposerInputText(input.inputNode, nativeDraftBeforeReplay, {
-                preserveFocus: true,
-                source: 'queued_send_restore_native_draft'
-              });
-            }, 160);
-          }
         } else {
           input.status = 'send_failed';
           updateWhatsAppOutgoingSendDedupeLock(input, 'send_failed');
@@ -34814,7 +34877,8 @@ ${contactProfileInjectedPanelRuntime}
           });
           setWhatsAppOutgoingSendStatus(input.inputNode, '译文已写入，请再次发送', 'ready', {
             conversationId: prepareRequest.conversationId,
-            sendText
+            sendText,
+            queueStatus: true
           });
         }
       } catch (error) {
@@ -34827,7 +34891,7 @@ ${contactProfileInjectedPanelRuntime}
         await bridge.log('error', 'whatsapp live outgoing prepare failed; native send blocked', {
           error: error instanceof Error ? error.message : String(error)
         });
-        setWhatsAppOutgoingSendStatus(input.inputNode, '发送校验失败，已阻止发送', 'error');
+        setWhatsAppOutgoingSendStatus(input.inputNode, '发送校验失败，已阻止发送', 'error', { queueStatus: true });
         setWhatsAppManagedComposerState('failed', 'managed_composer_prepare_failed', {
           lastSourceTextCharCount: sourceText.length,
           lastErrorMessage: error instanceof Error ? error.message : String(error)

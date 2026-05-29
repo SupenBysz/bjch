@@ -45,7 +45,7 @@ interface QuickPhraseEditWindowBridge {
   onQuickPhraseEditWindowThemeChanged(listener: (payload: { theme: DesktopWindowTheme }) => void): () => void;
 }
 
-function getQuickPhraseEditWindowBridge() {
+function getQuickPhraseEditWindowBridge(): Partial<QuickPhraseEditWindowBridge> {
   return (window as Window & { kt4Desktop?: Partial<QuickPhraseEditWindowBridge> }).kt4Desktop ?? {};
 }
 

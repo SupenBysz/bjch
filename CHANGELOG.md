@@ -2,6 +2,21 @@
 
 本文件按版本维护，不再按日期段落记录。桌面客户端版本以根目录 `package.json` 为准。
 
+## v4.3.1
+
+- 更新时间：2026-05-30 07:13:07 +08:00（Asia/Shanghai）。
+
+变更内容：
+- 修复 Telegram 快速发送队列翻译结果污染当前译文预览的问题。
+- 修复 WhatsApp 队列发送回放时污染用户当前输入框草稿的问题。
+- 优化 WhatsApp 队列发送回放保护，避免队列译文状态污染当前译文预览。
+- 补充 Telegram 和 WhatsApp 队列发送隔离回归测试。
+
+验证方式：
+- `npm run build -w @kt4/desktop-main`
+- `node --test apps/desktop-main/test/telegram-runtime-injection.test.js apps/desktop-main/test/whatsapp-runtime-injection.test.js`
+- `npm run build:desktop-shell`
+
 ## v4.2.3
 
 - 更新时间：2026-05-26 19:35:34 +08:00（Asia/Shanghai）。

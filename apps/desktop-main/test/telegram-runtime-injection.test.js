@@ -1130,7 +1130,7 @@ test('local telegram live runtime captures internal send intents and resumes ori
   assert.match(source, /function enqueueTelegramOutgoingSend\(input\)/);
   assert.match(source, /function requestTelegramOutgoingTranslationForQueuedSend\(prepareRequest, context\)/);
   assert.match(source, /已加入发送队列，将按顺序发送/);
-  assert.match(liveSnippet, /setOutgoingSendStatus\(input\.inputNode, '正在翻译，完成后自动发送', 'loading'\)/);
+  assert.match(liveSnippet, /setOutgoingSendStatus\(input\.inputNode, '正在翻译，完成后自动发送', 'loading', \{ queueStatus: true \}\)/);
   assert.match(liveSnippet, /preparedTranslation = await requestTelegramOutgoingTranslationForQueuedSend\(prepareRequest, context\)/);
   assert.match(liveSnippet, /let preparedTranslation = prepareRequest\.preparedTranslation/);
   assert.doesNotMatch(liveSnippet, /译文还未准备好，请稍后重试/);
@@ -1169,8 +1169,8 @@ test('local telegram live runtime captures internal send intents and resumes ori
   assert.doesNotMatch(liveSnippet, /write_verify_failed/);
   assert.match(liveSnippet, /rememberPendingOutgoingSentEcho\(\{/);
   assert.match(source, /function resolveTelegramOutgoingReplayStatusMessage\(prepareRequest, prepareResult\)/);
-  assert.match(source, /function clearOutgoingSendStatus\(inputNode, reason\)/);
-  assert.match(liveSnippet, /setOutgoingSendStatus\(input\.inputNode, resolveTelegramOutgoingReplayStatusMessage\(prepareRequest, prepareResult\), 'ready'\)/);
+  assert.match(source, /function clearOutgoingSendStatus\(inputNode, reason, options\)/);
+  assert.match(liveSnippet, /setOutgoingSendStatus\(input\.inputNode, resolveTelegramOutgoingReplayStatusMessage\(prepareRequest, prepareResult\), 'ready', \{ queueStatus: true \}\)/);
   assert.match(liveSnippet, /telegram_internal_send_requested/);
   assert.match(liveSnippet, /telegram_internal_send_unavailable/);
   assert.doesNotMatch(liveSnippet, /native_replay_unavailable_cleanup/);
@@ -1178,7 +1178,7 @@ test('local telegram live runtime captures internal send intents and resumes ori
   assert.doesNotMatch(liveSnippet, /refocusTelegramManagedComposerAfterNativeReplay\('native_replay_success_refocus_managed'\)/);
   assert.doesNotMatch(liveSnippet, /dispatchTelegramNativeEnterActivation\(inputNode\)/);
   assert.match(liveSnippet, /clearTelegramManagedComposerDraft\(prepareRequest\.conversationId\)/);
-  assert.match(liveSnippet, /clearOutgoingSendStatus\(input\.inputNode, 'telegram_internal_send_success'\)/);
+  assert.match(liveSnippet, /clearOutgoingSendStatus\(input\.inputNode, 'telegram_internal_send_success', \{ queueStatus: true \}\)/);
   assert.doesNotMatch(liveSnippet, /scheduleTelegramNativeComposerCleanup\(input\.inputNode, sendText\)/);
   assert.match(liveSnippet, /stopNativeOutgoingSendEvent\(event\)/);
   assert.match(source, /isTelegramInternalSendInterceptorReady\(\)/);
@@ -1865,6 +1865,26 @@ test('local telegram queued ai translation races google fallback without changin
   assert.match(telegramSnippet, /new Promise\(\(resolve\) => window\.setTimeout\(\(\) => resolve\(null\), 3000\)\)/);
   assert.match(telegramSnippet, /fallbackReason: 'ai_timeout_google_fallback'/);
   assert.match(source, /async function requestWhatsAppOutgoingTranslationForQueuedSend\(prepareRequest, context\) \{/);
+});
+
+test('local telegram queued translations do not write current preview cache or preview status', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const queuedPreviewStart = source.indexOf('async function requestTelegramOutgoingTranslationPreviewForQueuedSend(prepareRequest, context, options) {');
+  const enqueueStart = source.indexOf('function enqueueTelegramOutgoingSend(input) {');
+  const prepareStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {');
+  assert.notEqual(queuedPreviewStart, -1);
+  assert.notEqual(enqueueStart, -1);
+  assert.notEqual(prepareStart, -1);
+
+  const queuedPreviewSnippet = source.slice(queuedPreviewStart, source.indexOf('async function requestTelegramOutgoingTranslationForQueuedSend', queuedPreviewStart));
+  const enqueueSnippet = source.slice(enqueueStart, source.indexOf('async function processTelegramOutgoingSendQueue', enqueueStart));
+  const prepareSnippet = source.slice(prepareStart, source.indexOf('function stopNativeOutgoingSendEvent', prepareStart));
+
+  assert.doesNotMatch(queuedPreviewSnippet, /rememberTelegramPreparedOutgoingTranslation\(/);
+  assert.match(enqueueSnippet, /queueStatus:\s*true/);
+  assert.match(prepareSnippet, /queueStatus:\s*true/);
+  assert.match(source, /function setOutgoingSendStatus\(inputNode, message, state, options\) \{/);
+  assert.match(source, /options && options\.queueStatus === true/);
 });
 
 test('telegram list edit button and tag strips keep KT4 canonical markers with KT4 aliases', () => {
