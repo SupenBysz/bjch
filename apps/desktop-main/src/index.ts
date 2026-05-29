@@ -9690,6 +9690,10 @@ async function persistObservedPlatformAuthState(
   if (!instance || instance.archivedAt || instance.status === nextStatus) {
     return;
   }
+  // Page teardown can emit a transient logged_out signal; keep the persisted session recoverable.
+  if (instance.status === 'authenticated' && nextStatus === 'initialized') {
+    return;
+  }
 
   await localPersistenceRuntime.updatePlatformInstance({
     userId: authSnapshot.userId,

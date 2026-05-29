@@ -1682,12 +1682,10 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       const now = new Date().toISOString();
       db.prepare(`
         UPDATE platform_instance
-        SET status = 'initialized',
-            nav_visible = 0,
-            last_offline_at = ?,
+        SET nav_visible = 0,
             updated_at = ?
         WHERE instance_id = ? AND user_id = ? AND archived_at IS NULL
-      `).run(now, now, args.instanceId, args.userId);
+      `).run(now, args.instanceId, args.userId);
 
       db.prepare(`
         UPDATE workspace_preference

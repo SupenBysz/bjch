@@ -8461,7 +8461,7 @@ function isNotLoggedInPlatformInstance(instance: DesktopPlatformInstanceV1) {
 }
 
 function shouldShowPlatformInstanceInSecondaryNav(instance: DesktopPlatformInstanceV1) {
-  return isLoggedInPlatformInstance(instance) || instance.navVisible;
+  return instance.status !== 'archived' && instance.navVisible;
 }
 
 function cleanupDragListeners(cleanupRef: MutableRefObject<(() => void) | null>) {
@@ -10499,6 +10499,8 @@ function formatNetworkGeoLabel(value: string | null | undefined, locale: Locale)
   return normalized;
 }
 
+const PLATFORM_INSTANCE_REFRESH_SETTLE_MS = 2600;
+
 export function App() {
   const bridge = window.kt4Desktop;
   const windowBridge = window.kt4Window;
@@ -10512,6 +10514,7 @@ export function App() {
   const [quotaStatusBarCountdownSeconds, setQuotaStatusBarCountdownSeconds] = useState<number | null>(null);
   const [quotaStatusBarLastRefreshError, setQuotaStatusBarLastRefreshError] = useState<string | null>(null);
   const [restoredLocalPersistence, setRestoredLocalPersistence] = useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
+  const [refreshingPlatformInstanceIds, setRefreshingPlatformInstanceIds] = useState<Set<string>>(() => new Set());
   const [diagnostics, setDiagnostics] = useState<DesktopLoginDiagnosticsV1 | null>(null);
   const [duplicateFanWorkspaceContext, setDuplicateFanWorkspaceContext] = useState<DuplicateFanWindowContextPayload | null>(null);
   const [directEgressProbe, setDirectEgressProbe] = useState<DesktopNetworkEgressProbeV1 | null>(null);
@@ -10525,6 +10528,8 @@ export function App() {
   const summaryRenderSignatureRef = useRef('');
   const pluginResolutionRenderSignatureRef = useRef('');
   const quotaStatusBarRefreshInFlightRef = useRef(false);
+  const refreshingPlatformInstanceIdsRef = useRef<Set<string>>(new Set());
+  const refreshingPlatformInstanceClearTimersRef = useRef<Map<string, number>>(new Map());
   const autoConsumptionModeApplyKeyRef = useRef('');
   const autoConsumptionModeNoticeKeyRef = useRef('');
 
@@ -11015,6 +11020,11 @@ export function App() {
     setError(text);
     showAppMessage(text, 'error');
   };
+
+  useEffect(() => () => {
+    refreshingPlatformInstanceClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    refreshingPlatformInstanceClearTimersRef.current.clear();
+  }, []);
 
   const clearAppError = () => {
     setError(null);
@@ -13741,17 +13751,47 @@ export function App() {
       return;
     }
 
-    const localPersistence = await bridge.refreshPlatformInstance({
-      platform: instance.platform,
-      instanceId: instance.instanceId
-    });
-    applyLocalPersistenceSnapshot(localPersistence);
-    setSelectedSection('platform');
-    setSelectedPlatform(instance.platform);
-    setSelectedInstanceId(instance.instanceId);
-    workspaceBrowserRestoreKickKeyRef.current = null;
-    setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
-    closeFloatingNav(true);
+    if (refreshingPlatformInstanceIdsRef.current.has(instance.instanceId)) {
+      return;
+    }
+
+    refreshingPlatformInstanceIdsRef.current = new Set(refreshingPlatformInstanceIdsRef.current).add(instance.instanceId);
+    setRefreshingPlatformInstanceIds(new Set(refreshingPlatformInstanceIdsRef.current));
+    const existingClearTimer = refreshingPlatformInstanceClearTimersRef.current.get(instance.instanceId);
+    if (existingClearTimer) {
+      window.clearTimeout(existingClearTimer);
+      refreshingPlatformInstanceClearTimersRef.current.delete(instance.instanceId);
+    }
+
+    try {
+      const localPersistence = await bridge.refreshPlatformInstance({
+        platform: instance.platform,
+        instanceId: instance.instanceId
+      });
+      applyLocalPersistenceSnapshot(localPersistence);
+      setSelectedSection('platform');
+      setSelectedPlatform(instance.platform);
+      setSelectedInstanceId(instance.instanceId);
+      workspaceBrowserRestoreKickKeyRef.current = null;
+      setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+      closeFloatingNav(true);
+    } catch (err) {
+      showAppMessage(
+        isChineseDesktopUiLocale(locale)
+          ? `刷新失败：${err instanceof Error ? err.message : String(err)}`
+          : `Refresh failed: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    } finally {
+      const clearTimer = window.setTimeout(() => {
+        const nextRefreshing = new Set(refreshingPlatformInstanceIdsRef.current);
+        nextRefreshing.delete(instance.instanceId);
+        refreshingPlatformInstanceIdsRef.current = nextRefreshing;
+        refreshingPlatformInstanceClearTimersRef.current.delete(instance.instanceId);
+        setRefreshingPlatformInstanceIds(new Set(nextRefreshing));
+      }, PLATFORM_INSTANCE_REFRESH_SETTLE_MS);
+      refreshingPlatformInstanceClearTimersRef.current.set(instance.instanceId, clearTimer);
+    }
   }
 
   useEffect(() => {
@@ -19135,6 +19175,68 @@ export function App() {
     );
   };
 
+  const renderRefreshablePlatformInstanceAvatar = (args: {
+    instance: DesktopPlatformInstanceV1;
+    platformId: string;
+    platformLabel: string;
+    avatarUrl?: string | null;
+    fallbackLetters?: string | null;
+    fallbackColor?: string | null;
+    identityName?: string | null;
+    identityUid?: string | null;
+    accountId?: string | null;
+    loggedIn?: boolean;
+    preferPlatformGlyphFallback?: boolean;
+    size: number;
+  }) => {
+    const isRefreshing = refreshingPlatformInstanceIds.has(args.instance.instanceId);
+    const refreshLabel = isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh';
+    const triggerRefresh = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (isRefreshing) {
+        return;
+      }
+      void refreshPlatformInstanceView(args.instance);
+    };
+
+    return (
+      <span
+        className="workspace-platform-refresh-avatar"
+        data-refreshing={isRefreshing ? 'true' : 'false'}
+        role="button"
+        tabIndex={0}
+        title={refreshLabel}
+        aria-label={refreshLabel}
+        onClick={triggerRefresh}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            triggerRefresh(event);
+          }
+        }}
+      >
+        <span className="workspace-platform-refresh-avatar__content">
+          {renderPlatformInstanceAvatarContent({
+            platformId: args.platformId,
+            platformLabel: args.platformLabel,
+            avatarUrl: args.avatarUrl,
+            fallbackLetters: args.fallbackLetters,
+            fallbackColor: args.fallbackColor,
+            identityName: args.identityName,
+            identityUid: args.identityUid,
+            accountId: args.accountId,
+            loggedIn: args.loggedIn,
+            preferPlatformGlyphFallback: args.preferPlatformGlyphFallback,
+            size: args.size
+          })}
+        </span>
+        <span className="workspace-platform-refresh-avatar__overlay" aria-hidden="true">
+          <IconRefresh size={Math.max(15, Math.round(args.size * 0.5))} stroke={2.1} />
+        </span>
+      </span>
+    );
+  };
+
   const resolveArtifactFailureReasonLabel = (
     reason: NonNullable<HostPluginExecutionSnapshot['platforms'][number]['loadedArtifactFailureReasons'][number]>
   ) => {
@@ -19400,7 +19502,8 @@ export function App() {
                     <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
                       <Group gap="sm" wrap="nowrap" className="workspace-port-nav-item__main">
                         <Box className={`workspace-port-nav-item__icon${isDimmed ? ' is-dimmed' : ''}`}>
-                          {renderPlatformInstanceAvatarContent({
+                          {renderRefreshablePlatformInstanceAvatar({
+                            instance,
                             platformId,
                             platformLabel,
                             avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
@@ -19425,23 +19528,9 @@ export function App() {
                           size={22}
                           radius={3}
                           variant="subtle"
-                          color="blue"
-                          title={isChineseDesktopUiLocale(locale) ? '刷新端口' : 'Refresh port'}
-                          aria-label={isChineseDesktopUiLocale(locale) ? '刷新端口' : 'Refresh port'}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void refreshPlatformInstanceView(instance);
-                          }}
-                        >
-                          <IconRefresh size={14} stroke={1.7} />
-                        </ActionIcon>
-                        <ActionIcon
-                          size={22}
-                          radius={3}
-                          variant="subtle"
                           color="gray"
-                          title={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
-                          aria-label={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
+                          title={isChineseDesktopUiLocale(locale) ? '设置' : 'Settings'}
+                          aria-label={isChineseDesktopUiLocale(locale) ? '设置' : 'Settings'}
                           onClick={(event) => {
                             event.stopPropagation();
                             closeIfNeeded();
@@ -19454,16 +19543,16 @@ export function App() {
                           size={22}
                           radius={3}
                           variant="subtle"
-                          color="red"
-                          title={isChineseDesktopUiLocale(locale) ? '释放端口' : 'Release port'}
-                          aria-label={isChineseDesktopUiLocale(locale) ? '释放端口' : 'Release port'}
+                          color="gray"
+                          title={isChineseDesktopUiLocale(locale) ? '关闭' : 'Close'}
+                          aria-label={isChineseDesktopUiLocale(locale) ? '关闭' : 'Close'}
                           onClick={(event) => {
                             event.stopPropagation();
                             closeIfNeeded();
                             void releasePlatformInstanceToHomepage(instance);
                           }}
                         >
-                          <IconTrash size={14} stroke={1.7} />
+                          <IconX size={14} stroke={1.9} />
                         </ActionIcon>
                       </Box>
                     </Group>
@@ -20564,7 +20653,8 @@ export function App() {
                                   } as React.CSSProperties
                                 }
                               >
-                                {renderPlatformInstanceAvatarContent({
+                                {renderRefreshablePlatformInstanceAvatar({
+                                  instance,
                                   platformId: platform.id,
                                   platformLabel: platform.label,
                                   avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
@@ -20587,24 +20677,9 @@ export function App() {
                                   size={18}
                                   radius={5}
                                   variant="subtle"
-                                  color="blue"
-                                  title={isChineseDesktopUiLocale(locale) ? '刷新端口' : 'Refresh port'}
-                                  aria-label={isChineseDesktopUiLocale(locale) ? '刷新端口' : 'Refresh port'}
-                                  onClick={(event) => {
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    void refreshPlatformInstanceView(instance);
-                                  }}
-                                >
-                                  <IconRefresh size={11} stroke={1.8} />
-                                </ActionIcon>
-                                <ActionIcon
-                                  size={18}
-                                  radius={5}
-                                  variant="subtle"
                                   color="gray"
-                                  title={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
-                                  aria-label={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
+                                  title={isChineseDesktopUiLocale(locale) ? '设置' : 'Settings'}
+                                  aria-label={isChineseDesktopUiLocale(locale) ? '设置' : 'Settings'}
                                   onClick={(event) => {
                                     event.preventDefault();
                                     event.stopPropagation();
@@ -20617,16 +20692,16 @@ export function App() {
                                   size={18}
                                   radius={5}
                                   variant="subtle"
-                                  color="red"
-                                  title={isChineseDesktopUiLocale(locale) ? '释放端口' : 'Release port'}
-                                  aria-label={isChineseDesktopUiLocale(locale) ? '释放端口' : 'Release port'}
+                                  color="gray"
+                                  title={isChineseDesktopUiLocale(locale) ? '关闭' : 'Close'}
+                                  aria-label={isChineseDesktopUiLocale(locale) ? '关闭' : 'Close'}
                                   onClick={(event) => {
                                     event.preventDefault();
                                     event.stopPropagation();
                                     void releasePlatformInstanceToHomepage(instance);
                                   }}
                                 >
-                                  <IconTrash size={11} stroke={1.8} />
+                                  <IconX size={11} stroke={2} />
                                 </ActionIcon>
                               </span>
                             </Box>
@@ -20935,15 +21010,9 @@ export function App() {
                                               if (!isLoggedIn) {
                                                 return;
                                               }
-                                              openPlatformWorkspace(instance.platform);
-                                              setSelectedInstanceId(instance.instanceId);
+                                              void promotePlatformInstanceToNav(instance);
                                             }}
                                             onDoubleClick={() => {
-                                              if (isLoggedIn) {
-                                                openPlatformWorkspace(instance.platform);
-                                                setSelectedInstanceId(instance.instanceId);
-                                                return;
-                                              }
                                               void promotePlatformInstanceToNav(instance);
                                             }}
                                           >
