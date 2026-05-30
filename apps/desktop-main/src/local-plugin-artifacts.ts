@@ -11933,15 +11933,10 @@ ${contactProfileInjectedPanelRuntime}
         const targetLang = preparedTranslation.targetLang || prepareRequest.targetLang || resolveWhatsAppMessageDisplayTranslationTargetLang();
         const payload = {
           conversationId,
-          messageId: normalizeText(
-            root.getAttribute('data-id') ||
-              root.dataset.id ||
-              root.getAttribute('data-testid') ||
-              ''
-          ) || [
+          messageId: readWhatsAppMessageRawId(root) || [
             conversationId,
             'outgoing',
-            normalizeText(root.getAttribute('data-pre-plain-text') || ''),
+            readWhatsAppMessagePrePlainText(root),
             rootText.slice(0, 96)
           ].join('|'),
           clientMessageId: prepareRequest.clientMessageId,
@@ -36447,13 +36442,7 @@ ${contactProfileInjectedPanelRuntime}
       for (const selector of selectors) {
         const nodes = document.querySelectorAll(selector);
         for (const node of nodes) {
-          const root =
-            (node instanceof HTMLElement &&
-              (node.closest('[data-id]') ||
-                node.closest('[data-testid="msg-container"]') ||
-                node.closest('[data-testid="msg-in"]') ||
-                node.closest('[data-testid="msg-out"]'))) ||
-            null;
+          const root = resolveWhatsAppMessageRoot(node);
           if (!(root instanceof HTMLElement) || seen.has(root)) {
             continue;
           }
@@ -36462,6 +36451,89 @@ ${contactProfileInjectedPanelRuntime}
         }
       }
       return roots;
+    }
+
+    function resolveWhatsAppMessageRoot(node) {
+      if (!(node instanceof HTMLElement)) {
+        return null;
+      }
+      const directionalRoot = node.closest(
+        '.message-in, .message-out, [data-testid="msg-in"], [data-testid="msg-out"]'
+      );
+      if (directionalRoot instanceof HTMLElement) {
+        return directionalRoot;
+      }
+      const messageContainer = node.closest('[data-testid="msg-container"]');
+      if (messageContainer instanceof HTMLElement) {
+        return messageContainer;
+      }
+      const identityRoot = node.closest('[data-id]');
+      if (identityRoot instanceof HTMLElement) {
+        const nestedDirectionalRoot = identityRoot.querySelector(
+          '.message-in, .message-out, [data-testid="msg-in"], [data-testid="msg-out"]'
+        );
+        if (nestedDirectionalRoot instanceof HTMLElement) {
+          return nestedDirectionalRoot;
+        }
+        const nestedMessageContainer = identityRoot.querySelector('[data-testid="msg-container"]');
+        if (nestedMessageContainer instanceof HTMLElement) {
+          return nestedMessageContainer;
+        }
+        return identityRoot;
+      }
+      return null;
+    }
+
+    function resolveWhatsAppMessageIdentityElement(root) {
+      if (!(root instanceof HTMLElement)) {
+        return null;
+      }
+      const closestIdentity = root.closest('[data-id]');
+      if (closestIdentity instanceof HTMLElement) {
+        return closestIdentity;
+      }
+      const nestedIdentity = root.querySelector('[data-id]');
+      return nestedIdentity instanceof HTMLElement ? nestedIdentity : null;
+    }
+
+    function readWhatsAppMessageRawId(root) {
+      if (!(root instanceof HTMLElement)) {
+        return '';
+      }
+      const identity = resolveWhatsAppMessageIdentityElement(root);
+      const dataId = normalizeText(
+        (identity instanceof HTMLElement && (identity.getAttribute('data-id') || identity.dataset.id)) ||
+          root.getAttribute('data-id') ||
+          root.dataset.id ||
+          ''
+      );
+      if (dataId) {
+        return dataId;
+      }
+      const dataTestId = normalizeText(
+        (identity instanceof HTMLElement && identity.getAttribute('data-testid')) ||
+          root.getAttribute('data-testid') ||
+          ''
+      );
+      if (/^conv-msg-/i.test(dataTestId)) {
+        return dataTestId.replace(/^conv-msg-/i, '');
+      }
+      if (dataTestId && !/^msg-(container|in|out)$/i.test(dataTestId)) {
+        return dataTestId;
+      }
+      return '';
+    }
+
+    function readWhatsAppMessagePrePlainText(root) {
+      if (!(root instanceof HTMLElement)) {
+        return '';
+      }
+      const ownValue = normalizeText(root.getAttribute('data-pre-plain-text') || '');
+      if (ownValue) {
+        return ownValue;
+      }
+      const nested = root.querySelector('[data-pre-plain-text]');
+      return nested instanceof HTMLElement ? normalizeText(nested.getAttribute('data-pre-plain-text') || '') : '';
     }
 
     function isWhatsAppMessageDisplayQuotedNode(node, root) {
@@ -36635,6 +36707,7 @@ ${contactProfileInjectedPanelRuntime}
         root.matches('[data-testid="msg-out"], .message-out') ||
         root.closest('[data-testid="msg-out"]') ||
         root.closest('.message-out') ||
+        root.querySelector('[data-testid="msg-out"], .message-out') ||
         root.querySelector('[data-icon="msg-dblcheck"]') ||
         root.querySelector('[data-icon="msg-check"]')
       ) {
@@ -37325,12 +37398,7 @@ ${contactProfileInjectedPanelRuntime}
         return null;
       }
       const direction = readMessageDirection(root);
-      const rawMessageId = normalizeText(
-        root.getAttribute('data-id') ||
-          root.dataset.id ||
-          root.getAttribute('data-testid') ||
-          ''
-      );
+      const rawMessageId = readWhatsAppMessageRawId(root);
       const payload = {
         conversationId: normalizeText(sessionSnapshot && sessionSnapshot.conversationId),
         messageId:
@@ -37338,7 +37406,7 @@ ${contactProfileInjectedPanelRuntime}
           [
             normalizeText(sessionSnapshot && sessionSnapshot.conversationId),
             direction,
-            normalizeText(root.getAttribute('data-pre-plain-text') || ''),
+            readWhatsAppMessagePrePlainText(root),
             text.slice(0, 96)
           ].join('|'),
         direction,
@@ -37974,7 +38042,7 @@ ${contactProfileInjectedPanelRuntime}
           rememberWhatsAppMessageDisplayTranslationSuppressed(
             buildWhatsAppMessageDisplayFingerprint({
               conversationId: normalizeText(sessionSnapshot && sessionSnapshot.conversationId),
-              messageId: normalizeText(root.getAttribute('data-id') || root.dataset.id || root.getAttribute('data-testid') || ''),
+              messageId: readWhatsAppMessageRawId(root),
               direction: readMessageDirection(root),
               text
             }, targetLang),
@@ -37984,18 +38052,13 @@ ${contactProfileInjectedPanelRuntime}
           continue;
         }
         const direction = readMessageDirection(root);
-        const rawMessageId = normalizeText(
-          root.getAttribute('data-id') ||
-            root.dataset.id ||
-            root.getAttribute('data-testid') ||
-            ''
-        );
+        const rawMessageId = readWhatsAppMessageRawId(root);
         const messageId =
           rawMessageId ||
           [
             normalizeText(sessionSnapshot && sessionSnapshot.conversationId),
             direction,
-            normalizeText(root.getAttribute('data-pre-plain-text') || ''),
+            readWhatsAppMessagePrePlainText(root),
             text.slice(0, 96)
           ].join('|');
         const payload = {
@@ -38514,18 +38577,13 @@ ${contactProfileInjectedPanelRuntime}
           continue;
         }
         const direction = readMessageDirection(root);
-        const rawMessageId = normalizeText(
-          root.getAttribute('data-id') ||
-            root.dataset.id ||
-            root.getAttribute('data-testid') ||
-            ''
-        );
+        const rawMessageId = readWhatsAppMessageRawId(root);
         const messageId =
           rawMessageId ||
           [
             snapshot.conversationId,
             direction,
-            normalizeText(root.getAttribute('data-pre-plain-text') || ''),
+            readWhatsAppMessagePrePlainText(root),
             text.slice(0, 96)
           ].join('|');
         const seenKey = snapshot.conversationId + '|' + messageId;

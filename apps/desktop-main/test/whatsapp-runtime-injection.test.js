@@ -1782,6 +1782,45 @@ test('local whatsapp message display cache and slots are isolated by message dir
   assert.match(requestSnippet, /slot\.remove\(\);[\s\S]*return true;/);
 });
 
+test('local whatsapp runtime resolves message direction from the real bubble when data-id wraps it', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const collectStart = source.indexOf('function collectMessageRoots()');
+  const rootStart = source.indexOf('function resolveWhatsAppMessageRoot(node)');
+  const identityStart = source.indexOf('function resolveWhatsAppMessageIdentityElement(root)');
+  const rawIdStart = source.indexOf('function readWhatsAppMessageRawId(root)');
+  const directionStart = source.indexOf('function readMessageDirection(root)');
+  const displayStart = source.indexOf('function collectWhatsAppMessageDisplayTranslationCandidates(sessionSnapshot)');
+  const observeStart = source.indexOf('async function observeMessages(snapshot)');
+  assert.notEqual(collectStart, -1);
+  assert.notEqual(rootStart, -1);
+  assert.notEqual(identityStart, -1);
+  assert.notEqual(rawIdStart, -1);
+  assert.notEqual(directionStart, -1);
+  assert.notEqual(displayStart, -1);
+  assert.notEqual(observeStart, -1);
+
+  const collectSnippet = source.slice(collectStart, collectStart + 900);
+  const rootSnippet = source.slice(rootStart, rootStart + 1600);
+  const identitySnippet = source.slice(identityStart, identityStart + 600);
+  const rawIdSnippet = source.slice(rawIdStart, rawIdStart + 1100);
+  const directionSnippet = source.slice(directionStart, directionStart + 700);
+  const displaySnippet = source.slice(displayStart, displayStart + 2400);
+  const observeSnippet = source.slice(observeStart, observeStart + 1200);
+
+  assert.match(collectSnippet, /const root = resolveWhatsAppMessageRoot\(node\)/);
+  assert.doesNotMatch(collectSnippet, /node\.closest\('\[data-id\]'\)/);
+  assert.match(rootSnippet, /node\.closest\(\s*'\.message-in, \.message-out, \[data-testid="msg-in"\], \[data-testid="msg-out"\]'/);
+  assert.match(rootSnippet, /identityRoot\.querySelector\(\s*'\.message-in, \.message-out, \[data-testid="msg-in"\], \[data-testid="msg-out"\]'/);
+  assert.match(directionSnippet, /root\.querySelector\('\[data-testid="msg-out"\], \.message-out'\)/);
+  assert.match(identitySnippet, /root\.closest\('\[data-id\]'\)/);
+  assert.match(rawIdSnippet, /return dataTestId\.replace/);
+  assert.match(source, /function readWhatsAppMessagePrePlainText\(root\)/);
+  assert.match(displaySnippet, /const rawMessageId = readWhatsAppMessageRawId\(root\)/);
+  assert.match(displaySnippet, /readWhatsAppMessagePrePlainText\(root\)/);
+  assert.match(observeSnippet, /const rawMessageId = readWhatsAppMessageRawId\(root\)/);
+  assert.match(observeSnippet, /readWhatsAppMessagePrePlainText\(root\)/);
+});
+
 test('whatsapp duplicate fan lookup keeps lid separate from phone and preserves cached records', () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
   const artifactSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
