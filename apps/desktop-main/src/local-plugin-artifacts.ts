@@ -22269,6 +22269,74 @@ KT4Runtime.define({
       return hash.toString(16);
     }
 
+    const WHATSAPP_AI_NO_MEANINGFUL_CONTENT_MARKER = 'KT4_AI_NO_MEANINGFUL_CONTENT';
+
+    function normalizeWhatsAppAIInternalMarkerText(value) {
+      return normalizeText(value).replace(/[^a-z0-9]/gi, '').toUpperCase();
+    }
+
+    function isWhatsAppAIInternalMarkerText(value) {
+      const compact = normalizeWhatsAppAIInternalMarkerText(value);
+      const marker = normalizeWhatsAppAIInternalMarkerText(WHATSAPP_AI_NO_MEANINGFUL_CONTENT_MARKER);
+      return !!compact && !!marker && compact.includes(marker);
+    }
+
+    function sanitizeWhatsAppOutgoingTranslatedText(value) {
+      return isWhatsAppAIInternalMarkerText(value) ? '' : normalizeText(value);
+    }
+
+    function isWhatsAppEvmWalletAddressText(value) {
+      return /^0x[0-9a-fA-F]{40}$/.test(normalizeText(value));
+    }
+
+    function resolveWhatsAppOutgoingTranslationBypass(sourceText) {
+      const text = normalizeText(sourceText);
+      if (!text) {
+        return { action: 'empty', reasonCode: 'empty_source' };
+      }
+      if (isWhatsAppAIInternalMarkerText(text)) {
+        return { action: 'blocked', reasonCode: 'ai_internal_marker_source' };
+      }
+      if (isWhatsAppEvmWalletAddressText(text)) {
+        return { action: 'source_original', reasonCode: 'wallet_address' };
+      }
+      const compact = text.replace(/\s+/g, '');
+      if (!compact) {
+        return { action: 'empty', reasonCode: 'empty_source' };
+      }
+      if (!/[\p{L}]/u.test(compact)) {
+        return { action: 'source_original', reasonCode: 'non_linguistic_content' };
+      }
+      return { action: 'translate', reasonCode: 'text_requires_translation' };
+    }
+
+    function buildWhatsAppOutgoingSourceOriginalTranslation(prepareRequest, reasonCode) {
+      const sourceText = normalizeText(prepareRequest && prepareRequest.sourceText);
+      if (!sourceText) {
+        return null;
+      }
+      return {
+        sourceText,
+        translatedText: sourceText,
+        detectedSourceLang: undefined,
+        targetLang: prepareRequest && (prepareRequest.requestedSourceLang || prepareRequest.targetLang),
+        provider: 'source-original',
+        translationId: '',
+        mode: 'source_original',
+        translationStatus: 'not_required',
+        billingStatus: 'not_required',
+        billingLedgerId: '',
+        reservationId: '',
+        usageVersion: '',
+        executionSide: 'client',
+        billableCharCount: 0,
+        chargedCharCount: 0,
+        aiSourceKind: 'source_original',
+        aiRequestFingerprint: '',
+        bypassReason: normalizeText(reasonCode) || 'translation_not_required'
+      };
+    }
+
     function normalizeWhatsAppMessageDisplayText(value) {
       return normalizeText(
         String(value == null ? '' : value)
@@ -22398,7 +22466,7 @@ KT4Runtime.define({
     }
 
     function rememberWhatsAppPreparedOutgoingTranslation(input) {
-      const translatedText = normalizeText(input && input.translatedText);
+      const translatedText = sanitizeWhatsAppOutgoingTranslatedText(input && input.translatedText);
       const sourceText = normalizeText(input && input.sourceText);
       if (!sourceText || !translatedText) {
         translationPreviewForwardCache = null;
@@ -34066,7 +34134,7 @@ ${contactProfileInjectedPanelRuntime}
       if (interactiveAncestor instanceof HTMLElement) {
         return interactiveAncestor;
       }
-      if (node.matches('[data-icon="send"], [data-testid*="send" i], [aria-label*="Send" i], [title*="Send" i], [aria-label*="发送"], [title*="发送"]')) {
+      if (node.matches('[data-icon="send"], [data-testid*="send" i]')) {
         return node;
       }
       return null;
@@ -34092,9 +34160,25 @@ ${contactProfileInjectedPanelRuntime}
         return true;
       }
       const editable = targetElement.closest(
-        '[contenteditable="true"], [contenteditable="plaintext-only"], textarea, input'
+        '[contenteditable="true"], [contenteditable="plaintext-only"], textarea, input, [role="textbox"]'
       );
       return editable instanceof Element && (editable === inputNode || inputNode.contains(editable));
+    }
+
+    function isWhatsAppComposerEditableCandidate(node, inputNode) {
+      if (!(node instanceof Element)) {
+        return false;
+      }
+      if (isEventInsideWhatsAppComposer(node, inputNode)) {
+        return true;
+      }
+      const editable = node.closest('[contenteditable="true"], [contenteditable="plaintext-only"], textarea, input, [role="textbox"]');
+      return editable instanceof Element && isEventInsideWhatsAppComposer(editable, inputNode);
+    }
+
+    function isWhatsAppExplicitSendLabel(value) {
+      const label = normalizeText(value).toLowerCase();
+      return label === 'send' || label === 'send message' || label === '发送' || label === '发送消息';
     }
 
     function isLikelyWhatsAppSendButton(node, inputNode) {
@@ -34103,6 +34187,9 @@ ${contactProfileInjectedPanelRuntime}
         return false;
       }
       if (isKt4OwnedNode(candidate)) {
+        return false;
+      }
+      if (isWhatsAppComposerEditableCandidate(node, inputNode) || isWhatsAppComposerEditableCandidate(candidate, inputNode)) {
         return false;
       }
       const disabled =
@@ -34135,10 +34222,8 @@ ${contactProfileInjectedPanelRuntime}
         nodeDataIcon.toLowerCase() === 'send' ||
         /send/i.test(candidateDataTestId) ||
         /send/i.test(nodeDataTestId) ||
-        /\bsend\b/i.test(candidateAriaLabel) ||
-        /\bsend\b/i.test(candidateTitle) ||
-        /发送/.test(candidateAriaLabel) ||
-        /发送/.test(candidateTitle);
+        isWhatsAppExplicitSendLabel(candidateAriaLabel) ||
+        isWhatsAppExplicitSendLabel(candidateTitle);
       const source = [
         candidateAriaLabel,
         candidateTitle,
@@ -35006,26 +35091,15 @@ ${contactProfileInjectedPanelRuntime}
         prepareRequest.sourceMode === 'auto' ? 'auto' : resolveWhatsAppTranslationPreviewSpecifiedSourceLang(context)
       );
       const composerChannel = resolveWhatsAppTranslationPreviewComposerChannel(context);
-      if (composerChannel === 'source-original') {
-        return {
-          sourceText: prepareRequest.sourceText,
-          translatedText: prepareRequest.sourceText,
-          detectedSourceLang: undefined,
-          targetLang: prepareRequest.requestedSourceLang || prepareRequest.targetLang,
-          provider: prepareRequest.provider || 'google-local',
-          translationId: '',
-          mode: 'source_original',
-          translationStatus: 'not_required',
-          billingStatus: 'not_required',
-          billingLedgerId: '',
-          reservationId: '',
-          usageVersion: '',
-          executionSide: 'client',
-          billableCharCount: 0,
-          chargedCharCount: 0,
-          aiSourceKind: 'source_original',
-          aiRequestFingerprint: ''
-        };
+      const bypass = resolveWhatsAppOutgoingTranslationBypass(prepareRequest.sourceText);
+      if (bypass.action === 'empty' || bypass.action === 'blocked') {
+        return null;
+      }
+      if (bypass.action === 'source_original' || composerChannel === 'source-original') {
+        return buildWhatsAppOutgoingSourceOriginalTranslation(
+          prepareRequest,
+          bypass.action === 'source_original' ? bypass.reasonCode : 'source_original_channel'
+        );
       }
       const forcedProvider = normalizeText(requestOptions.provider);
       const activeProvider = forcedProvider === 'ai-context'
@@ -35045,8 +35119,14 @@ ${contactProfileInjectedPanelRuntime}
         aiMode: activeProvider === 'ai-context' ? 'input_refine_translate' : undefined,
         contextMessages: undefined
       });
-      const translatedText = normalizeText(forward && forward.translatedText || '');
+      const translatedText = sanitizeWhatsAppOutgoingTranslatedText(forward && forward.translatedText || '');
       if (!translatedText) {
+        updateOutgoingSendDiagnostics('queued_translation_empty_or_internal_marker', {
+          lastPrepareReasonCode: isWhatsAppAIInternalMarkerText(forward && forward.translatedText || '')
+            ? 'ai_internal_marker_filtered'
+            : 'queued_translation_empty',
+          lastProvider: activeProvider === 'ai-context' ? 'ai-context' : 'google-local'
+        });
         return null;
       }
       if (isWhatsAppSameAsSourceForDifferentTranslationLanguage({
@@ -35239,8 +35319,45 @@ ${contactProfileInjectedPanelRuntime}
           lastTargetLang: prepareRequest.targetLang,
           lastProvider: prepareRequest.provider
         });
+        const bypass = resolveWhatsAppOutgoingTranslationBypass(sourceText);
         let preparedTranslation = prepareRequest.preparedTranslation;
-        if (!preparedTranslation || !normalizeText(preparedTranslation.translatedText)) {
+        if (preparedTranslation && !sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation.translatedText)) {
+          preparedTranslation = undefined;
+          prepareRequest.preparedTranslation = undefined;
+        }
+        if (bypass.action === 'blocked') {
+          updateOutgoingSendDiagnostics('queued_translation_internal_marker_blocked', {
+            failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
+            lastPrepareAllowed: false,
+            lastPrepareMode: 'send_first_async_report',
+            lastPrepareReasonCode: bypass.reasonCode,
+            lastSendTextCharCount: 0,
+            lastErrorMessage: 'AI internal marker is not allowed to send'
+          });
+          setWhatsAppOutgoingSendStatus(input.inputNode, '内容异常，已阻止发送', 'error', {
+            conversationId: prepareRequest.conversationId,
+            queueStatus: true
+          });
+          setWhatsAppManagedComposerState('failed', 'managed_composer_internal_marker_blocked', {
+            lastSourceTextCharCount: sourceText.length,
+            lastErrorMessage: 'AI internal marker is not allowed to send'
+          });
+          updateWhatsAppOutgoingSendDedupeLock(input, 'translation_failed');
+          rememberWhatsAppOutgoingQueueFailure(input, prepareRequest, 'translation_failed', '内容异常，已阻止发送');
+          return;
+        }
+        if (bypass.action === 'source_original') {
+          preparedTranslation = buildWhatsAppOutgoingSourceOriginalTranslation(prepareRequest, bypass.reasonCode);
+          prepareRequest.preparedTranslation = preparedTranslation;
+          updateOutgoingSendDiagnostics('queued_translation_not_required', {
+            lastPrepareAllowed: true,
+            lastPrepareMode: 'send_first_async_report',
+            lastPrepareReasonCode: bypass.reasonCode,
+            lastProvider: 'source-original',
+            lastSendTextCharCount: sourceText.length
+          });
+        }
+        if (!preparedTranslation || !sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation.translatedText)) {
           const pendingStatus = resolveWhatsAppOutgoingPendingStatus(input.inputNode);
           updateOutgoingSendDiagnostics('queued_translation_waiting', {
             queuedSendCount: outgoingSendQueue.length,
@@ -35284,7 +35401,29 @@ ${contactProfileInjectedPanelRuntime}
           }
           prepareRequest.preparedTranslation = preparedTranslation;
         }
-        const sendText = normalizeText(preparedTranslation && preparedTranslation.translatedText);
+        const sendText = sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation && preparedTranslation.translatedText);
+        if (!sendText) {
+          updateOutgoingSendDiagnostics('queued_translation_internal_marker_blocked', {
+            failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
+            lastPrepareAllowed: false,
+            lastPrepareMode: 'send_first_async_report',
+            lastPrepareReasonCode: 'ai_internal_marker_filtered',
+            lastSendTextCharCount: 0,
+            lastErrorMessage: 'AI internal marker is not allowed to send'
+          });
+          setWhatsAppOutgoingSendStatus(input.inputNode, '内容异常，已阻止发送', 'error', {
+            conversationId: prepareRequest.conversationId,
+            queueStatus: true
+          });
+          setWhatsAppManagedComposerState('failed', 'managed_composer_internal_marker_blocked', {
+            lastSourceTextCharCount: sourceText.length,
+            lastErrorMessage: 'AI internal marker is not allowed to send'
+          });
+          input.status = 'send_failed';
+          updateWhatsAppOutgoingSendDedupeLock(input, 'translation_failed');
+          rememberWhatsAppOutgoingQueueFailure(input, prepareRequest, 'translation_failed', '内容异常，已阻止发送');
+          return;
+        }
         input.status = 'ready_to_send';
         input.preparedTranslation = preparedTranslation;
         input.translatedText = sendText;
@@ -35551,15 +35690,15 @@ ${contactProfileInjectedPanelRuntime}
       if (!(targetNode instanceof Element)) {
         return;
       }
+      if (isWhatsAppComposerEditableCandidate(targetNode, inputNode) || isEventInsideWhatsAppComposer(event && event.target, inputNode)) {
+        return;
+      }
       const candidate = targetNode.closest(
-        'button, [role=button], [data-icon=send], [data-testid*=send i], [aria-label*=Send i], [title*=Send i], [aria-label*=发送], [title*=发送]'
+        'button, [role=button], [data-icon=send], [data-testid*=send i], [aria-label*=Send i], [title*=Send i]'
       );
       const sendButton = normalizeSendButtonCandidate(candidate);
       if (sendButton instanceof HTMLElement && isLikelyWhatsAppSendButton(candidate, inputNode)) {
         interceptNativeOutgoingSendEvent(event, inputNode, sendButton, 'click');
-        return;
-      }
-      if (isEventInsideWhatsAppComposer(event && event.target, inputNode)) {
         return;
       }
     }
@@ -37151,6 +37290,20 @@ ${contactProfileInjectedPanelRuntime}
         const text = readMessageText(root);
         if (!text) {
           removeWhatsAppMessageDisplayTranslationSlot(root);
+          continue;
+        }
+        if (isWhatsAppAIInternalMarkerText(text)) {
+          removeWhatsAppMessageDisplayTranslationSlot(root);
+          rememberWhatsAppMessageDisplayTranslationSuppressed(
+            buildWhatsAppMessageDisplayFingerprint({
+              conversationId: normalizeText(sessionSnapshot && sessionSnapshot.conversationId),
+              messageId: normalizeText(root.getAttribute('data-id') || root.dataset.id || root.getAttribute('data-testid') || ''),
+              direction: readMessageDirection(root),
+              text
+            }, targetLang),
+            'ai_internal_marker_filtered',
+            nowMs
+          );
           continue;
         }
         const direction = readMessageDirection(root);
