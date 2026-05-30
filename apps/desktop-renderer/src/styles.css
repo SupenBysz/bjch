@@ -15862,6 +15862,26 @@ textarea.kt4-themed-field__input {
   font-size: 13px;
 }
 
+.whatsapp-duplicate-fan-detail-window__empty--loading {
+  gap: 10px;
+  align-content: center;
+}
+
+.whatsapp-duplicate-fan-detail-window__spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid color-mix(in srgb, var(--kt4-window-text-muted) 24%, transparent);
+  border-top-color: var(--kt4-window-accent);
+  border-radius: 999px;
+  animation: kt4-duplicate-fan-detail-spin .8s linear infinite;
+}
+
+@keyframes kt4-duplicate-fan-detail-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .whatsapp-duplicate-fan-detail {
   color: var(--fluent-text);
 }

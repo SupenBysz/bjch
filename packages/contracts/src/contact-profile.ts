@@ -205,6 +205,8 @@ export interface ContactConversationListLookupV1 {
   conversationId: string;
   peerId?: string;
   title?: string;
+  phone?: string;
+  titlePhone?: string;
   kind?: string;
   active?: boolean;
   avatarUrl?: string;
@@ -223,6 +225,7 @@ export interface ContactConversationListDuplicateFanV1 {
   duplicated: boolean;
   matchedBy: "whatsapp_id" | "phone";
   matchCount?: number;
+  normalizedValue?: string;
   label?: string;
   tooltip?: string;
   matches?: DesktopDuplicateFanBatchMatchV1[];

@@ -327,6 +327,8 @@ type WhatsAppDuplicateFanBadgeState = {
   matchCount?: number;
   tooltip?: string;
   normalizedValue?: string;
+  externalUid?: string;
+  phone?: string;
   matches?: DesktopDuplicateFanBatchMatchV1[];
 };
 
@@ -354,9 +356,29 @@ function normalizeWhatsAppDuplicateFanLookupText(value: unknown) {
 
 function normalizeWhatsAppDuplicateFanPhoneLookup(value: unknown) {
   const normalized = normalizeWhatsAppDuplicateFanLookupText(value);
+  const lowered = normalized.toLowerCase();
+  if (!normalized || /@lid\b/.test(lowered)) {
+    return '';
+  }
+  if (lowered.includes('@') && !/@(?:c\.us|s\.whatsapp\.net)\b/.test(lowered)) {
+    return '';
+  }
   const beforeDomain = normalized.split('@')[0] || normalized;
   const digits = beforeDomain.replace(/\D/g, '');
   return digits.length >= 5 ? digits : '';
+}
+
+function normalizeWhatsAppDuplicateFanTitlePhoneLookup(value: unknown) {
+  const text = normalizeWhatsAppDuplicateFanLookupText(value);
+  if (!text || /@/i.test(text)) {
+    return '';
+  }
+  const disallowed = text.replace(/[0-9\s()+.\-]/g, '');
+  if (disallowed) {
+    return '';
+  }
+  const digits = text.replace(/\D/g, '');
+  return digits.length >= 5 && digits.length <= 18 ? digits : '';
 }
 
 function normalizeWhatsAppDuplicateFanExternalUidLookup(value: unknown) {
@@ -503,8 +525,11 @@ function filterWhatsAppDuplicateFanMatches(
       const businessAccount = normalizeWhatsAppDuplicateFanDetailComparable(
         match.businessAccountDisplayName || match.businessAccountId || match.candidateTarget?.accountId || match.candidateTarget?.instanceId
       );
-      const phone = normalizeWhatsAppDuplicateFanDetailPhone(match.normalizedValue || match.matchedValue || match.candidateTarget?.phone)
-        || normalizeWhatsAppDuplicateFanDetailComparable(match.normalizedValue || match.matchedValue);
+      const phone =
+        normalizeWhatsAppDuplicateFanDetailPhone(match.candidateTarget?.phone) ||
+        normalizeWhatsAppDuplicateFanDetailComparable(match.candidateTarget?.phone) ||
+        normalizeWhatsAppDuplicateFanDetailPhone(match.normalizedValue || match.matchedValue) ||
+        normalizeWhatsAppDuplicateFanDetailComparable(match.normalizedValue || match.matchedValue);
       const key = businessAccount + '|' + phone;
       if (!key || seen.has(key)) {
         return false;
@@ -547,6 +572,7 @@ function buildWhatsAppDuplicateFanDetailRecords(
     const rawBusinessAccount = normalizeWhatsAppDuplicateFanDetailText(match.businessAccountDisplayName) || '-';
     const businessAccount = maskWhatsAppDuplicateFanAccountDisplay(rawBusinessAccount) || '-';
     const rawPhone =
+      normalizeWhatsAppDuplicateFanDetailText(match.candidateTarget?.phone) ||
       normalizeWhatsAppDuplicateFanDetailText(match.normalizedValue) ||
       normalizeWhatsAppDuplicateFanDetailText(match.matchedValue) ||
       '-';
@@ -15617,6 +15643,8 @@ export function App() {
     inputKind: 'external_uid' | 'phone';
     matchedBy: 'whatsapp_id' | 'phone';
     conversationId?: string | null;
+    externalUid?: string | null;
+    phone?: string | null;
   }): Promise<WhatsAppDuplicateFanBadgeState> => {
     const cacheKey = buildWhatsAppDuplicateFanLookupCacheKey(lookup.key, whatsappDuplicateFanSelfFingerprint);
     const cached = whatsappDuplicateFanLookupCacheRef.current.get(cacheKey);
@@ -15626,42 +15654,81 @@ export function App() {
     if (!bridge || !selectedInstance) {
       return EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE;
     }
+
+    const phone = normalizeWhatsAppDuplicateFanPhoneLookup(lookup.phone || '');
+    const externalUid = normalizeWhatsAppDuplicateFanExternalUidLookup(lookup.externalUid || '');
+    const inputs = [
+      phone
+        ? { inputKind: 'phone' as const, matchedBy: 'phone' as const, rawInput: phone, normalizedValue: phone }
+        : null,
+      externalUid
+        ? { inputKind: 'external_uid' as const, matchedBy: 'whatsapp_id' as const, rawInput: externalUid, normalizedValue: externalUid }
+        : null
+    ].filter(Boolean) as Array<{
+      inputKind: 'external_uid' | 'phone';
+      matchedBy: 'whatsapp_id' | 'phone';
+      rawInput: string;
+      normalizedValue: string;
+    }>;
+    if (!inputs.length) {
+      inputs.push({
+        inputKind: lookup.inputKind,
+        matchedBy: lookup.matchedBy,
+        rawInput: lookup.rawInput,
+        normalizedValue: lookup.normalizedValue
+      });
+    }
+
     try {
-      const response = await bridge.checkDuplicateFanBatch({
-        batchId: `desktop-whatsapp-duplicate-fan-badge-${Date.now()}`,
-        detectionMode: lookup.inputKind === 'external_uid' ? 'external_uid' : 'contact',
+      const responses = await Promise.all(inputs.map((input, index) => bridge.checkDuplicateFanBatch({
+        batchId: `desktop-whatsapp-duplicate-fan-badge-${Date.now()}-${index}`,
+        detectionMode: input.inputKind === 'external_uid' ? 'external_uid' : 'contact',
         platform: 'whatsapp',
         sourceMode: 'manual',
         currentAccountId: selectedInstance.instanceId,
         currentInstanceId: selectedInstance.instanceId,
         currentConversationId: lookup.conversationId ?? undefined,
         items: [{
-          inputItemId: 'whatsapp-badge:0',
+          inputItemId: `whatsapp-badge:${index}`,
           sourceIndex: 0,
-          rawInput: lookup.rawInput,
-          inputKind: lookup.inputKind,
+          rawInput: input.rawInput,
+          inputKind: input.inputKind,
           platform: 'whatsapp',
-          normalizedValue: lookup.normalizedValue
+          normalizedValue: input.normalizedValue
         }]
+      }).then((response) => ({ input, response }))));
+      const combinedMatches = responses.flatMap(({ response }) => {
+        const item = Array.isArray(response.results) ? response.results[0] : null;
+        return Array.isArray(item?.matches) ? item.matches : [];
       });
-      const item = Array.isArray(response.results) ? response.results[0] : null;
-      const matches = filterWhatsAppDuplicateFanMatches(item?.matches, whatsappDuplicateFanSelfContext);
-      const isHit = isDuplicateFanBatchResultHit(response) && matches.length > 0;
-      const nextState: WhatsAppDuplicateFanBadgeState = isHit
+      const matches = filterWhatsAppDuplicateFanMatches(combinedMatches, whatsappDuplicateFanSelfContext);
+      const matchedBy = responses.some(({ input, response }) => {
+        if (input.matchedBy !== 'phone') {
+          return false;
+        }
+        const item = Array.isArray(response.results) ? response.results[0] : null;
+        return filterWhatsAppDuplicateFanMatches(item?.matches, whatsappDuplicateFanSelfContext).length > 0;
+      }) ? 'phone' : inputs[0]?.matchedBy ?? lookup.matchedBy;
+      const normalizedValue = phone || externalUid || lookup.normalizedValue;
+      const nextState: WhatsAppDuplicateFanBadgeState = matches.length > 0
         ? {
             status: 'hit',
             key: lookup.key,
-            matchedBy: lookup.matchedBy,
+            matchedBy,
             matchCount: matches.length,
-            normalizedValue: lookup.normalizedValue,
+            normalizedValue,
+            externalUid: externalUid || undefined,
+            phone: phone || undefined,
             matches,
             tooltip: '查看重粉记录'
           }
         : {
             status: 'not_hit',
             key: lookup.key,
-            matchedBy: lookup.matchedBy,
-            normalizedValue: lookup.normalizedValue,
+            matchedBy,
+            normalizedValue,
+            externalUid: externalUid || undefined,
+            phone: phone || undefined,
             matches: []
           };
       whatsappDuplicateFanLookupCacheRef.current.set(cacheKey, nextState);
@@ -15671,7 +15738,9 @@ export function App() {
         status: 'error',
         key: lookup.key,
         matchedBy: lookup.matchedBy,
-        normalizedValue: lookup.normalizedValue,
+        normalizedValue: phone || externalUid || lookup.normalizedValue,
+        externalUid: externalUid || undefined,
+        phone: phone || undefined,
         matches: [],
         tooltip: '重粉记录加载失败'
       };
@@ -15754,32 +15823,31 @@ export function App() {
       observedConversation?.peerId ??
       observedConversation?.chatId ??
       conversationId;
+    const rawTitle =
+      contactProfileObservedConversation?.title ??
+      observedConversation?.title ??
+      '';
     const externalUid = normalizeWhatsAppDuplicateFanExternalUidLookup(rawPeer);
-    if (externalUid) {
-      return {
-        key: 'whatsapp:external_uid:' + externalUid,
-        rawInput: externalUid,
-        normalizedValue: externalUid,
-        inputKind: 'external_uid' as const,
-        matchedBy: 'whatsapp_id' as const,
-        conversationId
-      };
-    }
-    const phone = normalizeWhatsAppDuplicateFanPhoneLookup(rawPeer || conversationId);
-    if (!phone) {
+    const titlePhone = normalizeWhatsAppDuplicateFanTitlePhoneLookup(rawTitle);
+    const phone = normalizeWhatsAppDuplicateFanPhoneLookup(rawPeer || conversationId) || titlePhone;
+    if (!externalUid && !phone) {
       return null;
     }
+    const primaryValue = phone || externalUid;
     return {
-      key: 'whatsapp:phone:' + phone,
-      rawInput: phone,
-      normalizedValue: phone,
-      inputKind: 'phone' as const,
-      matchedBy: 'phone' as const,
-      conversationId
+      key: ['whatsapp:conversation', conversationId, externalUid, phone].filter(Boolean).join(':'),
+      rawInput: primaryValue,
+      normalizedValue: primaryValue,
+      inputKind: phone ? 'phone' as const : 'external_uid' as const,
+      matchedBy: phone ? 'phone' as const : 'whatsapp_id' as const,
+      conversationId,
+      externalUid,
+      phone
     };
   }, [
     contactProfileObservedConversation?.conversationId,
     contactProfileObservedConversation?.peerId,
+    contactProfileObservedConversation?.title,
     selectedEffectiveInstanceStatus,
     selectedInstance,
     selectedObservedPlatformState?.activeConversationId,

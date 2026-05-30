@@ -111,6 +111,8 @@ function normalizePayload(payload: WhatsAppDuplicateFanDetailWindowPayloadV1 | n
   const records = (Array.isArray(payload?.records) ? payload.records : []).map(normalizeRecord);
   return {
     phone: maskPhoneDisplay(payload?.phone) || maskPhoneDisplay(records[0]?.phone) || '-',
+    loading: payload?.loading === true,
+    errorMessage: typeof payload?.errorMessage === 'string' ? payload.errorMessage.trim() : '',
     records
   };
 }
@@ -193,10 +195,17 @@ export function WhatsAppDuplicateFanDetailWindowApp() {
           </button>
         </header>
         <div className="whatsapp-duplicate-fan-detail-window__summary window-no-drag">
-          {t(locale, 'whatsappDuplicate.summary', { count: detail.records.length })}
+          {detail.loading
+            ? t(locale, 'whatsappDuplicate.loading')
+            : detail.errorMessage || t(locale, 'whatsappDuplicate.summary', { count: detail.records.length })}
         </div>
         <main className="whatsapp-duplicate-fan-detail-window__body window-no-drag">
-          {detail.records.length > 0 ? (
+          {detail.loading ? (
+            <div className="whatsapp-duplicate-fan-detail-window__empty whatsapp-duplicate-fan-detail-window__empty--loading" aria-live="polite">
+              <span className="whatsapp-duplicate-fan-detail-window__spinner" aria-hidden="true" />
+              <span>{t(locale, 'whatsappDuplicate.loading')}</span>
+            </div>
+          ) : detail.records.length > 0 ? (
             <div className="whatsapp-duplicate-fan-detail-window__table" role="table" aria-label={t(locale, 'whatsappDuplicate.title')}>
               <div className="whatsapp-duplicate-fan-detail-window__row whatsapp-duplicate-fan-detail-window__row--head" role="row">
                 <span role="columnheader">{t(locale, 'whatsappDuplicate.businessAccount')}</span>

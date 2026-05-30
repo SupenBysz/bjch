@@ -53,6 +53,8 @@ export interface WhatsAppDuplicateFanDetailWindowPayloadV1 {
   theme?: 'light' | 'dark';
   phone?: string;
   source?: 'conversation-list-badge' | 'top-search-badge' | 'statusbar-badge';
+  loading?: boolean;
+  errorMessage?: string;
   records: WhatsAppDuplicateFanDetailRecordV1[];
 }
 

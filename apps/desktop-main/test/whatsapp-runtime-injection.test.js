@@ -1741,3 +1741,64 @@ test('local whatsapp runtime preserves ready message display while resolver is p
   assert.match(applySnippet, /status: 'ready'/);
   assert.match(applySnippet, /status: 'skipped'/);
 });
+
+test('whatsapp duplicate fan lookup keeps lid separate from phone and preserves cached records', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const artifactSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+  const contractSource = fs.readFileSync(path.join(__dirname, '../../../packages/contracts/src/contact-profile.ts'), 'utf8');
+
+  assert.match(contractSource, /titlePhone\?: string/);
+  assert.match(mainSource, /@lid\\b/);
+  assert.match(mainSource, /function normalizeRuntimeWhatsAppDuplicateFanTitlePhone/);
+  assert.match(mainSource, /normalizeRuntimeWhatsAppDuplicateFanPhone\(row\.peerId \|\| row\.conversationId\)/);
+  assert.match(mainSource, /normalizeRuntimeWhatsAppDuplicateFanTitlePhone\(row\.title\)/);
+  assert.match(artifactSource, /function normalizeWhatsAppConversationTitlePhone/);
+  assert.match(artifactSource, /titlePhone: normalizeWhatsAppConversationTitlePhone\(title\)/);
+  assert.match(artifactSource, /records = Array\.isArray\(parsed\.duplicateFan\.records\)/);
+  assert.match(artifactSource, /matches: records/);
+  assert.match(rendererSource, /function normalizeWhatsAppDuplicateFanTitlePhoneLookup/);
+  assert.match(rendererSource, /const titlePhone = normalizeWhatsAppDuplicateFanTitlePhoneLookup\(rawTitle\)/);
+  assert.match(rendererSource, /const phone = normalizeWhatsAppDuplicateFanPhoneLookup\(rawPeer \|\| conversationId\) \|\| titlePhone/);
+});
+
+test('message display translation skips pure media placeholder messages', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+
+  assert.match(source, /function isLikelyPureMediaMessageText/);
+  assert.match(source, /function isLikelyTelegramPureMediaMessage/);
+  assert.match(source, /removeMessageDisplayTranslationSlot\(existingSlot, 'pure_media_message'\)/);
+  assert.match(source, /function isLikelyWhatsAppPureMediaMessageText/);
+  assert.match(source, /function isLikelyWhatsAppPureMediaMessage/);
+  assert.match(source, /if \(isLikelyWhatsAppPureMediaMessage\(root, text\)\) \{\n\s*removeWhatsAppMessageDisplayTranslationSlot\(root\);\n\s*continue;/);
+});
+
+test('whatsapp duplicate fan uses merged phone and whatsapp id results for list and details', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const artifactSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+
+  assert.match(mainSource, /function mergeRuntimeWhatsAppDuplicateFanDecorations/);
+  assert.match(mainSource, /const \[externalUidHits, phoneHits\] = await Promise\.all/);
+  assert.doesNotMatch(mainSource, /phoneCandidates\.filter\(\(candidate\) => !externalUidHits\.has\(candidate\.conversationId\)\)/);
+  assert.match(mainSource, /const duplicateFanConversationIds = new Set\(\[\.\.\.phoneHits\.keys\(\), \.\.\.externalUidHits\.keys\(\)\]\)/);
+  assert.match(mainSource, /const conversationPhoneKey = conversationId \+ '\|' \+ phone/);
+
+  assert.match(artifactSource, /function resolveLatestWhatsAppDuplicateFanDetailDecoration/);
+  assert.match(artifactSource, /decorationMode: 'duplicate_only'/);
+  assert.match(artifactSource, /Number\(decoration\.duplicateFan\.matchCount \|\| 0\) > 0/);
+  assert.match(artifactSource, /rawDedupeKey/);
+
+  assert.match(rendererSource, /const phone = normalizeWhatsAppDuplicateFanPhoneLookup\(lookup\.phone \|\| ''\)/);
+  assert.match(rendererSource, /const externalUid = normalizeWhatsAppDuplicateFanExternalUidLookup\(lookup\.externalUid \|\| ''\)/);
+  assert.match(rendererSource, /const responses = await Promise\.all\(inputs\.map/);
+  assert.match(rendererSource, /key: \['whatsapp:conversation', conversationId, externalUid, phone\]/);
+});
+
+test('local whatsapp current conversation snapshot prefers selected stable chat id over title fallback', () => {
+  const artifactSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  assert.match(artifactSource, /function resolveCurrentWhatsAppStableChatId\(selectedConversation, title\)/);
+  assert.match(artifactSource, /collectVisibleWhatsAppConversationRows\(40\)/);
+  assert.match(artifactSource, /matchingRows\.length === 1 \? matchingRows\[0\]\.chatId : ''/);
+  assert.match(artifactSource, /stableChatId \|\|\n\s*\(selectedConversation instanceof HTMLElement/);
+});

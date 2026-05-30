@@ -18299,6 +18299,42 @@ ${contactProfileInjectedPanelRuntime}
       return targetFamily === 'zh' && !sourceFamily && isLikelyChineseMessageDisplayText(text);
     }
 
+    function isLikelyPureMediaMessageText(text) {
+      const normalized = normalizeWhitespace(text || '').toLowerCase();
+      return /^(photo|image|picture|pic|video|gif|sticker|voice message|audio|file|document|照片|图片|图像|视频|动图|贴纸|表情|语音消息|语音|音频|文件|文档)$/.test(normalized);
+    }
+
+    function isLikelyTelegramPureMediaMessage(node, text) {
+      if (!(node instanceof HTMLElement) || !isLikelyPureMediaMessageText(text)) {
+        return false;
+      }
+      return Boolean(node.querySelector([
+        'img',
+        'video',
+        'canvas',
+        '.media-inner',
+        '.media',
+        '.photo',
+        '.message-photo',
+        '.sticker',
+        '[class*="media" i]',
+        '[class*="photo" i]',
+        '[class*="sticker" i]',
+        '[class*="video" i]',
+        '[class*="audio" i]',
+        '[aria-label*="photo" i]',
+        '[aria-label*="image" i]',
+        '[aria-label*="video" i]',
+        '[aria-label*="sticker" i]',
+        '[aria-label*="图片"]',
+        '[aria-label*="照片"]',
+        '[aria-label*="视频"]',
+        '[title*="图片"]',
+        '[title*="照片"]',
+        '[title*="视频"]'
+      ].join(',')));
+    }
+
     function addMessageDisplayTranslationRecordKey(map, messageId, clientMessageId, record) {
       const key = buildMessageDisplayTranslationResultKey(messageId, clientMessageId);
       if (key !== '|') {
@@ -18339,6 +18375,12 @@ ${contactProfileInjectedPanelRuntime}
           continue;
         }
         const existingSlot = findMessageDisplayTranslationSlot(node);
+        if (isLikelyTelegramPureMediaMessage(node, text)) {
+          if (existingSlot instanceof HTMLElement) {
+            removeMessageDisplayTranslationSlot(existingSlot, 'pure_media_message');
+          }
+          continue;
+        }
         const normalizedVisibleText = normalizeMessageDisplayText(text);
         if (
           renderMessageDisplayTranslationReadyCacheIfAvailable(
@@ -22924,6 +22966,45 @@ KT4Runtime.define({
       return targetFamily === 'zh' && !sourceFamily && isLikelyChineseWhatsAppMessageDisplayText(text);
     }
 
+    function isLikelyWhatsAppPureMediaMessageText(text) {
+      const normalized = normalizeWhatsAppMessageDisplayText(text || '').toLowerCase();
+      return /^(photo|image|picture|pic|video|gif|sticker|voice message|audio|file|document|照片|图片|图像|视频|动图|贴纸|表情|语音消息|语音|音频|文件|文档)$/.test(normalized);
+    }
+
+    function isLikelyWhatsAppPureMediaMessage(root, text) {
+      if (!(root instanceof HTMLElement) || !isLikelyWhatsAppPureMediaMessageText(text)) {
+        return false;
+      }
+      return Boolean(root.querySelector([
+        'img',
+        'video',
+        'canvas',
+        '[data-testid*="media" i]',
+        '[data-testid*="image" i]',
+        '[data-testid*="photo" i]',
+        '[data-testid*="video" i]',
+        '[data-testid*="audio" i]',
+        '[data-icon*="image" i]',
+        '[data-icon*="photo" i]',
+        '[data-icon*="video" i]',
+        '[data-icon*="audio" i]',
+        '[class*="media" i]',
+        '[class*="image" i]',
+        '[class*="photo" i]',
+        '[class*="video" i]',
+        '[class*="audio" i]',
+        '[aria-label*="photo" i]',
+        '[aria-label*="image" i]',
+        '[aria-label*="video" i]',
+        '[aria-label*="图片"]',
+        '[aria-label*="照片"]',
+        '[aria-label*="视频"]',
+        '[title*="图片"]',
+        '[title*="照片"]',
+        '[title*="视频"]'
+      ].join(',')));
+    }
+
     async function emit(type, payload) {
       await bridge.emit(type, payload);
     }
@@ -23617,6 +23698,7 @@ ${contactProfileInjectedPanelRuntime}
         conversationId: 'whatsapp:' + chatId,
         chatId,
         title,
+        titlePhone: normalizeWhatsAppConversationTitlePhone(title),
         kind: 'user'
       };
     }
@@ -26746,6 +26828,43 @@ ${contactProfileInjectedPanelRuntime}
       return dates.reduce((earliest, current) => (!earliest || current < earliest ? current : earliest), '');
     }
 
+    function readStableWhatsAppChatIdFromConversationElement(node) {
+      if (!(node instanceof HTMLElement)) {
+        return '';
+      }
+      const selectedStableConversation =
+        node.closest('[data-kt4-stable-chat-id], [data-kt4-stable-conversation-id], [data-kt4-wa-chat-id]');
+      const selectedStableConversationId = normalizeText(
+        (selectedStableConversation instanceof HTMLElement &&
+          selectedStableConversation.getAttribute('data-kt4-stable-conversation-id')) ||
+        ''
+      ).replace(/^whatsapp:/i, '');
+      const selectedStableChatId = normalizeText(
+        (node.getAttribute('data-kt4-stable-chat-id') ||
+          node.dataset.kt4StableChatId ||
+          node.getAttribute('data-kt4-wa-chat-id')) ||
+        (selectedStableConversation instanceof HTMLElement &&
+          (selectedStableConversation.getAttribute('data-kt4-stable-chat-id') ||
+            selectedStableConversation.getAttribute('data-kt4-wa-chat-id'))) ||
+        selectedStableConversationId
+      );
+      return selectedStableChatId;
+    }
+
+    function resolveCurrentWhatsAppStableChatId(selectedConversation, title) {
+      const selectedStableChatId = readStableWhatsAppChatIdFromConversationElement(selectedConversation);
+      if (selectedStableChatId) {
+        return selectedStableChatId;
+      }
+      const normalizedTitle = normalizeText(title);
+      if (!normalizedTitle) {
+        return '';
+      }
+      const matchingRows = collectVisibleWhatsAppConversationRows(40)
+        .filter((row) => row && row.chatId && normalizeText(row.title) === normalizedTitle);
+      return matchingRows.length === 1 ? matchingRows[0].chatId : '';
+    }
+
     function readConversationSnapshot() {
       const titleElement = findConversationTitleElement();
       const selectedConversation = findSelectedConversationElement();
@@ -26756,11 +26875,11 @@ ${contactProfileInjectedPanelRuntime}
         return null;
       }
 
+      const stableChatId = resolveCurrentWhatsAppStableChatId(selectedConversation, title);
       const rawChatId = normalizeText(
-        (selectedConversation &&
-          (selectedConversation.getAttribute('data-id') ||
-            selectedConversation.dataset.id ||
-            selectedConversation.getAttribute('aria-label'))) ||
+        stableChatId ||
+        (selectedConversation instanceof HTMLElement &&
+          (selectedConversation.getAttribute('data-id') || selectedConversation.dataset.id || selectedConversation.getAttribute('aria-label'))) ||
           title
       );
       const kind =
@@ -31458,9 +31577,16 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function normalizeWhatsAppDuplicateFanDetailRecord(match, index) {
+      const target = match && match.candidateTarget ? match.candidateTarget : {};
       const rawBusinessAccount = normalizeText(match && match.businessAccountDisplayName) || '-';
+      const rawBusinessAccountKey =
+        normalizeText(match && match.businessAccountId) ||
+        normalizeText(match && match.businessAccountDisplayName) ||
+        normalizeText(target && (target.accountId || target.instanceId || target.phone || target.displayName)) ||
+        '-';
       const businessAccount = maskWhatsAppDuplicateFanAccountDisplay(rawBusinessAccount) || '-';
       const rawPhone =
+        normalizeText(target && target.phone) ||
         normalizeText(match && match.normalizedValue) ||
         normalizeText(match && match.matchedValue) ||
         '-';
@@ -31482,8 +31608,10 @@ ${contactProfileInjectedPanelRuntime}
           ? new Date(parsed).toLocaleString([], { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
           : rawTime;
       }
+      const rawDedupeKey = normalizeText(rawBusinessAccountKey).toLowerCase() + '|' + normalizeText(rawPhone).toLowerCase();
       return {
         key: 'duplicate-fan:' + Number(index || 0) + ':' + businessAccount + '|' + phone,
+        rawDedupeKey,
         businessAccount,
         customerName,
         phone,
@@ -31497,7 +31625,8 @@ ${contactProfileInjectedPanelRuntime}
       return (Array.isArray(matches) ? matches : [])
         .map(normalizeWhatsAppDuplicateFanDetailRecord)
         .filter((record) => {
-          const key = normalizeText(record.businessAccount).toLowerCase() + '|' + normalizeText(record.phone).toLowerCase();
+          const key = normalizeText(record.rawDedupeKey).toLowerCase() ||
+            normalizeText(record.businessAccount).toLowerCase() + '|' + normalizeText(record.phone).toLowerCase();
           if (!key || seen.has(key)) {
             return false;
           }
@@ -31621,36 +31750,129 @@ ${contactProfileInjectedPanelRuntime}
       }, 0);
     }
 
-    function requestWhatsAppDuplicateFanDetailWindow(decoration, row) {
-      const duplicateFan = decoration && decoration.duplicateFan;
-      const records = normalizeWhatsAppDuplicateFanDetailRecords(duplicateFan && duplicateFan.matches);
-      if (!records.length) {
-        return;
+    function buildWhatsAppDuplicateFanDetailLookupRow(row) {
+      const conversationId = normalizeText(row && row.conversationId);
+      const chatId = normalizeText(row && row.chatId) || conversationId.replace(/^whatsapp:/i, '');
+      const title = normalizeText(row && row.title) || chatId || conversationId;
+      if (!conversationId || !title) {
+        return null;
       }
-      const phone = maskWhatsAppDuplicateFanDetailPhone(
-        normalizeText(duplicateFan && duplicateFan.normalizedValue) ||
-        records[0].phone ||
-        normalizeText(row && row.chatId).replace(/\D/g, '') ||
-        '-'
-      ) || '-';
-      void emit('duplicate_fan_detail_request', {
-        locale: 'zh-CN',
-        source: 'conversation-list-badge',
-        phone,
-        records: records.map((record) => ({
-          key: record.key,
-          businessAccount: record.businessAccount,
-          customerName: record.customerName,
-          phone: record.phone,
-          lastContactedAt: record.rawTime,
-          lastContactedAtText: record.recent,
-          rawTime: record.rawTime,
-          recent: record.recent
-        }))
-      }).catch((error) => {
+      return {
+        conversationId,
+        peerId: chatId,
+        title,
+        titlePhone: normalizeWhatsAppConversationTitlePhone(title),
+        kind: normalizeText(row && row.kind) || 'user',
+        active: true,
+        avatarUrl: normalizeText(row && row.avatarUrl) || undefined,
+        avatarInitials: normalizeText(row && row.avatarInitials) || buildWhatsAppConversationAvatarInitials(title),
+        avatarColor: normalizeText(row && row.avatarColor) || undefined,
+        firstVisibleMessageDate: normalizeText(row && row.firstVisibleMessageDate) || undefined
+      };
+    }
+
+    async function resolveLatestWhatsAppDuplicateFanDetailDecoration(decoration, row) {
+      if (!bridge || typeof bridge.requestConversationListDecorations !== 'function') {
+        return decoration;
+      }
+      const lookupRow = buildWhatsAppDuplicateFanDetailLookupRow(row);
+      if (!lookupRow) {
+        return decoration;
+      }
+      try {
+        const accountSnapshot = typeof readWhatsAppAccountSnapshot === 'function'
+          ? readWhatsAppAccountSnapshot(false)
+          : null;
+        const response = await bridge.requestConversationListDecorations({
+          currentAccountDisplayName: normalizeText((accountSnapshot && (accountSnapshot.displayName || accountSnapshot.businessName)) || ''),
+          currentAccountUid: normalizeText((accountSnapshot && (accountSnapshot.phone || accountSnapshot.accountId)) || ''),
+          currentAccountPhone: normalizeText((accountSnapshot && accountSnapshot.phone) || ''),
+          rows: [lookupRow],
+          force: true,
+          decorationMode: 'duplicate_only'
+        });
+        const latestDecoration = response && Array.isArray(response.decorations)
+          ? response.decorations[0]
+          : null;
+        if (latestDecoration && latestDecoration.duplicateFan) {
+          cacheWhatsAppConversationDecorations(response.decorations, [lookupRow]);
+          return latestDecoration;
+        }
+      } catch (error) {
+        void bridge.log('warn', 'whatsapp duplicate fan detail refresh failed', {
+          conversationId: normalizeText(row && row.conversationId),
+          error: error instanceof Error ? error.message : String(error)
+        }).catch((_error) => {});
+      }
+      return decoration;
+    }
+
+    function buildWhatsAppDuplicateFanDetailWindowRecords(records) {
+      return (Array.isArray(records) ? records : []).map((record) => ({
+        key: record.key,
+        businessAccount: record.businessAccount,
+        customerName: record.customerName,
+        phone: record.phone,
+        lastContactedAt: record.rawTime,
+        lastContactedAtText: record.recent,
+        rawTime: record.rawTime,
+        recent: record.recent
+      }));
+    }
+
+    async function emitWhatsAppDuplicateFanDetailWindowPayload(payload) {
+      try {
+        await emit('duplicate_fan_detail_request', payload);
+      } catch (error) {
         void bridge.log('warn', 'whatsapp duplicate fan detail request failed', {
           error: error instanceof Error ? error.message : String(error)
         }).catch((_error) => {});
+      }
+    }
+
+    async function requestWhatsAppDuplicateFanDetailWindow(decoration, row) {
+      const initialDuplicateFan = decoration && decoration.duplicateFan;
+      const initialRecords = normalizeWhatsAppDuplicateFanDetailRecords(initialDuplicateFan && initialDuplicateFan.matches);
+      const initialPhone = maskWhatsAppDuplicateFanDetailPhone(
+        normalizeText(initialDuplicateFan && initialDuplicateFan.normalizedValue) ||
+        (initialRecords[0] && initialRecords[0].phone) ||
+        normalizeText(row && row.chatId).replace(/\D/g, '') ||
+        '-'
+      ) || '-';
+      await emitWhatsAppDuplicateFanDetailWindowPayload({
+        locale: 'zh-CN',
+        source: 'conversation-list-badge',
+        phone: initialPhone,
+        loading: true,
+        records: []
+      });
+
+      const latestDecoration = await resolveLatestWhatsAppDuplicateFanDetailDecoration(decoration, row);
+      const duplicateFan = latestDecoration && latestDecoration.duplicateFan;
+      const records = normalizeWhatsAppDuplicateFanDetailRecords(duplicateFan && duplicateFan.matches);
+      const phone = maskWhatsAppDuplicateFanDetailPhone(
+        normalizeText(duplicateFan && duplicateFan.normalizedValue) ||
+        (records[0] && records[0].phone) ||
+        initialPhone ||
+        '-'
+      ) || '-';
+      if (!records.length && Number(duplicateFan && duplicateFan.matchCount || 0) <= 0) {
+        await emitWhatsAppDuplicateFanDetailWindowPayload({
+          locale: 'zh-CN',
+          source: 'conversation-list-badge',
+          phone,
+          loading: false,
+          errorMessage: '重粉详情加载失败，请重试',
+          records: []
+        });
+        return;
+      }
+      await emitWhatsAppDuplicateFanDetailWindowPayload({
+        locale: 'zh-CN',
+        source: 'conversation-list-badge',
+        phone,
+        loading: false,
+        records: buildWhatsAppDuplicateFanDetailWindowRecords(records)
       });
     }
 
@@ -31830,6 +32052,19 @@ ${contactProfileInjectedPanelRuntime}
       return normalized;
     }
 
+    function normalizeWhatsAppConversationTitlePhone(value) {
+      const text = normalizeText(value);
+      if (!text || /@/i.test(text)) {
+        return '';
+      }
+      const disallowed = text.replace(/[0-9\s()+.\-]/g, '');
+      if (disallowed) {
+        return '';
+      }
+      const digits = text.replace(/\D/g, '');
+      return digits.length >= 5 && digits.length <= 18 ? digits : '';
+    }
+
     function extractWhatsAppConversationKind(rowHost, chatId) {
       const normalizedChatId = normalizeText(chatId).toLowerCase();
       if (/@g\.us\b/.test(normalizedChatId)) {
@@ -31908,6 +32143,7 @@ ${contactProfileInjectedPanelRuntime}
             conversationId: 'whatsapp:' + chatId,
             chatId,
             title,
+            titlePhone: normalizeWhatsAppConversationTitlePhone(title),
             kind
           });
         }
@@ -32438,7 +32674,10 @@ ${contactProfileInjectedPanelRuntime}
         decoration &&
         decoration.duplicateFan &&
         decoration.duplicateFan.duplicated === true &&
-        normalizeWhatsAppDuplicateFanDetailRecords(decoration.duplicateFan.matches).length > 0
+        (
+          Number(decoration.duplicateFan.matchCount || 0) > 0 ||
+          normalizeWhatsAppDuplicateFanDetailRecords(decoration.duplicateFan.matches).length > 0
+        )
       );
     }
 
@@ -33388,7 +33627,8 @@ ${contactProfileInjectedPanelRuntime}
             .map((row) => [
               normalizeText(row && row.conversationId),
               normalizeText(row && row.peerId),
-              normalizeText(row && row.title)
+              normalizeText(row && row.title),
+              normalizeText(row && row.titlePhone)
             ].join('|'))
             .join('###')
         : '';
@@ -33504,11 +33744,33 @@ ${contactProfileInjectedPanelRuntime}
                     .filter((chip) => chip.text.trim())
                 : [],
               duplicateFan: parsed.duplicateFan && parsed.duplicateFan.matchedBy
-                ? {
-                    duplicated: true,
-                    matchedBy: parsed.duplicateFan.matchedBy === 'phone' ? 'phone' : 'whatsapp_id',
-                    matchCount: Number(parsed.duplicateFan.matchCount || 0)
-                  }
+                ? (() => {
+                    const records = Array.isArray(parsed.duplicateFan.records)
+                      ? parsed.duplicateFan.records
+                          .filter((record) => record && typeof record === 'object')
+                          .map((record, index) => ({
+                            matchId: 'cached-duplicate-fan-record:' + index,
+                            businessAccountDisplayName: normalizeText(record.businessAccount),
+                            customerName: normalizeText(record.customerName),
+                            socialAccountName: normalizeText(record.customerName),
+                            matchedValue: normalizeText(record.phone),
+                            normalizedValue: normalizeText(record.phone),
+                            lastContactedAt: normalizeText(record.rawTime || record.lastContactedAt),
+                            candidateTarget: {
+                              platform: 'whatsapp',
+                              phone: normalizeText(record.phone),
+                              displayName: normalizeText(record.customerName)
+                            }
+                          }))
+                      : [];
+                    return {
+                      duplicated: true,
+                      matchedBy: parsed.duplicateFan.matchedBy === 'phone' ? 'phone' : 'whatsapp_id',
+                      matchCount: Number(parsed.duplicateFan.matchCount || 0) || records.length,
+                      normalizedValue: normalizeText(parsed.duplicateFan.normalizedValue),
+                      matches: records
+                    };
+                  })()
                 : undefined
             }
           : null;
@@ -33690,6 +33952,7 @@ ${contactProfileInjectedPanelRuntime}
           conversationId: row.conversationId,
           peerId: row.chatId,
           title: row.title,
+          titlePhone: normalizeWhatsAppConversationTitlePhone(row.title),
           kind: isActiveRow ? activeConversation.kind : row.kind,
           active: isActiveRow,
           avatarUrl: isActiveRow ? activeConversation.avatarUrl : row.avatarUrl,
@@ -33708,6 +33971,7 @@ ${contactProfileInjectedPanelRuntime}
           conversationId: activeConversation.conversationId,
           peerId: activeConversation.chatId,
           title: activeConversation.title,
+          titlePhone: normalizeWhatsAppConversationTitlePhone(activeConversation.title),
           kind: activeConversation.kind,
           active: true,
           avatarUrl: activeConversation.avatarUrl,
@@ -33744,6 +34008,7 @@ ${contactProfileInjectedPanelRuntime}
           conversationId: activeConversation.conversationId,
           peerId: activeConversation.chatId,
           title: activeConversation.title,
+          titlePhone: normalizeWhatsAppConversationTitlePhone(activeConversation.title),
           kind: activeConversation.kind,
           active: true,
           avatarUrl: activeConversation.avatarUrl,
@@ -37289,6 +37554,10 @@ ${contactProfileInjectedPanelRuntime}
         }
         const text = readMessageText(root);
         if (!text) {
+          removeWhatsAppMessageDisplayTranslationSlot(root);
+          continue;
+        }
+        if (isLikelyWhatsAppPureMediaMessage(root, text)) {
           removeWhatsAppMessageDisplayTranslationSlot(root);
           continue;
         }
