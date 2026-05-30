@@ -306,6 +306,7 @@ import {
   type StartupSecurityReport
 } from './startup-security-runtime';
 import { GENERATED_APP_VERSION } from './generated-app-version';
+import { startInstallerShutdownListener, type InstallerShutdownListener } from './installer-shutdown-runtime';
 
 loadDesktopEnv();
 
@@ -5390,6 +5391,7 @@ let quickPhraseEditWindowHandle: QuickPhraseEditWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
 let isHandlingPrimaryWindowClose = false;
+let installerShutdownListener: InstallerShutdownListener | null = null;
 let shutdownCleanupPromise: Promise<void> | null = null;
 let isShutdownCleanupComplete = false;
 let forceExitTimer: NodeJS.Timeout | null = null;
@@ -17230,12 +17232,39 @@ function scheduleForcedExit(source: string) {
   forceExitTimer.unref?.();
 }
 
+function registerInstallerShutdownListenerOnce() {
+  if (installerShutdownListener || process.platform !== 'win32') {
+    return;
+  }
+
+  try {
+    installerShutdownListener = startInstallerShutdownListener({
+      logger: console,
+      onShutdown: (request) => {
+        console.info('[installer-shutdown] shutdown requested', request);
+        void exitApplication('installer_shutdown');
+      }
+    });
+  } catch (error) {
+    console.warn('[installer-shutdown] listener setup failed', {
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
 async function runShutdownCleanup(source: string) {
   if (shutdownCleanupPromise) {
     return shutdownCleanupPromise;
   }
 
   shutdownCleanupPromise = (async () => {
+    try {
+      await installerShutdownListener?.close();
+      installerShutdownListener = null;
+    } catch {
+      // best effort
+    }
+
     try {
       await disposeWorkspaceBrowserViews('app_shutdown', { source });
     } catch {
@@ -22339,6 +22368,10 @@ function registerAppActivateHandlerOnce() {
   });
 }
 
+function hasInstallerShutdownArg(argv: readonly string[]) {
+  return argv.some((arg) => arg === '--installer-shutdown');
+}
+
 async function runDesktopStartupSequence(source = 'startup') {
   if (appStartupInFlight) {
     focusApplicationEntryWindow();
@@ -22453,8 +22486,15 @@ const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
   isQuitting = true;
   app.quit();
+} else if (hasInstallerShutdownArg(process.argv)) {
+  isQuitting = true;
+  app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv) => {
+    if (hasInstallerShutdownArg(argv)) {
+      void exitApplication('installer_shutdown_second_instance');
+      return;
+    }
     focusApplicationEntryWindow();
   });
 
@@ -22478,6 +22518,7 @@ if (!hasSingleInstanceLock) {
 
   configureDevRemoteDebugging();
   configureManagedBrowserUserAgentFallback();
+  registerInstallerShutdownListenerOnce();
   registerAppActivateHandlerOnce();
 
   app.whenReady().then(() => {

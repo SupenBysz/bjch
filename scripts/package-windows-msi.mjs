@@ -38,6 +38,18 @@ const MSI_SHORTCUT_NAME = '宝金出海';
 const MSI_INSTALL_FOLDER_NAME = 'BJCH';
 const MSI_MANUFACTURER = 'KT4';
 const MSI_LAUNCH_AFTER_INSTALL_CHECKBOX_TEXT = '立即启动宝金出海';
+const MSI_CLOSE_RUNNING_APP_TITLE = '宝金出海安装程序';
+const MSI_CLOSE_RUNNING_APP_PROMPT = [
+  '检测到宝金出海正在运行。',
+  '',
+  '安装前需要关闭正在运行的程序，否则可能导致安装失败。',
+  '是否立即关闭并继续安装？'
+].join('\n');
+const MSI_CLOSE_RUNNING_APP_FAILURE = [
+  '无法关闭正在运行的宝金出海。',
+  '',
+  '请手动退出客户端后重新运行安装程序。'
+].join('\n');
 const MSI_UPGRADE_CODES = {
   x64: '58CFD5BF-50AC-5435-8589-B3EA96CEFE5D',
   arm64: '7AC60D94-4902-5F46-A3C6-6435C34125F0'
@@ -60,6 +72,12 @@ fs.mkdirSync(finalOutputDir, { recursive: true });
 const componentRefs = ['ApplicationShortcut', 'DesktopShortcut'];
 const installTree = renderDirectory(sourceDir, 'INSTALLFOLDER', '');
 const mainExecutableFileId = stableId('F', 'bjch.exe');
+const closeRunningAppInteractiveCommandLine = xmlAttr(buildPowerShellCommandLine(buildCloseRunningBjchPowerShellScript({
+  interactive: true
+}), { nonInteractive: false }));
+const closeRunningAppSilentCommandLine = xmlAttr(buildPowerShellCommandLine(buildCloseRunningBjchPowerShellScript({
+  interactive: false
+}), { nonInteractive: true }));
 const wxs = `<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="${MSI_PRODUCT_NAME}" Language="${MSI_LANGUAGE}" Version="${version}" Manufacturer="${MSI_MANUFACTURER}" UpgradeCode="${MSI_UPGRADE_CODES[arch]}">
@@ -72,9 +90,19 @@ const wxs = `<?xml version="1.0" encoding="UTF-8"?>
     <MediaTemplate EmbedCab="yes" />
     <UIRef Id="WixUI_Minimal" />
     <CustomAction Id="LaunchApplication" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes" />
+    <CustomAction Id="SetCloseRunningApplicationBeforeInstall" Property="WixQuietExecCmdLine" Value="${closeRunningAppInteractiveCommandLine}" Execute="immediate" />
+    <CustomAction Id="CloseRunningApplicationBeforeInstall" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="check" Impersonate="yes" />
+    <CustomAction Id="SetCloseRunningApplicationBeforeInstallSilent" Property="WixQuietExecCmdLine" Value="${closeRunningAppSilentCommandLine}" Execute="immediate" />
+    <CustomAction Id="CloseRunningApplicationBeforeInstallSilent" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="check" Impersonate="yes" />
     <UI>
+      <Publish Dialog="VerifyReadyDlg" Control="Install" Event="DoAction" Value="SetCloseRunningApplicationBeforeInstall" Order="1">NOT REMOVE</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Install" Event="DoAction" Value="CloseRunningApplicationBeforeInstall" Order="2">NOT REMOVE</Publish>
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed</Publish>
     </UI>
+    <InstallExecuteSequence>
+      <Custom Action="SetCloseRunningApplicationBeforeInstallSilent" Before="CloseRunningApplicationBeforeInstallSilent">UILevel &lt; 4 AND NOT REMOVE</Custom>
+      <Custom Action="CloseRunningApplicationBeforeInstallSilent" Before="InstallValidate">UILevel &lt; 4 AND NOT REMOVE</Custom>
+    </InstallExecuteSequence>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="${MSI_INSTALL_ROOT_ID}">
         <Directory Id="LocalProgramsFolder" Name="Programs">
@@ -128,9 +156,12 @@ if (arch === 'arm64') {
   console.warn('wixl does not support native arm64 MSI templates; building an x64 MSI database with arm64 application files.');
 }
 
-const wixlPath = findCommand('wixl');
-if (wixlPath) {
-  const wixl = spawnSync(wixlPath, ['--ext', 'ui', '--ext', 'util', '-a', wixlArch, '-D', `SourceDir=${sourceDir}`, '-o', msiPath, wxsPath], {
+const shouldWriteFakeMsiForTests = process.env.KT4_TEST_FAKE_WINDOWS_MSI === '1';
+const wixlPath = shouldWriteFakeMsiForTests ? null : findCommand('wixl');
+if (shouldWriteFakeMsiForTests) {
+  fs.writeFileSync(msiPath, 'fake msi');
+} else if (wixlPath) {
+  const wixl = spawnTool(wixlPath, ['--ext', 'ui', '--ext', 'util', '-a', wixlArch, '-D', `SourceDir=${sourceDir}`, '-o', msiPath, wxsPath], {
     cwd: outputDir,
     stdio: 'inherit'
   });
@@ -145,7 +176,7 @@ if (wixlPath) {
     throw new Error('Neither wixl nor WiX Toolset wix command is available for MSI packaging.');
   }
   fs.copyFileSync(wxsPath, wixBuildWxsPath);
-  const convert = spawnSync(wixPath, ['convert', wixBuildWxsPath], {
+  const convert = spawnTool(wixPath, ['convert', wixBuildWxsPath], {
     cwd: outputDir,
     encoding: 'utf8'
   });
@@ -158,7 +189,7 @@ if (wixlPath) {
   if (convert.status !== 0) {
     console.warn('WiX source conversion completed with informational diagnostics; continuing with WiX build.');
   }
-  const wix = spawnSync(wixPath, [
+  const wix = spawnTool(wixPath, [
     'build',
     '-ext',
     'WixToolset.UI.wixext',
@@ -205,6 +236,13 @@ function findCommand(command) {
   return String(result.stdout ?? '').split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? null;
 }
 
+function spawnTool(command, args, options) {
+  return spawnSync(command, args, {
+    ...options,
+    shell: process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(command)
+  });
+}
+
 function isWixConvertedSource(filePath) {
   if (!fs.existsSync(filePath)) {
     return false;
@@ -219,6 +257,233 @@ function normalizeMsiVersion(value) {
     parts.push('0');
   }
   return parts.slice(0, 3).join('.');
+}
+
+function powerShellSingleQuoted(value) {
+  return String(value).replace(/'/g, "''");
+}
+
+function powerShellDoubleQuoted(value) {
+  return `"${String(value)
+    .replace(/`/g, '``')
+    .replace(/\$/g, '`$')
+    .replace(/"/g, '`"')
+    .replace(/\r?\n/g, '`r`n')}"`;
+}
+
+function buildPowerShellCommandLine(script, options) {
+  const compactScript = script
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('; ');
+  const encodedScript = Buffer.from(compactScript, 'utf16le').toString('base64');
+  const args = ['-NoProfile'];
+  if (options?.nonInteractive) {
+    args.push('-NonInteractive');
+  }
+  args.push('-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodedScript);
+  const command = [
+    `"[SystemFolder]cmd.exe"`,
+    '/d',
+    '/c',
+    'set',
+    '"BJCH_INSTALL_ROOT=[INSTALLFOLDER]"',
+    '&&',
+    `"[WindowsFolder]Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe"`,
+    args.join(' ')
+  ].join(' ');
+  if (command.length > 8100) {
+    throw new Error(`Generated PowerShell custom action command is too long: ${command.length}`);
+  }
+  return command;
+}
+
+function buildCloseRunningBjchPowerShellScript(options) {
+  if (!options?.interactive) {
+    return `
+$ErrorActionPreference = 'SilentlyContinue'
+$id = try { [Security.Principal.WindowsIdentity]::GetCurrent().Name.ToLowerInvariant() } catch { '' }
+$sid = try { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { '' }
+$installRoot = if ($env:BJCH_INSTALL_ROOT -and $env:BJCH_INSTALL_ROOT.Trim()) { $env:BJCH_INSTALL_ROOT } else { Join-Path (Join-Path $env:LOCALAPPDATA 'Programs') 'BJCH' }
+$pn = if ($sid) { 'BJCH_INSTALLER_SHUTDOWN_' + ($sid -replace '[^A-Za-z0-9_.-]', '_') } else { '' }
+function R {
+  if (-not $pn) { return }
+  try {
+    $c = New-Object IO.Pipes.NamedPipeClientStream('.', $pn, [IO.Pipes.PipeDirection]::InOut)
+    $c.Connect(1200)
+    $w = New-Object IO.StreamWriter($c)
+    $w.AutoFlush = $true
+    $w.WriteLine('shutdown')
+    $w.Dispose()
+    $c.Dispose()
+  } catch {
+  }
+}
+function Q {
+  try {
+    $exe = Join-Path $installRoot 'bjch.exe'
+    if (Test-Path $exe) {
+      Start-Process -FilePath $exe -ArgumentList '--installer-shutdown' -WindowStyle Hidden | Out-Null
+    }
+  } catch {
+  }
+}
+function P {
+  $ids = @()
+  try {
+    Get-CimInstance Win32_Process -Filter "Name='bjch.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+      $o = $_.GetOwner()
+      $n = if ($o -and $o.User) { if ($o.Domain) { "$($o.Domain)\\$($o.User)" } else { $o.User } } else { '' }
+      if (-not $id -or -not $n -or $n.ToLowerInvariant() -eq $id) {
+        $ids += $_.ProcessId
+      }
+    }
+  } catch {
+    $ids = @(Get-Process -Name 'bjch' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+  }
+  $ids | Sort-Object -Unique | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }
+}
+$processes = @(P)
+if ($processes.Count -eq 0) { exit 0 }
+R
+Q
+$deadline = (Get-Date).AddSeconds(8)
+$remaining = @(P)
+while ($remaining.Count -gt 0 -and (Get-Date) -lt $deadline) {
+  Start-Sleep -Milliseconds 300
+  $remaining = @(P)
+}
+if ($remaining.Count -eq 0) { exit 0 }
+foreach ($process in $processes) {
+  try {
+    if ($process.MainWindowHandle -ne 0) {
+      $process.CloseMainWindow() | Out-Null
+    }
+  } catch {}
+}
+$deadline = (Get-Date).AddSeconds(8)
+$remaining = @(P)
+while ($remaining.Count -gt 0 -and (Get-Date) -lt $deadline) {
+  Start-Sleep -Milliseconds 300
+  $remaining = @(P)
+}
+foreach ($process in @(P)) {
+  try {
+    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+  } catch {}
+}
+Start-Sleep -Milliseconds 800
+if (@(P).Count -gt 0) { exit 1 }
+exit 0
+`.trim();
+  }
+
+  const title = powerShellDoubleQuoted(MSI_CLOSE_RUNNING_APP_TITLE);
+  const prompt = powerShellDoubleQuoted(MSI_CLOSE_RUNNING_APP_PROMPT);
+  const failure = powerShellDoubleQuoted(MSI_CLOSE_RUNNING_APP_FAILURE);
+  const interactive = options?.interactive ? '$true' : '$false';
+  return `
+$ErrorActionPreference = 'SilentlyContinue'
+$interactive = ${interactive}
+$id = try { [Security.Principal.WindowsIdentity]::GetCurrent().Name.ToLowerInvariant() } catch { '' }
+$sid = try { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { '' }
+$installRoot = if ($env:BJCH_INSTALL_ROOT -and $env:BJCH_INSTALL_ROOT.Trim()) { $env:BJCH_INSTALL_ROOT } else { Join-Path (Join-Path $env:LOCALAPPDATA 'Programs') 'BJCH' }
+$pn = if ($sid) { 'BJCH_INSTALLER_SHUTDOWN_' + ($sid -replace '[^A-Za-z0-9_.-]', '_') } else { '' }
+$dialogTitle = ${title}
+$dialogMessage = ${prompt}
+$dialogFailure = ${failure}
+
+function R {
+  if (-not $pn) { return }
+  try {
+    $c = New-Object IO.Pipes.NamedPipeClientStream('.', $pn, [IO.Pipes.PipeDirection]::InOut)
+    $c.Connect(1200)
+    $w = New-Object IO.StreamWriter($c)
+    $w.AutoFlush = $true
+    $w.WriteLine('shutdown')
+    $w.Dispose()
+    $c.Dispose()
+  } catch {
+  }
+}
+
+function Q {
+  try {
+    $exe = Join-Path $installRoot 'bjch.exe'
+    if (Test-Path $exe) {
+      Start-Process -FilePath $exe -ArgumentList '--installer-shutdown' -WindowStyle Hidden | Out-Null
+    }
+  } catch {
+  }
+}
+
+function P {
+  $ids = @()
+  try {
+    Get-CimInstance Win32_Process -Filter "Name='bjch.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+      $o = $_.GetOwner()
+      $n = if ($o -and $o.User) { if ($o.Domain) { "$($o.Domain)\\$($o.User)" } else { $o.User } } else { '' }
+      if (-not $id -or -not $n -or $n.ToLowerInvariant() -eq $id) {
+        $ids += $_.ProcessId
+      }
+    }
+  } catch {
+    $ids = @(Get-Process -Name 'bjch' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+  }
+  $ids | Sort-Object -Unique | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }
+}
+
+$processes = @(P)
+if ($processes.Count -eq 0) { exit 0 }
+if ($interactive) {
+  $wshell = New-Object -ComObject WScript.Shell
+  $answer = $wshell.Popup($dialogMessage, 0, $dialogTitle, 49)
+  if ($answer -ne 1) { exit 1602 }
+}
+
+R
+Q
+$deadline = (Get-Date).AddSeconds(8)
+$remaining = @(P)
+while ($remaining.Count -gt 0 -and (Get-Date) -lt $deadline) {
+  Start-Sleep -Milliseconds 300
+  $remaining = @(P)
+}
+if ($remaining.Count -eq 0) { exit 0 }
+
+foreach ($process in $processes) {
+  try {
+    if ($process.MainWindowHandle -ne 0) {
+      $process.CloseMainWindow() | Out-Null
+    }
+  } catch {}
+}
+
+$deadline = (Get-Date).AddSeconds(8)
+$remaining = @(P)
+while ($remaining.Count -gt 0 -and (Get-Date) -lt $deadline) {
+  Start-Sleep -Milliseconds 300
+  $remaining = @(P)
+}
+
+foreach ($process in @(P)) {
+  try {
+    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+  } catch {}
+}
+Start-Sleep -Milliseconds 800
+
+$remaining = @(P)
+if ($remaining.Count -gt 0) {
+  if ($interactive) {
+    $wshell = New-Object -ComObject WScript.Shell
+    $wshell.Popup($dialogFailure, 0, $dialogTitle, 16) | Out-Null
+  }
+  exit 1
+}
+exit 0
+`.trim();
 }
 
 function renderDirectory(absDir, _parentId, relativeDir) {
@@ -276,6 +541,10 @@ function xmlAttr(value) {
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function escapeMsiFormattedLiteral(value) {
+  return `${value}`.replace(/[\[\]]/g, (character) => (character === '[' ? '[[]' : '[]]'));
 }
 
 function indent(value, spaces) {
