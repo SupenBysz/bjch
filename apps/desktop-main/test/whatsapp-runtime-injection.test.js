@@ -1749,6 +1749,39 @@ test('local whatsapp runtime preserves ready message display while resolver is p
   assert.match(applySnippet, /status: 'skipped'/);
 });
 
+test('local whatsapp message display cache and slots are isolated by message direction', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const cacheStart = source.indexOf('function buildWhatsAppMessageDisplayTranslationReadyCacheKeys(input)');
+  const findStart = source.indexOf('function findWhatsAppMessageDisplayTranslationReadyCache(input)');
+  const staleStart = source.indexOf('function clearStaleWhatsAppMessageDisplaySlots()');
+  const requestStart = source.indexOf('function shouldRequestWhatsAppMessageDisplayTranslation(root, fingerprint, nowMs)');
+  assert.notEqual(cacheStart, -1);
+  assert.notEqual(findStart, -1);
+  assert.notEqual(staleStart, -1);
+  assert.notEqual(requestStart, -1);
+
+  const cacheSnippet = source.slice(cacheStart, cacheStart + 1800);
+  const findSnippet = source.slice(findStart, findStart + 800);
+  const staleSnippet = source.slice(staleStart, staleStart + 1700);
+  const requestSnippet = source.slice(requestStart, requestStart + 900);
+
+  assert.match(cacheSnippet, /const directionKey = direction === 'incoming' \|\| direction === 'outgoing' \? direction : ''/);
+  assert.match(cacheSnippet, /'message:' \+ conversationId \+ ':' \+ directionKey \+ ':' \+ messageId \+ ':' \+ targetLang/);
+  assert.match(cacheSnippet, /'client:' \+ conversationId \+ ':' \+ directionKey \+ ':' \+ clientMessageId \+ ':' \+ targetLang/);
+  assert.doesNotMatch(cacheSnippet, /'message:' \+ conversationId \+ ':' \+ messageId \+ ':' \+ targetLang/);
+  assert.doesNotMatch(cacheSnippet, /'client:' \+ conversationId \+ ':' \+ clientMessageId \+ ':' \+ targetLang/);
+  assert.match(source, /function isWhatsAppMessageDisplayReadyCacheDirectionCompatible\(cached, input\)/);
+  assert.match(findSnippet, /isWhatsAppMessageDisplayReadyCacheDirectionCompatible\(cached, input\)/);
+  assert.match(findSnippet, /whatsAppMessageDisplayTranslationReadyCache\.delete\(key\)/);
+  assert.match(source, /function isWhatsAppMessageDisplaySlotDirectionStale\(root, slot\)/);
+  assert.match(staleSnippet, /isWhatsAppMessageDisplaySlotDirectionStale\(root, node\)/);
+  assert.match(staleSnippet, /node\.remove\(\);[\s\S]*const refreshPending/);
+  assert.match(staleSnippet, /nodeGeneration === currentGeneration/);
+  assert.match(staleSnippet, /node\.remove\(\);[\s\S]*\}\);/);
+  assert.match(requestSnippet, /isWhatsAppMessageDisplaySlotDirectionStale\(root, slot\)/);
+  assert.match(requestSnippet, /slot\.remove\(\);[\s\S]*return true;/);
+});
+
 test('whatsapp duplicate fan lookup keeps lid separate from phone and preserves cached records', () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
   const artifactSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');

@@ -22883,15 +22883,16 @@ KT4Runtime.define({
         ''
       );
       const fingerprint = normalizeText(input && input.fingerprint || '');
+      const directionKey = direction === 'incoming' || direction === 'outgoing' ? direction : '';
       const keys = [];
       if (fingerprint) {
         keys.push('fingerprint:' + fingerprint);
       }
-      if (conversationId && messageId) {
-        keys.push('message:' + conversationId + ':' + messageId + ':' + targetLang);
+      if (conversationId && messageId && directionKey) {
+        keys.push('message:' + conversationId + ':' + directionKey + ':' + messageId + ':' + targetLang);
       }
-      if (conversationId && clientMessageId) {
-        keys.push('client:' + conversationId + ':' + clientMessageId + ':' + targetLang);
+      if (conversationId && clientMessageId && directionKey) {
+        keys.push('client:' + conversationId + ':' + directionKey + ':' + clientMessageId + ':' + targetLang);
       }
       if (conversationId && direction && sourceText) {
         keys.push('text:' + conversationId + ':' + direction + ':' + hashString(sourceText) + ':' + targetLang);
@@ -22934,12 +22935,27 @@ KT4Runtime.define({
       return keys.length > 0;
     }
 
+    function isWhatsAppMessageDisplayReadyCacheDirectionCompatible(cached, input) {
+      const payload = input && input.payload || {};
+      const item = input && input.item || {};
+      const expectedDirection = normalizeText(input && input.direction || item.direction || payload.direction || '');
+      const cachedDirection = normalizeText(cached && cached.direction || '');
+      if (!expectedDirection || !cachedDirection) {
+        return true;
+      }
+      return expectedDirection === cachedDirection;
+    }
+
     function findWhatsAppMessageDisplayTranslationReadyCache(input) {
       const nowMs = Date.now();
       pruneWhatsAppMessageDisplayTranslationReadyCache(nowMs);
       for (const key of buildWhatsAppMessageDisplayTranslationReadyCacheKeys(input)) {
         const cached = whatsAppMessageDisplayTranslationReadyCache.get(key);
         if (cached && cached.expiresAt > nowMs) {
+          if (!isWhatsAppMessageDisplayReadyCacheDirectionCompatible(cached, input)) {
+            whatsAppMessageDisplayTranslationReadyCache.delete(key);
+            continue;
+          }
           return cached;
         }
       }
@@ -22951,10 +22967,14 @@ KT4Runtime.define({
         payload,
         fingerprint,
         targetLang,
+        direction: payload && payload.direction,
         sourceText: payload && (payload.sourceText || payload.text),
         displayText: payload && (payload.translatedText || payload.deliveredText || payload.text)
       });
       if (!cached) {
+        return false;
+      }
+      if (!isWhatsAppMessageDisplayReadyCacheDirectionCompatible(cached, { payload, direction: payload && payload.direction })) {
         return false;
       }
       if (cached.status === 'ready') {
@@ -36709,6 +36729,25 @@ ${contactProfileInjectedPanelRuntime}
       return nested instanceof HTMLElement ? nested : null;
     }
 
+    function readWhatsAppMessageDisplaySlotDirection(slot) {
+      if (!(slot instanceof HTMLElement)) {
+        return '';
+      }
+      return normalizeText(readWhatsAppCompatDatasetValue(slot, 'kt4Direction', 'kt4Direction') || '');
+    }
+
+    function isWhatsAppMessageDisplaySlotDirectionStale(root, slot) {
+      if (!(root instanceof HTMLElement) || !(slot instanceof HTMLElement)) {
+        return false;
+      }
+      const actualDirection = readMessageDirection(root);
+      const slotDirection = readWhatsAppMessageDisplaySlotDirection(slot);
+      if (!actualDirection || !slotDirection) {
+        return false;
+      }
+      return actualDirection !== slotDirection;
+    }
+
     function clearStaleWhatsAppMessageDisplaySlots() {
       const currentGeneration = resolveWhatsAppMessageDisplayTranslationLocaleGeneration();
       document.querySelectorAll(
@@ -36728,11 +36767,19 @@ ${contactProfileInjectedPanelRuntime}
           node.remove();
           return;
         }
-        const refreshPending = readWhatsAppCompatDatasetValue(node, 'kt4LocaleRefreshPending', 'kt4LocaleRefreshPending') === 'true';
-        const nodeGeneration = readWhatsAppMessageDisplaySlotLocaleGeneration(node);
-        if (refreshPending || nodeGeneration === currentGeneration) {
+        if (isWhatsAppMessageDisplaySlotDirectionStale(root, node)) {
+          node.remove();
           return;
         }
+        const refreshPending = readWhatsAppCompatDatasetValue(node, 'kt4LocaleRefreshPending', 'kt4LocaleRefreshPending') === 'true';
+        const nodeGeneration = readWhatsAppMessageDisplaySlotLocaleGeneration(node);
+        if (refreshPending) {
+          return;
+        }
+        if (nodeGeneration === currentGeneration) {
+          return;
+        }
+        node.remove();
       });
     }
 
@@ -37802,6 +37849,10 @@ ${contactProfileInjectedPanelRuntime}
       }
       const slot = findWhatsAppMessageDisplaySlot(root);
       if (!(slot instanceof HTMLElement)) {
+        return true;
+      }
+      if (isWhatsAppMessageDisplaySlotDirectionStale(root, slot)) {
+        slot.remove();
         return true;
       }
       const currentFingerprint = readWhatsAppCompatDatasetValue(slot, 'kt4DisplayFingerprint', 'kt4DisplayFingerprint');
