@@ -1383,6 +1383,8 @@ test('local telegram runtime overlays message display translations without re-ob
   const applyStart = source.indexOf('function applyMessageDisplayTranslationResults(records, result) {');
   const refreshStart = source.indexOf('async function refreshMessageDisplayTranslationOverlay() {');
   const scheduleStart = source.indexOf('function scheduleMessageDisplayTranslationOverlay(delayMs, triggerReason) {');
+  const warmupStart = source.indexOf('function scheduleMessageDisplayTranslationOverlayWarmup(triggerReason) {');
+  const viewportSettleStart = source.indexOf('function scheduleMessageDisplayTranslationViewportSettle(triggerReason) {');
   const probeStart = source.indexOf('function runLiveDomProbe() {');
   const shouldRequestStart = source.indexOf('function shouldRequestMessageDisplayTranslation(slot, fingerprint, nowMs) {');
   const removeIgnoredStart = source.indexOf('function removeLiveMessageIgnoredNodes(root) {');
@@ -1416,6 +1418,8 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.notEqual(applyStart, -1);
   assert.notEqual(refreshStart, -1);
   assert.notEqual(scheduleStart, -1);
+  assert.notEqual(warmupStart, -1);
+  assert.notEqual(viewportSettleStart, -1);
   assert.notEqual(probeStart, -1);
   assert.notEqual(shouldRequestStart, -1);
   assert.notEqual(removeIgnoredStart, -1);
@@ -1450,6 +1454,8 @@ test('local telegram runtime overlays message display translations without re-ob
   const applySnippet = source.slice(applyStart, applyStart + 7800);
   const refreshSnippet = source.slice(refreshStart, refreshStart + 2600);
   const scheduleSnippet = source.slice(scheduleStart, scheduleStart + 900);
+  const warmupSnippet = source.slice(warmupStart, warmupStart + 1200);
+  const viewportSettleSnippet = source.slice(viewportSettleStart, viewportSettleStart + 1200);
   const probeSnippet = source.slice(probeStart, probeStart + 1300);
   const shouldRequestSnippet = source.slice(shouldRequestStart, shouldRequestStart + 1100);
   const removeIgnoredSnippet = source.slice(removeIgnoredStart, removeIgnoredStart + 1200);
@@ -1580,7 +1586,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(ensureSnippet, /requestAnimationFrame\(\(\) => syncMessageDisplaySlotWidth\(slot, nativeMessage, bubbleContent\)\)/);
   assert.match(openReuseSnippet, /conversationOpenReuseTriggerCount/);
   assert.match(openReuseSnippet, /lastConversationOpenReuseKey = conversationKey/);
-  assert.match(openReuseSnippet, /scheduleMessageDisplayTranslationOverlay\(120, 'conversation_open_reuse'\)/);
+  assert.match(openReuseSnippet, /scheduleMessageDisplayTranslationOverlayWarmup\('conversation_open_reuse'\)/);
   assert.match(refreshSnippet, /markMessageDisplayConversationOpenReuse\(sessionSnapshot, \{ skipSchedule: true \}\)/);
   assert.match(refreshSnippet, /collectMessageDisplayTranslationCandidates\(sessionSnapshot\)/);
   assert.match(refreshSnippet, /lastConversationOpenReuseCandidateCount = records\.length/);
@@ -1588,8 +1594,15 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(refreshSnippet, /messageDisplayTranslationState\.queuedCount = result && result\.summary/);
   assert.match(scheduleSnippet, /rememberMessageDisplayTranslationTrigger\(triggerReason\)/);
   assert.match(scheduleSnippet, /messageDisplayTranslationState\.scheduled/);
+  assert.match(warmupSnippet, /warmupTriggerCount/);
+  assert.match(warmupSnippet, /lastWarmupTriggerReason/);
+  assert.match(warmupSnippet, /\[0, 180, 520, 1200, 2200\]/);
+  assert.match(warmupSnippet, /scheduleMessageDisplayTranslationOverlay\(0, index === 0 \? reason : reason \+ '_retry_' \+ index\)/);
+  assert.match(viewportSettleSnippet, /viewportSettleTriggerCount/);
+  assert.match(viewportSettleSnippet, /scheduleMessageDisplayTranslationOverlayWarmup\('viewport_settled'\)/);
   assert.match(probeSnippet, /markMessageDisplayConversationOpenReuse\(sessionSnapshot\)/);
   assert.match(probeSnippet, /scheduleMessageDisplayTranslationOverlay\(220, 'probe'\)/);
+  assert.match(probeSnippet, /scheduleMessageDisplayTranslationOverlayWarmup\('probe_visible_reuse'\)/);
   assert.match(applySnippet, /item\.status === 'ready'/);
   assert.match(applySnippet, /item\.status === 'failed'/);
   assert.match(applySnippet, /const slot = resolveMessageDisplayTranslationRecordSlot\(record\)/);

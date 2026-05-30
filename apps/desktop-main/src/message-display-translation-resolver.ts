@@ -207,11 +207,21 @@ function buildResultSummary(items: RuntimeMessageDisplayTranslationResultItemV1[
     pendingCount: items.filter((item) => item.status === 'pending').length,
     skippedCount: items.filter((item) => item.status === 'skipped').length,
     failedCount: items.filter((item) => item.status === 'failed').length,
-    cachedCount: items.filter((item) => item.reasonCode === 'cached_message_display').length,
+    cachedCount: items.filter((item) => normalizeText(item.reasonCode).startsWith('cached_')).length,
     queuedCount: items.filter(
       (item) => item.reasonCode === 'translation_queued' || item.reasonCode === 'translation_in_flight'
     ).length
   };
+}
+
+function resolveReusableTranslationReason(input: {
+  provider?: string | null;
+  translationId?: string | null;
+}) {
+  if (normalizeText(input.provider) === 'message_latest' || !normalizeText(input.translationId)) {
+    return 'cached_latest_translation';
+  }
+  return 'cached_gap_fill_translation';
 }
 
 function buildInFlightKey(input: {
@@ -851,6 +861,51 @@ export function createMessageDisplayTranslationResolver(
         provider: cached.provider,
         translationId: cached.translationId ?? undefined,
         reasonCode: 'cached_message_display'
+      });
+    }
+
+    const reusable = item.forceRefresh === true ? null : await options.archiveRuntime.findReusableTranslation({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      messageId: source.messageId,
+      sourceText: source.sourceText,
+      targetLang,
+      mode
+    }).catch((error) => {
+      logger.warn('[message-display-translation] reusable translation lookup failed', {
+        platform: request.platform,
+        accountId: request.accountId,
+        conversationId: request.conversationId,
+        messageId: source.messageId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    });
+
+    if (reusable) {
+      if (isDisplayTextEquivalent(reusable.translatedText, source.sourceText)) {
+        return rememberResolved({
+          messageId: source.messageId,
+          clientMessageId: source.clientMessageId,
+          status: 'skipped',
+          sourceText: source.sourceText,
+          targetLang,
+          provider: reusable.provider,
+          translationId: reusable.translationId ?? undefined,
+          reasonCode: 'same_language_or_same_text'
+        });
+      }
+      return rememberResolved({
+        messageId: source.messageId,
+        clientMessageId: source.clientMessageId,
+        status: 'ready',
+        sourceText: source.sourceText,
+        displayText: reusable.translatedText,
+        targetLang,
+        provider: reusable.provider,
+        translationId: reusable.translationId ?? undefined,
+        reasonCode: resolveReusableTranslationReason(reusable)
       });
     }
 

@@ -2547,7 +2547,9 @@ KT4Runtime.define({
       'skippedRemovedCount',
       'emptyReadySuppressedCount',
       'blankVisibleCount',
-      'frontCacheHitCount'
+      'frontCacheHitCount',
+      'warmupTriggerCount',
+      'viewportSettleTriggerCount'
     ].forEach((key) => {
       if (typeof messageDisplayTranslationState[key] !== 'number') {
         messageDisplayTranslationState[key] = 0;
@@ -2691,6 +2693,7 @@ KT4Runtime.define({
     let telegramConversationPreviewTranslationRerunRequested = false;
     let messageDisplayTranslationInFlight = false;
     let messageDisplayTranslationRerunRequested = false;
+    let messageDisplayTranslationViewportSettleTimer = 0;
 
     function countPendingOutgoingSentEchoes() {
       prunePendingOutgoingSentEchoes(Date.now());
@@ -16226,7 +16229,7 @@ ${contactProfileInjectedPanelRuntime}
       messageDisplayTranslationState.lastTriggerReason = 'conversation_open_reuse';
       messageDisplayTranslationState.lastConversationOpenReuseCandidateCount = 0;
       if (!(options && options.skipSchedule)) {
-        scheduleMessageDisplayTranslationOverlay(120, 'conversation_open_reuse');
+        scheduleMessageDisplayTranslationOverlayWarmup('conversation_open_reuse');
       }
       return conversationKey;
     }
@@ -18922,6 +18925,35 @@ ${contactProfileInjectedPanelRuntime}
       }, delay);
     }
 
+    function scheduleMessageDisplayTranslationOverlayWarmup(triggerReason) {
+      const reason = typeof triggerReason === 'string' && triggerReason.trim()
+        ? triggerReason.trim()
+        : 'visible_reuse_warmup';
+      messageDisplayTranslationState.warmupTriggerCount =
+        (messageDisplayTranslationState.warmupTriggerCount || 0) + 1;
+      messageDisplayTranslationState.lastWarmupTriggerReason = reason;
+      messageDisplayTranslationState.lastWarmupTriggerAt = new Date().toISOString();
+      [0, 180, 520, 1200, 2200].forEach((delayMs, index) => {
+        window.setTimeout(() => {
+          scheduleMessageDisplayTranslationOverlay(0, index === 0 ? reason : reason + '_retry_' + index);
+        }, delayMs);
+      });
+    }
+
+    function scheduleMessageDisplayTranslationViewportSettle(triggerReason) {
+      scheduleMessageDisplayTranslationOverlay(180, triggerReason || 'viewport');
+      if (messageDisplayTranslationViewportSettleTimer) {
+        window.clearTimeout(messageDisplayTranslationViewportSettleTimer);
+      }
+      messageDisplayTranslationViewportSettleTimer = window.setTimeout(() => {
+        messageDisplayTranslationViewportSettleTimer = 0;
+        messageDisplayTranslationState.viewportSettleTriggerCount =
+          (messageDisplayTranslationState.viewportSettleTriggerCount || 0) + 1;
+        messageDisplayTranslationState.lastViewportSettleTriggerAt = new Date().toISOString();
+        scheduleMessageDisplayTranslationOverlayWarmup('viewport_settled');
+      }, 520);
+    }
+
     function scheduleMessageDisplayTranslationAfterObservation(payload) {
       if (!payload) {
         return;
@@ -18960,6 +18992,7 @@ ${contactProfileInjectedPanelRuntime}
       scheduleConversationListDecorationUpdate();
       scheduleConversationEditButtonUpdate();
       scheduleMessageDisplayTranslationOverlay(220, 'probe');
+      scheduleMessageDisplayTranslationOverlayWarmup('probe_visible_reuse');
     }
 
     function scheduleLiveDomProbe() {
@@ -19481,12 +19514,12 @@ ${contactProfileInjectedPanelRuntime}
         window.addEventListener('resize', scheduleConversationEditButtonUpdate, true);
         window.addEventListener('scroll', scheduleLiveMessageObservation, true);
         window.addEventListener('resize', scheduleLiveMessageObservation, true);
-        window.addEventListener('scroll', () => scheduleMessageDisplayTranslationOverlay(180, 'viewport'), true);
-        window.addEventListener('resize', () => scheduleMessageDisplayTranslationOverlay(180, 'viewport'), true);
+        window.addEventListener('scroll', () => scheduleMessageDisplayTranslationViewportSettle('viewport'), true);
+        window.addEventListener('resize', () => scheduleMessageDisplayTranslationViewportSettle('viewport'), true);
 
         scheduleLiveDomProbe();
         scheduleLiveMessageObservation();
-        scheduleMessageDisplayTranslationOverlay(320, 'startup_visible_reuse');
+        scheduleMessageDisplayTranslationOverlayWarmup('startup_visible_reuse');
         scheduleConversationListDecorationUpdate();
         scheduleConversationEditButtonUpdate();
         window.setTimeout(scheduleLiveDomProbe, 160);
@@ -19496,9 +19529,9 @@ ${contactProfileInjectedPanelRuntime}
         window.setTimeout(scheduleLiveMessageObservation, 220);
         window.setTimeout(scheduleLiveMessageObservation, 720);
         window.setTimeout(scheduleLiveMessageObservation, 1440);
-        window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0, 'startup_visible_reuse'), 420);
-        window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0, 'startup_visible_reuse'), 1100);
-        window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0, 'startup_visible_reuse'), 2400);
+        window.setTimeout(() => scheduleMessageDisplayTranslationOverlayWarmup('startup_visible_reuse'), 420);
+        window.setTimeout(() => scheduleMessageDisplayTranslationOverlayWarmup('startup_visible_reuse'), 1100);
+        window.setTimeout(() => scheduleMessageDisplayTranslationOverlayWarmup('startup_visible_reuse'), 2400);
         window.setTimeout(scheduleConversationListDecorationUpdate, 220);
         window.setTimeout(scheduleConversationListDecorationUpdate, 680);
         window.setTimeout(scheduleConversationListDecorationUpdate, 1320);
@@ -19743,13 +19776,13 @@ ${contactProfileInjectedPanelRuntime}
       }, true);
     }
     window.addEventListener('resize', scheduleLiveDomProbe, true);
-    window.addEventListener('scroll', () => scheduleMessageDisplayTranslationOverlay(180, 'fixture_viewport'), true);
-    window.addEventListener('resize', () => scheduleMessageDisplayTranslationOverlay(180, 'fixture_viewport'), true);
+    window.addEventListener('scroll', () => scheduleMessageDisplayTranslationViewportSettle('fixture_viewport'), true);
+    window.addEventListener('resize', () => scheduleMessageDisplayTranslationViewportSettle('fixture_viewport'), true);
 
     scheduleLiveDomProbe();
-    scheduleMessageDisplayTranslationOverlay(320, 'fixture_startup_visible_reuse');
+    scheduleMessageDisplayTranslationOverlayWarmup('fixture_startup_visible_reuse');
     window.setTimeout(scheduleLiveDomProbe, 240);
-    window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0, 'fixture_startup_visible_reuse'), 720);
+    window.setTimeout(() => scheduleMessageDisplayTranslationOverlayWarmup('fixture_startup_visible_reuse'), 720);
 
     await bridge.log('info', 'telegram artifact runtime bootstrapped', {
       plugin: args.plugin.pluginId,

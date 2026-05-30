@@ -707,6 +707,191 @@ test('message display resolver skips provider results that equal the source text
   }
 });
 
+test('message display resolver reuses latest archived translation before live display translation', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    await runtime.append({
+      eventId: 'incoming-latest-display-source-1',
+      conversationId: 'conversation-display-latest-fallback',
+      platform: 'whatsapp',
+      accountId: 'instance-display-resolver',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'incoming-latest-display-1',
+      seq: 1,
+      occurredAt: '2026-04-16T01:00:00.000Z',
+      payload: {
+        text: 'Ouyang',
+        sourceLangDetected: 'en'
+      }
+    });
+    await runtime.append({
+      eventId: 'incoming-latest-display-translation-1',
+      conversationId: 'conversation-display-latest-fallback',
+      platform: 'whatsapp',
+      accountId: 'instance-display-resolver',
+      eventType: 'translation.completed',
+      messageId: 'incoming-latest-display-1',
+      seq: 2,
+      occurredAt: '2026-04-16T01:00:01.000Z',
+      payload: {
+        requestId: 'latest-display-request-1',
+        text: 'Ouyang',
+        sourceLang: 'en',
+        targetLang: 'zh-CN',
+        translatedText: '欧阳',
+        provider: 'ai-context',
+        mode: 'translate_with_context',
+        translationPurpose: 'gap_fill',
+        billableCharCount: 0,
+        contextDigest: 'gap-fill:test'
+      }
+    });
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      translate: async (request) => {
+        translateCalls.push(request);
+        return createTranslationResult(request, '不应该调用');
+      }
+    });
+
+    const result = await resolver.resolve({
+      platform: 'whatsapp',
+      viewId: 'whatsapp-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-16T01:00:02.000Z',
+      conversationId: 'conversation-display-latest-fallback',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: [
+        {
+          messageId: 'incoming-latest-display-1',
+          direction: 'incoming',
+          observedText: 'Ouyang'
+        }
+      ]
+    }, { awaitQueued: true });
+
+    assert.equal(result.summary.readyCount, 1);
+    assert.equal(result.summary.cachedCount, 1);
+    assert.equal(result.items[0].status, 'ready');
+    assert.equal(result.items[0].displayText, '欧阳');
+    assert.equal(result.items[0].provider, 'message_latest');
+    assert.equal(result.items[0].reasonCode, 'cached_latest_translation');
+    assert.equal(translateCalls.length, 0);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('message display resolver reuses gap fill translation when latest fields are unavailable', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    await runtime.append({
+      eventId: 'incoming-gap-fill-display-source-1',
+      conversationId: 'conversation-display-gap-fill-fallback',
+      platform: 'telegram',
+      accountId: 'instance-display-resolver',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'incoming-gap-fill-display-1',
+      seq: 1,
+      occurredAt: '2026-04-16T01:10:00.000Z',
+      payload: {
+        text: 'space',
+        sourceLangDetected: 'en'
+      }
+    });
+    await runtime.append({
+      eventId: 'incoming-gap-fill-display-translation-1',
+      conversationId: 'conversation-display-gap-fill-fallback',
+      platform: 'telegram',
+      accountId: 'instance-display-resolver',
+      eventType: 'translation.completed',
+      messageId: 'incoming-gap-fill-display-1',
+      seq: 2,
+      occurredAt: '2026-04-16T01:10:01.000Z',
+      payload: {
+        requestId: 'gap-fill-display-request-1',
+        text: 'space',
+        sourceLang: 'en',
+        targetLang: 'zh-CN',
+        translatedText: '空间',
+        provider: 'google-local',
+        mode: 'translate',
+        translationPurpose: 'gap_fill',
+        billableCharCount: 0,
+        contextDigest: 'gap-fill:test'
+      }
+    });
+
+    const db = new DatabaseSync(databasePath);
+    try {
+      db.prepare(`
+        UPDATE conversation_message
+        SET translated_text_latest = NULL,
+            translated_target_lang_latest = NULL
+        WHERE user_id = ? AND conversation_id = ? AND message_id = ?
+      `).run(userId, 'conversation-display-gap-fill-fallback', 'incoming-gap-fill-display-1');
+    } finally {
+      db.close();
+    }
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      translate: async (request) => {
+        translateCalls.push(request);
+        return createTranslationResult(request, '不应该调用');
+      }
+    });
+
+    const result = await resolver.resolve({
+      platform: 'telegram',
+      viewId: 'telegram-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-16T01:10:02.000Z',
+      conversationId: 'conversation-display-gap-fill-fallback',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: [
+        {
+          messageId: 'incoming-gap-fill-display-1',
+          direction: 'incoming',
+          observedText: 'space'
+        }
+      ]
+    }, { awaitQueued: true });
+
+    assert.equal(result.summary.readyCount, 1);
+    assert.equal(result.summary.cachedCount, 1);
+    assert.equal(result.items[0].status, 'ready');
+    assert.equal(result.items[0].displayText, '空间');
+    assert.equal(result.items[0].provider, 'google-local');
+    assert.equal(result.items[0].reasonCode, 'cached_gap_fill_translation');
+    assert.equal(translateCalls.length, 0);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('message display resolver prefers outgoing archived source text without translating', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';
