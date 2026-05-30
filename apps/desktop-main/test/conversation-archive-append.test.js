@@ -651,6 +651,70 @@ test('conversation archive runtime stores message display translations without u
   }
 });
 
+test('conversation archive runtime repairs outgoing source text from sent event payloads', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const otherUserId = '2033502878064312322';
+  const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-outgoing-repair-1',
+      conversationId: 'conversation-repair-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-repair',
+      eventType: 'message.outgoing.sent',
+      direction: 'outgoing',
+      messageId: 'telegram-message-repair-1',
+      clientMessageId: 'client-repair-1',
+      seq: 60,
+      occurredAt: '2026-04-16T10:00:00.000Z',
+      payload: {
+        text: 'Good coffee machine',
+        sourceText: '善良的咖啡机',
+        deliveredText: 'Good coffee machine',
+        deliveredLang: 'en',
+        deliveryStatus: 'sent'
+      }
+    });
+
+    await runtime.open(otherUserId);
+    const db = openDb(databasePath);
+    try {
+      db.prepare(`
+        UPDATE conversation_message
+        SET source_text = delivered_text
+        WHERE user_id = ? AND conversation_id = ? AND message_id = ?
+      `).run(userId, 'conversation-repair-1', 'telegram-message-repair-1');
+    } finally {
+      db.close();
+    }
+
+    await runtime.open(userId);
+
+    const repairedDb = openDb(databasePath);
+    try {
+      const row = repairedDb.prepare(`
+        SELECT source_text, delivered_text
+        FROM conversation_message
+        WHERE user_id = ? AND conversation_id = ? AND message_id = ?
+      `).get(userId, 'conversation-repair-1', 'telegram-message-repair-1');
+      assert.deepEqual({ ...row }, {
+        source_text: '善良的咖啡机',
+        delivered_text: 'Good coffee machine'
+      });
+    } finally {
+      repairedDb.close();
+    }
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('conversation archive runtime reuses message_display translations when telegram live message ids drift', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

@@ -816,7 +816,7 @@ test('message display resolver uses runtime outgoing source metadata before arch
   assert.equal(result.items[0].reasonCode, 'runtime_outgoing_source');
 });
 
-test('message display resolver translates outgoing archived source when visible text still equals original source', async () => {
+test('message display resolver skips outgoing archived source when visible text already equals original source', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';
   const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
@@ -879,25 +879,19 @@ test('message display resolver translates outgoing archived source when visible 
       { awaitQueued: true }
     );
 
-    assert.equal(result.summary.readyCount, 1);
-    assert.equal(result.items[0].status, 'ready');
-    assert.equal(result.items[0].displayText, '测试测试测试');
-    assert.equal(result.items[0].reasonCode, 'translated_message_display');
-    assert.equal(translateCalls.length, 1);
-    assert.equal(translateCalls[0].text, 'test test test');
+    assert.equal(result.summary.skippedCount, 1);
+    assert.equal(result.items[0].status, 'skipped');
+    assert.equal(result.items[0].reasonCode, 'outgoing_source_same_as_visible');
+    assert.equal(translateCalls.length, 0);
 
     const db = new DatabaseSync(databasePath);
     try {
       const translationRow = db.prepare(`
-        SELECT purpose, source_text, translated_text
+        SELECT COUNT(*) AS count
         FROM conversation_translation
         WHERE user_id = ? AND conversation_id = ? AND message_id = ?
       `).get(userId, 'conversation-display-resolver-2b', 'outgoing-message-1b');
-      assert.deepEqual({ ...translationRow }, {
-        purpose: 'message_display',
-        source_text: 'test test test',
-        translated_text: '测试测试测试'
-      });
+      assert.equal(translationRow.count, 0);
     } finally {
       db.close();
     }
@@ -967,19 +961,16 @@ test('message display resolver clears stale Chinese source language for non-Chin
       { awaitQueued: true }
     );
 
-    assert.equal(result.summary.readyCount, 1);
-    assert.equal(result.items[0].status, 'ready');
-    assert.equal(result.items[0].displayText, '类似太空的头发');
-    assert.equal(result.items[0].reasonCode, 'translated_message_display');
-    assert.equal(translateCalls.length, 1);
-    assert.equal(translateCalls[0].text, 'Capelli spaziali simili');
-    assert.equal(translateCalls[0].sourceLang, undefined);
+    assert.equal(result.summary.skippedCount, 1);
+    assert.equal(result.items[0].status, 'skipped');
+    assert.equal(result.items[0].reasonCode, 'outgoing_source_same_as_visible');
+    assert.equal(translateCalls.length, 0);
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }
 });
 
-test('message display resolver translates outgoing delivered text when original source is missing', async () => {
+test('message display resolver skips outgoing delivered text when original source is missing', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';
   const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
@@ -1040,24 +1031,19 @@ test('message display resolver translates outgoing delivered text when original 
       { awaitQueued: true }
     );
 
-    assert.equal(result.summary.readyCount, 1);
-    assert.equal(result.items[0].displayText, '来自桌面的问候');
-    assert.equal(result.items[0].reasonCode, 'translated_message_display');
-    assert.equal(translateCalls.length, 1);
-    assert.equal(translateCalls[0].text, 'hello from desktop');
+    assert.equal(result.summary.skippedCount, 1);
+    assert.equal(result.items[0].status, 'skipped');
+    assert.equal(result.items[0].reasonCode, 'outgoing_source_metadata_missing');
+    assert.equal(translateCalls.length, 0);
 
     const db = new DatabaseSync(databasePath);
     try {
       const translationRow = db.prepare(`
-        SELECT purpose, source_text, translated_text
+        SELECT COUNT(*) AS count
         FROM conversation_translation
         WHERE user_id = ? AND conversation_id = ? AND message_id = ?
       `).get(userId, 'conversation-display-resolver-3', 'outgoing-message-2');
-      assert.deepEqual({ ...translationRow }, {
-        purpose: 'message_display',
-        source_text: 'hello from desktop',
-        translated_text: '来自桌面的问候'
-      });
+      assert.equal(translationRow.count, 0);
 
       const messageRow = db.prepare(`
         SELECT source_text, delivered_text, translated_text_latest
@@ -1137,18 +1123,16 @@ test('message display resolver does not reuse stale source language for outgoing
       { awaitQueued: true }
     );
 
-    assert.equal(result.summary.readyCount, 1);
-    assert.equal(result.items[0].displayText, '类似太空的头发');
-    assert.equal(result.items[0].reasonCode, 'translated_message_display');
-    assert.equal(translateCalls.length, 1);
-    assert.equal(translateCalls[0].text, 'Capelli spaziali simili');
-    assert.equal(translateCalls[0].sourceLang, undefined);
+    assert.equal(result.summary.skippedCount, 1);
+    assert.equal(result.items[0].status, 'skipped');
+    assert.equal(result.items[0].reasonCode, 'outgoing_source_metadata_missing');
+    assert.equal(translateCalls.length, 0);
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }
 });
 
-test('message display resolver dedupes temporary and stable outgoing display work by client id', async () => {
+test('message display resolver skips temporary and stable outgoing display work without original source', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';
   const runtime = createConversationArchiveRuntime({ userDataPath });
@@ -1226,16 +1210,15 @@ test('message display resolver dedupes temporary and stable outgoing display wor
       ]
     });
 
-    assert.equal(first.items[0].status, 'pending');
-    assert.equal(first.items[0].reasonCode, 'translation_queued');
-    assert.equal(second.items[0].status, 'pending');
-    assert.equal(second.items[0].reasonCode, 'translation_in_flight');
-    assert.equal(translateCalls.length, 1);
-    assert.equal(translateCalls[0].clientMessageId, 'outgoing-client-display-1');
+    assert.equal(first.items[0].status, 'skipped');
+    assert.equal(first.items[0].reasonCode, 'outgoing_source_metadata_missing');
+    assert.equal(second.items[0].status, 'skipped');
+    assert.equal(second.items[0].reasonCode, 'outgoing_source_metadata_missing');
+    assert.equal(translateCalls.length, 0);
 
     releaseTranslation();
     await resolver.waitForIdle();
-    assert.equal(translateCalls.length, 1);
+    assert.equal(translateCalls.length, 0);
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }

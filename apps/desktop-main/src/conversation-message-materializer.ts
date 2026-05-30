@@ -183,8 +183,8 @@ function resolveSourceText(
   payload: Record<string, unknown>,
   previousMessage?: ConversationMaterializedMessageV1 | null
 ): string | undefined {
-  if (event.eventType === 'message.outgoing.sent' && previousMessage?.direction === 'outgoing') {
-    return readString(payload, ['sourceText', 'originalText']) ?? previousMessage.sourceText;
+  if (event.eventType === 'message.outgoing.sent') {
+    return readString(payload, ['sourceText', 'originalText']) ?? previousMessage?.sourceText;
   }
 
   return readString(payload, ['text', 'sourceText', 'body', 'content', 'messageText']) ?? previousMessage?.sourceText;

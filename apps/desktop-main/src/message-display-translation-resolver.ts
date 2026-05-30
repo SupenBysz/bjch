@@ -240,6 +240,7 @@ function buildInFlightKey(input: {
 }
 
 const SETTLED_NOOP_RESULT_TTL_MS = 10 * 60 * 1000;
+const RESOLVED_DISPLAY_RESULT_TTL_MS = 10 * 60 * 1000;
 
 function buildSettledNoopKey(input: {
   platform: string;
@@ -283,6 +284,31 @@ function buildTranslationRequestId(input: {
   ].join(':');
 }
 
+function buildResolvedDisplayResultKey(input: {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  messageId: string;
+  clientMessageId?: string;
+  sourceText: string;
+  targetLang: string;
+  mode: TranslationModeV1;
+}) {
+  const messageIdentity = normalizeText(input.clientMessageId)
+    ? `client:${normalizeText(input.clientMessageId)}`
+    : `message:${input.messageId}`;
+  return [
+    'message_display_resolved',
+    input.platform,
+    input.accountId,
+    input.conversationId,
+    messageIdentity,
+    buildConversationTranslationSourceTextHash(input.sourceText),
+    input.targetLang,
+    input.mode
+  ].join(':');
+}
+
 function resolveDisplaySource(input: {
   item: RuntimeMessageDisplayTranslationRequestItemV1;
   archivedMessage: ConversationArchiveQueryConversationMessageRowV1 | null;
@@ -294,6 +320,8 @@ function resolveDisplaySource(input: {
   const observedText = normalizeText(item.observedText);
   const archivedSourceText = normalizeText(archivedMessage?.sourceText);
   const itemSourceText = normalizeText(item.sourceText);
+  const itemTranslatedText = normalizeText(item.translatedText);
+  const itemTranslationStatus = normalizeText(item.translationStatus);
   const direction = normalizeDirection(item, archivedMessage);
   const archivedSourceLang = normalizeText(archivedMessage?.sourceLangDetected) || undefined;
   const runtimeSourceLang = normalizeText(item.detectedSourceLang || item.sourceLang) || undefined;
@@ -332,7 +360,7 @@ function resolveDisplaySource(input: {
         directProvider: canReuseArchivedSourceAsDisplay ? 'archive-source' : undefined,
         reasonCode: canReuseArchivedSourceAsDisplay
           ? 'archived_outgoing_source'
-          : 'archived_outgoing_source_needs_translation'
+          : 'outgoing_source_same_as_visible'
       };
     }
     if (itemSourceText) {
@@ -348,17 +376,29 @@ function resolveDisplaySource(input: {
         directProvider: canReuseRuntimeSourceAsDisplay ? 'runtime-source' : undefined,
         reasonCode: canReuseRuntimeSourceAsDisplay
           ? 'runtime_outgoing_source'
-          : 'runtime_outgoing_source_needs_translation'
+          : 'outgoing_source_same_as_visible'
       };
     }
     if (observedText) {
+      if (itemTranslatedText || itemTranslationStatus === 'not_required') {
+        return {
+          messageId,
+          clientMessageId,
+          sourceText: observedText,
+          visibleText: observedText,
+          sourceLang: outgoingObservedSourceLang,
+          reasonCode: itemTranslationStatus === 'not_required'
+            ? 'outgoing_translation_not_required'
+            : 'outgoing_source_metadata_missing'
+        };
+      }
       return {
         messageId,
         clientMessageId,
         sourceText: observedText,
         visibleText: observedText,
         sourceLang: outgoingObservedSourceLang,
-        reasonCode: 'observed_outgoing_text'
+        reasonCode: 'outgoing_source_metadata_missing'
       };
     }
     return null;
@@ -398,6 +438,10 @@ export function createMessageDisplayTranslationResolver(
   const logger = options.logger ?? console;
   const inFlight = new Map<string, Promise<RuntimeMessageDisplayTranslationResultItemV1>>();
   const settledNoopResults = new Map<string, {
+    expiresAt: number;
+    item: RuntimeMessageDisplayTranslationResultItemV1;
+  }>();
+  const resolvedDisplayResults = new Map<string, {
     expiresAt: number;
     item: RuntimeMessageDisplayTranslationResultItemV1;
   }>();
@@ -452,6 +496,31 @@ export function createMessageDisplayTranslationResolver(
     }
     settledNoopResults.set(key, {
       expiresAt: Date.now() + SETTLED_NOOP_RESULT_TTL_MS,
+      item: { ...item }
+    });
+  }
+
+  function getResolvedDisplayResult(key: string) {
+    const entry = resolvedDisplayResults.get(key);
+    if (!entry) {
+      return null;
+    }
+    if (entry.expiresAt <= Date.now()) {
+      resolvedDisplayResults.delete(key);
+      return null;
+    }
+    return { ...entry.item };
+  }
+
+  function rememberResolvedDisplayResult(
+    key: string,
+    item: RuntimeMessageDisplayTranslationResultItemV1
+  ) {
+    if (item.status !== 'ready' && item.status !== 'skipped') {
+      return;
+    }
+    resolvedDisplayResults.set(key, {
+      expiresAt: Date.now() + RESOLVED_DISPLAY_RESULT_TTL_MS,
       item: { ...item }
     });
   }
@@ -628,9 +697,51 @@ export function createMessageDisplayTranslationResolver(
       };
     }
 
+    const resolvedDisplayResultKey = buildResolvedDisplayResultKey({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      messageId: source.messageId,
+      clientMessageId: source.clientMessageId,
+      sourceText: source.sourceText,
+      targetLang,
+      mode
+    });
+    const rememberResolved = (
+      result: RuntimeMessageDisplayTranslationResultItemV1
+    ): RuntimeMessageDisplayTranslationResultItemV1 => {
+      rememberResolvedDisplayResult(resolvedDisplayResultKey, result);
+      return result;
+    };
+    if (item.forceRefresh !== true) {
+      const resolvedDisplayResult = getResolvedDisplayResult(resolvedDisplayResultKey);
+      if (resolvedDisplayResult) {
+        return {
+          ...resolvedDisplayResult,
+          messageId: source.messageId,
+          clientMessageId: source.clientMessageId
+        };
+      }
+    }
+
+    if (
+      source.reasonCode === 'outgoing_source_metadata_missing' ||
+      source.reasonCode === 'outgoing_source_same_as_visible' ||
+      source.reasonCode === 'outgoing_translation_not_required'
+    ) {
+      return rememberResolved({
+        messageId: source.messageId,
+        clientMessageId: source.clientMessageId,
+        status: 'skipped',
+        sourceText: source.sourceText,
+        targetLang,
+        reasonCode: source.reasonCode
+      });
+    }
+
     if (source.directDisplayText) {
       if (isDisplayTextEquivalent(source.directDisplayText, source.visibleText)) {
-        return {
+        return rememberResolved({
           messageId: source.messageId,
           clientMessageId: source.clientMessageId,
           status: 'skipped',
@@ -638,9 +749,9 @@ export function createMessageDisplayTranslationResolver(
           targetLang,
           provider: source.directProvider,
           reasonCode: 'same_language_or_same_text'
-        };
+        });
       }
-      return {
+      return rememberResolved({
         messageId: source.messageId,
         clientMessageId: source.clientMessageId,
         status: 'ready',
@@ -649,7 +760,7 @@ export function createMessageDisplayTranslationResolver(
         targetLang,
         provider: source.directProvider,
         reasonCode: source.reasonCode
-      };
+      });
     }
 
     if (shouldSkipDisplayTranslationForTarget({
@@ -657,14 +768,14 @@ export function createMessageDisplayTranslationResolver(
       targetLang,
       sourceLang: source.sourceLang
     })) {
-      return {
+      return rememberResolved({
         messageId: source.messageId,
         clientMessageId: source.clientMessageId,
         status: 'skipped',
         sourceText: source.sourceText,
         targetLang,
         reasonCode: 'same_language_or_same_text'
-      };
+      });
     }
 
     const inFlightKey = buildInFlightKey({
@@ -719,7 +830,7 @@ export function createMessageDisplayTranslationResolver(
 
     if (cached && !item.forceRefresh) {
       if (isDisplayTextEquivalent(cached.translatedText, source.sourceText)) {
-        return {
+        return rememberResolved({
           messageId: source.messageId,
           clientMessageId: source.clientMessageId,
           status: 'skipped',
@@ -728,9 +839,9 @@ export function createMessageDisplayTranslationResolver(
           provider: cached.provider,
           translationId: cached.translationId ?? undefined,
           reasonCode: 'same_language_or_same_text'
-        };
+        });
       }
-      return {
+      return rememberResolved({
         messageId: source.messageId,
         clientMessageId: source.clientMessageId,
         status: 'ready',
@@ -740,7 +851,7 @@ export function createMessageDisplayTranslationResolver(
         provider: cached.provider,
         translationId: cached.translationId ?? undefined,
         reasonCode: 'cached_message_display'
-      };
+      });
     }
 
     const existing = inFlight.get(inFlightKey);

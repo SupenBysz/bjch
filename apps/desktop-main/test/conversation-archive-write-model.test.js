@@ -193,6 +193,28 @@ test('materializeConversationMessage keeps original source and tracks delivered 
   assert.equal(sent?.deliveryStatusLatest, 'sent');
 });
 
+test('materializeConversationMessage treats outgoing sourceText as original when sent event has no previous draft', () => {
+  const sent = materializeConversationMessage(createOutgoingSentEvent({
+    clientMessageId: undefined,
+    payload: {
+      text: 'Good coffee machine',
+      sourceText: '善良的咖啡机',
+      deliveredText: 'Good coffee machine',
+      deliveredLang: 'en',
+      senderId: 'account-1',
+      sentAt: '2026-04-08T08:01:05.000Z',
+      translationStatus: 'completed',
+      deliveryStatus: 'sent'
+    }
+  }));
+
+  assert.equal(sent?.sourceText, '善良的咖啡机');
+  assert.equal(sent?.deliveredText, 'Good coffee machine');
+  assert.equal(sent?.deliveredLang, 'en');
+  assert.equal(sent?.translationStatusLatest, 'completed');
+  assert.equal(sent?.deliveryStatusLatest, 'sent');
+});
+
 test('materializeConversationMessage rejects invalid observed message timestamps', () => {
   const message = materializeConversationMessage(
     createIncomingEvent({

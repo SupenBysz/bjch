@@ -1429,7 +1429,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.notEqual(fixtureObserveStart, -1);
   assert.notEqual(mutationStart, -1);
 
-  const collectSnippet = source.slice(collectStart, collectStart + 4400);
+  const collectSnippet = source.slice(collectStart, collectStart + 9800);
   const bubbleContentSnippet = source.slice(bubbleContentStart, bubbleContentStart + 1400);
   const messageContentWrapperSnippet = source.slice(messageContentWrapperStart, messageContentWrapperStart + 1200);
   const nativeMessageSnippet = source.slice(nativeMessageStart, nativeMessageStart + 1500);
@@ -1442,12 +1442,12 @@ test('local telegram runtime overlays message display translations without re-ob
   const providerRetranslateSnippet = source.slice(providerRetranslateStart, providerRetranslateStart + 3200);
   const aiButtonSnippet = source.slice(aiButtonStart, aiButtonStart + 900);
   const ensureSnippet = source.slice(ensureStart, ensureStart + 2800);
-  const renderSnippet = source.slice(renderStart, renderStart + 4400);
+  const renderSnippet = source.slice(renderStart, renderStart + 5600);
   const syncWidthSnippet = source.slice(syncWidthStart, syncWidthStart + 1200);
   const syncCurrentWidthSnippet = source.slice(syncCurrentWidthStart, syncCurrentWidthStart + 700);
   const sameLanguageSnippet = source.slice(sameLanguageStart, sameLanguageStart + 700);
   const openReuseSnippet = source.slice(openReuseStart, openReuseStart + 1100);
-  const applySnippet = source.slice(applyStart, applyStart + 6200);
+  const applySnippet = source.slice(applyStart, applyStart + 7800);
   const refreshSnippet = source.slice(refreshStart, refreshStart + 2600);
   const scheduleSnippet = source.slice(scheduleStart, scheduleStart + 900);
   const probeSnippet = source.slice(probeStart, probeStart + 1300);
@@ -1456,7 +1456,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const readTextSnippet = source.slice(readTextStart, readTextStart + 1900);
   const readHtmlSnippet = source.slice(readHtmlStart, readHtmlStart + 700);
   const collectTextContentSnippet = source.slice(collectTextContentStart, collectTextContentStart + 1200);
-  const payloadSnippet = source.slice(payloadStart, payloadStart + 2800);
+  const payloadSnippet = source.slice(payloadStart, payloadStart + 6200);
   const emitPayloadSnippet = source.slice(emitPayloadStart, emitPayloadStart + 1300);
   const pendingEchoSnippet = source.slice(pendingEchoStart, pendingEchoStart + 2400);
   const afterObservationSnippet = source.slice(afterObservationStart, afterObservationStart + 1100);
@@ -1469,6 +1469,8 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(collectSnippet, /isMessageNodeNearViewport\(node\)/);
   assert.match(collectSnippet, /peekPendingEchoResolution: true/);
   assert.match(collectSnippet, /allowUnconfirmedPendingEchoDirection: true/);
+  assert.match(collectSnippet, /payload\.direction === 'outgoing' && outgoingRuntimeSourceText/);
+  assert.match(collectSnippet, /renderMessageDisplayTranslationSlot\(readySlot, 'ready', outgoingRuntimeSourceText/);
   assert.match(collectSnippet, /ensureMessageDisplayTranslationSlot\(node\)/);
   assert.match(collectSnippet, /renderMessageDisplayTranslationSlot\(pendingSlot, 'pending', '翻译中…'/);
   assert.match(collectSnippet, /reasonCode: .*'translation_pending'/s);
@@ -2196,4 +2198,31 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   assert.match(source, /transform: translateX\(48px\) !important;/);
   assert.match(source, /justify-content: flex-end !important;/);
   assert.match(source, /\[data-kt4-whatsapp-composer-avoidance="quote-active-compact"\] \.kt4-whatsapp-translation-preview-toolbar/);
+});
+
+test('local telegram runtime keeps message display translations warm in a front cache', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const collectStart = source.indexOf('function collectMessageDisplayTranslationCandidates');
+  const renderStart = source.indexOf('function renderMessageDisplayTranslationSlot');
+  const applyStart = source.indexOf('function applyMessageDisplayTranslationResults');
+  assert.notEqual(collectStart, -1);
+  assert.notEqual(renderStart, -1);
+  assert.notEqual(applyStart, -1);
+
+  const collectSnippet = source.slice(collectStart, collectStart + 5200);
+  const renderSnippet = source.slice(renderStart, renderStart + 4200);
+  const applySnippet = source.slice(applyStart, applyStart + 6200);
+  const cacheCallIndex = collectSnippet.indexOf('renderMessageDisplayTranslationReadyCacheIfAvailable');
+  const runtimeSourceIndex = collectSnippet.indexOf('const outgoingRuntimeSourceText');
+
+  assert.match(source, /window\.__kt4TelegramMessageDisplayTranslationReadyCache/);
+  assert.match(source, /MESSAGE_DISPLAY_TRANSLATION_READY_CACHE_TTL_MS = 10 \* 60 \* 1000/);
+  assert.notEqual(cacheCallIndex, -1);
+  assert.notEqual(runtimeSourceIndex, -1);
+  assert.ok(cacheCallIndex < runtimeSourceIndex);
+  assert.match(renderSnippet, /slot\.dataset\.kt4State === 'ready'/);
+  assert.match(renderSnippet, /kt4PendingDisplayFingerprint/);
+  assert.match(applySnippet, /rememberMessageDisplayTranslationReadyCache\(\{\n            payload: record\.payload/);
+  assert.match(applySnippet, /status: 'ready'/);
+  assert.match(applySnippet, /status: 'skipped'/);
 });

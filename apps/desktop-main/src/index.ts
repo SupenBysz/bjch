@@ -4714,6 +4714,10 @@ let lastConversationArchiveHydrationState:
       archivedTranslationCount: number;
       messageLatestTranslationCount: number;
       gapFillRequestCount: number;
+      messageDisplayPrewarmCount?: number;
+      messageDisplayPrewarmReadyCount?: number;
+      messageDisplayPrewarmSkippedCount?: number;
+      messageDisplayPrewarmError?: string | null;
       hydratedAt: string;
       lastError?: string | null;
     }
@@ -9790,7 +9794,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         platform: binding.platform,
         accountId: binding.accountId,
         conversationId,
-        recentMessageLimit: 50,
+        recentMessageLimit: 200,
         historicalTranslationLimit: 100,
         targetLang,
         mode
@@ -9813,6 +9817,10 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         archivedTranslationCount: 0,
         messageLatestTranslationCount: 0,
         gapFillRequestCount: 0,
+        messageDisplayPrewarmCount: 0,
+        messageDisplayPrewarmReadyCount: 0,
+        messageDisplayPrewarmSkippedCount: 0,
+        messageDisplayPrewarmError: null,
         hydratedAt: new Date().toISOString(),
         lastError: error instanceof Error ? error.message : String(error)
       };
@@ -9856,9 +9864,63 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         (item) => item.translationResolution === 'message_latest'
       ).length,
       gapFillRequestCount: requests.length,
+      messageDisplayPrewarmCount: 0,
+      messageDisplayPrewarmReadyCount: 0,
+      messageDisplayPrewarmSkippedCount: 0,
+      messageDisplayPrewarmError: null,
       hydratedAt: new Date().toISOString(),
       lastError: null
     };
+    const messageDisplayPrewarmItems = archiveResult.items
+      .filter((item) => item.message.direction === 'outgoing' && item.message.messageState !== 'deleted')
+      .slice(0, 200)
+      .map((item) => ({
+        messageId: item.message.messageId,
+        clientMessageId: item.message.clientMessageId ?? undefined,
+        direction: 'outgoing' as const,
+        observedText:
+          `${item.message.deliveredText ?? ''}`.trim() ||
+          `${item.message.translatedTextLatest ?? ''}`.trim() ||
+          `${item.message.sourceText ?? ''}`.trim(),
+        sourceText: `${item.message.sourceText ?? ''}`.trim() || undefined,
+        translatedText: `${item.message.translatedTextLatest ?? ''}`.trim() || undefined,
+        deliveredText: `${item.message.deliveredText ?? ''}`.trim() || undefined,
+        sourceLang: `${item.message.sourceLangDetected ?? ''}`.trim() || undefined,
+        detectedSourceLang: `${item.message.sourceLangDetected ?? ''}`.trim() || undefined,
+        targetLang: `${item.message.translatedTargetLangLatest ?? ''}`.trim() || undefined,
+        deliveredLang: `${item.message.deliveredLang ?? ''}`.trim() || undefined,
+        translationStatus: `${item.message.translationStatusLatest ?? ''}`.trim() || undefined,
+        deliveryStatus: `${item.message.deliveryStatusLatest ?? ''}`.trim() || undefined,
+        sentAt: `${item.message.sentAt ?? ''}`.trim() || undefined
+      }))
+      .filter((item) => item.observedText || item.sourceText);
+    if (messageDisplayPrewarmItems.length) {
+      try {
+        const prewarmResult = await messageDisplayTranslationResolver.resolve({
+          platform: binding.platform,
+          viewId: binding.viewId ?? '',
+          accountId: binding.accountId,
+          conversationId,
+          targetLang,
+          mode,
+          occurredAt: new Date().toISOString(),
+          items: messageDisplayPrewarmItems
+        }, { awaitQueued: false });
+        lastConversationArchiveHydrationState.messageDisplayPrewarmCount = messageDisplayPrewarmItems.length;
+        lastConversationArchiveHydrationState.messageDisplayPrewarmReadyCount = prewarmResult.summary.readyCount;
+        lastConversationArchiveHydrationState.messageDisplayPrewarmSkippedCount = prewarmResult.summary.skippedCount;
+      } catch (error) {
+        lastConversationArchiveHydrationState.messageDisplayPrewarmCount = messageDisplayPrewarmItems.length;
+        lastConversationArchiveHydrationState.messageDisplayPrewarmError =
+          error instanceof Error ? error.message : String(error);
+        console.warn('[kt4-desktop-client] conversation-message-display-prewarm-failed', {
+          platform: binding.platform,
+          accountId: binding.accountId,
+          conversationId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
     for (const request of requests) {
       if (conversationArchiveGapFillInFlight.has(request.requestId)) {
         continue;

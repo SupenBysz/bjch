@@ -1957,7 +1957,19 @@ function upsertCurrentMessage(
       direction = excluded.direction,
       sender_id = excluded.sender_id,
       sender_role = excluded.sender_role,
-      source_text = excluded.source_text,
+      source_text = CASE
+        WHEN excluded.direction = 'outgoing'
+          AND TRIM(COALESCE(conversation_message.source_text, '')) != ''
+          AND (
+            TRIM(COALESCE(excluded.source_text, '')) = ''
+            OR (
+              TRIM(COALESCE(excluded.delivered_text, '')) != ''
+              AND TRIM(COALESCE(excluded.source_text, '')) = TRIM(COALESCE(excluded.delivered_text, ''))
+            )
+          )
+        THEN conversation_message.source_text
+        ELSE excluded.source_text
+      END,
       source_html = excluded.source_html,
       source_lang_detected = excluded.source_lang_detected,
       message_state = excluded.message_state,
@@ -1993,6 +2005,110 @@ function upsertCurrentMessage(
     message.translationStatusLatest ?? null,
     message.deliveryStatusLatest ?? null
   );
+}
+
+function repairOutgoingSourceTextFromSentEvents(db: ConversationArchiveWriteConnection, userId: string) {
+  return db.prepare(`
+    UPDATE conversation_message AS m
+    SET source_text = COALESCE(
+    (
+      SELECT TRIM(COALESCE(
+        json_extract(e.payload_json, '$.sourceText'),
+        json_extract(e.payload_json, '$.originalText'),
+        ''
+      ))
+      FROM conversation_message_event AS e
+      WHERE e.user_id = m.user_id
+        AND e.platform = m.platform
+        AND e.instance_id = m.instance_id
+        AND e.account_id = m.account_id
+        AND e.conversation_id = m.conversation_id
+        AND e.event_type = 'message.outgoing.sent'
+        AND json_valid(e.payload_json)
+        AND TRIM(COALESCE(
+          json_extract(e.payload_json, '$.sourceText'),
+          json_extract(e.payload_json, '$.originalText'),
+          ''
+        )) != ''
+        AND (
+          e.message_id IS NOT NULL
+          AND e.message_id != ''
+          AND e.message_id = m.message_id
+        )
+      ORDER BY e.occurred_at DESC, e.seq DESC
+      LIMIT 1
+    ),
+    (
+      SELECT TRIM(COALESCE(
+        json_extract(e.payload_json, '$.sourceText'),
+        json_extract(e.payload_json, '$.originalText'),
+        ''
+      ))
+      FROM conversation_message_event AS e
+      WHERE e.user_id = m.user_id
+        AND e.platform = m.platform
+        AND e.instance_id = m.instance_id
+        AND e.account_id = m.account_id
+        AND e.conversation_id = m.conversation_id
+        AND e.event_type = 'message.outgoing.sent'
+        AND json_valid(e.payload_json)
+        AND TRIM(COALESCE(
+          json_extract(e.payload_json, '$.sourceText'),
+          json_extract(e.payload_json, '$.originalText'),
+          ''
+        )) != ''
+        AND e.client_message_id IS NOT NULL
+        AND e.client_message_id != ''
+        AND m.client_message_id IS NOT NULL
+        AND m.client_message_id != ''
+        AND e.client_message_id = m.client_message_id
+      ORDER BY e.occurred_at DESC, e.seq DESC
+      LIMIT 1
+    ),
+    m.source_text
+    )
+    WHERE m.user_id = ?
+      AND m.direction = 'outgoing'
+      AND m.message_state != 'deleted'
+      AND (
+        TRIM(COALESCE(m.source_text, '')) = ''
+        OR (
+          TRIM(COALESCE(m.delivered_text, '')) != ''
+          AND TRIM(COALESCE(m.source_text, '')) = TRIM(COALESCE(m.delivered_text, ''))
+        )
+      )
+      AND EXISTS (
+        SELECT 1
+        FROM conversation_message_event AS e
+        WHERE e.user_id = m.user_id
+          AND e.platform = m.platform
+          AND e.instance_id = m.instance_id
+          AND e.account_id = m.account_id
+          AND e.conversation_id = m.conversation_id
+          AND e.event_type = 'message.outgoing.sent'
+          AND json_valid(e.payload_json)
+          AND TRIM(COALESCE(
+            json_extract(e.payload_json, '$.sourceText'),
+            json_extract(e.payload_json, '$.originalText'),
+            ''
+          )) != ''
+          AND TRIM(COALESCE(
+            json_extract(e.payload_json, '$.sourceText'),
+            json_extract(e.payload_json, '$.originalText'),
+            ''
+          )) != TRIM(COALESCE(m.source_text, ''))
+          AND (
+            (e.message_id IS NOT NULL AND e.message_id != '' AND e.message_id = m.message_id)
+            OR (
+              e.client_message_id IS NOT NULL
+              AND e.client_message_id != ''
+              AND m.client_message_id IS NOT NULL
+              AND m.client_message_id != ''
+              AND e.client_message_id = m.client_message_id
+            )
+          )
+      )
+  `).run(userId).changes;
 }
 
 function appendTranslationArchive(db: ConversationArchiveWriteConnection, userId: string, event: ConversationEventV1) {
@@ -3598,6 +3714,14 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
     database.exec('PRAGMA journal_mode = WAL;');
     database.exec('PRAGMA foreign_keys = ON;');
     schemaVersion = applyMigrations(database);
+    try {
+      repairOutgoingSourceTextFromSentEvents(database, userId);
+    } catch (error) {
+      console.warn('[conversation-archive] outgoing source repair failed', {
+        userId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
     recoverAbandonedPrivateSyncOutboxEvents(database, userId);
     counts = readArchiveTableCounts(database);
     assetUploadSummary = readArchiveAssetUploadSummary(database, userId);

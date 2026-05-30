@@ -266,7 +266,7 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.notEqual(runtimeStart, -1);
   const liveStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {', runtimeStart);
   assert.notEqual(liveStart, -1);
-  const liveSnippet = source.slice(liveStart, liveStart + 12000);
+  const liveSnippet = source.slice(liveStart, liveStart + 18000);
 
   assert.match(liveSnippet, /const prepareRequest = buildOutgoingPrepareRequest/);
   assert.match(source, /preparedTranslation: resolveWhatsAppPreparedOutgoingTranslation\(/);
@@ -401,19 +401,21 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.doesNotMatch(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
   assert.match(source, /currentInputText === String\(outgoingStatus\.sendText \|\| ''\)\.trim\(\)/);
   assert.match(source, /sendText:\s*details && typeof details\.sendText === 'string'/);
-  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '写入译文失败，已阻止发送', 'error'/);
+  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(replayInputNode, '写入译文失败，已阻止发送', 'error'/);
   assert.match(source, /function resolveWhatsAppOutgoingReplayStatusMessage\(prepareRequest, prepareResult\)/);
   assert.match(source, /sourceRoot && targetRoot && sourceRoot === targetRoot/);
-  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, resolveWhatsAppOutgoingReplayStatusMessage\(prepareRequest, prepareResult\), 'ready'/);
+  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(replayInputNode, resolveWhatsAppOutgoingReplayStatusMessage\(prepareRequest, prepareResult\), 'ready'/);
   assert.match(liveSnippet, /clearWhatsAppManagedComposerDraft\(prepareRequest\.conversationId\)/);
   assert.match(source, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '发送校验失败，已阻止发送', 'error', \{ queueStatus: true \}\)/);
   assert.doesNotMatch(liveSnippet, /发送前翻译中/);
-  assert.match(liveSnippet, /await setWhatsAppComposerInputText\(input\.inputNode, sendText, \{/);
+  assert.match(liveSnippet, /await setWhatsAppComposerInputText\(replayInputNode, sendText, \{/);
   assert.match(liveSnippet, /source: 'queued_send_replay_write'/);
+  assert.match(liveSnippet, /forceHost: true,\n\s*source: 'queued_send_replay_write'/);
+  assert.match(liveSnippet, /source: 'queued_send_replay_write_focus_fallback'/);
   assert.match(liveSnippet, /clearWhatsAppManagedComposerDraft\(prepareRequest\.conversationId\)/);
-  assert.match(liveSnippet, /scheduleWhatsAppNativeComposerCleanup\(input\.inputNode, sendText\)/);
+  assert.match(liveSnippet, /scheduleWhatsAppNativeComposerCleanup\(replayInputNode, sendText\)/);
   assert.match(liveSnippet, /rememberPendingOutgoingSentEcho\(\{/);
-  assert.match(liveSnippet, /await triggerNativeOutgoingSend\(input\.inputNode, input\.sendButton, input\.trigger, sendText\)/);
+  assert.match(liveSnippet, /await triggerNativeOutgoingSend\(replayInputNode, input\.sendButton, input\.trigger, sendText\)/);
   assert.match(source, /stopNativeOutgoingSendEvent\(event\)/);
   assert.match(source, /event\.__kt4OutgoingSendIntercepted/);
   assert.match(source, /inputNode\.addEventListener\('keydown', outgoingSendBoundInputKeydownHandler, true\)/);
@@ -443,9 +445,29 @@ test('local whatsapp queued replay keeps translations out of preview cache and r
   assert.match(source, /function isWhatsAppQueuedReplayPreviewMuted\(inputNode\)/);
   assert.match(source, /function scheduleWhatsAppQueuedReplayDraftRestore\(inputNode, guard, reason\)/);
   assert.match(renderSnippet, /isWhatsAppQueuedReplayPreviewMuted\(inputNode\)/);
-  assert.match(prepareSnippet, /beginWhatsAppQueuedReplayPreviewGuard\(input\.inputNode, sourceText, sendText\)/);
-  assert.match(prepareSnippet, /scheduleWhatsAppQueuedReplayDraftRestore\(input\.inputNode, replayDraftGuard, sent \? 'native_replayed' : 'native_replay_unavailable'\)/);
+  assert.match(prepareSnippet, /beginWhatsAppQueuedReplayPreviewGuard\(replayInputNode, sourceText, sendText\)/);
+  assert.match(prepareSnippet, /scheduleWhatsAppQueuedReplayDraftRestore\(replayInputNode, replayDraftGuard, sent \? 'native_replayed' : 'native_replay_unavailable'\)/);
   assert.match(prepareSnippet, /queueStatus:\s*true/);
+});
+
+test('local whatsapp queued replay forces host injection before native send', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  const prepareStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {', runtimeStart);
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(prepareStart, -1);
+  const prepareSnippet = source.slice(prepareStart, prepareStart + 15000);
+
+  assert.match(source, /window\.__kt4ForceWhatsAppMessageDisplayTranslationProbe = \(\) => \{/);
+  assert.match(prepareSnippet, /const replayInputNode = getWhatsAppManagedComposerNativeInput\(input\.inputNode\)/);
+  assert.match(prepareSnippet, /input\.inputNode = replayInputNode/);
+  assert.match(prepareSnippet, /beginWhatsAppQueuedReplayPreviewGuard\(replayInputNode, sourceText, sendText\)/);
+  assert.match(prepareSnippet, /await setWhatsAppComposerInputText\(replayInputNode, sendText, \{\n\s*preserveFocus: true,\n\s*forceHost: true,\n\s*source: 'queued_send_replay_write'\n\s*\}\)/);
+  assert.match(prepareSnippet, /await setWhatsAppComposerInputText\(replayInputNode, sendText, \{\n\s*preserveFocus: false,\n\s*source: 'queued_send_replay_write_focus_fallback'\n\s*\}\)/);
+  assert.match(prepareSnippet, /triggerNativeOutgoingSend\(replayInputNode, input\.sendButton, input\.trigger, sendText\)/);
+  assert.match(source, /forceHost: true,\n\s*source: 'queued_send_restore_native_draft'/);
+  assert.doesNotMatch(prepareSnippet, /shouldRestoreNativeDraftAfterReplay/);
+  assert.doesNotMatch(prepareSnippet, /nativeDraftBeforeReplay/);
 });
 
 test('local whatsapp translation preview specified source follows desktop UI locale', () => {
@@ -483,7 +505,7 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   const resolveSnippet = source.slice(resolveStart, resolveStart + 1800);
   const cacheSnippet = source.slice(cacheStart, cacheStart + 2400);
   const displayPayloadSnippet = source.slice(displayPayloadStart, displayPayloadStart + 2600);
-  const candidateSnippet = source.slice(candidateStart, candidateStart + 4600);
+  const candidateSnippet = source.slice(candidateStart, candidateStart + 6200);
   const observeSnippet = source.slice(observeStart, observeStart + 2600);
 
   assert.match(source, /window\.__kt4WhatsAppOutgoingSentEchoCache = outgoingSentEchoCache/);
@@ -498,6 +520,8 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   assert.match(resolveSnippet, /rememberOutgoingSentEchoCache\(pending\)/);
   assert.match(source, /function writePendingOutgoingSentEchoDataset\(node, pendingEcho, observedText\) \{/);
   assert.match(source, /function applyPersistedOutgoingSentEchoDatasetToPayload\(payload, node\) \{/);
+  assert.match(source, /\['kt4Provider', pendingEcho\.provider\]/);
+  assert.match(source, /payload\.provider = normalizeText\(node\.dataset\.kt4Provider \|\| ''\) \|\| payload\.provider/);
   assert.match(displayPayloadSnippet, /applyPersistedOutgoingSentEchoDatasetToPayload\(payload, root\)/);
   assert.match(displayPayloadSnippet, /consume: false/);
   assert.match(displayPayloadSnippet, /resolveCachedOutgoingSentEcho\(payload\)/);
@@ -1286,8 +1310,10 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(nativeMirrorSnippet, /translation_preview_panel_sync_failed/);
   assert.match(nativeMirrorSnippet, /managed_composer_send_button_sync_failed/);
   assert.doesNotMatch(nativeMirrorSnippet, /setWhatsAppComposerInputText\(nativeInput, expectedText/);
-  assert.match(runtimeSnippet, /await setWhatsAppComposerInputText\(input\.inputNode, sendText, \{/);
+  assert.match(runtimeSnippet, /await setWhatsAppComposerInputText\(replayInputNode, sendText, \{/);
   assert.match(runtimeSnippet, /source: 'queued_send_replay_write'/);
+  assert.match(runtimeSnippet, /forceHost: true,\n\s*source: 'queued_send_replay_write'/);
+  assert.match(runtimeSnippet, /source: 'queued_send_replay_write_focus_fallback'/);
   assert.match(runtimeSnippet, /await insertWhatsAppAIReplyDraft\(inputNode, draftText\)/);
   assert.match(runtimeSnippet, /async function insertWhatsAppAIReplyDraft\(inputNode, draftText\)/);
   assert.match(runtimeSnippet, /await setWhatsAppComposerInputText\(nativeInput, insertedText/);
@@ -1669,4 +1695,37 @@ test('whatsapp runtime injection maps qr_required to logged_out session state', 
     accountId: 'whatsapp-account-1',
     authState: 'logged_out'
   });
+});
+
+test('local whatsapp runtime preserves ready message display while resolver is pending', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const renderStart = source.indexOf('function renderWhatsAppMessageDisplayTranslationSlot');
+  const collectStart = source.indexOf('function collectWhatsAppMessageDisplayTranslationCandidates');
+  const applyStart = source.indexOf('function applyWhatsAppMessageDisplayTranslationResults');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  const refreshStart = source.indexOf('async function refreshWhatsAppMessageDisplayTranslationOverlay()');
+  assert.notEqual(renderStart, -1);
+  assert.notEqual(collectStart, -1);
+  assert.notEqual(applyStart, -1);
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(refreshStart, -1);
+
+  const renderSnippet = source.slice(renderStart, renderStart + 5200);
+  const collectSnippet = source.slice(collectStart, collectStart + 4200);
+  const applySnippet = source.slice(applyStart, applyStart + 6200);
+  const runtimeSnippet = source.slice(runtimeStart);
+  const refreshSnippet = source.slice(refreshStart, refreshStart + 1800);
+
+  assert.match(source, /window\.__kt4WhatsAppMessageDisplayTranslationReadyCache/);
+  assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_TRANSLATION_READY_CACHE_TTL_MS = 10 \* 60 \* 1000/);
+  assert.match(runtimeSnippet, /function hashString\(value\) \{/);
+  assert.match(runtimeSnippet, /hash = \(hash \* 31 \+ text\.charCodeAt\(index\)\) >>> 0/);
+  assert.match(renderSnippet, /readWhatsAppCompatDatasetValue\(existingSlot, 'kt4State', 'kt4State'\) === 'ready'/);
+  assert.match(renderSnippet, /kt4PendingDisplayFingerprint/);
+  assert.match(collectSnippet, /renderWhatsAppMessageDisplayTranslationReadyCacheIfAvailable/);
+  assert.match(refreshSnippet, /try \{\n\s*records = collectWhatsAppMessageDisplayTranslationCandidates\(sessionSnapshot\)/);
+  assert.match(refreshSnippet, /messageDisplayTranslationState\.lastErrorAt = new Date\(\)\.toISOString\(\)/);
+  assert.match(applySnippet, /rememberWhatsAppMessageDisplayTranslationReadyCache\(\{\n            payload: record\.payload/);
+  assert.match(applySnippet, /status: 'ready'/);
+  assert.match(applySnippet, /status: 'skipped'/);
 });
