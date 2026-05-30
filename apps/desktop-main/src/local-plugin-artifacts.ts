@@ -24299,6 +24299,14 @@ ${contactProfileInjectedPanelRuntime}
         window.Store = store;
         return store;
       }
+      const userPrefsModule = requireWhatsAppRuntimeModule('WAWebUserPrefsMeUser');
+      const connModule = requireWhatsAppRuntimeModule('WAWebConnModel');
+      if (!store.Conn && connModule && connModule.Conn && typeof connModule.Conn === 'object') {
+        store.Conn = connModule.Conn;
+      }
+      if (!store.User && userPrefsModule && typeof userPrefsModule === 'object') {
+        store.User = userPrefsModule;
+      }
       const candidates = collectWhatsAppWebpackModuleCandidates();
       for (const candidate of candidates) {
         if (!candidate || typeof candidate !== 'object') {
@@ -34348,7 +34356,28 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
+
+    function isBlockedWhatsAppQueuedComposerWrite(text, options) {
+      const normalizedText = normalizeText(text);
+      const source = normalizeText(options && options.source);
+      if (!normalizedText || !source) {
+        return false;
+      }
+      if (source.indexOf('queued_send_') !== 0 || source.indexOf('replay') < 0) {
+        return false;
+      }
+      updateOutgoingSendDiagnostics('queued_composer_write_blocked', {
+        lastInjectedSource: source,
+        lastBlockedComposerWriteTextCharCount: normalizedText.length,
+        lastBlockedComposerWriteStack: (new Error('queued composer writeback blocked')).stack || ''
+      });
+      return true;
+    }
+
     async function setWhatsAppComposerInputTextViaHost(inputNode, text, options) {
+      if (isBlockedWhatsAppQueuedComposerWrite(text, options)) {
+        return false;
+      }
       if (!(inputNode instanceof HTMLElement) || !bridge || typeof bridge.injectComposerText !== 'function') {
         return false;
       }
@@ -34413,6 +34442,9 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function setWhatsAppComposerInputTextImmediately(inputNode, text, options) {
+      if (isBlockedWhatsAppQueuedComposerWrite(text, options)) {
+        return false;
+      }
       if (!(inputNode instanceof HTMLElement)) {
         return false;
       }
@@ -34438,6 +34470,9 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     async function setWhatsAppComposerInputText(inputNode, text, options) {
+      if (isBlockedWhatsAppQueuedComposerWrite(text, options)) {
+        return false;
+      }
       if (!(inputNode instanceof HTMLElement)) {
         return false;
       }
@@ -34978,81 +35013,8 @@ ${contactProfileInjectedPanelRuntime}
       }, 5000);
     }
 
-    function beginWhatsAppQueuedReplayPreviewGuard(inputNode, sourceText, sendText) {
-      const currentText = inputNode instanceof HTMLElement
-        ? normalizeText(readWhatsAppComposerText(inputNode))
-        : '';
-      const normalizedSourceText = normalizeText(sourceText);
-      const normalizedSendText = normalizeText(sendText);
-      const restoreText = currentText &&
-        currentText !== normalizedSourceText &&
-        currentText !== normalizedSendText
-        ? currentText
-        : '';
-      outgoingSendReplayPreviewGuard.activeUntil = Date.now() + 2600;
-      outgoingSendReplayPreviewGuard.sourceText = normalizedSourceText;
-      outgoingSendReplayPreviewGuard.sendText = normalizedSendText;
-      outgoingSendReplayPreviewGuard.restoreText = restoreText;
-      updateOutgoingSendDiagnostics('queued_replay_preview_guard_started', {
-        lastQueuedReplayRestoreTextCharCount: restoreText.length,
-        lastQueuedReplaySendTextCharCount: normalizedSendText.length
-      });
-      return {
-        sourceText: normalizedSourceText,
-        sendText: normalizedSendText,
-        restoreText
-      };
-    }
-
-    function isWhatsAppQueuedReplayPreviewMuted(inputNode) {
-      const guard = outgoingSendReplayPreviewGuard || {};
-      const activeUntil = Number(guard.activeUntil || 0);
-      if (!activeUntil || Date.now() > activeUntil) {
-        guard.activeUntil = 0;
-        guard.sourceText = '';
-        guard.sendText = '';
-        guard.restoreText = '';
-        return false;
-      }
-      const sendText = normalizeText(guard.sendText);
-      const currentText = inputNode instanceof HTMLElement
-        ? normalizeText(readWhatsAppComposerText(inputNode))
-        : '';
-      return !!sendText && !!currentText && currentText === sendText;
-    }
-
-    function scheduleWhatsAppQueuedReplayDraftRestore(inputNode, guard, reason) {
-      const restoreText = normalizeText(guard && guard.restoreText);
-      const sendText = normalizeText(guard && guard.sendText);
-      if (!(inputNode instanceof HTMLElement) || !restoreText || !sendText) {
-        return;
-      }
-      [0, 80, 180, 420].forEach((delay, index) => {
-        window.setTimeout(() => {
-          const currentText = normalizeText(readWhatsAppComposerText(inputNode));
-          if (currentText && currentText !== sendText) {
-            return;
-          }
-          void setWhatsAppComposerInputText(inputNode, restoreText, {
-            preserveFocus: true,
-            forceHost: true,
-            source: 'queued_send_restore_native_draft'
-          }).then((restored) => {
-            if (restored) {
-              outgoingSendReplayPreviewGuard.activeUntil = 0;
-              outgoingSendReplayPreviewGuard.sourceText = '';
-              outgoingSendReplayPreviewGuard.sendText = '';
-              outgoingSendReplayPreviewGuard.restoreText = '';
-              translationPreviewInFlightToken += 1;
-              scheduleWhatsAppTranslationPreviewRender(0);
-            }
-            updateOutgoingSendDiagnostics(restored ? 'queued_replay_draft_restored' : 'queued_replay_draft_restore_skipped', {
-              lastQueuedReplayRestoreAttempt: index + 1,
-              lastQueuedReplayRestoreReason: normalizeText(reason)
-            });
-          });
-        }, delay);
-      });
+    function isWhatsAppQueuedReplayPreviewMuted(_inputNode) {
+      return false;
     }
 
     function isAllowedWhatsAppPreviewMirrorText(sourceText) {
@@ -35135,6 +35097,372 @@ ${contactProfileInjectedPanelRuntime}
       outgoingSendDiagnostics.lastNativeSendButtonWaitAttempts = 8;
       outgoingSendDiagnostics.lastNativeSendButtonWaitResult = 'not_found';
       return null;
+    }
+
+    function normalizeWhatsAppInternalSendChatId(rawChatId) {
+      const normalized = normalizeText(rawChatId).replace(/^whatsapp:/i, '');
+      if (!normalized) {
+        return '';
+      }
+      if (/@(?:c|g|s|broadcast|newsletter)\.us\b|@lid\b/i.test(normalized)) {
+        return normalized;
+      }
+      const digits = normalized.replace(/\D/g, '');
+      return digits && digits.length >= 5 ? digits + '@c.us' : normalized;
+    }
+
+    function getWhatsAppSerializedWid(value) {
+      if (!value) {
+        return '';
+      }
+      if (typeof value === 'string') {
+        return normalizeWhatsAppInternalSendChatId(value);
+      }
+      if (typeof value !== 'object') {
+        return '';
+      }
+      const serialized = normalizeText(value._serialized || value.serialized || value.id);
+      if (serialized) {
+        return normalizeWhatsAppInternalSendChatId(serialized);
+      }
+      const user = normalizeText(value.user);
+      const server = normalizeText(value.server);
+      if (user && server) {
+        return user + '@' + server;
+      }
+      return user ? normalizeWhatsAppInternalSendChatId(user) : '';
+    }
+
+    function resolveWhatsAppWidObject(store, chatId) {
+      const normalizedChatId = normalizeWhatsAppInternalSendChatId(chatId);
+      if (!normalizedChatId) {
+        return null;
+      }
+      const factories = [
+        store && store.WidFactory,
+        store && store.WidFactory && store.WidFactory.default,
+        store && store.Wid
+      ].filter(Boolean);
+      for (const factory of factories) {
+        const methods = ['createWid', 'createWidFromWidLike', 'createUserWid', 'createWidFromString'];
+        for (const method of methods) {
+          if (typeof factory[method] !== 'function') {
+            continue;
+          }
+          try {
+            const wid = factory[method](normalizedChatId);
+            if (wid) {
+              return wid;
+            }
+          } catch (_error) {
+          }
+        }
+      }
+      return normalizedChatId;
+    }
+
+    function hasWhatsAppInternalSendMethod(candidate) {
+      if (!candidate || (typeof candidate !== 'object' && typeof candidate !== 'function')) {
+        return false;
+      }
+      return [
+        'sendTextMsgToChat',
+        'addAndSendTextMsg',
+        'sendTextMessageToChat',
+        'sendMessage',
+        'sendMsgToChat',
+        'addAndSendMsgToChat'
+      ].some((method) => typeof candidate[method] === 'function');
+    }
+
+    function resolveWhatsAppInternalSendStore() {
+      const store = ensureWhatsAppStoreIdentityAccess();
+      const runtimeModules = {
+        chatCollection: requireWhatsAppRuntimeModule('WAWebChatCollection'),
+        textSendAction: requireWhatsAppRuntimeModule('WAWebSendTextMsgChatAction'),
+        genericSendAction: requireWhatsAppRuntimeModule('WAWebSendMsgChatAction'),
+        widFactory: requireWhatsAppRuntimeModule('WAWebWidFactory'),
+        msgKey: requireWhatsAppRuntimeModule('WAWebMsgKey'),
+        userPrefs: requireWhatsAppRuntimeModule('WAWebUserPrefsMeUser'),
+        connModel: requireWhatsAppRuntimeModule('WAWebConnModel'),
+        stateUtils: requireWhatsAppRuntimeModule('WAWebStateUtils')
+      };
+      const chatCollection = runtimeModules.chatCollection && (
+        runtimeModules.chatCollection.ChatCollection ||
+        runtimeModules.chatCollection.ChatCollectionImpl ||
+        runtimeModules.chatCollection.default ||
+        runtimeModules.chatCollection
+      );
+      if (!(store.Chat && typeof store.Chat.get === 'function') && chatCollection) {
+        store.Chat = chatCollection;
+      }
+      if (!hasWhatsAppInternalSendMethod(store.SendMessage) && hasWhatsAppInternalSendMethod(runtimeModules.textSendAction)) {
+        store.SendMessage = runtimeModules.textSendAction;
+        store.SendMessageSource = 'WAWebSendTextMsgChatAction';
+      }
+      if (!hasWhatsAppInternalSendMethod(store.SendMessage) && hasWhatsAppInternalSendMethod(runtimeModules.genericSendAction)) {
+        store.SendMessage = runtimeModules.genericSendAction;
+        store.SendMessageSource = 'WAWebSendMsgChatAction';
+      }
+      if (!store.WidFactory && runtimeModules.widFactory) {
+        store.WidFactory = runtimeModules.widFactory;
+      }
+      if (!store.MsgKey && runtimeModules.msgKey) {
+        store.MsgKey = runtimeModules.msgKey;
+      }
+      if (!store.StateUtils && runtimeModules.stateUtils) {
+        store.StateUtils = runtimeModules.stateUtils;
+      }
+      if (!store.User && runtimeModules.userPrefs) {
+        store.User = runtimeModules.userPrefs;
+      }
+      if (!store.getMe && store.User) {
+        store.getMe = store.User.getMeUser || store.User.getMe || store.User.getMaybeMeUser || store.User.getMaybeMePnUser;
+      }
+      if (!store.Conn && runtimeModules.connModel && runtimeModules.connModel.Conn) {
+        store.Conn = runtimeModules.connModel.Conn;
+      }
+      const candidates = collectWhatsAppWebpackModuleCandidates();
+      const inspect = (candidate) => {
+        if (!candidate || (typeof candidate !== 'object' && typeof candidate !== 'function')) {
+          return;
+        }
+        const objects = [candidate, candidate.default].filter(Boolean);
+        objects.forEach((object) => {
+          if (!object || (typeof object !== 'object' && typeof object !== 'function')) {
+            return;
+          }
+          if (!store.SendMessage && hasWhatsAppInternalSendMethod(object)) {
+            store.SendMessage = object;
+            store.SendMessageSource = 'webpack-module-cache';
+          }
+          if (!store.Chat && (typeof object.get === 'function' || typeof object.find === 'function') && (Array.isArray(object.models) || object._models || object.Collection || object.__x_models)) {
+            store.Chat = object;
+          }
+          if (!store.WidFactory && (typeof object.createWid === 'function' || typeof object.createWidFromWidLike === 'function' || typeof object.createWidFromString === 'function')) {
+            store.WidFactory = object;
+          }
+          if (!store.MsgKey && (typeof object.newId === 'function' || typeof object === 'function' && /MsgKey/i.test(object.name || ''))) {
+            store.MsgKey = object;
+          }
+          ['SendMessage', 'Chat', 'WidFactory', 'MsgKey'].forEach((key) => {
+            if (!store[key] && object[key]) {
+              store[key] = object[key];
+            }
+          });
+        });
+      };
+      candidates.forEach(inspect);
+      if (store.SendMessage || store.Chat || store.WidFactory || store.User || store.Conn) {
+        window.Store = store;
+      }
+      return store;
+    }
+
+    async function resolveWhatsAppInternalChat(store, rawChatId) {
+      const chatId = normalizeWhatsAppInternalSendChatId(rawChatId);
+      if (!chatId || !store || !store.Chat) {
+        return null;
+      }
+      const chatStore = store.Chat;
+      const wid = resolveWhatsAppWidObject(store, chatId);
+      const ids = [wid, chatId].filter(Boolean);
+      const methods = ['get', 'find', 'getModel', 'findModel', 'findChat'];
+      for (const id of ids) {
+        for (const method of methods) {
+          if (typeof chatStore[method] !== 'function') {
+            continue;
+          }
+          try {
+            const result = chatStore[method](id);
+            const chat = result && typeof result.then === 'function' ? await result : result;
+            if (chat) {
+              return chat;
+            }
+          } catch (_error) {
+          }
+        }
+      }
+      const collections = [chatStore.models, chatStore._models, chatStore.__x_models].filter(Array.isArray);
+      for (const collection of collections) {
+        const chat = collection.find((item) => {
+          const itemId = normalizeWhatsAppInternalSendChatId(getWhatsAppSerializedWid(item && (item.id || item.__x_id || item.__x_wid || item.wid)) || item && item.id);
+          return itemId && itemId === chatId;
+        });
+        if (chat) {
+          return chat;
+        }
+      }
+      return null;
+    }
+
+    function buildWhatsAppInternalMessagePayload(store, chat, sendText) {
+      const conn = store && store.Conn && typeof store.Conn === 'object' ? store.Conn : {};
+      const fromWid = conn.wid || conn.me || (store && store.getMe && callWhatsAppIdentityGetter(store.getMe, store));
+      const toWid = chat && (chat.id || chat.__x_id || chat.wid || chat.__x_wid);
+      const fromSerialized = getWhatsAppSerializedWid(fromWid);
+      const toSerialized = getWhatsAppSerializedWid(toWid);
+      if (!fromSerialized || !toSerialized) {
+        return null;
+      }
+      const msgIdValue = 'kt4-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+      let messageId = null;
+      const MsgKey = store && store.MsgKey;
+      try {
+        const keyPayload = {
+          from: fromWid,
+          to: toWid,
+          id: MsgKey && typeof MsgKey.newId === 'function' ? MsgKey.newId() : msgIdValue,
+          participant: /@g\.us$/i.test(toSerialized) ? fromWid : undefined,
+          self: 'out'
+        };
+        messageId = typeof MsgKey === 'function' ? new MsgKey(keyPayload) : keyPayload;
+      } catch (_error) {
+        messageId = {
+          from: fromSerialized,
+          to: toSerialized,
+          id: msgIdValue,
+          participant: /@g\.us$/i.test(toSerialized) ? fromSerialized : undefined,
+          self: 'out'
+        };
+      }
+      return {
+        id: messageId,
+        ack: 0,
+        body: sendText,
+        caption: sendText,
+        from: fromWid,
+        to: toWid,
+        local: true,
+        self: 'out',
+        t: Math.floor(Date.now() / 1000),
+        isNewMsg: true,
+        type: 'chat'
+      };
+    }
+
+    async function invokeWhatsAppInternalSendCandidate(owner, method, args, diagnostics) {
+      if (!owner || typeof owner[method] !== 'function') {
+        return false;
+      }
+      try {
+        const result = owner[method](...args);
+        if (result && typeof result.then === 'function') {
+          await result;
+        }
+        updateOutgoingSendDiagnostics('whatsapp_internal_send_candidate_invoked', {
+          lastInternalSendCandidate: method,
+          lastInternalSendSuccess: true,
+          lastInternalSendFailureReason: undefined,
+          ...(diagnostics || {})
+        });
+        return result !== false;
+      } catch (error) {
+        updateOutgoingSendDiagnostics('whatsapp_internal_send_candidate_failed', {
+          lastInternalSendCandidate: method,
+          lastInternalSendSuccess: false,
+          lastInternalSendFailureReason: error instanceof Error ? error.message : String(error),
+          ...(diagnostics || {})
+        });
+        return false;
+      }
+    }
+
+    async function triggerWhatsAppInternalOutgoingSend(input, prepareRequest, prepareResult) {
+      const sendText = sanitizeWhatsAppOutgoingTranslatedText(
+        (prepareResult && (prepareResult.sendText || prepareResult.translatedText)) ||
+        (input && input.translatedText) ||
+        ''
+      );
+      if (!sendText) {
+        updateOutgoingSendDiagnostics('whatsapp_internal_send_empty', {
+          lastInternalSendSuccess: false,
+          lastInternalSendFailureReason: 'empty translated text'
+        });
+        return false;
+      }
+      const conversationId = normalizeText(
+        (prepareRequest && prepareRequest.conversationId) ||
+        (input && input.conversationId) ||
+        (input && input.sessionSnapshot && input.sessionSnapshot.conversationId) ||
+        ''
+      );
+      const chatId = normalizeWhatsAppInternalSendChatId(
+        (input && input.sessionSnapshot && input.sessionSnapshot.chatId) ||
+        conversationId
+      );
+      const store = resolveWhatsAppInternalSendStore();
+      if (!store || !store.Chat) {
+        updateOutgoingSendDiagnostics('whatsapp_internal_send_store_unavailable', {
+          lastInternalSendSuccess: false,
+          lastInternalSendFailureReason: 'whatsapp internal Chat store unavailable',
+          lastInternalSendTargetConversationId: conversationId
+        });
+        return false;
+      }
+      const chat = await resolveWhatsAppInternalChat(store, chatId);
+      if (!chat) {
+        updateOutgoingSendDiagnostics('whatsapp_internal_send_chat_unavailable', {
+          lastInternalSendSuccess: false,
+          lastInternalSendFailureReason: 'whatsapp internal chat unavailable',
+          lastInternalSendTargetConversationId: conversationId,
+          lastInternalSendTargetChatId: chatId
+        });
+        return false;
+      }
+      const directChatMethods = ['sendMessage', 'sendTextMessage', 'sendTextMsg'];
+      for (const method of directChatMethods) {
+        const sent = await invokeWhatsAppInternalSendCandidate(chat, method, [sendText], {
+          lastInternalSendTargetConversationId: conversationId,
+          lastInternalSendTargetChatId: chatId
+        });
+        if (sent) {
+          return true;
+        }
+      }
+      const sender = store.SendMessage;
+      if (!sender) {
+        updateOutgoingSendDiagnostics('whatsapp_internal_send_action_unavailable', {
+          lastInternalSendSuccess: false,
+          lastInternalSendFailureReason: 'whatsapp internal send action unavailable',
+          lastInternalSendTargetConversationId: conversationId,
+          lastInternalSendTargetChatId: chatId
+        });
+        return false;
+      }
+      const textSendOptions = {
+        linkPreview: undefined,
+        quotedMsg: undefined,
+        quotedMsgAdminGroupJid: undefined
+      };
+      const actionMethods = ['sendTextMsgToChat', 'addAndSendTextMsg', 'sendTextMessageToChat', 'sendMessage', 'sendMsgToChat'];
+      for (const method of actionMethods) {
+        const sent = await invokeWhatsAppInternalSendCandidate(sender, method, [chat, sendText, textSendOptions], {
+          lastInternalSendTargetConversationId: conversationId,
+          lastInternalSendTargetChatId: chatId,
+          lastInternalSendSource: store.SendMessageSource || 'unknown'
+        });
+        if (sent) {
+          return true;
+        }
+      }
+      const messagePayload = buildWhatsAppInternalMessagePayload(store, chat, sendText);
+      if (messagePayload) {
+        const sent = await invokeWhatsAppInternalSendCandidate(sender, 'addAndSendMsgToChat', [chat, messagePayload], {
+          lastInternalSendTargetConversationId: conversationId,
+          lastInternalSendTargetChatId: chatId
+        });
+        if (sent) {
+          return true;
+        }
+      }
+      updateOutgoingSendDiagnostics('whatsapp_internal_send_unavailable', {
+        lastInternalSendSuccess: false,
+        lastInternalSendFailureReason: 'native_send_invocation_unavailable',
+        lastInternalSendTargetConversationId: conversationId,
+        lastInternalSendTargetChatId: chatId
+      });
+      return false;
     }
 
     async function triggerNativeOutgoingSend(inputNode, sendButton, trigger, allowedTextOverride) {
@@ -35817,83 +36145,12 @@ ${contactProfileInjectedPanelRuntime}
           reservationId: preparedTranslation && preparedTranslation.reservationId
         };
 
-        const replayInputNode = getWhatsAppManagedComposerNativeInput(input.inputNode);
-        if (!(replayInputNode instanceof HTMLElement)) {
-          updateOutgoingSendDiagnostics('write_failed_no_native_input', {
-            failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
-            lastPrepareAllowed: true,
-            lastPrepareMode: prepareResult.mode,
-            lastTranslationId: prepareResult.translationId,
-            lastSendTextCharCount: sendText.length,
-            lastErrorMessage: 'native composer unavailable for translated replay'
-          });
-          setWhatsAppManagedComposerState('failed', 'managed_composer_write_failed_no_native_input', {
-            lastSourceTextCharCount: sourceText.length,
-            lastSendTextCharCount: sendText.length,
-            lastErrorMessage: 'native composer unavailable for translated replay'
-          });
-          input.status = 'send_failed';
-          updateWhatsAppOutgoingSendDedupeLock(input, 'send_failed');
-          rememberWhatsAppOutgoingQueueFailure(input, prepareRequest, 'send_failed', '写入译文失败');
-          return;
-        }
-        input.inputNode = replayInputNode;
-        const replayDraftGuard = beginWhatsAppQueuedReplayPreviewGuard(replayInputNode, sourceText, sendText);
-        const written = await setWhatsAppComposerInputText(replayInputNode, sendText, {
-          preserveFocus: true,
-          forceHost: true,
-          source: 'queued_send_replay_write'
-        }) || await setWhatsAppComposerInputText(replayInputNode, sendText, {
-          preserveFocus: false,
-          source: 'queued_send_replay_write_focus_fallback'
-        });
-        if (!written) {
-          scheduleWhatsAppQueuedReplayDraftRestore(replayInputNode, replayDraftGuard, 'write_failed');
-          updateOutgoingSendDiagnostics('write_failed', {
-            failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
-            lastPrepareAllowed: true,
-            lastPrepareMode: prepareResult.mode,
-            lastTranslationId: prepareResult.translationId,
-            lastSendTextCharCount: sendText.length,
-            lastErrorMessage: 'translated text write failed'
-          });
-          await bridge.log('error', 'whatsapp live outgoing translated text write failed; native send blocked', {
-            clientMessageId,
-            translationId: prepareResult.translationId
-          });
-          setWhatsAppOutgoingSendStatus(replayInputNode, '写入译文失败，已阻止发送', 'error', {
-            conversationId: prepareRequest.conversationId,
-            sendText,
-            queueStatus: true
-          });
-          setWhatsAppManagedComposerState('failed', 'managed_composer_write_failed', {
-            lastSourceTextCharCount: sourceText.length,
-            lastSendTextCharCount: sendText.length,
-            lastErrorMessage: 'translated text write failed'
-          });
-          input.status = 'send_failed';
-          updateWhatsAppOutgoingSendDedupeLock(input, 'send_failed');
-          rememberWhatsAppOutgoingQueueFailure(input, prepareRequest, 'send_failed', '写入译文失败');
-          return;
-        }
-
-        updateOutgoingSendDiagnostics('prepared', {
-          lastPrepareAllowed: true,
-          lastPrepareMode: prepareResult.mode,
-          lastPrepareReasonCode: undefined,
-          lastPrepareMessage: undefined,
-          lastTranslationId: prepareResult.translationId,
-          lastTargetLang: prepareResult.targetLang || prepareRequest.targetLang,
-          lastProvider: prepareResult.provider || prepareRequest.provider,
-          lastSendTextCharCount: sendText.length,
-          lastErrorMessage: undefined
-        });
         rememberPendingOutgoingSentEcho({
           prepareRequest,
           prepareResult,
           sendText
         });
-        setWhatsAppOutgoingSendStatus(replayInputNode, resolveWhatsAppOutgoingReplayStatusMessage(prepareRequest, prepareResult), 'ready', {
+        setWhatsAppOutgoingSendStatus(input.inputNode, resolveWhatsAppOutgoingReplayStatusMessage(prepareRequest, prepareResult), 'ready', {
           conversationId: prepareRequest.conversationId,
           sendText,
           queueStatus: true
@@ -35901,39 +36158,36 @@ ${contactProfileInjectedPanelRuntime}
         input.status = 'sending';
         updateWhatsAppOutgoingSendDedupeLock(input, 'sending');
         updateWhatsAppOutgoingSendQueueControls('queued_send_sending');
-        const sent = await triggerNativeOutgoingSend(replayInputNode, input.sendButton, input.trigger, sendText);
-        scheduleWhatsAppQueuedReplayDraftRestore(replayInputNode, replayDraftGuard, sent ? 'native_replayed' : 'native_replay_unavailable');
+        const sent = await triggerWhatsAppInternalOutgoingSend(input, prepareRequest, prepareResult);
+        updateOutgoingSendDiagnostics(sent ? 'whatsapp_internal_sent' : 'whatsapp_internal_send_unavailable', {
+          replayCount: sent ? (outgoingSendDiagnostics.replayCount || 0) + 1 : outgoingSendDiagnostics.replayCount || 0,
+          lastInternalSendAt: new Date().toISOString(),
+          lastInternalSendSuccess: sent,
+          lastErrorMessage: sent ? undefined : 'native_send_invocation_unavailable'
+        });
         if (sent) {
           input.status = 'sent';
-          releaseWhatsAppOutgoingSendDedupeLock(input, 'native_replayed');
+          releaseWhatsAppOutgoingSendDedupeLock(input, 'whatsapp_internal_sent');
           clearWhatsAppManagedComposerDraft(prepareRequest.conversationId);
-          scheduleWhatsAppNativeComposerCleanup(replayInputNode, sendText);
-          scheduleWhatsAppPostSendObservationRefresh('native_replayed');
+          scheduleWhatsAppPostSendObservationRefresh('whatsapp_internal_sent');
         } else {
           input.status = 'send_failed';
           updateWhatsAppOutgoingSendDedupeLock(input, 'send_failed');
-          setWhatsAppManagedComposerState('ready', 'managed_composer_replay_unavailable', {
+          setWhatsAppManagedComposerState('failed', 'whatsapp_internal_send_unavailable', {
             lastSendTextCharCount: sendText.length,
-            lastErrorMessage: 'native send replay unavailable'
+            lastErrorMessage: 'native_send_invocation_unavailable'
           });
-          rememberWhatsAppOutgoingQueueFailure(input, prepareRequest, 'send_failed', '发送未完成');
-        }
-        updateOutgoingSendDiagnostics(sent ? 'native_replayed' : 'native_replay_unavailable', {
-          replayCount: sent ? (outgoingSendDiagnostics.replayCount || 0) + 1 : outgoingSendDiagnostics.replayCount || 0,
-          lastNativeReplayAt: new Date().toISOString(),
-          lastNativeReplaySuccess: sent,
-          lastErrorMessage: sent ? undefined : 'native send replay unavailable'
-        });
-        if (!sent) {
-          await bridge.log('warn', 'whatsapp live outgoing native send replay unavailable', {
+          rememberWhatsAppOutgoingQueueFailure(input, prepareRequest, 'send_failed', '发送未完成：未找到安全发送通道');
+          await bridge.log('warn', 'whatsapp live outgoing internal send unavailable; composer writeback forbidden', {
             clientMessageId,
             translationId: prepareResult.translationId
           });
-          setWhatsAppOutgoingSendStatus(input.inputNode, '译文已写入，请再次发送', 'ready', {
+          setWhatsAppOutgoingSendStatus(input.inputNode, '发送未完成，请重试', 'error', {
             conversationId: prepareRequest.conversationId,
             sendText,
             queueStatus: true
           });
+          return;
         }
       } catch (error) {
         input.status = 'send_failed';
