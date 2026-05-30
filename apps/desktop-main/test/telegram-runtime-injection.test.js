@@ -1472,9 +1472,15 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(collectSnippet, /payload\.direction === 'outgoing' && outgoingRuntimeSourceText/);
   assert.match(collectSnippet, /renderMessageDisplayTranslationSlot\(readySlot, 'ready', outgoingRuntimeSourceText/);
   assert.match(collectSnippet, /ensureMessageDisplayTranslationSlot\(node\)/);
-  assert.match(collectSnippet, /renderMessageDisplayTranslationSlot\(pendingSlot, 'pending', '翻译中…'/);
-  assert.match(collectSnippet, /reasonCode: .*'translation_pending'/s);
-  assert.match(collectSnippet, /slot: pendingSlot instanceof HTMLElement \? pendingSlot : null/);
+  assert.match(source, /MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS = 260/);
+  assert.match(source, /function scheduleMessageDisplayTranslationPendingRender\(record\) \{/);
+  assert.match(source, /function cancelMessageDisplayTranslationPendingRender\(record\) \{/);
+  assert.match(collectSnippet, /const record = \{/);
+  assert.match(source, /scheduleMessageDisplayTranslationPendingRender\(record\)/);
+  assert.match(source, /reasonCode: .*'translation_pending'/s);
+  assert.match(collectSnippet, /slot: existingSlot instanceof HTMLElement \? existingSlot : null/);
+  assert.match(applySnippet, /cancelMessageDisplayTranslationPendingRender\(record\)/);
+  assert.match(source, /cancelMessageDisplayTranslationPendingRender\(record\)/);
   assert.match(source, /function resolveMessageDisplayTranslationRecordSlot\(record\) \{/);
   assert.match(source, /ensureMessageDisplayTranslationSlot\(record\.node\)/);
   assert.match(source, /function normalizeMessageDisplayText\(value\) \{/);

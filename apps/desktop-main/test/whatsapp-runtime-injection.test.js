@@ -1773,6 +1773,19 @@ test('message display translation skips pure media placeholder messages', () => 
   assert.match(source, /if \(isLikelyWhatsAppPureMediaMessage\(root, text\)\) \{\n\s*removeWhatsAppMessageDisplayTranslationSlot\(root\);\n\s*continue;/);
 });
 
+test('message display translation delays pending UI so cache hits render without flicker', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+
+  assert.match(source, /MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS = 260/);
+  assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS = 260/);
+  assert.match(source, /function scheduleMessageDisplayTranslationPendingRender\(record\)/);
+  assert.match(source, /function scheduleWhatsAppMessageDisplayTranslationPendingRender\(record\)/);
+  assert.match(source, /scheduleMessageDisplayTranslationPendingRender\(record\);\n\s*records\.push\(record\);/);
+  assert.match(source, /scheduleWhatsAppMessageDisplayTranslationPendingRender\(record\);\n\s*records\.push\(record\);/);
+  assert.match(source, /cancelMessageDisplayTranslationPendingRender\(record\);\n\s*if \(!isMessageDisplayTranslationRecordCurrent/);
+  assert.match(source, /cancelWhatsAppMessageDisplayTranslationPendingRender\(record\);\n\s*if \(!isWhatsAppMessageDisplayTranslationRecordCurrent/);
+});
+
 test('whatsapp duplicate fan uses merged phone and whatsapp id results for list and details', () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
   const artifactSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');

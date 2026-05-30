@@ -2525,6 +2525,7 @@ KT4Runtime.define({
       : new Map();
     window.__kt4TelegramMessageDisplayTranslationReadyCache = messageDisplayTranslationReadyCache;
     const MESSAGE_DISPLAY_TRANSLATION_READY_CACHE_TTL_MS = 10 * 60 * 1000;
+    const MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS = 260;
     if (typeof messageDisplayTranslationState.conversationKey !== 'string') {
       messageDisplayTranslationState.conversationKey = '';
     }
@@ -18265,6 +18266,43 @@ ${contactProfileInjectedPanelRuntime}
       return false;
     }
 
+    function cancelMessageDisplayTranslationPendingRender(record) {
+      if (record) {
+        record.pendingRenderCancelled = true;
+      }
+    }
+
+    function scheduleMessageDisplayTranslationPendingRender(record) {
+      if (!record || record.pendingRenderScheduled) {
+        return;
+      }
+      record.pendingRenderScheduled = true;
+      window.setTimeout(() => {
+        if (!record || record.pendingRenderCancelled || !isMessageDisplayTranslationRecordCurrent(record, record.targetLang)) {
+          return;
+        }
+        const slot = resolveMessageDisplayTranslationRecordSlot(record);
+        if (!(slot instanceof HTMLElement)) {
+          return;
+        }
+        const currentFingerprint = slot.dataset.kt4DisplayFingerprint || '';
+        const currentState = slot.dataset.kt4State || '';
+        if (currentFingerprint === record.fingerprint && (currentState === 'ready' || currentState === 'skipped')) {
+          return;
+        }
+        renderMessageDisplayTranslationSlot(slot, 'pending', '翻译中…', {
+          fingerprint: record.fingerprint,
+          requestedAt: Date.now(),
+          targetLang: record.targetLang,
+          localeGeneration: record.localeGeneration,
+          reasonCode: currentFingerprint && currentFingerprint !== record.fingerprint
+            ? 'ui_locale_changed'
+            : 'translation_pending',
+          direction: record.payload && record.payload.direction
+        });
+      }, MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS);
+    }
+
     function normalizeMessageDisplayLanguageFamily(value) {
       const normalized = normalizeWhitespace(value || '').toLowerCase().replace(/_/g, '-');
       if (!normalized || normalized === 'auto' || normalized === 'und' || normalized === 'unknown') {
@@ -18558,24 +18596,9 @@ ${contactProfileInjectedPanelRuntime}
           });
           continue;
         }
-        const pendingSlot = existingSlot instanceof HTMLElement
-          ? existingSlot
-          : ensureMessageDisplayTranslationSlot(node);
-        if (pendingSlot instanceof HTMLElement) {
-          renderMessageDisplayTranslationSlot(pendingSlot, 'pending', '翻译中…', {
-            fingerprint,
-            requestedAt: nowMs,
-            targetLang,
-            localeGeneration,
-            reasonCode: existingSlot instanceof HTMLElement && existingSlot.dataset.kt4DisplayFingerprint !== fingerprint
-              ? 'ui_locale_changed'
-              : 'translation_pending',
-            direction: payload.direction
-          });
-        }
-        records.push({
+        const record = {
           node,
-          slot: pendingSlot instanceof HTMLElement ? pendingSlot : null,
+          slot: existingSlot instanceof HTMLElement ? existingSlot : null,
           payload,
           fingerprint,
           targetLang,
@@ -18597,7 +18620,9 @@ ${contactProfileInjectedPanelRuntime}
             deliveryStatus: payload.deliveryStatus,
             sentAt: payload.sentAt
           }
-        });
+        };
+        scheduleMessageDisplayTranslationPendingRender(record);
+        records.push(record);
       }
       return records;
     }
@@ -18658,6 +18683,7 @@ ${contactProfileInjectedPanelRuntime}
         if (!record) {
           continue;
         }
+        cancelMessageDisplayTranslationPendingRender(record);
         if (!isMessageDisplayTranslationRecordCurrent(record, item.targetLang)) {
           continue;
         }
@@ -18846,6 +18872,7 @@ ${contactProfileInjectedPanelRuntime}
         messageDisplayTranslationState.failedCount = records.length;
         messageDisplayTranslationState.lastError = error instanceof Error ? error.message : String(error);
         for (const record of records) {
+          cancelMessageDisplayTranslationPendingRender(record);
           if (!isMessageDisplayTranslationRecordCurrent(record, targetLang)) {
             continue;
           }
@@ -22072,6 +22099,7 @@ KT4Runtime.define({
       : new Map();
     window.__kt4WhatsAppMessageDisplayTranslationReadyCache = whatsAppMessageDisplayTranslationReadyCache;
     const WHATSAPP_MESSAGE_DISPLAY_TRANSLATION_READY_CACHE_TTL_MS = 10 * 60 * 1000;
+    const WHATSAPP_MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS = 260;
 
     function normalizeWhatsAppMessageDisplayTranslationTargetLang(value) {
       return String(value == null ? '' : value).trim().replace(/\s+/g, ' ');
@@ -22930,6 +22958,48 @@ KT4Runtime.define({
         return true;
       }
       return false;
+    }
+
+    function cancelWhatsAppMessageDisplayTranslationPendingRender(record) {
+      if (record) {
+        record.pendingRenderCancelled = true;
+      }
+    }
+
+    function scheduleWhatsAppMessageDisplayTranslationPendingRender(record) {
+      if (!record || record.pendingRenderScheduled) {
+        return;
+      }
+      record.pendingRenderScheduled = true;
+      window.setTimeout(() => {
+        if (!record || record.pendingRenderCancelled || !isWhatsAppMessageDisplayTranslationRecordCurrent(record, record.targetLang)) {
+          return;
+        }
+        const root = record.root;
+        if (!(root instanceof HTMLElement) || !root.isConnected) {
+          return;
+        }
+        const slot = findWhatsAppMessageDisplaySlot(root);
+        const currentFingerprint = slot instanceof HTMLElement
+          ? readWhatsAppCompatDatasetValue(slot, 'kt4DisplayFingerprint', 'kt4DisplayFingerprint')
+          : '';
+        const currentState = slot instanceof HTMLElement
+          ? readWhatsAppCompatDatasetValue(slot, 'kt4State', 'kt4State')
+          : '';
+        if (currentFingerprint === record.fingerprint && (currentState === 'ready' || currentState === 'skipped')) {
+          return;
+        }
+        renderWhatsAppMessageDisplayTranslationSlot(root, 'pending', '翻译中…', {
+          fingerprint: record.fingerprint,
+          requestedAt: Date.now(),
+          targetLang: record.targetLang,
+          localeGeneration: record.localeGeneration,
+          reasonCode: currentFingerprint && currentFingerprint !== record.fingerprint
+            ? 'ui_locale_changed'
+            : 'translation_pending',
+          direction: record.payload && record.payload.direction
+        });
+      }, WHATSAPP_MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS);
     }
 
     function normalizeWhatsAppMessageDisplayLanguageFamily(value) {
@@ -37665,15 +37735,7 @@ ${contactProfileInjectedPanelRuntime}
         if (!shouldRequestWhatsAppMessageDisplayTranslation(root, fingerprint, nowMs)) {
           continue;
         }
-        renderWhatsAppMessageDisplayTranslationSlot(root, 'pending', '翻译中…', {
-          fingerprint,
-          requestedAt: nowMs,
-          targetLang,
-          localeGeneration,
-          reasonCode: 'translation_pending',
-          direction: payload.direction
-        });
-        records.push({
+        const record = {
           root,
           payload,
           fingerprint,
@@ -37696,7 +37758,9 @@ ${contactProfileInjectedPanelRuntime}
             deliveryStatus: payload.deliveryStatus,
             sentAt: payload.sentAt
           }
-        });
+        };
+        scheduleWhatsAppMessageDisplayTranslationPendingRender(record);
+        records.push(record);
       }
       return records;
     }
@@ -37751,6 +37815,7 @@ ${contactProfileInjectedPanelRuntime}
         if (!record) {
           continue;
         }
+        cancelWhatsAppMessageDisplayTranslationPendingRender(record);
         if (!isWhatsAppMessageDisplayTranslationRecordCurrent(record, item.targetLang)) {
           continue;
         }
@@ -37919,6 +37984,7 @@ ${contactProfileInjectedPanelRuntime}
         messageDisplayTranslationState.failedCount = records.length;
         messageDisplayTranslationState.lastError = error instanceof Error ? error.message : String(error);
         records.forEach((record) => {
+          cancelWhatsAppMessageDisplayTranslationPendingRender(record);
           if (!isWhatsAppMessageDisplayTranslationRecordCurrent(record, targetLang)) {
             return;
           }
