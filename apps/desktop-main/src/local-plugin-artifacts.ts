@@ -13058,12 +13058,14 @@ ${contactProfileInjectedPanelRuntime}
       })) {
         return null;
       }
+      const actualProvider = normalizeText(forward && forward.usage && forward.usage.provider);
+      const effectiveProvider = actualProvider || normalizeText(requestOptions.visibleProvider) || (activeProvider === 'ai-context' ? 'ai-context' : prepareRequest.provider);
       const preparedTranslation = {
         sourceText: prepareRequest.sourceText,
         translatedText,
         detectedSourceLang: forward && forward.sourceLangDetected,
         targetLang: prepareRequest.targetLang,
-        provider: requestOptions.visibleProvider || (activeProvider === 'ai-context' ? 'ai-context' : prepareRequest.provider),
+        provider: effectiveProvider,
         translationId: forward && forward.translationId || '',
         mode: forward && forward.usage && forward.usage.mode || 'translate',
         billingStatus: forward && forward.usage && forward.usage.billingStatus || '',
@@ -13073,12 +13075,12 @@ ${contactProfileInjectedPanelRuntime}
         executionSide: forward && forward.usage && forward.usage.executionSide || '',
         billableCharCount: forward && forward.usage && forward.usage.billableCharCount,
         chargedCharCount: forward && forward.usage && forward.usage.chargedCharCount,
-        aiSourceKind: requestOptions.visibleProvider === 'ai-context' || activeProvider === 'ai-context'
+        aiSourceKind: effectiveProvider === 'ai-context'
           ? 'gpt_input_refine_translate'
           : '',
         aiRequestFingerprint: '',
-        fallbackProvider: requestOptions.fallbackProvider || '',
-        fallbackReason: requestOptions.fallbackReason || ''
+        fallbackProvider: normalizeText(requestOptions.fallbackProvider),
+        fallbackReason: normalizeText(requestOptions.fallbackReason)
       };
       return preparedTranslation;
     }
@@ -13135,7 +13137,7 @@ ${contactProfileInjectedPanelRuntime}
         updateOutgoingSendDiagnostics('queued_google_fallback_ready', {
           lastPrepareReasonCode: 'ai_timeout_google_fallback',
           lastTranslationId: googleFallback.translationId,
-          lastProvider: 'ai-context',
+          lastProvider: 'google-local',
           lastFallbackProvider: 'google-local',
           lastSendTextCharCount: normalizeText(googleFallback.translatedText).length
         });
@@ -34532,12 +34534,14 @@ ${contactProfileInjectedPanelRuntime}
       })) {
         return null;
       }
+      const actualProvider = normalizeText(forward && forward.usage && forward.usage.provider);
+      const effectiveProvider = actualProvider || normalizeText(requestOptions.visibleProvider) || (activeProvider === 'ai-context' ? 'ai-context' : prepareRequest.provider);
       const preparedTranslation = {
         sourceText: prepareRequest.sourceText,
         translatedText,
         detectedSourceLang: forward && forward.sourceLangDetected,
         targetLang: prepareRequest.targetLang,
-        provider: requestOptions.visibleProvider || (activeProvider === 'ai-context' ? 'ai-context' : prepareRequest.provider),
+        provider: effectiveProvider,
         translationId: forward && forward.translationId || '',
         mode: forward && forward.usage && forward.usage.mode || 'translate',
         billingStatus: forward && forward.usage && forward.usage.billingStatus || '',
@@ -34547,12 +34551,12 @@ ${contactProfileInjectedPanelRuntime}
         executionSide: forward && forward.usage && forward.usage.executionSide || '',
         billableCharCount: forward && forward.usage && forward.usage.billableCharCount,
         chargedCharCount: forward && forward.usage && forward.usage.chargedCharCount,
-        aiSourceKind: requestOptions.visibleProvider === 'ai-context' || activeProvider === 'ai-context'
+        aiSourceKind: effectiveProvider === 'ai-context'
           ? 'gpt_input_refine_translate'
           : '',
         aiRequestFingerprint: '',
-        fallbackProvider: requestOptions.fallbackProvider || '',
-        fallbackReason: requestOptions.fallbackReason || ''
+        fallbackProvider: normalizeText(requestOptions.fallbackProvider),
+        fallbackReason: normalizeText(requestOptions.fallbackReason)
       };
       return preparedTranslation;
     }
@@ -34609,7 +34613,7 @@ ${contactProfileInjectedPanelRuntime}
         updateOutgoingSendDiagnostics('queued_google_fallback_ready', {
           lastPrepareReasonCode: 'ai_timeout_google_fallback',
           lastTranslationId: googleFallback.translationId,
-          lastProvider: 'ai-context',
+          lastProvider: 'google-local',
           lastFallbackProvider: 'google-local',
           lastSendTextCharCount: normalizeText(googleFallback.translatedText).length
         });

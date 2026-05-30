@@ -1860,10 +1860,17 @@ test('local telegram queued ai translation races google fallback without changin
   assert.notEqual(whatsappStart, -1);
 
   const telegramSnippet = source.slice(telegramStart, telegramStart + 3200);
+  const telegramPreviewStart = source.indexOf('async function requestTelegramOutgoingTranslationPreviewForQueuedSend(prepareRequest, context, options) {');
+  const telegramPreviewSnippet = source.slice(telegramPreviewStart, telegramStart);
+  assert.notEqual(telegramPreviewStart, -1);
   assert.match(telegramSnippet, /const aiPromise = requestTelegramOutgoingTranslationPreviewForQueuedSend/);
   assert.match(telegramSnippet, /const googlePromise = requestTelegramOutgoingTranslationPreviewForQueuedSend/);
   assert.match(telegramSnippet, /new Promise\(\(resolve\) => window\.setTimeout\(\(\) => resolve\(null\), 3000\)\)/);
   assert.match(telegramSnippet, /fallbackReason: 'ai_timeout_google_fallback'/);
+  assert.match(telegramSnippet, /lastProvider: 'google-local'/);
+  assert.match(telegramPreviewSnippet, /const actualProvider = normalizeText\(forward && forward\.usage && forward\.usage\.provider\)/);
+  assert.match(telegramPreviewSnippet, /provider: effectiveProvider/);
+  assert.doesNotMatch(telegramPreviewSnippet, /provider: requestOptions\.visibleProvider/);
   assert.match(source, /async function requestWhatsAppOutgoingTranslationForQueuedSend\(prepareRequest, context\) \{/);
 });
 

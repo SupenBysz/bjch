@@ -284,6 +284,10 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /function scheduleWhatsAppPostSendObservationRefresh\(reason\)/);
   assert.match(source, /function requestWhatsAppOutgoingTranslationPreviewForQueuedSend\(prepareRequest, context, options\)/);
   assert.match(source, /fallbackReason: 'ai_timeout_google_fallback'/);
+  assert.match(source, /const actualProvider = normalizeText\(forward && forward\.usage && forward\.usage\.provider\)/);
+  assert.match(source, /provider: effectiveProvider/);
+  assert.match(source, /lastProvider: 'google-local'/);
+  assert.doesNotMatch(source, /provider: requestOptions\.visibleProvider/);
   assert.match(source, /kt4-whatsapp-translation-preview-queue-pill/);
   assert.match(source, /function renderWhatsAppOutgoingSendQueuePopover\(anchor\)/);
   assert.match(source, /rerenderWhatsAppOutgoingSendQueuePopoverIfOpen\(\)/);
