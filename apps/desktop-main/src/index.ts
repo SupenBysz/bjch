@@ -872,10 +872,15 @@ interface WhatsAppDuplicateFanDetailWindowHandle {
 }
 
 interface QuickPhraseEditWindowPayload {
-  phrase: QuickPhraseV1;
+  mode: 'create' | 'edit';
+  phrase?: QuickPhraseV1 | null;
   locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
   platform?: string | null;
+  defaultReplyType?: 'text' | 'image' | 'voice';
+  defaultCategoryId?: string;
+  defaultTags?: string[];
+  defaultPlatformScope?: string[];
   nonce: number;
 }
 
@@ -18290,10 +18295,15 @@ async function openWhatsAppDuplicateFanDetailWindow(
 
 async function openQuickPhraseEditWindow(
   args: {
+    mode?: 'create' | 'edit' | null;
     phrase?: QuickPhraseV1 | null;
     locale?: DesktopBrandLocale | null;
     theme?: DesktopWindowTheme | string | null;
     platform?: string | null;
+    defaultReplyType?: 'text' | 'image' | 'voice' | null;
+    defaultCategoryId?: string | null;
+    defaultTags?: string[] | null;
+    defaultPlatformScope?: string[] | null;
   },
   parentWindow?: BrowserWindow | null
 ) {
@@ -18302,23 +18312,38 @@ async function openQuickPhraseEditWindow(
     throw new Error('main_window_unavailable');
   }
 
-  if (!args?.phrase?.id) {
+  const mode = args?.mode === 'create' ? 'create' : 'edit';
+  if (mode === 'edit' && !args?.phrase?.id) {
     throw new Error('quick_phrase_required');
   }
 
   const locale = normalizeDesktopBrandLocale(args.locale) ?? resolveDesktopBrandLocale();
   const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
   const payload: QuickPhraseEditWindowPayload = {
-    phrase: args.phrase,
+    mode,
+    phrase: args.phrase ?? null,
     locale,
     theme,
     platform: typeof args.platform === 'string' ? args.platform.trim() || null : null,
+    defaultReplyType:
+      args.defaultReplyType === 'image' || args.defaultReplyType === 'voice' ? args.defaultReplyType : 'text',
+    defaultCategoryId: typeof args.defaultCategoryId === 'string' ? args.defaultCategoryId : '',
+    defaultTags: Array.isArray(args.defaultTags)
+      ? args.defaultTags.map((item) => String(item).trim()).filter(Boolean)
+      : [],
+    defaultPlatformScope: Array.isArray(args.defaultPlatformScope)
+      ? args.defaultPlatformScope.map((item) => String(item).trim()).filter(Boolean)
+      : [],
     nonce: Date.now()
   };
+  const title = mode === 'create'
+    ? (isChineseDesktopUiLocale(locale) ? '新增话术' : 'New quick phrase')
+    : (isChineseDesktopUiLocale(locale) ? '编辑话术' : 'Edit quick phrase');
 
   if (quickPhraseEditWindowHandle && !quickPhraseEditWindowHandle.window.isDestroyed()) {
     quickPhraseEditWindowHandle.payload = payload;
     quickPhraseEditWindowHandle.locale = locale;
+    quickPhraseEditWindowHandle.window.setTitle(title);
     if (quickPhraseEditWindowHandle.theme !== theme) {
       syncQuickPhraseEditWindowTheme(theme);
     }
@@ -18353,7 +18378,7 @@ async function openQuickPhraseEditWindow(
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    title: isChineseDesktopUiLocale(locale) ? '编辑话术' : 'Edit quick phrase'
+    title
   });
   applyZoomFactorToWebContents(editWindow.webContents, getCurrentWorkspaceZoomFactor());
 
@@ -21572,10 +21597,15 @@ ipcMain.handle(
   async (
     event,
     args: {
+      mode?: 'create' | 'edit' | null;
       phrase?: QuickPhraseV1 | null;
       locale?: DesktopBrandLocale | null;
       theme?: DesktopWindowTheme | string | null;
       platform?: string | null;
+      defaultReplyType?: 'text' | 'image' | 'voice' | null;
+      defaultCategoryId?: string | null;
+      defaultTags?: string[] | null;
+      defaultPlatformScope?: string[] | null;
     }
   ) => {
     await openQuickPhraseEditWindow(args, BrowserWindow.fromWebContents(event.sender));

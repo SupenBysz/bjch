@@ -177,6 +177,7 @@ import type {
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
   QuickPhraseListResponseV1,
+  QuickPhraseReplyTypeV1,
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   RuntimeComposerTextInjectionResultV1,
@@ -954,10 +955,16 @@ type DesktopBridgeApi = {
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
   openQuickPhraseEditWindow?(args: {
-    phrase: QuickPhraseV1;
+    mode?: 'create' | 'edit';
+    phrase?: QuickPhraseV1 | null;
     locale: Locale;
     theme?: DesktopWindowTheme;
     platform?: string | null;
+    defaultReplyType?: QuickPhraseReplyTypeV1;
+    defaultCategoryId?: string;
+    defaultTags?: string[];
+    defaultPlatformScope?: string[];
+    nonce?: number;
   }): Promise<void>;
   onQuickPhraseSaved?(
     listener: (payload: { phrase: QuickPhraseV1 }) => void
@@ -14333,6 +14340,7 @@ export function App() {
         return;
       }
       void bridge.openQuickPhraseEditWindow({
+        mode: 'edit',
         phrase,
         locale,
         theme: colorMode,
@@ -14353,6 +14361,61 @@ export function App() {
       stopSocialQuickPhraseVoicePreview
     ]
   );
+
+  const handleCreateSocialQuickPhrase = useCallback(() => {
+    if (!isQuickPhraseWritable(quickPhraseCapability)) {
+      const message = isChineseDesktopUiLocale(locale)
+        ? '当前账号没有新增快捷话术权限'
+        : 'No permission to add quick phrases';
+      setSocialQuickPhraseError(message);
+      showAppMessage(message, 'error');
+      return;
+    }
+    if (socialQuickPhraseClickTimerRef.current !== null) {
+      window.clearTimeout(socialQuickPhraseClickTimerRef.current);
+      socialQuickPhraseClickTimerRef.current = null;
+    }
+    stopSocialQuickPhraseVoicePreview();
+    if (typeof bridge?.openQuickPhraseEditWindow !== 'function') {
+      const message = isChineseDesktopUiLocale(locale)
+        ? '快捷话术编辑窗口不可用'
+        : 'Quick phrase editor window is unavailable';
+      setSocialQuickPhraseError(message);
+      showAppMessage(message, 'error');
+      return;
+    }
+    const categoryId =
+      socialQuickPhraseCategoryFilter &&
+      socialQuickPhraseCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_ALL &&
+      socialQuickPhraseCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED
+        ? socialQuickPhraseCategoryFilter
+        : '';
+    void bridge.openQuickPhraseEditWindow({
+      mode: 'create',
+      locale,
+      theme: colorMode,
+      platform: selectedPlatform,
+      defaultReplyType: 'text',
+      defaultCategoryId: categoryId,
+      defaultTags: socialQuickPhraseTag ? [socialQuickPhraseTag] : [],
+      defaultPlatformScope: selectedPlatform ? [selectedPlatform] : ['all'],
+      nonce: Date.now()
+    }).catch((error) => {
+      const message = normalizeDesktopBridgeError(error);
+      setSocialQuickPhraseError(message);
+      showAppMessage(message, 'error');
+    });
+  }, [
+    bridge,
+    colorMode,
+    locale,
+    quickPhraseCapability,
+    selectedPlatform,
+    showAppMessage,
+    socialQuickPhraseCategoryFilter,
+    socialQuickPhraseTag,
+    stopSocialQuickPhraseVoicePreview
+  ]);
 
   const handleQuickPhraseWorkspaceSaved = useCallback((phrase: QuickPhraseV1) => {
     setSocialQuickPhraseItems((current) =>
@@ -21092,16 +21155,28 @@ export function App() {
                                   {isChineseDesktopUiLocale(locale) ? '点击后写入当前聊天输入框' : 'Click to insert into the current chat'}
                                 </Text>
                               </Box>
-                              <ActionIcon
-                                size={28}
-                                radius={6}
-                                variant="subtle"
-                                color="gray"
-                                aria-label={isChineseDesktopUiLocale(locale) ? '关闭快捷输入' : 'Close quick input'}
-                                onClick={() => setSocialQuickPhraseDockOpen(false)}
-                              >
-                                <IconX size={16} stroke={1.8} />
-                              </ActionIcon>
+                              <Group gap={6} wrap="nowrap">
+                                {canEditSocialQuickPhraseItems ? (
+                                  <Button
+                                    size="compact-xs"
+                                    variant="light"
+                                    leftSection={<IconPlus size={13} stroke={1.9} />}
+                                    onClick={handleCreateSocialQuickPhrase}
+                                  >
+                                    {isChineseDesktopUiLocale(locale) ? '新增' : 'Add'}
+                                  </Button>
+                                ) : null}
+                                <ActionIcon
+                                  size={28}
+                                  radius={6}
+                                  variant="subtle"
+                                  color="gray"
+                                  aria-label={isChineseDesktopUiLocale(locale) ? '关闭快捷输入' : 'Close quick input'}
+                                  onClick={() => setSocialQuickPhraseDockOpen(false)}
+                                >
+                                  <IconX size={16} stroke={1.8} />
+                                </ActionIcon>
+                              </Group>
                             </Box>
                             <Box className="platform-quick-phrase-dock__controls">
                               <Group gap={6} grow wrap="nowrap" className="platform-quick-phrase-dock__filter-row">

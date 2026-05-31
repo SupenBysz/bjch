@@ -45,8 +45,7 @@ import type {
   QuickPhraseListResponseV1,
   QuickPhraseReplyTypeV1,
   QuickPhraseStatusV1,
-  QuickPhraseV1,
-  UpdateQuickPhraseRequestV1
+  QuickPhraseV1
 } from '@kt4/contracts';
 import { PORT_SOURCE_URLS, type Locale } from './components/shared/platform-port-dialog';
 import type { DesktopWindowTheme } from './components/shared/window-appearance';
@@ -73,13 +72,34 @@ interface QuickPhraseWorkspaceProps {
   onPhraseSaved?: (phrase: QuickPhraseV1) => void;
 }
 
-type QuickPhraseEditorMode = 'idle' | 'create' | 'edit';
 type QuickPhraseCategoryEditorMode = 'idle' | 'create' | 'rename';
 type TreeCategoryKey = string;
 
 interface QuickPhraseExternalEditRequest {
   phrase: QuickPhraseV1;
   nonce: number;
+}
+
+interface QuickPhraseEditWindowPayload {
+  mode?: 'create' | 'edit';
+  phrase?: QuickPhraseV1 | null;
+  locale: Locale;
+  theme?: DesktopWindowTheme;
+  platform?: string | null;
+  defaultReplyType?: QuickPhraseReplyTypeV1;
+  defaultCategoryId?: string;
+  defaultTags?: string[];
+  defaultPlatformScope?: string[];
+  nonce?: number;
+}
+
+interface QuickPhraseWindowBridge {
+  openQuickPhraseEditWindow(args: QuickPhraseEditWindowPayload): Promise<void>;
+  onQuickPhraseSaved(listener: (payload: { phrase: QuickPhraseV1 }) => void): () => void;
+}
+
+function getQuickPhraseWindowBridge(): Partial<QuickPhraseWindowBridge> {
+  return (window as Window & { kt4Desktop?: Partial<QuickPhraseWindowBridge> }).kt4Desktop ?? {};
 }
 
 export interface QuickPhraseDraft {
@@ -1293,7 +1313,7 @@ function summarizePhraseContent(phrase: QuickPhraseV1) {
   return phrase.content;
 }
 
-function buildEmptyDraft(categoryId = '', replyType: QuickPhraseReplyTypeV1 = 'text'): QuickPhraseDraft {
+export function buildEmptyDraft(categoryId = '', replyType: QuickPhraseReplyTypeV1 = 'text'): QuickPhraseDraft {
   return {
     replyType,
     title: '',
@@ -1745,9 +1765,6 @@ export function QuickPhraseWorkspace({
   const [categoryEditorMode, setCategoryEditorMode] = useState<QuickPhraseCategoryEditorMode>('idle');
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [categoryNameDraft, setCategoryNameDraft] = useState('');
-  const [editorMode, setEditorMode] = useState<QuickPhraseEditorMode>('idle');
-  const [selectedPhraseId, setSelectedPhraseId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<QuickPhraseDraft>(() => buildEmptyDraft());
   const [importPreview, setImportPreview] = useState<QuickPhraseImportPreviewV1 | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -1771,10 +1788,6 @@ export function QuickPhraseWorkspace({
   );
   const treeCategoryIds = treeSections.map((section) => section.key);
   const canReorder = writable && !searchQuery && statusFilter === 'all' && replyTypeFilter === 'all' && !tagFilter && !platformFilter && phrases.length > 1;
-  const categoryOptions = [
-    { value: '', label: quickPhraseText(locale, 'uncategorized') },
-    ...categories.map((category) => ({ value: category.id, label: category.name }))
-  ];
 
   useEffect(() => {
     if (outerCapability) {
@@ -1810,7 +1823,6 @@ export function QuickPhraseWorkspace({
         setLoading(false);
       }
       if (snapshot.readOnly) {
-        setEditorMode((current) => (current === 'create' ? 'idle' : current));
         setCategoryEditorMode('idle');
       }
     });
@@ -1893,6 +1905,19 @@ export function QuickPhraseWorkspace({
     void loadData('filters');
   }, [readable, searchQuery, statusFilter, replyTypeFilter, tagFilter, platformFilter]);
 
+  useEffect(() => {
+    const bridge = getQuickPhraseWindowBridge();
+    if (typeof bridge.onQuickPhraseSaved !== 'function') {
+      return undefined;
+    }
+    return bridge.onQuickPhraseSaved((payload) => {
+      if (payload?.phrase) {
+        onPhraseSaved?.(payload.phrase);
+      }
+      void loadData('window-save');
+    });
+  }, [onPhraseSaved, readable, searchQuery, statusFilter, replyTypeFilter, tagFilter, platformFilter]);
+
   function openCategoryCreateModal() {
     if (!writable) {
       setError(formatCapabilityHint(capability, locale));
@@ -1958,20 +1983,47 @@ export function QuickPhraseWorkspace({
     }
   }
 
-  function beginCreatePhrase(categoryId = '', replyType: QuickPhraseReplyTypeV1 = 'text') {
+  function openPhraseWindow(args: {
+    mode: 'create' | 'edit';
+    phrase?: QuickPhraseV1 | null;
+    categoryId?: string;
+    replyType?: QuickPhraseReplyTypeV1;
+  }) {
     if (!writable) {
       setError(formatCapabilityHint(capability, locale));
       return;
     }
-    setSelectedPhraseId(null);
-    setDraft(buildEmptyDraft(categoryId === UNCATEGORIZED_KEY ? '' : categoryId, replyType));
-    setEditorMode('create');
+    const bridge = getQuickPhraseWindowBridge();
+    if (typeof bridge.openQuickPhraseEditWindow !== 'function') {
+      setError(
+        String(locale).toLowerCase().startsWith('zh')
+          ? '快捷话术编辑窗口不可用'
+          : 'Quick phrase editor window is unavailable'
+      );
+      return;
+    }
+    const normalizedPlatform = typeof platform === 'string' ? platform.trim() : '';
+    void bridge.openQuickPhraseEditWindow({
+      mode: args.mode,
+      phrase: args.phrase ?? null,
+      locale,
+      theme,
+      platform: normalizedPlatform || null,
+      defaultReplyType: args.replyType ?? 'text',
+      defaultCategoryId: args.categoryId === UNCATEGORIZED_KEY ? '' : args.categoryId ?? '',
+      defaultPlatformScope: normalizedPlatform ? [normalizedPlatform] : ['all'],
+      nonce: Date.now()
+    }).catch((windowError) => {
+      setError(normalizeQuickPhraseError(windowError));
+    });
+  }
+
+  function beginCreatePhrase(categoryId = '', replyType: QuickPhraseReplyTypeV1 = 'text') {
+    openPhraseWindow({ mode: 'create', categoryId, replyType });
   }
 
   function beginEditPhrase(phrase: QuickPhraseV1) {
-    setSelectedPhraseId(phrase.id);
-    setDraft(buildDraftFromPhrase(phrase));
-    setEditorMode('edit');
+    openPhraseWindow({ mode: 'edit', phrase });
   }
 
   useEffect(() => {
@@ -2005,34 +2057,6 @@ export function QuickPhraseWorkspace({
     });
     beginEditPhrase(editRequest.phrase);
   }, [capability, editRequest, locale, writable]);
-
-  async function handleSelectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>) {
-    if (!writable) {
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      const media = await quickPhraseClient.selectMedia(replyType);
-      if (!media) {
-        return;
-      }
-      setDraft((current) => ({
-        ...current,
-        replyType,
-        mediaAssetId: media.mediaAssetId,
-        mediaObjectKey: media.mediaObjectKey,
-        mediaMimeType: media.mediaMimeType,
-        mediaFileName: media.mediaFileName,
-        mediaFileSize: media.mediaFileSize,
-        durationSeconds: media.durationSeconds ?? 0
-      }));
-    } catch (mediaError) {
-      setError(normalizeQuickPhraseError(mediaError));
-    } finally {
-      setSaving(false);
-    }
-  }
 
   function stopVoicePlayback() {
     audioRef.current?.pause();
@@ -2082,43 +2106,6 @@ export function QuickPhraseWorkspace({
     }
   }
 
-  async function handleSavePhrase() {
-    if (!writable) {
-      setError(formatCapabilityHint(capability, locale));
-      return;
-    }
-    const payload = normalizePhrasePayload(draft, {
-      includeEmptyCategoryId: editorMode === 'edit'
-    });
-    if (!payload.title || (draft.replyType === 'text' && !payload.content)) {
-      setError(quickPhraseText(locale, 'error.required'));
-      return;
-    }
-    if (draft.replyType !== 'text' && !payload.mediaAssetId && !payload.mediaObjectKey) {
-      setError(quickPhraseText(locale, 'error.required'));
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      let savedPhrase: QuickPhraseV1;
-      if (editorMode === 'edit' && selectedPhraseId) {
-        savedPhrase = await quickPhraseClient.updatePhrase(selectedPhraseId, payload as UpdateQuickPhraseRequestV1);
-      } else {
-        savedPhrase = await quickPhraseClient.createPhrase(payload);
-      }
-      setEditorMode('idle');
-      setSelectedPhraseId(null);
-      setDraft(buildEmptyDraft());
-      onPhraseSaved?.(savedPhrase);
-      await loadData('save');
-    } catch (saveError) {
-      setError(normalizeQuickPhraseError(saveError));
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function handleDeletePhrase(phrase: QuickPhraseV1) {
     if (!writable) {
       setError(formatCapabilityHint(capability, locale));
@@ -2134,10 +2121,6 @@ export function QuickPhraseWorkspace({
     setError(null);
     try {
       await quickPhraseClient.deletePhrase(phrase.id);
-      if (selectedPhraseId === phrase.id) {
-        setSelectedPhraseId(null);
-        setEditorMode('idle');
-      }
       await loadData('delete');
     } catch (deleteError) {
       setError(normalizeQuickPhraseError(deleteError));
@@ -2604,39 +2587,6 @@ export function QuickPhraseWorkspace({
             </Button>
           </Group>
         </Stack>
-      </ThemedModal>
-
-      <ThemedModal
-        theme={theme}
-        opened={editorMode !== 'idle'}
-        size="lg"
-        centered
-        title={quickPhraseText(
-          locale,
-          editorMode === 'edit'
-            ? 'editPhrase'
-            : draft.replyType === 'image'
-              ? 'newImage'
-              : draft.replyType === 'voice'
-                ? 'newVoice'
-                : 'newText'
-        )}
-        onClose={() => setEditorMode('idle')}
-        classNames={quickPhraseModalClassNames}
-      >
-        {editorMode !== 'idle' ? (
-          <QuickPhraseEditorForm
-            locale={locale}
-            writable={writable}
-            saving={saving}
-            draft={draft}
-            setDraft={setDraft}
-            categoryOptions={categoryOptions}
-            onSelectMedia={(replyType) => void handleSelectMedia(replyType)}
-            onCancel={() => setEditorMode('idle')}
-            onSave={() => void handleSavePhrase()}
-          />
-        ) : null}
       </ThemedModal>
 
       <ThemedModal

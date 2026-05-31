@@ -150,10 +150,15 @@ type DesktopConsumptionModeSwitchResult = {
 type DesktopWindowTheme = 'light' | 'dark';
 
 export interface QuickPhraseEditWindowPayload {
-  phrase: QuickPhraseV1;
+  mode?: 'create' | 'edit';
+  phrase?: QuickPhraseV1 | null;
   locale: DesktopUiLocale;
   theme?: DesktopWindowTheme;
   platform?: string | null;
+  defaultReplyType?: QuickPhraseReplyTypeV1;
+  defaultCategoryId?: string;
+  defaultTags?: string[];
+  defaultPlatformScope?: string[];
   nonce?: number;
 }
 

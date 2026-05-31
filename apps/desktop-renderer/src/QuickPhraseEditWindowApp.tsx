@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActionIcon, Box, ScrollArea, Stack, Text, Title } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
 import type {
@@ -17,6 +17,7 @@ import {
 } from './components/shared/window-appearance';
 import {
   QuickPhraseEditorForm,
+  buildEmptyDraft,
   buildDraftFromPhrase,
   formatCapabilityHint,
   normalizePhrasePayload,
@@ -30,10 +31,15 @@ import {
 } from './quickPhraseClient';
 
 export interface QuickPhraseEditWindowPayload {
-  phrase: QuickPhraseV1;
+  mode?: 'create' | 'edit';
+  phrase?: QuickPhraseV1 | null;
   locale: Locale;
   theme?: DesktopWindowTheme;
   platform?: string | null;
+  defaultReplyType?: QuickPhraseReplyTypeV1;
+  defaultCategoryId?: string;
+  defaultTags?: string[];
+  defaultPlatformScope?: string[];
   nonce?: number;
 }
 
@@ -54,24 +60,47 @@ function resolveLocaleFromLocation(): Locale {
   return (value || 'zh-CN') as Locale;
 }
 
-function buildEmptyWindowDraft(): QuickPhraseDraft {
-  return {
-    replyType: 'text',
-    title: '',
-    content: '',
-    remark: '',
-    mediaAssetId: '',
-    mediaObjectKey: '',
-    mediaMimeType: '',
-    mediaFileName: '',
-    mediaFileSize: 0,
-    durationSeconds: 0,
-    categoryId: '',
-    tagsText: '',
-    platformScopeText: 'all',
-    variablesText: '',
-    status: 'enabled'
-  };
+function resolveWindowMode(payload: QuickPhraseEditWindowPayload | null): 'create' | 'edit' {
+  return payload?.mode === 'create' ? 'create' : 'edit';
+}
+
+function normalizeWindowReplyType(value?: QuickPhraseReplyTypeV1 | null): QuickPhraseReplyTypeV1 {
+  return value === 'image' || value === 'voice' ? value : 'text';
+}
+
+function buildWindowDraft(nextPayload: QuickPhraseEditWindowPayload): QuickPhraseDraft {
+  if (resolveWindowMode(nextPayload) === 'edit' && nextPayload.phrase) {
+    return buildDraftFromPhrase(nextPayload.phrase);
+  }
+  const draft = buildEmptyDraft(
+    typeof nextPayload.defaultCategoryId === 'string' ? nextPayload.defaultCategoryId : '',
+    normalizeWindowReplyType(nextPayload.defaultReplyType)
+  );
+  if (Array.isArray(nextPayload.defaultTags) && nextPayload.defaultTags.length) {
+    draft.tagsText = nextPayload.defaultTags.map((item) => String(item).trim()).filter(Boolean).join(', ');
+  }
+  if (Array.isArray(nextPayload.defaultPlatformScope) && nextPayload.defaultPlatformScope.length) {
+    draft.platformScopeText = nextPayload.defaultPlatformScope
+      .map((item) => String(item).trim())
+      .filter(Boolean)
+      .join(', ');
+  } else if (typeof nextPayload.platform === 'string' && nextPayload.platform.trim()) {
+    draft.platformScopeText = nextPayload.platform.trim();
+  }
+  return draft;
+}
+
+function fingerprintDraft(draft: QuickPhraseDraft) {
+  return JSON.stringify(draft);
+}
+
+function shouldConfirmClose(locale: Locale) {
+  const normalized = String(locale || '').toLowerCase();
+  return window.confirm(
+    normalized.startsWith('zh')
+      ? '话术内容尚未保存，确认关闭？'
+      : 'Discard unsaved quick phrase changes?'
+  );
 }
 
 export function QuickPhraseEditWindowApp() {
@@ -81,10 +110,12 @@ export function QuickPhraseEditWindowApp() {
   const [payload, setPayload] = useState<QuickPhraseEditWindowPayload | null>(null);
   const [capability, setCapability] = useState<QuickPhraseCapabilitySnapshotV1 | null>(null);
   const [categories, setCategories] = useState<QuickPhraseCategoryV1[]>([]);
-  const [draft, setDraft] = useState<QuickPhraseDraft>(() => buildEmptyWindowDraft());
+  const [draft, setDraft] = useState<QuickPhraseDraft>(() => buildEmptyDraft());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const initialDraftFingerprintRef = useRef(fingerprintDraft(draft));
+  const mode = resolveWindowMode(payload);
   const writable = isQuickPhraseWritable(capability);
   const categoryOptions = useMemo(
     () => [
@@ -95,17 +126,25 @@ export function QuickPhraseEditWindowApp() {
   );
 
   function applyPayload(nextPayload: QuickPhraseEditWindowPayload | null) {
-    if (!nextPayload?.phrase?.id) {
+    if (!nextPayload) {
       setPayload(null);
       setError(quickPhraseText(locale, 'emptyTitle'));
       return;
     }
+    const nextMode = resolveWindowMode(nextPayload);
+    if (nextMode === 'edit' && !nextPayload.phrase?.id) {
+      setPayload(null);
+      setError(quickPhraseText(locale, 'emptyTitle'));
+      return;
+    }
+    const nextDraft = buildWindowDraft(nextPayload);
     setPayload(nextPayload);
     setLocale(nextPayload.locale || 'zh-CN');
     if (nextPayload.theme === 'light' || nextPayload.theme === 'dark') {
       setTheme(nextPayload.theme);
     }
-    setDraft(buildDraftFromPhrase(nextPayload.phrase));
+    setDraft(nextDraft);
+    initialDraftFingerprintRef.current = fingerprintDraft(nextDraft);
     setError(null);
   }
 
@@ -185,8 +224,9 @@ export function QuickPhraseEditWindowApp() {
   }
 
   async function handleSave() {
+    const currentMode = resolveWindowMode(payload);
     const phraseId = payload?.phrase?.id;
-    if (!phraseId) {
+    if (currentMode === 'edit' && !phraseId) {
       setError(quickPhraseText(locale, 'emptyTitle'));
       return;
     }
@@ -194,12 +234,12 @@ export function QuickPhraseEditWindowApp() {
       setError(formatCapabilityHint(capability, locale));
       return;
     }
-    const updatePayload = normalizePhrasePayload(draft, { includeEmptyCategoryId: true });
-    if (!updatePayload.title || (draft.replyType === 'text' && !updatePayload.content)) {
+    const savePayload = normalizePhrasePayload(draft, { includeEmptyCategoryId: currentMode === 'edit' });
+    if (!savePayload.title || (draft.replyType === 'text' && !savePayload.content)) {
       setError(quickPhraseText(locale, 'error.required'));
       return;
     }
-    if (draft.replyType !== 'text' && !updatePayload.mediaAssetId && !updatePayload.mediaObjectKey) {
+    if (draft.replyType !== 'text' && !savePayload.mediaAssetId && !savePayload.mediaObjectKey) {
       setError(quickPhraseText(locale, 'error.required'));
       return;
     }
@@ -207,7 +247,9 @@ export function QuickPhraseEditWindowApp() {
     setSaving(true);
     setError(null);
     try {
-      const savedPhrase = await quickPhraseClient.updatePhrase(phraseId, updatePayload as UpdateQuickPhraseRequestV1);
+      const savedPhrase = currentMode === 'edit'
+        ? await quickPhraseClient.updatePhrase(phraseId as string, savePayload as UpdateQuickPhraseRequestV1)
+        : await quickPhraseClient.createPhrase(savePayload);
       await bridge.notifyQuickPhraseEditWindowSaved?.({ phrase: savedPhrase });
       await bridge.closeQuickPhraseEditWindow?.();
     } catch (saveError) {
@@ -217,7 +259,15 @@ export function QuickPhraseEditWindowApp() {
     }
   }
 
-  const title = quickPhraseText(locale, 'editPhrase');
+  function handleClose() {
+    const dirty = fingerprintDraft(draft) !== initialDraftFingerprintRef.current;
+    if (dirty && !shouldConfirmClose(locale)) {
+      return;
+    }
+    void bridge.closeQuickPhraseEditWindow?.();
+  }
+
+  const title = quickPhraseText(locale, mode === 'create' ? 'newPhrase' : 'editPhrase');
 
   return (
     <ThemedWindowShell className="quick-phrase-edit-window-shell" kind="quick-phrase-edit" theme={theme}>
@@ -225,7 +275,12 @@ export function QuickPhraseEditWindowApp() {
         <Box miw={0}>
           <Title order={4}>{title}</Title>
           <Text size="xs" c="dimmed" truncate>
-            {payload?.phrase?.title || (loading ? quickPhraseText(locale, 'loading') : '-')}
+            {mode === 'edit'
+              ? payload?.phrase?.title || (loading ? quickPhraseText(locale, 'loading') : '-')
+              : quickPhraseText(
+                locale,
+                draft.replyType === 'image' ? 'type.image' : draft.replyType === 'voice' ? 'type.voice' : 'type.text'
+              )}
           </Text>
         </Box>
         <ActionIcon
@@ -234,7 +289,7 @@ export function QuickPhraseEditWindowApp() {
           radius={8}
           variant="subtle"
           aria-label={quickPhraseText(locale, 'close')}
-          onClick={() => void bridge.closeQuickPhraseEditWindow?.()}
+          onClick={handleClose}
         >
           <IconX size={16} stroke={1.9} />
         </ActionIcon>
@@ -260,7 +315,7 @@ export function QuickPhraseEditWindowApp() {
               setDraft={setDraft}
               categoryOptions={categoryOptions}
               onSelectMedia={(replyType) => void handleSelectMedia(replyType)}
-              onCancel={() => void bridge.closeQuickPhraseEditWindow?.()}
+              onCancel={handleClose}
               onSave={() => void handleSave()}
             />
           )}
