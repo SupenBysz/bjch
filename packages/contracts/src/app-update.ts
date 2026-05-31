@@ -72,6 +72,7 @@ export interface DesktopAppUpdateStateV1 {
   platform: string;
   arch: string;
   channel: string;
+  betaUpdatesEnabled?: boolean;
   manifestUrlConfigured: boolean;
   checkedAt?: string | null;
   updatedAt: string;
@@ -91,6 +92,10 @@ export interface DesktopAppUpdateStateV1 {
 
 export interface DesktopAppUpdateCheckRequestV1 {
   manual?: boolean;
+}
+
+export interface DesktopAppUpdateBetaPreferenceRequestV1 {
+  enabled?: boolean;
 }
 
 export interface DesktopAppUpdateIgnoreRequestV1 {

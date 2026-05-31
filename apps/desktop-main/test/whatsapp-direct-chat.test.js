@@ -27,6 +27,10 @@ function readMainSource() {
   return fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
 }
 
+function readLocalPluginArtifactsSource() {
+  return fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+}
+
 function plain(value) {
   return JSON.parse(JSON.stringify(value));
 }
@@ -71,22 +75,41 @@ test('whatsapp direct chat normalizes international and default-country phone in
   );
 });
 
-test('whatsapp direct chat uses current workspace webview and isolates recovery navigation', () => {
+test('whatsapp direct chat opens in-page without main-frame send-url navigation', () => {
   const source = readMainSource();
+  const directChatStart = source.indexOf('async function openWorkspaceWhatsAppDirectChatByPhone');
+  const directChatEnd = source.indexOf('function navigateWorkspaceBrowserView', directChatStart);
+  const directChatSource = source.slice(directChatStart, directChatEnd);
 
   assert.match(source, /kt4-desktop:open-whatsapp-direct-chat-by-phone/);
   assert.match(source, /function redactWorkspaceUrlForLog/);
-  assert.match(source, /function markWorkspacePhoneDirectNavigation/);
-  assert.match(source, /whatsapp_phone_direct_navigation_active/);
   assert.match(source, /normalizeWhatsAppPhoneInput\(\{ phoneInput \}\)/);
   assert.match(source, /buildWhatsAppDirectChatUrl\(phone\)/);
-  assert.match(source, /navigateWorkspaceWhatsAppDirectChatWithDebugger\(handle, targetUrl\)/);
-  assert.match(source, /kt4-whatsapp-direct-chat-link/);
-  assert.match(source, /Input\.dispatchMouseEvent/);
-  assert.match(source, /type: 'mousePressed'/);
-  assert.match(source, /sendCommand\('Page\.navigate', \{ url: targetUrl \}\)/);
+  assert.match(source, /openWorkspaceWhatsAppDirectChat\(handle, phone, targetUrl\)/);
+  assert.match(source, /whatsapp direct chat in-page open failed without main-frame navigation/);
+  assert.match(directChatSource, /__kt4OpenWhatsAppDirectChatByPhone/);
+  assert.match(directChatSource, /runtime_only/);
+  assert.doesNotMatch(source, /navigateWorkspaceWhatsAppDirectChatByOfficialUrl/);
+  assert.doesNotMatch(source, /whatsapp direct chat falling back to official send url/);
+  assert.doesNotMatch(directChatSource, /history\.pushState/);
+  assert.doesNotMatch(directChatSource, /navigateWorkspaceWhatsAppDirectChatWithDebugger/);
+  assert.doesNotMatch(directChatSource, /kt4-whatsapp-direct-chat-link/);
+  assert.doesNotMatch(directChatSource, /Input\.dispatchMouseEvent/);
+  assert.doesNotMatch(directChatSource, /Page\.navigate/);
   assert.doesNotMatch(source, /tryOpenWorkspaceWhatsAppDirectChatFromList/);
   assert.doesNotMatch(source, /#side input\[role="textbox"\]/);
-  assert.doesNotMatch(source, /handle\.binding\s*=\s*\{[\s\S]*?sourceUrl: targetUrl/);
+  assert.doesNotMatch(source, /sourceUrl: existingHandle\.currentUrl/);
   assert.doesNotMatch(source, /openWorkspaceExternalLinkPopup\(targetUrl/);
+});
+
+test('whatsapp runtime exposes in-page direct chat opener', () => {
+  const source = readLocalPluginArtifactsSource();
+
+  assert.match(source, /window\.__kt4OpenWhatsAppDirectChatByPhone = openWhatsAppDirectChatByPhoneInPage/);
+  assert.match(source, /function hasWhatsAppDirectChatOpenMethod/);
+  assert.match(source, /WAWebFindChatAction/);
+  assert.match(source, /findOrCreateLatestChat/);
+  assert.match(source, /WAWebCmd\.Cmd/);
+  assert.match(source, /openChatAt/);
+  assert.match(source, /resolveWhatsAppDirectChatModel\(store, chatId\)/);
 });

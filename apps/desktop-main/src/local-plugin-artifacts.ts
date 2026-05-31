@@ -18675,7 +18675,15 @@ ${contactProfileInjectedPanelRuntime}
         const outgoingRuntimeSourceDiffers = !!(
           outgoingRuntimeSourceText && outgoingRuntimeSourceText !== normalizedVisibleText
         );
-        if (payload.direction === 'outgoing' && outgoingRuntimeSourceText) {
+        const outgoingRuntimeSourceMatchesDisplayTarget = !!(
+          outgoingRuntimeSourceText &&
+          shouldSkipMessageDisplayTranslationForText(
+            outgoingRuntimeSourceText,
+            targetLang,
+            payload.detectedSourceLang || payload.sourceLang
+          )
+        );
+        if (payload.direction === 'outgoing' && outgoingRuntimeSourceText && outgoingRuntimeSourceMatchesDisplayTarget) {
           if (outgoingRuntimeSourceDiffers) {
             const readySlot = existingSlot instanceof HTMLElement
               ? existingSlot
@@ -18734,6 +18742,7 @@ ${contactProfileInjectedPanelRuntime}
         }
         if (
           payload.direction === 'outgoing' &&
+          !outgoingRuntimeSourceText &&
           (outgoingRuntimeTranslatedText || outgoingRuntimeTranslationStatus === 'not_required')
         ) {
           if (
@@ -22102,9 +22111,9 @@ KT4Runtime.define({
     window.__kt4WhatsAppOutgoingSendQueueFailures = outgoingSendQueueFailures;
     let outgoingSendActiveQueueItem = null;
     let outgoingSendQueueProcessing = false;
-    let telegramPostSendScrollSession = null;
-    let telegramPostSendUserScrollAbortUntil = 0;
-    let telegramRecentOutgoingSendIntentUntil = 0;
+    let whatsAppPostSendScrollSession = null;
+    let whatsAppPostSendUserScrollAbortUntil = 0;
+    let whatsAppRecentOutgoingSendIntentUntil = 0;
     let telegramExternalMessageLinkLastOpenKey = '';
     let telegramExternalMessageLinkLastOpenAt = 0;
     let outgoingSendBoundInput = null;
@@ -35401,7 +35410,7 @@ ${contactProfileInjectedPanelRuntime}
         store && store.Wid
       ].filter(Boolean);
       for (const factory of factories) {
-        const methods = ['createWid', 'createWidFromWidLike', 'createUserWid', 'createWidFromString'];
+        const methods = ['createWid', 'createWidFromWidLike', 'createUserWid', 'createUserWidOrThrow', 'createWidFromString'];
         for (const method of methods) {
           if (typeof factory[method] !== 'function') {
             continue;
@@ -35432,6 +35441,59 @@ ${contactProfileInjectedPanelRuntime}
       ].some((method) => typeof candidate[method] === 'function');
     }
 
+    function getWhatsAppDirectChatOpenMethodNames() {
+      return [
+        'openChatAt',
+        'openChatBottom',
+        'openChatFromUnread',
+        'openChat',
+        'openConversation',
+        'selectChat',
+        'setActiveChat',
+        'navigateToChat',
+        'routeToChat',
+        'findAndOpenChat'
+      ];
+    }
+
+    function resolveWhatsAppDirectChatOpenOwner(candidate) {
+      if (!candidate || (typeof candidate !== 'object' && typeof candidate !== 'function')) {
+        return null;
+      }
+      const owners = [
+        candidate,
+        candidate.Cmd,
+        candidate.default,
+        candidate.default && candidate.default.Cmd
+      ].filter(Boolean);
+      return owners.find((owner) => (
+        owner &&
+        (typeof owner === 'object' || typeof owner === 'function') &&
+        getWhatsAppDirectChatOpenMethodNames().some((method) => typeof owner[method] === 'function')
+      )) || null;
+    }
+
+    function hasWhatsAppDirectChatOpenMethod(candidate) {
+      return Boolean(resolveWhatsAppDirectChatOpenOwner(candidate));
+    }
+
+    function resolveWhatsAppDirectChatFindActionOwner(candidate) {
+      if (!candidate || (typeof candidate !== 'object' && typeof candidate !== 'function')) {
+        return null;
+      }
+      const owners = [
+        candidate,
+        candidate.default,
+        candidate.FindChatAction,
+        candidate.default && candidate.default.FindChatAction
+      ].filter(Boolean);
+      return owners.find((owner) => (
+        owner &&
+        (typeof owner === 'object' || typeof owner === 'function') &&
+        ['findExistingChat', 'findOrCreateLatestChat', 'findChat'].some((method) => typeof owner[method] === 'function')
+      )) || null;
+    }
+
     function resolveWhatsAppInternalSendStore() {
       const store = ensureWhatsAppStoreIdentityAccess();
       const runtimeModules = {
@@ -35440,6 +35502,8 @@ ${contactProfileInjectedPanelRuntime}
         genericSendAction: requireWhatsAppRuntimeModule('WAWebSendMsgChatAction'),
         widFactory: requireWhatsAppRuntimeModule('WAWebWidFactory'),
         msgKey: requireWhatsAppRuntimeModule('WAWebMsgKey'),
+        cmd: requireWhatsAppRuntimeModule('WAWebCmd'),
+        findChatAction: requireWhatsAppRuntimeModule('WAWebFindChatAction'),
         userPrefs: requireWhatsAppRuntimeModule('WAWebUserPrefsMeUser'),
         connModel: requireWhatsAppRuntimeModule('WAWebConnModel'),
         stateUtils: requireWhatsAppRuntimeModule('WAWebStateUtils')
@@ -35466,6 +35530,14 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (!store.MsgKey && runtimeModules.msgKey) {
         store.MsgKey = runtimeModules.msgKey;
+      }
+      const cmdOwner = resolveWhatsAppDirectChatOpenOwner(runtimeModules.cmd);
+      if (!store.Cmd && cmdOwner) {
+        store.Cmd = cmdOwner;
+      }
+      const findChatActionOwner = resolveWhatsAppDirectChatFindActionOwner(runtimeModules.findChatAction);
+      if (!store.FindChatAction && findChatActionOwner) {
+        store.FindChatAction = findChatActionOwner;
       }
       if (!store.StateUtils && runtimeModules.stateUtils) {
         store.StateUtils = runtimeModules.stateUtils;
@@ -35502,7 +35574,15 @@ ${contactProfileInjectedPanelRuntime}
           if (!store.MsgKey && (typeof object.newId === 'function' || typeof object === 'function' && /MsgKey/i.test(object.name || ''))) {
             store.MsgKey = object;
           }
-          ['SendMessage', 'Chat', 'WidFactory', 'MsgKey'].forEach((key) => {
+          const objectCmdOwner = resolveWhatsAppDirectChatOpenOwner(object);
+          if (!store.Cmd && objectCmdOwner) {
+            store.Cmd = objectCmdOwner;
+          }
+          const objectFindChatActionOwner = resolveWhatsAppDirectChatFindActionOwner(object);
+          if (!store.FindChatAction && objectFindChatActionOwner) {
+            store.FindChatAction = objectFindChatActionOwner;
+          }
+          ['SendMessage', 'Chat', 'WidFactory', 'MsgKey', 'Cmd', 'FindChatAction'].forEach((key) => {
             if (!store[key] && object[key]) {
               store[key] = object[key];
             }
@@ -35552,6 +35632,216 @@ ${contactProfileInjectedPanelRuntime}
       }
       return null;
     }
+
+    function unwrapWhatsAppDirectChatModel(value) {
+      if (!value) {
+        return null;
+      }
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          const chat = unwrapWhatsAppDirectChatModel(item);
+          if (chat) {
+            return chat;
+          }
+        }
+        return null;
+      }
+      if (typeof value !== 'object') {
+        return null;
+      }
+      return value.chat || value.model || value.__x_chat || value;
+    }
+
+    async function resolveWhatsAppDirectChatModel(store, rawChatId) {
+      const chatId = normalizeWhatsAppInternalSendChatId(rawChatId);
+      const wid = resolveWhatsAppWidObject(store, chatId);
+      const chat = await resolveWhatsAppInternalChat(store, chatId);
+      if (chat) {
+        return { chat, wid, source: 'chat_store' };
+      }
+
+      const findAction = store && (
+        store.FindChatAction ||
+        resolveWhatsAppDirectChatFindActionOwner(requireWhatsAppRuntimeModule('WAWebFindChatAction'))
+      );
+      if (!findAction) {
+        return { chat: null, wid, source: 'find_action_unavailable' };
+      }
+      const ids = [wid, chatId].filter(Boolean);
+      const methods = ['findExistingChat', 'findOrCreateLatestChat', 'findChat'];
+      for (const method of methods) {
+        if (typeof findAction[method] !== 'function') {
+          continue;
+        }
+        for (const id of ids) {
+          try {
+            const result = findAction[method](id);
+            const resolved = result && typeof result.then === 'function' ? await result : result;
+            const directChat = unwrapWhatsAppDirectChatModel(resolved);
+            if (directChat) {
+              if (store && !store.FindChatAction) {
+                store.FindChatAction = findAction;
+              }
+              return { chat: directChat, wid, source: method };
+            }
+          } catch (_error) {
+          }
+        }
+      }
+      return { chat: null, wid, source: 'chat_unavailable' };
+    }
+
+    function normalizeWhatsAppDirectChatPhoneInput(value) {
+      return normalizeText(value).replace(/\D+/g, '');
+    }
+
+    function updateWhatsAppDirectChatOpenDiagnostics(status, patch) {
+      const diagnostics =
+        window.__kt4WhatsAppDirectChatOpenDiagnostics &&
+        typeof window.__kt4WhatsAppDirectChatOpenDiagnostics === 'object'
+          ? window.__kt4WhatsAppDirectChatOpenDiagnostics
+          : {};
+      diagnostics.status = status;
+      diagnostics.updatedAt = new Date().toISOString();
+      if (patch && typeof patch === 'object') {
+        Object.assign(diagnostics, patch);
+      }
+      window.__kt4WhatsAppDirectChatOpenDiagnostics = diagnostics;
+      return diagnostics;
+    }
+
+    function collectWhatsAppDirectChatOpenCandidates(store) {
+      const candidates = [];
+      const seen = new Set();
+      const methodNames = getWhatsAppDirectChatOpenMethodNames();
+      function addCandidate(owner, source) {
+        const resolvedOwner = resolveWhatsAppDirectChatOpenOwner(owner);
+        if (!resolvedOwner || (typeof resolvedOwner !== 'object' && typeof resolvedOwner !== 'function') || seen.has(resolvedOwner)) {
+          return;
+        }
+        const methods = methodNames.filter((method) => typeof resolvedOwner[method] === 'function');
+        if (methods.length <= 0) {
+          return;
+        }
+        seen.add(resolvedOwner);
+        candidates.push({ owner: resolvedOwner, source, methods });
+      }
+      addCandidate(store && store.Cmd, 'Store.Cmd');
+      addCandidate(store && store.Chat, 'Store.Chat');
+      addCandidate(requireWhatsAppRuntimeModule('WAWebCmd'), 'WAWebCmd');
+      addCandidate(requireWhatsAppRuntimeModule('WAWebCmd') && requireWhatsAppRuntimeModule('WAWebCmd').Cmd, 'WAWebCmd.Cmd');
+      addCandidate(requireWhatsAppRuntimeModule('WAWebChatCollection'), 'WAWebChatCollection');
+      collectWhatsAppWebpackModuleCandidates().forEach((candidate) => {
+        addCandidate(candidate, 'webpack-module');
+        if (candidate && typeof candidate === 'object') {
+          addCandidate(candidate.default, 'webpack-module.default');
+        }
+      });
+      return candidates.slice(0, 12);
+    }
+
+    async function invokeWhatsAppDirectChatOpenCandidate(candidate, method, args, diagnostics) {
+      if (!candidate || !candidate.owner || typeof candidate.owner[method] !== 'function') {
+        return false;
+      }
+      try {
+        const result = candidate.owner[method](...args);
+        if (result && typeof result.then === 'function') {
+          await result;
+        }
+        updateWhatsAppDirectChatOpenDiagnostics('candidate_invoked', {
+          method,
+          source: candidate.source,
+          argsCount: args.length,
+          ...(diagnostics || {})
+        });
+        return result !== false;
+      } catch (error) {
+        updateWhatsAppDirectChatOpenDiagnostics('candidate_failed', {
+          method,
+          source: candidate.source,
+          failureReason: error instanceof Error ? error.message : String(error),
+          ...(diagnostics || {})
+        });
+        return false;
+      }
+    }
+
+    async function openWhatsAppDirectChatByPhoneInPage(input) {
+      const phone = normalizeWhatsAppDirectChatPhoneInput(input && input.phone);
+      if (!phone) {
+        updateWhatsAppDirectChatOpenDiagnostics('invalid_phone', { phoneLength: 0 });
+        return { ok: false, reason: 'invalid_phone' };
+      }
+      const chatId = phone + '@c.us';
+      const store = resolveWhatsAppInternalSendStore();
+      if (!store) {
+        updateWhatsAppDirectChatOpenDiagnostics('store_unavailable', { phoneLength: phone.length });
+        return { ok: false, reason: 'store_unavailable' };
+      }
+      const chatResolution = await resolveWhatsAppDirectChatModel(store, chatId);
+      const wid = chatResolution && chatResolution.wid ? chatResolution.wid : resolveWhatsAppWidObject(store, chatId);
+      const chat = chatResolution && chatResolution.chat;
+      const candidates = collectWhatsAppDirectChatOpenCandidates(store);
+      const argSets = [];
+      if (chat) {
+        const openPayload = {
+          chat,
+          chatEntryPoint: 'kt4_direct_chat'
+        };
+        argSets.push([openPayload], [chat], [chat, wid], [chat, true], [chat, false]);
+        const chatWid = chat.id || chat.__x_id || chat.wid || chat.__x_wid;
+        if (chatWid) {
+          argSets.push([chatWid], [chatWid, chat], [chatWid, true]);
+        }
+      }
+      if (wid) {
+        argSets.push([wid], [wid, true], [{ id: wid }]);
+      }
+      argSets.push([chatId], [chatId, true], [{ id: chatId }]);
+
+      for (const candidate of candidates) {
+        for (const method of candidate.methods) {
+          for (const args of argSets) {
+            const opened = await invokeWhatsAppDirectChatOpenCandidate(candidate, method, args, {
+              chatResolved: Boolean(chat),
+              chatResolutionSource: chatResolution && chatResolution.source,
+              chatId
+            });
+            if (opened) {
+              updateWhatsAppDirectChatOpenDiagnostics('opened', {
+                method,
+                source: candidate.source,
+                chatResolved: Boolean(chat),
+                chatResolutionSource: chatResolution && chatResolution.source,
+                chatId
+              });
+              return {
+                ok: true,
+                method: candidate.source + '.' + method,
+                chatResolved: Boolean(chat),
+                chatResolutionSource: chatResolution && chatResolution.source
+              };
+            }
+          }
+        }
+      }
+
+      updateWhatsAppDirectChatOpenDiagnostics('open_method_unavailable', {
+        chatResolved: Boolean(chat),
+        chatResolutionSource: chatResolution && chatResolution.source,
+        candidateCount: candidates.length,
+        chatId
+      });
+      return {
+        ok: false,
+        reason: chat ? 'open_method_unavailable' : 'chat_unavailable',
+        chatResolved: Boolean(chat),
+        candidateCount: candidates.length
+      };
+    }
+
+    window.__kt4OpenWhatsAppDirectChatByPhone = openWhatsAppDirectChatByPhoneInPage;
 
     function buildWhatsAppInternalMessagePayload(store, chat, sendText) {
       const conn = store && store.Conn && typeof store.Conn === 'object' ? store.Conn : {};
@@ -36124,6 +36414,32 @@ ${contactProfileInjectedPanelRuntime}
           scrollWhatsAppConversationToBottom(session.reason);
         }, delay);
       });
+    }
+
+    function shouldWhatsAppPostSendScrollAfterMessageDisplayRender(metadata) {
+      if (!metadata || metadata.direction !== 'outgoing') {
+        return false;
+      }
+      if (isWhatsAppPostSendScrollAbortActive()) {
+        return false;
+      }
+      if (Date.now() < whatsAppRecentOutgoingSendIntentUntil) {
+        return true;
+      }
+      const clientMessageId = normalizeText(metadata.clientMessageId || '');
+      const lastClientMessageId = normalizeText(messageDisplayTranslationState.lastRealtimeTriggerClientMessageId || '');
+      if (!clientMessageId || !lastClientMessageId || clientMessageId !== lastClientMessageId) {
+        return false;
+      }
+      const lastRealtimeTriggerAt = Date.parse(messageDisplayTranslationState.lastRealtimeTriggerAt || '');
+      return Number.isFinite(lastRealtimeTriggerAt) && Date.now() - lastRealtimeTriggerAt < 12000;
+    }
+
+    function scheduleWhatsAppPostSendScrollAfterMessageDisplayRender(metadata) {
+      if (!shouldWhatsAppPostSendScrollAfterMessageDisplayRender(metadata)) {
+        return;
+      }
+      scheduleWhatsAppPostSendScrollToBottom('message_display_rendered_after_outgoing');
     }
 
     function rememberWhatsAppOutgoingSendIntent(reason) {
@@ -38372,6 +38688,9 @@ ${contactProfileInjectedPanelRuntime}
       ensureWhatsAppMessageDisplayProviderBadge(slot, providerForBadge);
       ensureWhatsAppMessageDisplayAIBadge(slot, true);
       updateWhatsAppMessageDisplayTranslationDiagnostics();
+      if (nextState === 'ready') {
+        scheduleWhatsAppPostSendScrollAfterMessageDisplayRender(metadata);
+      }
     }
 
     function shouldRequestWhatsAppMessageDisplayTranslation(root, fingerprint, nowMs) {
@@ -38439,6 +38758,9 @@ ${contactProfileInjectedPanelRuntime}
       const observedText = normalizeWhatsAppMessageDisplayText(payload.text || '');
       const deliveredText = normalizeWhatsAppMessageDisplayText(payload.deliveredText || payload.translatedText || '');
       if (!sourceText || sourceText === observedText || sourceText === deliveredText) {
+        return false;
+      }
+      if (!shouldSkipWhatsAppMessageDisplayTranslationForText(sourceText, targetLang, payload.detectedSourceLang || payload.sourceLang)) {
         return false;
       }
       const fingerprint = buildWhatsAppMessageDisplayFingerprint(payload, targetLang);

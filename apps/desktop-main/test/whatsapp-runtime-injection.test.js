@@ -1933,10 +1933,15 @@ test('local whatsapp runtime auto-scrolls after safe outgoing sends and opens me
   assert.match(source, /function scheduleWhatsAppPostSendScrollToBottom\(reason\)/);
   assert.match(source, /function scrollWhatsAppConversationToBottom\(reason\)/);
   assert.match(source, /function installWhatsAppPostSendAutoScrollGuards\(\)/);
+  assert.match(source, /let whatsAppPostSendScrollSession = null/);
+  assert.match(source, /let whatsAppPostSendUserScrollAbortUntil = 0/);
+  assert.match(source, /let whatsAppRecentOutgoingSendIntentUntil = 0/);
+  assert.match(source, /function scheduleWhatsAppPostSendScrollAfterMessageDisplayRender\(metadata\)/);
   assert.match(source, /function rememberWhatsAppOutgoingSendIntent\(reason\)/);
   assert.match(source, /function shouldWhatsAppAutoScrollForOutgoingObservation\(payload\)/);
   assert.match(source, /rememberWhatsAppOutgoingSendIntent\(\(trigger \|\| 'unknown'\) \+ '_native_passthrough'\)/);
   assert.match(source, /shouldWhatsAppAutoScrollForOutgoingObservation\(payload\)[\s\S]*scheduleWhatsAppPostSendScrollToBottom\('outgoing_observation_echo'\)/);
+  assert.match(source, /nextState === 'ready'[\s\S]*scheduleWhatsAppPostSendScrollAfterMessageDisplayRender\(metadata\)/);
   assert.match(processSnippet, /let sentInDrain = false/);
   assert.match(processSnippet, /queuedInput\.status === 'sent'/);
   assert.match(processSnippet, /scheduleWhatsAppPostSendScrollToBottom\('queued_send_drain_finished'\)/);

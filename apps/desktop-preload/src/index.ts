@@ -1113,6 +1113,7 @@ export interface DesktopBridgeApi {
   openAppUpdateWindow(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
+  setBetaAppUpdateEnabled(args: { enabled: boolean }): Promise<DesktopAppUpdateStateV1>;
   downloadAppUpdate(): Promise<DesktopAppUpdateStateV1>;
   openAppUpdatePackageDownload(args: { package: DesktopAppUpdatePackageV1 }): Promise<void>;
   cancelAppUpdateDownload(): Promise<DesktopAppUpdateStateV1>;
@@ -2023,6 +2024,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async checkForAppUpdate(args) {
     return invokeDesktopChannel('check-for-app-update', args);
+  },
+  async setBetaAppUpdateEnabled(args) {
+    return invokeDesktopChannel('set-beta-app-update-enabled', args);
   },
   async downloadAppUpdate() {
     return invokeDesktopChannel('download-app-update');

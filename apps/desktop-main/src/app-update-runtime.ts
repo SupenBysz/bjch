@@ -4,6 +4,7 @@ import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   DesktopAppUpdateArchV1,
+  DesktopAppUpdateBetaPreferenceRequestV1,
   DesktopAppUpdateCheckRequestV1,
   DesktopAppUpdateErrorCodeV1,
   DesktopAppUpdateHistoryEntryV1,
@@ -18,6 +19,7 @@ import type {
 const APP_UPDATE_STATE_FILE = 'app-update-state.json';
 const APP_UPDATE_DOWNLOAD_DIR = 'updates';
 const DEFAULT_CHANNEL = 'stable';
+const BETA_CHANNEL = 'beta';
 const DEFAULT_AUTO_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 
@@ -30,6 +32,7 @@ export interface DesktopAppUpdateRuntimeOptions {
   userDataPath: string;
   channel?: string;
   manifestUrl?: string | null;
+  betaManifestUrl?: string | null;
   historyUrl?: string | null;
   autoCheckIntervalMs?: number;
   fetchImpl?: FetchLike;
@@ -41,6 +44,9 @@ export interface DesktopAppUpdateRuntimeOptions {
 interface PersistedUpdateState {
   ignoredVersion?: string | null;
   lastAutoCheckAt?: string | null;
+  betaUpdatesEnabled?: boolean;
+  ignoredVersionsByChannel?: Record<string, string | null | undefined>;
+  lastAutoCheckAtByChannel?: Record<string, string | null | undefined>;
 }
 
 export interface DesktopAppUpdateRuntime {
@@ -50,6 +56,7 @@ export interface DesktopAppUpdateRuntime {
   cancelDownload(): Promise<DesktopAppUpdateStateV1>;
   openDownloadedUpdate(): Promise<DesktopAppUpdateStateV1>;
   ignoreVersion(version?: string | null): Promise<DesktopAppUpdateStateV1>;
+  setBetaUpdatesEnabled(request: DesktopAppUpdateBetaPreferenceRequestV1): Promise<DesktopAppUpdateStateV1>;
 }
 
 export function compareDesktopAppVersions(left: string, right: string) {
@@ -152,10 +159,11 @@ export function createDesktopAppUpdateRuntime(
 ): DesktopAppUpdateRuntime {
   const now = options.now ?? (() => new Date());
   const fetchImpl = options.fetchImpl ?? fetch;
-  const channel = options.channel?.trim() || DEFAULT_CHANNEL;
+  const defaultChannel = normalizeUpdateChannel(options.channel) || DEFAULT_CHANNEL;
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
   const manifestUrl = options.manifestUrl?.trim() || null;
+  const betaManifestUrl = options.betaManifestUrl?.trim() || null;
   const configuredHistoryUrl = options.historyUrl?.trim() || null;
   const autoCheckIntervalMs = Math.max(60_000, options.autoCheckIntervalMs ?? DEFAULT_AUTO_CHECK_INTERVAL_MS);
   const statePath = path.join(options.userDataPath, APP_UPDATE_STATE_FILE);
@@ -169,27 +177,33 @@ export function createDesktopAppUpdateRuntime(
   void loadPersistedState().catch(() => undefined);
 
   function createBaseState(status: DesktopAppUpdateStateV1['status']): DesktopAppUpdateStateV1 {
+    const channel = resolvePreferredUpdateChannel();
     return {
       status,
       currentVersion: options.currentVersion,
       platform,
       arch,
       channel,
-      manifestUrlConfigured: Boolean(manifestUrl),
+      betaUpdatesEnabled: Boolean(persisted.betaUpdatesEnabled),
+      manifestUrlConfigured: Boolean(resolveManifestUrlForChannel(channel)),
       updatedAt: now().toISOString(),
       updateHistory: [],
       updateHistoryLoadedAt: null,
       updateHistoryErrorMessage: null,
-      ignoredVersion: persisted.ignoredVersion ?? null
+      ignoredVersion: resolveIgnoredVersionForChannel(channel)
     };
   }
 
   function updateState(next: Partial<DesktopAppUpdateStateV1>) {
+    const nextChannel = normalizeUpdateChannel(next.channel) || state.channel || resolvePreferredUpdateChannel();
     state = {
       ...state,
       ...next,
+      channel: nextChannel,
+      betaUpdatesEnabled: Boolean(persisted.betaUpdatesEnabled),
+      manifestUrlConfigured: Boolean(resolveManifestUrlForChannel(nextChannel)),
       updatedAt: now().toISOString(),
-      ignoredVersion: persisted.ignoredVersion ?? null
+      ignoredVersion: resolveIgnoredVersionForChannel(nextChannel)
     };
     options.onStateChanged?.(state);
     return state;
@@ -198,9 +212,22 @@ export function createDesktopAppUpdateRuntime(
   async function loadPersistedState() {
     try {
       const parsed = JSON.parse(await readFile(statePath, 'utf8')) as PersistedUpdateState;
+      const ignoredVersionsByChannel = normalizeStringRecord(parsed.ignoredVersionsByChannel);
+      const lastAutoCheckAtByChannel = normalizeStringRecord(parsed.lastAutoCheckAtByChannel);
+      const legacyIgnoredVersion = normalizeOptionalString(parsed.ignoredVersion);
+      const legacyLastAutoCheckAt = normalizeOptionalString(parsed.lastAutoCheckAt);
+      if (legacyIgnoredVersion && !ignoredVersionsByChannel[DEFAULT_CHANNEL]) {
+        ignoredVersionsByChannel[DEFAULT_CHANNEL] = legacyIgnoredVersion;
+      }
+      if (legacyLastAutoCheckAt && !lastAutoCheckAtByChannel[DEFAULT_CHANNEL]) {
+        lastAutoCheckAtByChannel[DEFAULT_CHANNEL] = legacyLastAutoCheckAt;
+      }
       persisted = {
-        ignoredVersion: normalizeOptionalString(parsed.ignoredVersion),
-        lastAutoCheckAt: normalizeOptionalString(parsed.lastAutoCheckAt)
+        ignoredVersion: legacyIgnoredVersion,
+        lastAutoCheckAt: legacyLastAutoCheckAt,
+        betaUpdatesEnabled: Boolean(parsed.betaUpdatesEnabled),
+        ignoredVersionsByChannel,
+        lastAutoCheckAtByChannel
       };
       updateState({});
     } catch {
@@ -210,124 +237,249 @@ export function createDesktopAppUpdateRuntime(
 
   async function savePersistedState() {
     await mkdir(path.dirname(statePath), { recursive: true });
-    await writeFile(statePath, `${JSON.stringify(persisted, null, 2)}\n`, 'utf8');
+    const normalized: PersistedUpdateState = {
+      betaUpdatesEnabled: Boolean(persisted.betaUpdatesEnabled),
+      ignoredVersion: resolveIgnoredVersionForChannel(DEFAULT_CHANNEL),
+      lastAutoCheckAt: resolveLastAutoCheckAtForChannel(DEFAULT_CHANNEL),
+      ignoredVersionsByChannel: normalizeStringRecord(persisted.ignoredVersionsByChannel),
+      lastAutoCheckAtByChannel: normalizeStringRecord(persisted.lastAutoCheckAtByChannel)
+    };
+    await writeFile(statePath, `${JSON.stringify(normalized, null, 2)}\n`, 'utf8');
   }
 
-  function shouldSkipAutoCheck() {
-    if (!persisted.lastAutoCheckAt) {
+  function shouldSkipAutoCheck(channel: string) {
+    const lastAutoCheckAt = resolveLastAutoCheckAtForChannel(channel);
+    if (!lastAutoCheckAt) {
       return false;
     }
-    const checkedAt = new Date(persisted.lastAutoCheckAt).getTime();
+    const checkedAt = new Date(lastAutoCheckAt).getTime();
     if (!Number.isFinite(checkedAt)) {
       return false;
     }
     return now().getTime() - checkedAt < autoCheckIntervalMs;
   }
 
+  function resolvePreferredUpdateChannel() {
+    return persisted.betaUpdatesEnabled ? BETA_CHANNEL : defaultChannel;
+  }
+
+  function resolveIgnoredVersionForChannel(channel: string) {
+    const normalizedChannel = normalizeUpdateChannel(channel) || DEFAULT_CHANNEL;
+    return normalizeOptionalString(persisted.ignoredVersionsByChannel?.[normalizedChannel]) ??
+      (normalizedChannel === DEFAULT_CHANNEL ? normalizeOptionalString(persisted.ignoredVersion) : null);
+  }
+
+  function resolveLastAutoCheckAtForChannel(channel: string) {
+    const normalizedChannel = normalizeUpdateChannel(channel) || DEFAULT_CHANNEL;
+    return normalizeOptionalString(persisted.lastAutoCheckAtByChannel?.[normalizedChannel]) ??
+      (normalizedChannel === DEFAULT_CHANNEL ? normalizeOptionalString(persisted.lastAutoCheckAt) : null);
+  }
+
+  function setLastAutoCheckAtForChannel(channel: string, checkedAt: string) {
+    const normalizedChannel = normalizeUpdateChannel(channel) || DEFAULT_CHANNEL;
+    persisted.lastAutoCheckAtByChannel = {
+      ...normalizeStringRecord(persisted.lastAutoCheckAtByChannel),
+      [normalizedChannel]: checkedAt
+    };
+    if (normalizedChannel === DEFAULT_CHANNEL) {
+      persisted.lastAutoCheckAt = checkedAt;
+    }
+  }
+
+  function setIgnoredVersionForChannel(channel: string, version: string | null) {
+    const normalizedChannel = normalizeUpdateChannel(channel) || DEFAULT_CHANNEL;
+    persisted.ignoredVersionsByChannel = {
+      ...normalizeStringRecord(persisted.ignoredVersionsByChannel),
+      [normalizedChannel]: version
+    };
+    if (normalizedChannel === DEFAULT_CHANNEL) {
+      persisted.ignoredVersion = version;
+    }
+  }
+
+  function resolveManifestUrlForChannel(channel: string) {
+    const normalizedChannel = normalizeUpdateChannel(channel) || DEFAULT_CHANNEL;
+    if (normalizedChannel === BETA_CHANNEL) {
+      return betaManifestUrl || deriveManifestUrlForChannel(manifestUrl, BETA_CHANNEL, defaultChannel);
+    }
+    if (normalizedChannel === defaultChannel || normalizedChannel === DEFAULT_CHANNEL) {
+      return manifestUrl;
+    }
+    return deriveManifestUrlForChannel(manifestUrl, normalizedChannel, defaultChannel);
+  }
+
+  function buildUpdateCheckAttempts() {
+    const preferredChannel = resolvePreferredUpdateChannel();
+    const attempts = [
+      {
+        channel: preferredChannel,
+        manifestUrl: resolveManifestUrlForChannel(preferredChannel)
+      }
+    ];
+    if (preferredChannel === BETA_CHANNEL) {
+      attempts.push({
+        channel: defaultChannel,
+        manifestUrl: resolveManifestUrlForChannel(defaultChannel)
+      });
+    }
+    return attempts.filter((attempt, index, all) => (
+      attempt.channel &&
+      all.findIndex((item) => item.channel === attempt.channel) === index
+    ));
+  }
+
   async function checkForUpdates(request: DesktopAppUpdateCheckRequestV1 = {}) {
     const manual = Boolean(request.manual);
     await loadPersistedState();
-    if (!manual && shouldSkipAutoCheck()) {
+    const preferredChannel = resolvePreferredUpdateChannel();
+    if (!manual && shouldSkipAutoCheck(preferredChannel)) {
       return state;
     }
 
-    if (!manifestUrl) {
+    const attempts = buildUpdateCheckAttempts();
+    if (!attempts.some((attempt) => attempt.manifestUrl)) {
       if (!manual) {
-        return updateState({ status: 'idle', manifestUrlConfigured: false, errorCode: null, errorMessage: null });
+        return updateState({
+          status: 'idle',
+          channel: preferredChannel,
+          manifestUrlConfigured: false,
+          errorCode: null,
+          errorMessage: null
+        });
       }
       return fail('update_service_not_configured', 'Update service is not configured.');
     }
 
-    if (!isHttpsUrl(manifestUrl)) {
-      return fail('insecure_download_url', 'Update manifest must use HTTPS.');
-    }
-
     updateState({
       status: 'checking',
+      channel: preferredChannel,
       manifestUrlConfigured: true,
       errorCode: null,
       errorMessage: null,
       progress: null
     });
 
-    try {
-      const response = await fetchImpl(manifestUrl, {
-        method: 'GET',
-        headers: { accept: 'application/json' }
-      });
-      if (!response.ok) {
-        throw createUpdateError('network_failed', `manifest request failed: ${response.status}`);
+    let lastError: unknown = null;
+    for (const attempt of attempts) {
+      try {
+        const result = await checkChannelForUpdates(attempt.channel, attempt.manifestUrl, manual);
+        if (result.status === 'available') {
+          return result;
+        }
+        if (attempt.channel !== BETA_CHANNEL) {
+          return result;
+        }
+        lastError = null;
+      } catch (error) {
+        lastError = error;
+        if (attempt.channel !== BETA_CHANNEL) {
+          const code = resolveUpdateErrorCode(error, 'network_failed');
+          return fail(code, normalizeUpdateErrorMessage(error), { channel: attempt.channel });
+        }
       }
-      const manifest = normalizeDesktopAppUpdateManifest(await response.json());
-      const checkedAt = now().toISOString();
-      if (!manual) {
-        persisted.lastAutoCheckAt = checkedAt;
-        await savePersistedState();
-      }
-      const historyState = await loadUpdateHistory(manifest, checkedAt);
+    }
 
-      if (compareDesktopAppVersions(manifest.latestVersion, options.currentVersion) <= 0) {
-        selectedPackage = null;
-        downloadedFilePath = null;
-        return updateState({
-          status: 'not_available',
-          checkedAt,
-          latestVersion: manifest.latestVersion,
-          publishedAt: manifest.publishedAt,
-          releaseNotes: manifest.releaseNotes,
-          ...historyState,
-          minSupportedVersion: manifest.minSupportedVersion ?? null,
-          package: null,
-          progress: null,
-          errorCode: null,
-          errorMessage: null
-        });
-      }
+    if (lastError) {
+      const code = resolveUpdateErrorCode(lastError, 'network_failed');
+      return fail(code, normalizeUpdateErrorMessage(lastError), { channel: preferredChannel });
+    }
 
-      const matchedPackage = selectDesktopAppUpdatePackage(manifest, platform, arch);
-      if (!matchedPackage) {
-        selectedPackage = null;
-        downloadedFilePath = null;
-        return manual
-          ? fail('no_matching_package', 'No update package matches this device.', historyState)
-          : updateState({
-              status: 'not_available',
-              checkedAt,
-              latestVersion: manifest.latestVersion,
-              publishedAt: manifest.publishedAt,
-              releaseNotes: manifest.releaseNotes,
-              ...historyState,
-              minSupportedVersion: manifest.minSupportedVersion ?? null,
-              package: null,
-              progress: null,
-              errorCode: null,
-              errorMessage: null
-            });
-      }
+    return updateState({
+      status: 'not_available',
+      channel: preferredChannel,
+      progress: null,
+      errorCode: null,
+      errorMessage: null
+    });
+  }
 
-      validatePackage(matchedPackage);
-      selectedPackage = matchedPackage;
+  async function checkChannelForUpdates(channel: string, channelManifestUrl: string | null, manual: boolean) {
+    const normalizedChannel = normalizeUpdateChannel(channel) || DEFAULT_CHANNEL;
+    if (!channelManifestUrl) {
+      throw createUpdateError('update_service_not_configured', 'Update service is not configured.');
+    }
+    if (!isHttpsUrl(channelManifestUrl)) {
+      throw createUpdateError('insecure_download_url', 'Update manifest must use HTTPS.');
+    }
+
+    const response = await fetchImpl(channelManifestUrl, {
+      method: 'GET',
+      headers: { accept: 'application/json' }
+    });
+    if (!response.ok) {
+      throw createUpdateError('network_failed', `manifest request failed: ${response.status}`);
+    }
+    const manifest = normalizeDesktopAppUpdateManifest(await response.json());
+    const checkedAt = now().toISOString();
+    if (!manual) {
+      setLastAutoCheckAtForChannel(normalizedChannel, checkedAt);
+      await savePersistedState();
+    }
+    const manifestChannel = normalizeUpdateChannel(manifest.channel) || normalizedChannel;
+    const historyState = await loadUpdateHistory(manifest, checkedAt, channelManifestUrl);
+
+    if (compareDesktopAppVersions(manifest.latestVersion, options.currentVersion) <= 0) {
+      selectedPackage = null;
       downloadedFilePath = null;
       return updateState({
-        status:
-          !manual && persisted.ignoredVersion === manifest.latestVersion
-            ? 'not_available'
-            : 'available',
+        status: 'not_available',
+        channel: manifestChannel,
         checkedAt,
         latestVersion: manifest.latestVersion,
         publishedAt: manifest.publishedAt,
         releaseNotes: manifest.releaseNotes,
         ...historyState,
         minSupportedVersion: manifest.minSupportedVersion ?? null,
-        package: matchedPackage,
+        package: null,
         progress: null,
         errorCode: null,
         errorMessage: null
       });
-    } catch (error) {
-      const code = resolveUpdateErrorCode(error, 'network_failed');
-      return fail(code, normalizeUpdateErrorMessage(error));
     }
+
+    const matchedPackage = selectDesktopAppUpdatePackage(manifest, platform, arch);
+    if (!matchedPackage) {
+      selectedPackage = null;
+      downloadedFilePath = null;
+      if (manual && normalizedChannel !== BETA_CHANNEL) {
+        throw createUpdateError('no_matching_package', 'No update package matches this device.');
+      }
+      return updateState({
+        status: 'not_available',
+        channel: manifestChannel,
+        checkedAt,
+        latestVersion: manifest.latestVersion,
+        publishedAt: manifest.publishedAt,
+        releaseNotes: manifest.releaseNotes,
+        ...historyState,
+        minSupportedVersion: manifest.minSupportedVersion ?? null,
+        package: null,
+        progress: null,
+        errorCode: null,
+        errorMessage: null
+      });
+    }
+
+    validatePackage(matchedPackage);
+    selectedPackage = matchedPackage;
+    downloadedFilePath = null;
+    return updateState({
+      status:
+        !manual && resolveIgnoredVersionForChannel(manifestChannel) === manifest.latestVersion
+          ? 'not_available'
+          : 'available',
+      channel: manifestChannel,
+      checkedAt,
+      latestVersion: manifest.latestVersion,
+      publishedAt: manifest.publishedAt,
+      releaseNotes: manifest.releaseNotes,
+      ...historyState,
+      minSupportedVersion: manifest.minSupportedVersion ?? null,
+      package: matchedPackage,
+      progress: null,
+      errorCode: null,
+      errorMessage: null
+    });
   }
 
   async function downloadUpdate() {
@@ -345,7 +497,7 @@ export function createDesktopAppUpdateRuntime(
     validatePackage(selectedPackage);
     abortController = new AbortController();
     const packageVersion = state.latestVersion ?? options.currentVersion;
-    const targetDir = path.join(downloadRoot, sanitizePathSegment(packageVersion));
+    const targetDir = path.join(downloadRoot, sanitizePathSegment(state.channel || DEFAULT_CHANNEL), sanitizePathSegment(packageVersion));
     const targetFilePath = path.join(targetDir, sanitizeFileName(selectedPackage.fileName));
     await mkdir(targetDir, { recursive: true });
     await rm(targetFilePath, { force: true }).catch(() => undefined);
@@ -429,7 +581,7 @@ export function createDesktopAppUpdateRuntime(
   }
 
   async function ignoreVersion(version?: string | null) {
-    persisted.ignoredVersion = normalizeOptionalString(version) ?? state.latestVersion ?? null;
+    setIgnoredVersionForChannel(state.channel || resolvePreferredUpdateChannel(), normalizeOptionalString(version) ?? state.latestVersion ?? null);
     await savePersistedState();
     return updateState({
       status: state.status === 'available' ? 'not_available' : state.status,
@@ -438,11 +590,35 @@ export function createDesktopAppUpdateRuntime(
     });
   }
 
-  async function loadUpdateHistory(manifest: DesktopAppUpdateManifestV1, checkedAt: string): Promise<Pick<
+  async function setBetaUpdatesEnabled(request: DesktopAppUpdateBetaPreferenceRequestV1) {
+    await loadPersistedState();
+    persisted.betaUpdatesEnabled = Boolean(request.enabled);
+    selectedPackage = null;
+    downloadedFilePath = null;
+    await savePersistedState();
+    return updateState({
+      status: 'idle',
+      channel: resolvePreferredUpdateChannel(),
+      checkedAt: null,
+      latestVersion: null,
+      publishedAt: null,
+      releaseNotes: [],
+      updateHistory: [],
+      updateHistoryLoadedAt: null,
+      updateHistoryErrorMessage: null,
+      minSupportedVersion: null,
+      package: null,
+      progress: null,
+      errorCode: null,
+      errorMessage: null
+    });
+  }
+
+  async function loadUpdateHistory(manifest: DesktopAppUpdateManifestV1, checkedAt: string, sourceManifestUrl?: string | null): Promise<Pick<
     DesktopAppUpdateStateV1,
     'updateHistory' | 'updateHistoryLoadedAt' | 'updateHistoryErrorMessage'
   >> {
-    const historyUrl = resolveHistoryUrl(manifest);
+    const historyUrl = resolveHistoryUrl(manifest, sourceManifestUrl);
     if (!historyUrl) {
       return {
         updateHistory: [],
@@ -481,17 +657,18 @@ export function createDesktopAppUpdateRuntime(
     }
   }
 
-  function resolveHistoryUrl(manifest: DesktopAppUpdateManifestV1) {
+  function resolveHistoryUrl(manifest: DesktopAppUpdateManifestV1, sourceManifestUrl?: string | null) {
     const explicitUrl = manifest.historyUrl ?? configuredHistoryUrl;
     if (explicitUrl) {
       return explicitUrl;
     }
-    if (!manifestUrl) {
+    const baseManifestUrl = sourceManifestUrl || manifestUrl;
+    if (!baseManifestUrl) {
       return null;
     }
 
     try {
-      const url = new URL(manifestUrl);
+      const url = new URL(baseManifestUrl);
       const fileName = path.posix.basename(url.pathname);
       if (fileName !== 'desktop-update-manifest.json') {
         return null;
@@ -560,7 +737,8 @@ export function createDesktopAppUpdateRuntime(
     downloadUpdate,
     cancelDownload,
     openDownloadedUpdate,
-    ignoreVersion
+    ignoreVersion,
+    setBetaUpdatesEnabled
   };
 }
 
@@ -582,6 +760,60 @@ function normalizeRequiredString(value: unknown, fieldName: string) {
 
 function normalizeOptionalString(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function normalizeUpdateChannel(value: unknown) {
+  const normalized = normalizeOptionalString(value)?.toLowerCase() ?? null;
+  return normalized && /^[a-z0-9_-]+$/.test(normalized) ? normalized : null;
+}
+
+function normalizeStringRecord(value: unknown): Record<string, string | null> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+  const result: Record<string, string | null> = {};
+  for (const [rawKey, rawValue] of Object.entries(value)) {
+    const key = normalizeUpdateChannel(rawKey);
+    if (!key) {
+      continue;
+    }
+    result[key] = normalizeOptionalString(rawValue);
+  }
+  return result;
+}
+
+export function deriveDesktopAppUpdateManifestUrlForChannel(
+  baseManifestUrl: string | null | undefined,
+  targetChannel: string,
+  baseChannel = DEFAULT_CHANNEL
+) {
+  const normalizedBaseUrl = normalizeOptionalString(baseManifestUrl);
+  const normalizedTargetChannel = normalizeUpdateChannel(targetChannel);
+  const normalizedBaseChannel = normalizeUpdateChannel(baseChannel) || DEFAULT_CHANNEL;
+  if (!normalizedBaseUrl || !normalizedTargetChannel) {
+    return null;
+  }
+  try {
+    const url = new URL(normalizedBaseUrl);
+    if (url.searchParams.has('channel')) {
+      url.searchParams.set('channel', normalizedTargetChannel);
+      return url.toString();
+    }
+    const segments = url.pathname.split('/');
+    const segmentIndex = segments.findIndex((segment) => segment === normalizedBaseChannel);
+    if (segmentIndex >= 0) {
+      segments[segmentIndex] = normalizedTargetChannel;
+      url.pathname = segments.join('/');
+      return url.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function deriveManifestUrlForChannel(baseManifestUrl: string | null, targetChannel: string, baseChannel: string) {
+  return deriveDesktopAppUpdateManifestUrlForChannel(baseManifestUrl, targetChannel, baseChannel);
 }
 
 function normalizeReleaseNotes(value: unknown) {

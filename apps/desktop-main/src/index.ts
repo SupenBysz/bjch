@@ -491,6 +491,7 @@ function getAppUpdateRuntime() {
     userDataPath: app.getPath('userData'),
     channel: process.env.KT4_DESKTOP_UPDATE_CHANNEL || 'stable',
     manifestUrl: process.env.KT4_DESKTOP_UPDATE_MANIFEST_URL || null,
+    betaManifestUrl: process.env.KT4_DESKTOP_BETA_UPDATE_MANIFEST_URL || null,
     openPath: (filePath) => shell.openPath(filePath),
     onStateChanged: broadcastAppUpdateState
   });
@@ -15206,23 +15207,18 @@ async function openWorkspaceWhatsAppDirectChatByPhone(args: {
   }
 
   const targetUrl = buildWhatsAppDirectChatUrl(phone);
-  if (!isWorkspaceMainFrameNavigationAllowed(targetUrl, handle.binding)) {
-    throw new Error('whatsapp_direct_chat_navigation_blocked');
-  }
-
-  markWorkspacePhoneDirectNavigation(instanceId);
   if (handle.navigationPromise && handle.navigationTargetUrl === targetUrl) {
     await handle.navigationPromise;
     return { status: 'ok' };
   }
 
   handle.navigationTargetUrl = targetUrl;
-  console.info('[workspace-browser] whatsapp direct chat navigation', {
+  console.info('[workspace-browser] whatsapp direct chat in-page open', {
     instanceId: handle.binding.instanceId,
     platform: handle.binding.platform
   });
 
-  const navigationPromise = navigateWorkspaceWhatsAppDirectChatWithDebugger(handle, targetUrl)
+  const navigationPromise = openWorkspaceWhatsAppDirectChat(handle, phone, targetUrl)
     .finally(() => {
       if (handle.navigationPromise === navigationPromise) {
         handle.navigationPromise = null;
@@ -15234,123 +15230,136 @@ async function openWorkspaceWhatsAppDirectChatByPhone(args: {
   return { status: 'ok' };
 }
 
-async function navigateWorkspaceWhatsAppDirectChatWithDebugger(handle: WorkspaceBrowserViewHandle, targetUrl: string) {
-  const debuggerApi = handle.view.webContents.debugger;
-  let attachedForNavigation = false;
-
-  try {
-    await applyWorkspaceAutofix(handle.view, handle.binding);
-    if (!debuggerApi.isAttached()) {
-      debuggerApi.attach('1.3');
-      attachedForNavigation = true;
-    }
-    const clickPoint = await handle.view.webContents.executeJavaScript(
-      `
-(() => {
-  const existing = document.getElementById('kt4-whatsapp-direct-chat-link');
-  if (existing) {
-    existing.remove();
+async function openWorkspaceWhatsAppDirectChat(handle: WorkspaceBrowserViewHandle, phone: string, targetUrl: string) {
+  const result = await openWorkspaceWhatsAppDirectChatInPage(handle, phone, targetUrl);
+  if (result.opened) {
+    return;
   }
-  const anchor = document.createElement('a');
-  anchor.id = 'kt4-whatsapp-direct-chat-link';
-  anchor.href = ${JSON.stringify(targetUrl)};
-  anchor.rel = 'noopener';
-  anchor.textContent = 'open';
-  anchor.setAttribute('aria-hidden', 'true');
-  anchor.style.cssText = [
-    'position:fixed',
-    'left:24px',
-    'top:80px',
-    'width:8px',
-    'height:8px',
-    'opacity:0.001',
-    'z-index:2147483647',
-    'pointer-events:auto',
-    'overflow:hidden'
-  ].join(';');
-  document.body.appendChild(anchor);
-  const rect = anchor.getBoundingClientRect();
+
+  console.warn('[workspace-browser] whatsapp direct chat in-page open failed without main-frame navigation', {
+    instanceId: handle.binding.instanceId,
+    platform: handle.binding.platform,
+    reason: result.reason ?? 'unknown',
+    beforeHref: redactWorkspaceUrlForLog(result.beforeHref),
+    afterHref: redactWorkspaceUrlForLog(result.afterHref)
+  });
+  throw new Error(`whatsapp_direct_chat_in_page_unavailable:${result.reason ?? 'unknown'}`);
+}
+
+async function openWorkspaceWhatsAppDirectChatInPage(handle: WorkspaceBrowserViewHandle, phone: string, targetUrl: string) {
+  await applyWorkspaceAutofix(handle.view, handle.binding);
+  maybeInjectWorkspacePageRuntime(handle);
+
+  const result = await handle.view.webContents.executeJavaScript(
+    `
+(async () => {
+  const phone = ${JSON.stringify(phone)};
+  const targetUrl = ${JSON.stringify(targetUrl)};
+  const beforeHref = location.href;
+	  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+	  const normalizePhone = (value) => String(value || '').replace(/\\D+/g, '');
+	  const normalizedPhone = normalizePhone(phone);
+
+	  async function tryRuntimeOpen() {
+    if (typeof window.__kt4OpenWhatsAppDirectChatByPhone !== 'function') {
+      return { ok: false, reason: 'runtime_open_unavailable' };
+    }
+    try {
+      return await window.__kt4OpenWhatsAppDirectChatByPhone({ phone: normalizedPhone, targetUrl });
+    } catch (error) {
+      return {
+        ok: false,
+        reason: error && error.message ? error.message : String(error || 'runtime_open_failed')
+      };
+    }
+  }
+
+  function findExistingConversationNode() {
+    const chatId = normalizedPhone + '@c.us';
+    const candidates = Array.from(document.querySelectorAll('[data-kt4-wa-chat-id],[data-kt4-chat-id]'));
+    for (const candidate of candidates) {
+      const dataset = candidate.dataset || {};
+      const value = String(dataset.kt4WaChatId || dataset.kt4ChatId || '').trim();
+      if (value === chatId || normalizePhone(value) === normalizedPhone) {
+        return candidate.closest('[role="listitem"],[role="button"],a,button') || candidate;
+      }
+    }
+    return null;
+  }
+
+  const runtimeResult = await tryRuntimeOpen();
+  if (runtimeResult && runtimeResult.ok) {
+    return {
+      ok: true,
+      method: runtimeResult.method || 'runtime',
+      beforeHref,
+      afterHref: location.href
+    };
+  }
+
+  const existingConversationNode = findExistingConversationNode();
+  if (existingConversationNode && typeof existingConversationNode.click === 'function') {
+    existingConversationNode.click();
+    await sleep(120);
+    const opened = document.body && document.body.innerText && document.body.innerText.indexOf(normalizedPhone) >= 0;
+    return {
+      ok: opened,
+      method: 'conversation_row_click',
+      reason: opened ? undefined : 'conversation_row_click_no_visible_open',
+      beforeHref,
+      afterHref: location.href
+    };
+  }
+
   return {
-    x: rect.left + rect.width / 2,
-    y: rect.top + rect.height / 2
+    ok: false,
+    method: 'runtime_only',
+    reason: runtimeResult && runtimeResult.reason ? runtimeResult.reason : 'runtime_open_failed',
+    beforeHref,
+    afterHref: location.href
   };
 })()
-      `,
-      true
-    );
-    const x = Number((clickPoint as { x?: unknown } | null)?.x);
-    const y = Number((clickPoint as { y?: unknown } | null)?.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) {
-      throw new Error('whatsapp_direct_chat_click_point_unavailable');
-    }
-    await debuggerApi.sendCommand('Input.dispatchMouseEvent', {
-      type: 'mouseMoved',
-      x,
-      y,
-      button: 'none'
-    });
-    await debuggerApi.sendCommand('Input.dispatchMouseEvent', {
-      type: 'mousePressed',
-      x,
-      y,
-      button: 'left',
-      clickCount: 1
-    });
-    await debuggerApi.sendCommand('Input.dispatchMouseEvent', {
-      type: 'mouseReleased',
-      x,
-      y,
-      button: 'left',
-      clickCount: 1
-    });
-    await handle.view.webContents
-      .executeJavaScript("document.getElementById('kt4-whatsapp-direct-chat-link')?.remove();", true)
-      .catch((cleanupError) => {
-        console.warn('[workspace-browser] whatsapp direct chat link cleanup failed', {
-          instanceId: handle.binding.instanceId,
-          platform: handle.binding.platform,
-          error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
-        });
-      });
-  } catch (error) {
-    await handle.view.webContents
-      .executeJavaScript("document.getElementById('kt4-whatsapp-direct-chat-link')?.remove();", true)
-      .catch(() => undefined);
-    console.warn('[workspace-browser] whatsapp direct chat link click navigation failed', {
+    `,
+    true
+  ) as
+    | {
+        ok?: boolean;
+        method?: string;
+        reason?: string;
+        beforeHref?: string;
+      afterHref?: string;
+      }
+    | null;
+
+  if (!result?.ok) {
+    console.warn('[workspace-browser] whatsapp direct chat in-page open unavailable', {
       instanceId: handle.binding.instanceId,
       platform: handle.binding.platform,
-      error: error instanceof Error ? error.message : String(error)
+      reason: result?.reason ?? 'unknown',
+      beforeHref: redactWorkspaceUrlForLog(result?.beforeHref),
+      afterHref: redactWorkspaceUrlForLog(result?.afterHref)
     });
-    try {
-      if (!debuggerApi.isAttached()) {
-        debuggerApi.attach('1.3');
-        attachedForNavigation = true;
-      }
-      await debuggerApi.sendCommand('Page.navigate', { url: targetUrl });
-    } catch (fallbackError) {
-      console.warn('[workspace-browser] whatsapp direct chat debugger navigation fallback failed', {
-        instanceId: handle.binding.instanceId,
-        platform: handle.binding.platform,
-        error: fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
-      });
-      await handle.view.webContents.loadURL(targetUrl);
-    }
-    await applyWorkspaceAutofix(handle.view, handle.binding);
-  } finally {
-    if (attachedForNavigation && !handle.view.webContents.isDestroyed()) {
-      try {
-        if (debuggerApi.isAttached()) {
-          debuggerApi.detach();
-        }
-      } catch (error) {
-        console.warn('[workspace-browser] whatsapp direct chat debugger detach failed', {
-          instanceId: handle.binding.instanceId,
-          platform: handle.binding.platform,
-          error: error instanceof Error ? error.message : String(error)
-        });
-      }
-    }
+    return {
+      opened: false,
+      reason: result?.reason ?? 'unknown',
+      beforeHref: result?.beforeHref,
+      afterHref: result?.afterHref
+    };
   }
+
+  console.info('[workspace-browser] whatsapp direct chat in-page opened', {
+    instanceId: handle.binding.instanceId,
+    platform: handle.binding.platform,
+    method: result.method ?? 'unknown',
+    beforeHref: redactWorkspaceUrlForLog(result.beforeHref),
+    afterHref: redactWorkspaceUrlForLog(result.afterHref)
+  });
+  return {
+    opened: true,
+    method: result.method ?? 'unknown',
+    beforeHref: result.beforeHref,
+    afterHref: result.afterHref
+  };
 }
 
 function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, binding: WorkspaceBrowserBinding) {
@@ -15400,14 +15409,10 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     existingHandle.binding.proxyBindingSignature === binding.proxyBindingSignature &&
     Boolean(existingHandle.binding.runtimeBinding) === Boolean(binding.runtimeBinding)
   ) {
-    const preservedBinding =
-      existingHandle.binding.platform === 'whatsapp' && isWorkspaceWhatsAppDirectChatUrl(existingHandle.currentUrl)
-        ? { ...binding, sourceUrl: existingHandle.currentUrl }
-        : binding;
-    existingHandle.binding = preservedBinding;
+    existingHandle.binding = binding;
     syncWorkspaceRuntimeController(existingHandle);
-    applyManagedBrowserUserAgentToWebContents(existingHandle.view.webContents, preservedBinding.userAgent);
-    ensureWorkspaceManagedBrowserRequestHeaderHook(existingHandle.view.webContents.session, preservedBinding);
+    applyManagedBrowserUserAgentToWebContents(existingHandle.view.webContents, binding.userAgent);
+    ensureWorkspaceManagedBrowserRequestHeaderHook(existingHandle.view.webContents.session, binding);
     existingHandle.lastActivatedAt = Date.now();
     void applyWorkspaceRuntimeThemeToHandle(existingHandle);
     return existingHandle;
@@ -21580,6 +21585,13 @@ ipcMain.handle(
   'kt4-desktop:check-for-app-update',
   async (_event, args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1> => {
     return getAppUpdateRuntime().checkForUpdates({ manual: Boolean(args?.manual) });
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:set-beta-app-update-enabled',
+  async (_event, args?: { enabled?: boolean }): Promise<DesktopAppUpdateStateV1> => {
+    return getAppUpdateRuntime().setBetaUpdatesEnabled({ enabled: Boolean(args?.enabled) });
   }
 );
 

@@ -959,6 +959,75 @@ test('message display resolver prefers outgoing archived source text without tra
   }
 });
 
+test('message display resolver translates archived outgoing source when display target changes', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    await runtime.append({
+      eventId: 'outgoing-source-target-change-1',
+      conversationId: 'conversation-display-resolver-target-change',
+      platform: 'telegram',
+      accountId: 'instance-display-resolver',
+      eventType: 'message.outgoing.sent',
+      direction: 'outgoing',
+      messageId: 'outgoing-message-target-change-1',
+      clientMessageId: 'outgoing-client-target-change-1',
+      seq: 1,
+      occurredAt: '2026-04-12T02:10:00.000Z',
+      payload: {
+        sourceText: '测试测试测试',
+        deliveredText: 'test test test',
+        deliveredLang: 'en',
+        deliveryStatus: 'sent'
+      }
+    });
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      translate: async (request) => {
+        translateCalls.push(request);
+        return createTranslationResult(request, 'テストテストテスト');
+      }
+    });
+
+    const result = await resolver.resolve({
+      platform: 'telegram',
+      viewId: 'telegram-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-12T02:10:01.000Z',
+      conversationId: 'conversation-display-resolver-target-change',
+      targetLang: 'ja-JP',
+      mode: 'translate',
+      items: [
+        {
+          messageId: 'outgoing-message-target-change-1',
+          clientMessageId: 'outgoing-client-target-change-1',
+          direction: 'outgoing',
+          observedText: 'test test test'
+        }
+      ]
+    }, { awaitQueued: true });
+
+    assert.equal(result.summary.readyCount, 1);
+    assert.equal(result.items[0].status, 'ready');
+    assert.equal(result.items[0].displayText, 'テストテストテスト');
+    assert.equal(result.items[0].provider, 'google-local');
+    assert.equal(result.items[0].reasonCode, 'translated_message_display');
+    assert.equal(translateCalls.length, 1);
+    assert.equal(translateCalls[0].text, '测试测试测试');
+    assert.equal(translateCalls[0].targetLang, 'ja-JP');
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 
 test('message display resolver uses runtime outgoing source metadata before archive catches up', async () => {
   const resolver = createMessageDisplayTranslationResolver({
@@ -999,6 +1068,52 @@ test('message display resolver uses runtime outgoing source metadata before arch
   assert.equal(result.items[0].displayText, '你好，我现在可以帮你。');
   assert.equal(result.items[0].provider, 'runtime-source');
   assert.equal(result.items[0].reasonCode, 'runtime_outgoing_source');
+});
+
+test('message display resolver translates runtime outgoing source when display target changes', async () => {
+  const translateCalls = [];
+  const resolver = createMessageDisplayTranslationResolver({
+    archiveRuntime: {
+      findCurrentMessage: async () => null,
+      findReusableTranslation: async () => null
+    },
+    appendEvent: async () => {},
+    translate: async (request) => {
+      translateCalls.push(request);
+      return createTranslationResult(request, 'こんにちは、今お手伝いできます。');
+    },
+    provider: 'google-local',
+    now: () => '2026-01-01T00:00:00.000Z'
+  });
+
+  const result = await resolver.resolve({
+    platform: 'telegram',
+    viewId: 'view-1',
+    accountId: 'acct-1',
+    conversationId: 'conv-1',
+    occurredAt: '2026-01-01T00:00:00.000Z',
+    targetLang: 'ja-JP',
+    items: [{
+      messageId: 'msg-1',
+      clientMessageId: 'client-1',
+      direction: 'outgoing',
+      observedText: 'Hello, I can help you now.',
+      sourceText: '你好，我现在可以帮你。',
+      deliveredText: 'Hello, I can help you now.',
+      detectedSourceLang: 'zh-hans-cn',
+      targetLang: 'en-us',
+      translationId: 'preview:runtime-source'
+    }]
+  }, { awaitQueued: true });
+
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].status, 'ready');
+  assert.equal(result.items[0].displayText, 'こんにちは、今お手伝いできます。');
+  assert.equal(result.items[0].provider, 'google-local');
+  assert.equal(result.items[0].reasonCode, 'translated_message_display');
+  assert.equal(translateCalls.length, 1);
+  assert.equal(translateCalls[0].text, '你好，我现在可以帮你。');
+  assert.equal(translateCalls[0].targetLang, 'ja-JP');
 });
 
 test('message display resolver skips outgoing archived source when visible text already equals original source', async () => {

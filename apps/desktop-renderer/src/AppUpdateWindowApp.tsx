@@ -1,6 +1,6 @@
 import { normalizeDesktopUiLocale, resolveDateTimeLocale } from './i18n/locales';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActionIcon, Badge, Button, Group, Progress, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Button, Group, Progress, Stack, Switch, Text, Tooltip } from '@mantine/core';
 import { IconDownload, IconRefresh, IconShieldCheck, IconX } from '@tabler/icons-react';
 import type { DesktopAppUpdatePackageV1, DesktopAppUpdateStateV1 } from '@kt4/contracts';
 import {
@@ -19,6 +19,7 @@ const HISTORY_PAGE_SIZE = 10;
 interface AppUpdateBridgeApi {
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
+  setBetaAppUpdateEnabled(args: { enabled: boolean }): Promise<DesktopAppUpdateStateV1>;
   downloadAppUpdate(): Promise<DesktopAppUpdateStateV1>;
   openAppUpdatePackageDownload(args: { package: DesktopAppUpdatePackageV1 }): Promise<void>;
   cancelAppUpdateDownload(): Promise<DesktopAppUpdateStateV1>;
@@ -85,6 +86,7 @@ export function AppUpdateWindowApp() {
   const [error, setError] = useState<string | null>(null);
   const [visibleHistoryCount, setVisibleHistoryCount] = useState(INITIAL_HISTORY_VISIBLE_COUNT);
   const [openingHistoryDownloadVersion, setOpeningHistoryDownloadVersion] = useState<string | null>(null);
+  const [betaPreferenceSaving, setBetaPreferenceSaving] = useState(false);
   const bodyRef = useRef<HTMLElement | null>(null);
   const bridge = (window as unknown as { kt4Desktop?: AppUpdateBridgeApi }).kt4Desktop;
   useRemoteDesktopLanguageMessages(bridge, locale);
@@ -192,6 +194,22 @@ export function AppUpdateWindowApp() {
     setError(t(locale, 'appUpdate.historyDownloadUnavailable'));
   };
 
+  const updateBetaPreference = async (enabled: boolean) => {
+    if (!bridge?.setBetaAppUpdateEnabled) {
+      setError('preload bridge unavailable');
+      return;
+    }
+    setError(null);
+    setBetaPreferenceSaving(true);
+    try {
+      setState(await bridge.setBetaAppUpdateEnabled({ enabled }));
+    } catch (preferenceError) {
+      setError(normalizeDesktopBridgeError(preferenceError));
+    } finally {
+      setBetaPreferenceSaving(false);
+    }
+  };
+
   const actions = (
     <Group gap="xs" justify="flex-end" wrap="wrap" className="app-update-window__actions">
       {state?.status === 'downloading' ? (
@@ -263,6 +281,20 @@ export function AppUpdateWindowApp() {
               {actions}
             </Group>
 
+            <Group justify="space-between" align="flex-start" wrap="nowrap" className="app-update-window__beta-row">
+              <div>
+                <Text size="sm" fw={800}>{t(locale, 'appUpdate.betaToggle')}</Text>
+                <Text size="xs" c="dimmed">{t(locale, 'appUpdate.betaToggleDescription')}</Text>
+              </div>
+              <Switch
+                size="sm"
+                checked={Boolean(state?.betaUpdatesEnabled)}
+                disabled={!bridge || betaPreferenceSaving || busy}
+                onChange={(event) => void updateBetaPreference(event.currentTarget.checked)}
+                aria-label={t(locale, 'appUpdate.betaToggle')}
+              />
+            </Group>
+
             {state?.latestVersion ? (
               <div className="app-update-window__release">
                 <Group justify="space-between" align="flex-start" wrap="nowrap">
@@ -273,7 +305,14 @@ export function AppUpdateWindowApp() {
                         : t(locale, 'appUpdate.newVersion')}
                     </Text>
                     {!isCurrentVersionNotes ? (
-                      <Text fw={900} size="xl">{state.latestVersion}</Text>
+                      <Group gap={8} align="center" wrap="wrap">
+                        <Text fw={900} size="xl">{state.latestVersion}</Text>
+                        {state.channel === 'beta' ? (
+                          <Badge size="sm" color="yellow" variant="light">
+                            {t(locale, 'appUpdate.betaBadge')}
+                          </Badge>
+                        ) : null}
+                      </Group>
                     ) : null}
                   </div>
                   <div className="app-update-window__meta">

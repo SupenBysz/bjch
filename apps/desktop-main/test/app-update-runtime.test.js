@@ -1,14 +1,52 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const test = require('node:test');
 
 const {
   compareDesktopAppVersions,
+  createDesktopAppUpdateRuntime,
+  deriveDesktopAppUpdateManifestUrlForChannel,
   normalizeDesktopAppUpdateHistoryManifest,
   normalizeDesktopAppUpdateManifest,
   selectDesktopAppUpdatePackage
 } = require('../dist/app-update-runtime.js');
+
+function createManifest(version, channel = 'stable') {
+  return {
+    schemaVersion: 1,
+    channel,
+    latestVersion: version,
+    publishedAt: '2026-06-01T00:00:00.000Z',
+    releaseNotes: [`${channel} ${version}`],
+    packages: [
+      {
+        platform: 'darwin',
+        arch: 'arm64',
+        fileName: `app-${version}-${channel}.pkg`,
+        downloadUrl: `https://example.invalid/app-${version}-${channel}.pkg`,
+        sha256: 'e'.repeat(64),
+        size: 123
+      }
+    ]
+  };
+}
+
+function createRuntime(options = {}) {
+  const userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'kt4-app-update-'));
+  return createDesktopAppUpdateRuntime({
+    currentVersion: '4.0.5',
+    platform: 'darwin',
+    arch: 'arm64',
+    userDataPath,
+    manifestUrl: 'https://example.invalid/api/v1/releases/desktop/manifest?channel=stable',
+    openPath: async () => '',
+    ...options
+  });
+}
 
 test('compareDesktopAppVersions compares numeric release parts', () => {
   assert.equal(compareDesktopAppVersions('4.0.5', '4.0.4'), 1);
@@ -141,4 +179,61 @@ test('selectDesktopAppUpdatePackage matches platform and arch only', () => {
 
   assert.equal(selectDesktopAppUpdatePackage(manifest, 'darwin', 'arm64'), null);
   assert.equal(selectDesktopAppUpdatePackage(manifest, 'win32', 'x64')?.fileName, '<productName>-4.0.5-win-x64.msi');
+});
+
+test('deriveDesktopAppUpdateManifestUrlForChannel rewrites query channel', () => {
+  assert.equal(
+    deriveDesktopAppUpdateManifestUrlForChannel(
+      'https://example.invalid/api/v1/releases/desktop/manifest?channel=stable',
+      'beta',
+      'stable'
+    ),
+    'https://example.invalid/api/v1/releases/desktop/manifest?channel=beta'
+  );
+});
+
+test('app update beta preference checks beta channel before stable fallback', async () => {
+  const calls = [];
+  const runtime = createRuntime({
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('channel=beta')) {
+        return new Response('missing', { status: 404 });
+      }
+      return Response.json(createManifest('4.0.6', 'stable'));
+    }
+  });
+
+  const preferenceState = await runtime.setBetaUpdatesEnabled({ enabled: true });
+  assert.equal(preferenceState.betaUpdatesEnabled, true);
+  assert.equal(preferenceState.channel, 'beta');
+
+  const state = await runtime.checkForUpdates({ manual: true });
+  assert.equal(state.status, 'available');
+  assert.equal(state.channel, 'stable');
+  assert.equal(state.latestVersion, '4.0.6');
+  assert.deepEqual(calls, [
+    'https://example.invalid/api/v1/releases/desktop/manifest?channel=beta',
+    'https://example.invalid/api/v1/releases/desktop/manifest?channel=stable'
+  ]);
+});
+
+test('app update beta preference uses beta package without stable fallback when available', async () => {
+  const calls = [];
+  const runtime = createRuntime({
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return Response.json(createManifest('4.0.7', String(url).includes('channel=beta') ? 'beta' : 'stable'));
+    }
+  });
+
+  await runtime.setBetaUpdatesEnabled({ enabled: true });
+  const state = await runtime.checkForUpdates({ manual: true });
+  assert.equal(state.status, 'available');
+  assert.equal(state.channel, 'beta');
+  assert.equal(state.latestVersion, '4.0.7');
+  assert.equal(state.package.fileName, 'app-4.0.7-beta.pkg');
+  assert.deepEqual(calls, [
+    'https://example.invalid/api/v1/releases/desktop/manifest?channel=beta'
+  ]);
 });

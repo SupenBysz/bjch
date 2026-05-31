@@ -1002,6 +1002,7 @@ type DesktopBridgeApi = {
   openAppUpdateWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
+  setBetaAppUpdateEnabled(args: { enabled: boolean }): Promise<DesktopAppUpdateStateV1>;
   onAppUpdateStateChanged?(listener: (state: DesktopAppUpdateStateV1) => void): () => void;
   openDuplicateFanDetectionWindow(args: {
     locale: Locale;
@@ -3348,7 +3349,9 @@ type WorkspaceUiTextKey =
   | 'settings.about.versionInfo'
   | 'settings.about.newVersion'
   | 'settings.about.version'
-  | 'settings.about.checkUpdate';
+  | 'settings.about.checkUpdate'
+  | 'settings.about.betaUpdate'
+  | 'settings.about.betaUpdateLead';
 
 const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
   'common.noAccountSelected': {
@@ -4765,8 +4768,16 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'vi-VN': 'Kiểm tra cập nhật',
     'id-ID': 'Cek pembaruan',
         'my': 'အပ်ဒိတ်များအတွက် စစ်ဆေးပါ။',
-'es-ES': 'Buscar actualización',
+    'es-ES': 'Buscar actualización',
     'pt-BR': 'Verificar atualização'
+  },
+  'settings.about.betaUpdate': {
+    'zh-CN': '检测 Beta 更新',
+    'en-US': 'Check Beta updates'
+  },
+  'settings.about.betaUpdateLead': {
+    'zh-CN': '开启后优先检测测试版本，关闭后仅检测正式版。',
+    'en-US': 'When enabled, beta releases are checked first. Disable it to check stable releases only.'
   }
 };
 
@@ -10437,6 +10448,7 @@ export function App() {
   const [networkEgressRefreshState, setNetworkEgressRefreshState] = useState<'idle' | 'refreshing'>('idle');
   const [appUpdateState, setAppUpdateState] = useState<DesktopAppUpdateStateV1 | null>(null);
   const [appUpdateCheckState, setAppUpdateCheckState] = useState<'idle' | 'checking'>('idle');
+  const [appUpdateBetaPreferenceState, setAppUpdateBetaPreferenceState] = useState<'idle' | 'saving'>('idle');
   const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
   const [pluginResolutionSnapshot, setPluginResolutionSnapshot] = useState<HostPluginResolutionSnapshot | null>(null);
   const authRenderSignatureRef = useRef('');
@@ -11096,6 +11108,21 @@ export function App() {
 
   const handleManualAppUpdateCheck = async () => {
     await openAppUpdateEntry({ checkForUpdates: true });
+  };
+
+  const handleToggleBetaAppUpdate = async (enabled: boolean) => {
+    if (!bridge?.setBetaAppUpdateEnabled) {
+      showAppMessage('preload bridge unavailable', 'error');
+      return;
+    }
+    setAppUpdateBetaPreferenceState('saving');
+    try {
+      setAppUpdateState(await bridge.setBetaAppUpdateEnabled({ enabled }));
+    } catch (error) {
+      showAppMessage(normalizeDesktopBridgeError(error), 'error');
+    } finally {
+      setAppUpdateBetaPreferenceState('idle');
+    }
   };
 
   const handleToggleMainWindowAlwaysOnTop = async () => {
@@ -22924,6 +22951,15 @@ export function App() {
                                           <Text size="sm" c="dimmed" mt={4}>
                                             {workspaceText(locale, 'settings.about.version', { value: diagnostics?.appVersion ?? bridge.version })}
                                           </Text>
+                                          <Switch
+                                            mt={8}
+                                            size="sm"
+                                            label={workspaceText(locale, 'settings.about.betaUpdate')}
+                                            description={workspaceText(locale, 'settings.about.betaUpdateLead')}
+                                            checked={Boolean(appUpdateState?.betaUpdatesEnabled)}
+                                            disabled={appUpdateBetaPreferenceState === 'saving' || appUpdateState?.status === 'checking'}
+                                            onChange={(event) => void handleToggleBetaAppUpdate(event.currentTarget.checked)}
+                                          />
                                         </Box>
                                         <Button
                                           size="compact-sm"
@@ -23685,6 +23721,15 @@ export function App() {
                                       <Text size="sm" c="dimmed" mt={4}>
                                         {workspaceText(locale, 'settings.about.version', { value: diagnostics?.appVersion ?? bridge.version })}
                                       </Text>
+                                      <Switch
+                                        mt={8}
+                                        size="sm"
+                                        label={workspaceText(locale, 'settings.about.betaUpdate')}
+                                        description={workspaceText(locale, 'settings.about.betaUpdateLead')}
+                                        checked={Boolean(appUpdateState?.betaUpdatesEnabled)}
+                                        disabled={appUpdateBetaPreferenceState === 'saving' || appUpdateState?.status === 'checking'}
+                                        onChange={(event) => void handleToggleBetaAppUpdate(event.currentTarget.checked)}
+                                      />
                                     </Box>
                                     <Button
                                       size="xs"

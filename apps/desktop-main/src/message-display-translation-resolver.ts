@@ -114,6 +114,22 @@ function shouldSkipDisplayTranslationForTarget(input: {
   return false;
 }
 
+function canUseOutgoingSourceAsDisplay(input: {
+  sourceText: string;
+  targetLang: string;
+  sourceLang?: string;
+  forceRefresh?: boolean;
+}) {
+  if (input.forceRefresh === true) {
+    return false;
+  }
+  return shouldSkipDisplayTranslationForTarget({
+    sourceText: input.sourceText,
+    targetLang: input.targetLang,
+    sourceLang: input.sourceLang
+  });
+}
+
 function normalizeTrustedSourceLangForText(input: {
   sourceText: string;
   sourceLang?: string;
@@ -749,7 +765,15 @@ export function createMessageDisplayTranslationResolver(
       });
     }
 
-    if (source.directDisplayText) {
+    if (
+      source.directDisplayText &&
+      canUseOutgoingSourceAsDisplay({
+        sourceText: source.directDisplayText,
+        targetLang,
+        sourceLang: source.sourceLang,
+        forceRefresh: item.forceRefresh
+      })
+    ) {
       if (isDisplayTextEquivalent(source.directDisplayText, source.visibleText)) {
         return rememberResolved({
           messageId: source.messageId,
