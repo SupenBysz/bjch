@@ -337,42 +337,43 @@ export function StartupSplashWindowApp() {
             </div>
           ) : null}
 
-          {canShowSecurityDetails ? (
-            <div className="startup-splash-window__security-issue-bar window-no-drag">
-              <div>
-                <strong>{issueCountText}</strong>
-                <span>{needsSecurityConfirmation ? t(locale, 'startup.security.confirmToContinue') : t(locale, 'startup.security.viewDetails')}</span>
-              </div>
-              <button type="button" onClick={openSecurityDetails}>
-                {t(locale, 'startup.security.viewDetails')}
-              </button>
-            </div>
-          ) : null}
         </div>
 
         <div className="startup-splash-window__bottom">
           <div className="startup-splash-window__status" role={isFailed ? 'alert' : 'status'} aria-live="polite">
             <div className="startup-splash-window__spinner" aria-hidden="true" />
-            <strong>{startupStepText}</strong>
+            <div className="startup-splash-window__status-copy">
+              <strong>{startupStepText}</strong>
+              {canShowSecurityDetails ? <span>{issueCountText}</span> : null}
+            </div>
           </div>
 
-          {isFailed || needsSecurityConfirmation ? (
+          {canShowSecurityDetails || isFailed || needsSecurityConfirmation ? (
             <div className="startup-splash-window__actions window-no-drag">
-              <button
-                type="button"
-                onClick={() => {
-                  if (needsSecurityConfirmation) {
-                    void bridge?.continueStartupSecurityWarning?.();
-                  } else {
-                    void bridge?.retryStartup?.();
-                  }
-                }}
-              >
-                {needsSecurityConfirmation ? t(locale, 'startup.security.continue') : t(locale, 'common.retry')}
-              </button>
-              <button type="button" data-secondary="true" onClick={() => void bridge?.exitStartup?.()}>
-                {t(locale, 'common.exit')}
-              </button>
+              {canShowSecurityDetails ? (
+                <button type="button" data-secondary="true" onClick={openSecurityDetails}>
+                  {t(locale, 'startup.security.viewDetails')}
+                </button>
+              ) : null}
+              {isFailed || needsSecurityConfirmation ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (needsSecurityConfirmation) {
+                      void bridge?.continueStartupSecurityWarning?.();
+                    } else {
+                      void bridge?.retryStartup?.();
+                    }
+                  }}
+                >
+                  {needsSecurityConfirmation ? t(locale, 'startup.security.continue') : t(locale, 'common.retry')}
+                </button>
+              ) : null}
+              {isFailed || needsSecurityConfirmation ? (
+                <button type="button" data-secondary="true" onClick={() => void bridge?.exitStartup?.()}>
+                  {t(locale, 'common.exit')}
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>

@@ -51,6 +51,9 @@ interface RemoteRuntimeDispatchUsage {
   quotaOwnershipMode?: string;
   quotaOwnershipVersion?: number;
   displayScope?: string;
+  observedConsumptionMode?: TranslationObservedConsumptionModeV1;
+  effectiveConsumptionMode?: TranslationObservedConsumptionModeV1;
+  billingResourceType?: TranslationResultV1['usage']['billingResourceType'];
 }
 
 interface RemoteRuntimeDispatchResult {
@@ -103,6 +106,7 @@ export interface RemoteRuntimeTranslationProviderOptions {
   supportsContext?: boolean;
   supportsReplySuggestions?: boolean;
   timeoutMs?: number;
+  clientVersion?: string;
 }
 
 function buildGatewayRequest(
@@ -335,7 +339,10 @@ function assertSuccessfulDispatch(
       quotaOwnershipVersion: typeof result.usage.quotaOwnershipVersion === 'number' && Number.isFinite(result.usage.quotaOwnershipVersion)
         ? Math.max(0, Math.floor(result.usage.quotaOwnershipVersion))
         : undefined,
-      displayScope: result.usage.displayScope
+      displayScope: result.usage.displayScope,
+      observedConsumptionMode: result.usage.observedConsumptionMode,
+      effectiveConsumptionMode: result.usage.effectiveConsumptionMode,
+      billingResourceType: result.usage.billingResourceType
     }
   };
 }
@@ -390,7 +397,8 @@ export function createRemoteRuntimeTranslationProvider(
         const headers: Record<string, string> = sanitizeHttpHeaders({
           'Content-Type': 'application/json',
           'X-Trace-ID': traceID,
-          'X-Correlation-Id': correlationID
+          'X-Correlation-Id': correlationID,
+          ...(options.clientVersion ? { 'X-KT4-Client-Version': options.clientVersion } : {})
         });
         if (accessToken?.trim()) {
           headers.Authorization = `Bearer ${accessToken.trim()}`;

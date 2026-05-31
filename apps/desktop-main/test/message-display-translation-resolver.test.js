@@ -1085,6 +1085,95 @@ test('message display resolver skips outgoing archived source when visible text 
   }
 });
 
+test('message display resolver does not reuse outgoing latest translation as original source', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    await runtime.append({
+      eventId: 'outgoing-source-archived-as-delivered-1',
+      conversationId: 'conversation-display-resolver-outgoing-recovered',
+      platform: 'whatsapp',
+      accountId: 'instance-display-resolver',
+      eventType: 'message.outgoing.sent',
+      direction: 'outgoing',
+      messageId: 'outgoing-source-archived-as-delivered-message-1',
+      clientMessageId: 'outgoing-source-archived-as-delivered-client-1',
+      seq: 1,
+      occurredAt: '2026-04-12T02:35:00.000Z',
+      payload: {
+        sourceText: 'water starch',
+        deliveredText: 'water starch',
+        deliveredLang: 'en',
+        deliveryStatus: 'sent'
+      }
+    });
+    await runtime.append({
+      eventId: 'outgoing-source-archived-as-delivered-translation-1',
+      conversationId: 'conversation-display-resolver-outgoing-recovered',
+      platform: 'whatsapp',
+      accountId: 'instance-display-resolver',
+      eventType: 'translation.completed',
+      messageId: 'outgoing-source-archived-as-delivered-message-1',
+      seq: 2,
+      occurredAt: '2026-04-12T02:35:01.000Z',
+      payload: {
+        requestId: 'outgoing-source-archived-as-delivered-gap-fill-translation-1',
+        text: 'water starch',
+        sourceLang: 'en',
+        targetLang: 'zh-CN',
+        translatedText: '水淀粉',
+        provider: 'google-local',
+        mode: 'translate',
+        translationPurpose: 'gap_fill',
+        billableCharCount: 0,
+        contextDigest: 'gap-fill:whatsapp'
+      }
+    });
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      translate: async (request) => {
+        translateCalls.push(request);
+        return createTranslationResult(request, '不应该调用');
+      }
+    });
+
+    const result = await resolver.resolve({
+      platform: 'whatsapp',
+      viewId: 'whatsapp-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-12T02:35:02.000Z',
+      conversationId: 'conversation-display-resolver-outgoing-recovered',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: [
+        {
+          messageId: 'outgoing-source-archived-as-delivered-message-1',
+          clientMessageId: 'outgoing-source-archived-as-delivered-client-1',
+          direction: 'outgoing',
+          observedText: 'water starch'
+        }
+      ]
+    }, { awaitQueued: true });
+
+    assert.equal(result.summary.skippedCount, 1);
+    assert.equal(result.items[0].status, 'skipped');
+    assert.equal(result.items[0].displayText, undefined);
+    assert.equal(result.items[0].provider, undefined);
+    assert.equal(result.items[0].reasonCode, 'outgoing_source_same_as_visible');
+    assert.equal(translateCalls.length, 0);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('message display resolver clears stale Chinese source language for non-Chinese archived outgoing text', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

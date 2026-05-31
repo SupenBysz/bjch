@@ -1880,6 +1880,7 @@ async function sendTranslationGatewayRequest<T>(args: {
     'X-Correlation-Id': correlationId,
     'X-KTC-Device-Id': authSnapshot.deviceId,
     'X-KT4-Actor-User-Id': authUserId,
+    'X-KT4-Client-Version': APP_VERSION,
     ...(authSnapshot.username ? { 'X-KT4-Actor-Username': authSnapshot.username } : {})
   });
 
@@ -4227,6 +4228,7 @@ const googleLocalTranslationProvider: TranslationProvider = {
 
 const remoteRuntimeTranslationProvider: TranslationProvider = createRemoteRuntimeTranslationProvider({
   gatewayBaseUrl,
+  clientVersion: APP_VERSION,
   getAccessToken: () => authRuntime.getAccessToken(),
   refreshAccessToken: () => authRuntime.refreshAccessToken(),
   onAuthSessionExpired: (event) => {
@@ -4238,6 +4240,7 @@ const REMOTE_RUNTIME_CAPABILITIES_PATH = '/api/v1/translations/capabilities';
 
 const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTranslationProvider({
   gatewayBaseUrl,
+  clientVersion: APP_VERSION,
   getAccessToken: () => authRuntime.getAccessToken(),
   refreshAccessToken: () => authRuntime.refreshAccessToken(),
   onAuthSessionExpired: (event) => {
@@ -20646,16 +20649,11 @@ ipcMain.handle(
       selectedMode?: Kt4ConsumptionModeCodeV1 | null;
     }
   ): Promise<DesktopConsumptionModePolicyV1 | null> => {
-    const selectedMode =
-      args?.selectedMode === 'character' || args?.selectedMode === 'port' || args?.selectedMode === 'day'
-        ? args.selectedMode
-        : null;
-    const snapshot = consumptionModeRuntime.setAutoSelectedMode(
-      selectedMode,
-      buildCorrelationId('desktop-consumption-mode-auto')
-    );
+    void args;
+    const correlationId = buildCorrelationId('desktop-consumption-mode-auto-refresh');
+    const snapshot = await consumptionModeRuntime.sync(correlationId);
     const policy = snapshot.policy ?? null;
-    broadcastConsumptionModePolicyChanged('desktop-consumption-mode-auto', policy);
+    broadcastConsumptionModePolicyChanged(correlationId, policy);
     return policy;
   }
 );

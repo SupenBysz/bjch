@@ -510,19 +510,25 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   const cacheStart = source.indexOf('function rememberOutgoingSentEchoCache(entry) {', runtimeStart);
   const displayPayloadStart = source.indexOf('function buildWhatsAppMessageDisplayPayload(root, sessionSnapshot) {', runtimeStart);
   const candidateStart = source.indexOf('function collectWhatsAppMessageDisplayTranslationCandidates(sessionSnapshot) {', runtimeStart);
+  const warmupStart = source.indexOf('function scheduleWhatsAppMessageDisplayTranslationWarmup(reason) {', runtimeStart);
   const observeStart = source.indexOf('async function observeMessages(snapshot) {', runtimeStart);
+  const mutationStart = source.indexOf('function isWhatsAppMessageAreaMutationRecord(record) {', runtimeStart);
   assert.notEqual(pendingStart, -1);
   assert.notEqual(resolveStart, -1);
   assert.notEqual(cacheStart, -1);
   assert.notEqual(displayPayloadStart, -1);
   assert.notEqual(candidateStart, -1);
+  assert.notEqual(warmupStart, -1);
   assert.notEqual(observeStart, -1);
+  assert.notEqual(mutationStart, -1);
   const pendingSnippet = source.slice(pendingStart, pendingStart + 2200);
   const resolveSnippet = source.slice(resolveStart, resolveStart + 1800);
   const cacheSnippet = source.slice(cacheStart, cacheStart + 2400);
   const displayPayloadSnippet = source.slice(displayPayloadStart, displayPayloadStart + 2600);
   const candidateSnippet = source.slice(candidateStart, candidateStart + 6200);
+  const warmupSnippet = source.slice(warmupStart, warmupStart + 1200);
   const observeSnippet = source.slice(observeStart, observeStart + 2600);
+  const mutationSnippet = source.slice(mutationStart, mutationStart + 1600);
 
   assert.match(source, /window\.__kt4WhatsAppOutgoingSentEchoCache = outgoingSentEchoCache/);
   assert.match(cacheSnippet, /outgoingSentEchoCache\.set\(key/);
@@ -550,10 +556,20 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   assert.match(source, /function renderWhatsAppOutgoingSourceMessageDisplayIfAvailable\(root, payload, targetLang, nowMs\)/);
   assert.match(source, /reasonCode: 'runtime_outgoing_source'/);
   assert.match(source, /provider: 'archive-source'/);
+  assert.match(source, /let messageDisplayTranslationWarmupLastScheduledAt = 0/);
+  assert.match(warmupSnippet, /const delays = \[0, 120, 360, 900, 1800\]/);
+  assert.match(warmupSnippet, /baseReason === 'message_area_mutation'/);
+  assert.match(warmupSnippet, /baseReason === 'outgoing_realtime_observation'/);
+  assert.match(warmupSnippet, /scheduleWhatsAppMessageDisplayTranslationOverlay\(delay === 0 \? 0 : 20, baseReason\)/);
   assert.match(observeSnippet, /applyPersistedOutgoingSentEchoDatasetToPayload\(payload, root\)/);
   assert.match(observeSnippet, /const pendingEcho = resolvePendingOutgoingSentEcho\(payload\)/);
   assert.match(observeSnippet, /resolveCachedOutgoingSentEcho\(payload\)/);
   assert.match(observeSnippet, /writePendingOutgoingSentEchoDataset\(root, resolvedEcho, text\)/);
+  assert.match(source, /scheduleWhatsAppMessageDisplayTranslationWarmup\('session_snapshot'\)/);
+  assert.match(source, /scheduleWhatsAppMessageDisplayTranslationWarmup\('outgoing_realtime_observation'\)/);
+  assert.match(mutationSnippet, /target\.closest\('#main'\)/);
+  assert.match(source, /records\.some\(isWhatsAppMessageAreaMutationRecord\)/);
+  assert.match(source, /scheduleWhatsAppMessageDisplayTranslationWarmup\('message_area_mutation'\)/);
 });
 
 test('local whatsapp native composer mode disables proxy input by default', () => {
@@ -1817,6 +1833,8 @@ test('local whatsapp runtime resolves message direction from the real bubble whe
   assert.match(source, /function readWhatsAppMessagePrePlainText\(root\)/);
   assert.match(displaySnippet, /const rawMessageId = readWhatsAppMessageRawId\(root\)/);
   assert.match(displaySnippet, /readWhatsAppMessagePrePlainText\(root\)/);
+  assert.match(observeSnippet, /const direction = readMessageDirection\(root\)/);
+  assert.match(observeSnippet, /senderId: direction === 'outgoing' \? target\.accountId : undefined/);
   assert.match(observeSnippet, /const rawMessageId = readWhatsAppMessageRawId\(root\)/);
   assert.match(observeSnippet, /readWhatsAppMessagePrePlainText\(root\)/);
 });

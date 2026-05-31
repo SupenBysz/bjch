@@ -22234,6 +22234,7 @@ KT4Runtime.define({
 
     let messageDisplayTranslationInFlight = false;
     let messageDisplayTranslationRerunRequested = false;
+    let messageDisplayTranslationWarmupLastScheduledAt = 0;
     let translationPreviewMode = 'forward';
     let translationPreviewSourceMode = 'auto';
     let translationPreviewActiveProvider = 'local';
@@ -38431,6 +38432,31 @@ ${contactProfileInjectedPanelRuntime}
       }, delay);
     }
 
+    function scheduleWhatsAppMessageDisplayTranslationWarmup(reason) {
+      const baseReason = normalizeText(reason) || 'message_display_warmup';
+      const nowMs = Date.now();
+      if (
+        (
+          baseReason === 'message_area_mutation' ||
+          baseReason === 'outgoing_realtime_observation'
+        ) &&
+        nowMs - messageDisplayTranslationWarmupLastScheduledAt < 480
+      ) {
+        return;
+      }
+      messageDisplayTranslationWarmupLastScheduledAt = nowMs;
+      const delays = [0, 120, 360, 900, 1800];
+      messageDisplayTranslationState.warmupTriggerCount =
+        (messageDisplayTranslationState.warmupTriggerCount || 0) + 1;
+      messageDisplayTranslationState.lastWarmupTriggerReason = baseReason;
+      messageDisplayTranslationState.lastWarmupTriggerAt = new Date().toISOString();
+      delays.forEach((delay) => {
+        window.setTimeout(() => {
+          scheduleWhatsAppMessageDisplayTranslationOverlay(delay === 0 ? 0 : 20, baseReason);
+        }, delay);
+      });
+    }
+
     function scheduleWhatsAppMessageDisplayTranslationAfterObservation(payload) {
       if (!payload) {
         return;
@@ -38445,6 +38471,9 @@ ${contactProfileInjectedPanelRuntime}
         payload.direction === 'outgoing' && payload.clientMessageId ? 0 : 80,
         'realtime_observation'
       );
+      if (payload.direction === 'outgoing') {
+        scheduleWhatsAppMessageDisplayTranslationWarmup('outgoing_realtime_observation');
+      }
     }
 
     async function emitAuthState(reason) {
@@ -38547,6 +38576,7 @@ ${contactProfileInjectedPanelRuntime}
         }).catch((_error) => {});
       });
       markWhatsAppMessageDisplayConversationOpenReuse(snapshot);
+      scheduleWhatsAppMessageDisplayTranslationWarmup('session_snapshot');
       return snapshot;
     }
 
@@ -38648,6 +38678,9 @@ ${contactProfileInjectedPanelRuntime}
           scheduleWhatsAppConversationDecorationUpdate();
           markWhatsAppMessageDisplayConversationOpenReuse(snapshot);
           scheduleWhatsAppMessageDisplayTranslationOverlay(220, reason || 'probe');
+          if (normalizeText(reason || 'probe') !== 'mutation') {
+            scheduleWhatsAppMessageDisplayTranslationWarmup(reason || 'probe');
+          }
         } else if (lastConversationEditFingerprint) {
           cancelWhatsAppConversationEditEmptyClear();
           lastConversationEditFingerprint = '';
@@ -38751,9 +38784,36 @@ ${contactProfileInjectedPanelRuntime}
       return false;
     }
 
+    function isWhatsAppMessageAreaMutationRecord(record) {
+      const target =
+        record && record.target instanceof HTMLElement
+          ? record.target
+          : record && record.target && record.target.parentElement instanceof HTMLElement
+            ? record.target.parentElement
+            : null;
+      if (!target || isKt4OwnedNode(target)) {
+        return false;
+      }
+      const container = target.closest('#main');
+      if (!(container instanceof HTMLElement)) {
+        return false;
+      }
+      if (record.addedNodes) {
+        for (const node of record.addedNodes) {
+          if (node instanceof HTMLElement && !isKt4OwnedNode(node)) {
+            return true;
+          }
+        }
+      }
+      return record.type === 'characterData' || record.attributeName === 'class' || record.attributeName === 'data-id';
+    }
+
     const observer = new MutationObserver((records) => {
       if (records.some(isWhatsAppPrimaryUnreadMutationRecord)) {
         scheduleWhatsAppUnreadCountProbe('unread_mutation');
+      }
+      if (records.some(isWhatsAppMessageAreaMutationRecord)) {
+        scheduleWhatsAppMessageDisplayTranslationWarmup('message_area_mutation');
       }
       if (records.some((record) => record.type !== 'characterData' && record.attributeName !== 'class')) {
         scheduleWhatsAppConversationDecorationImmediateRender('mutation');

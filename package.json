@@ -1,7 +1,7 @@
 {
   "name": "kt4-desktop-client",
   "productName": "宝金出海",
-  "version": "4.3.2",
+  "version": "4.4.0",
   "private": true,
   "description": "KT4 desktop client mainline migrated from the kt4-desktop baseline",
   "main": "apps/desktop-main/dist/index.js",

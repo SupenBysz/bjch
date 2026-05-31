@@ -94,7 +94,8 @@ export interface DesktopConsumptionModePolicyV1 {
   defaultMode: Kt4ConsumptionModeCodeV1;
   memberCanSwitch: boolean;
   selectedMode?: Kt4ConsumptionModeCodeV1;
-  autoSelectedMode?: Kt4ConsumptionModeCodeV1;
+  effectiveOrder?: Kt4ConsumptionModeCodeV1[];
+  configuredOrder?: Kt4ConsumptionModeCodeV1[];
   effectiveMode: Kt4ConsumptionModeCodeV1;
   editable: boolean;
   lockedReason?: string;

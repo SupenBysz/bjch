@@ -3839,30 +3839,30 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Preferências'
   },
   'settings.hero.lead': {
-    'zh-CN': '客户端偏好作为首页标签页管理。消费模式只按你的显式选择生效，默认不自动切换到其它可用额度。',
-    'en-US': 'Client preferences live as a home tab. Consumption mode follows your explicit preference and never auto-switches to another available quota by default.',
-    'zh-TW': '客戶端偏好作為首頁頁籤管理。消費模式只按你的明確選擇生效，預設不自動切換到其他可用額度。',
-    'ja-JP': 'クライアント設定はホームタブで管理します。消費モードは明示選択のみ有効で、他の利用可能枠へ自動切替しません。',
-    'ko-KR': '클라이언트 환경설정은 홈 탭에서 관리합니다. 소비 모드는 명시 선택만 따르며 다른 가용 한도로 자동 전환하지 않습니다.',
-    'th-TH': 'ตั้งค่าไคลเอนต์ในแท็บหน้าแรก โหมดการใช้จะยึดตามที่เลือกไว้เท่านั้น',
-    'vi-VN': 'Tùy chọn client nằm trong tab home. Chế độ tiêu dùng chỉ theo lựa chọn rõ ràng của bạn.',
-    'id-ID': 'Preferensi klien dikelola di tab beranda. Mode konsumsi mengikuti pilihan eksplisit Anda.',
-        'my': 'Client စိတ်ကြိုက်များကို ပင်မစာမျက်နှာ တဘ်များအဖြစ် စီမံခန့်ခွဲပါသည်။ စားသုံးမှုမုဒ်သည် သင်၏ရှင်းလင်းပြတ်သားသောရွေးချယ်မှုအရသာ အကျိုးသက်ရောက်မည်ဖြစ်ပြီး မူရင်းအားဖြင့် အခြားရရှိနိုင်သော ခွဲတမ်းများသို့ အလိုအလျောက်ပြောင်းမည်မဟုတ်ပါ။',
-'es-ES': 'Las preferencias viven en una pestaña de inicio. El modo de consumo sigue tu elección explícita.',
-    'pt-BR': 'Preferências ficam na aba inicial. O modo de consumo segue sua escolha explícita.'
+    'zh-CN': '客户端设置作为首页标签页管理。消费模式遵循服务端策略，客户端不会按本地余额自动改用其它可用额度。',
+    'en-US': 'Client settings live as a home tab. Consumption mode follows the server policy and never auto-switches by local balance.',
+    'zh-TW': '客戶端設定作為首頁頁籤管理。消費模式遵循服務端策略，客戶端不會按本地餘額自動切換。',
+    'ja-JP': 'クライアント設定はホームタブで管理します。消費モードはサーバーポリシーに従い、ローカル残量で自動切替しません。',
+    'ko-KR': '클라이언트 설정은 홈 탭에서 관리합니다. 소비 모드는 서버 정책을 따르며 로컬 잔액으로 자동 전환하지 않습니다.',
+    'th-TH': 'ตั้งค่าไคลเอนต์ในแท็บหน้าแรก โหมดการใช้ยึดตามนโยบายเซิร์ฟเวอร์และไม่สลับตามยอดคงเหลือในเครื่อง',
+    'vi-VN': 'Cài đặt client nằm trong tab home. Chế độ tiêu dùng theo chính sách máy chủ và không tự đổi theo số dư cục bộ.',
+    'id-ID': 'Pengaturan klien dikelola di tab beranda. Mode konsumsi mengikuti kebijakan server dan tidak berpindah otomatis dari saldo lokal.',
+        'my': 'Client ဆက်တင်များကို ပင်မတဘ်တွင် စီမံသည်။ စားသုံးမှုပုံစံသည် ဆာဗာမူဝါဒအတိုင်းသာ လိုက်နာပြီး local လက်ကျန်အပေါ်မူတည်၍ အလိုအလျောက်မပြောင်းပါ။',
+'es-ES': 'La configuración vive en una pestaña de inicio. El modo de consumo sigue la política del servidor y no cambia por saldo local.',
+    'pt-BR': 'Configurações ficam na aba inicial. O modo de consumo segue a política do servidor e não muda pelo saldo local.'
   },
   'settings.desc.consumption': {
-    'zh-CN': '选择你优先消费的额度类型。未设置时只使用组织默认消费模式，不自动改用其它可用额度。',
-    'en-US': 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.',
-    'zh-TW': '選擇你優先消費的額度類型。未設定時只使用組織預設消費模式。',
-    'ja-JP': '優先消費する枠種別を選択します。未設定時は組織の既定モードを使用します。',
-    'ko-KR': '우선 소비할 한도 유형을 선택합니다. 미설정 시 조직 기본 모드를 사용합니다.',
-    'th-TH': 'เลือกประเภทโควตาที่ต้องการใช้ก่อน หากไม่ตั้งค่าจะใช้ค่าองค์กร',
-    'vi-VN': 'Chọn loại hạn mức ưu tiên. Nếu chưa đặt, dùng mặc định của tổ chức.',
-    'id-ID': 'Pilih jenis kuota prioritas. Jika tidak disetel, pakai default organisasi.',
-        'my': 'သင်သုံးစွဲလိုသော ခရက်ဒစ်အမျိုးအစားကို ရွေးချယ်ပါ။ မသတ်မှတ်ပါက၊ အဖွဲ့အစည်း၏ ပုံသေသုံးစွဲမှုမုဒ်ကိုသာ အသုံးပြုမည်ဖြစ်ပြီး အခြားရရှိနိုင်သော ခွဲတမ်းများကို အလိုအလျောက်အသုံးပြုနိုင်မည်မဟုတ်ပါ။',
-'es-ES': 'Elige el tipo de cuota preferido. Sin preferencia se usa el valor de la organización.',
-    'pt-BR': 'Escolha o tipo de cota preferido. Sem preferência, usa o padrão da organização.'
+    'zh-CN': '查看服务端生效的消费模式和可用方式；仅在服务端允许时可切换。',
+    'en-US': 'View the server-effective consumption mode and available modes; switching is allowed only when the server permits it.',
+    'zh-TW': '查看服務端生效的消費模式和可用方式；僅在服務端允許時可切換。',
+    'ja-JP': 'サーバーで有効な消費モードと利用可能な方式を確認します。切替はサーバー許可時のみ可能です。',
+    'ko-KR': '서버에서 적용 중인 소비 모드와 사용 가능한 방식을 확인합니다. 서버가 허용할 때만 전환할 수 있습니다.',
+    'th-TH': 'ดูโหมดการใช้ที่มีผลจากเซิร์ฟเวอร์และตัวเลือกที่ใช้ได้ เปลี่ยนได้เมื่อเซิร์ฟเวอร์อนุญาตเท่านั้น',
+    'vi-VN': 'Xem chế độ tiêu dùng hiệu lực từ máy chủ và các chế độ khả dụng; chỉ đổi khi máy chủ cho phép.',
+    'id-ID': 'Lihat mode konsumsi efektif dari server dan mode yang tersedia; hanya dapat berganti saat server mengizinkan.',
+        'my': 'ဆာဗာတွင် အသက်ဝင်သော စားသုံးမှုပုံစံနှင့် ရနိုင်သောမုဒ်များကို ကြည့်ပါ။ ဆာဗာက ခွင့်ပြုမှသာ ပြောင်းနိုင်သည်။',
+'es-ES': 'Consulta el modo efectivo del servidor y los modos disponibles; solo se puede cambiar si el servidor lo permite.',
+    'pt-BR': 'Veja o modo efetivo do servidor e os modos disponíveis; só muda quando o servidor permite.'
   },
   'settings.desc.general': {
     'zh-CN': '查看当前界面语言，并调整工作区显示比例。',
@@ -4073,17 +4073,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Ativo'
   },
   'settings.metric.preference': {
-    'zh-CN': '个人偏好',
-    'en-US': 'Preference',
-    'zh-TW': '個人偏好',
-    'ja-JP': '個人設定',
-    'ko-KR': '개인 설정',
-    'th-TH': 'ค่าที่เลือก',
-    'vi-VN': 'Tùy chọn',
-    'id-ID': 'Preferensi',
-        'my': 'ပုဂ္ဂိုလ်ရေးဦးစားပေး',
-'es-ES': 'Preferencia',
-    'pt-BR': 'Preferência'
+    'zh-CN': '当前选择',
+    'en-US': 'Selected',
+    'zh-TW': '目前選擇',
+    'ja-JP': '選択中',
+    'ko-KR': '선택됨',
+    'th-TH': 'ที่เลือก',
+    'vi-VN': 'Đã chọn',
+    'id-ID': 'Dipilih',
+        'my': 'ရွေးချယ်ထားသည်။',
+'es-ES': 'Seleccionado',
+    'pt-BR': 'Selecionado'
   },
   'settings.metric.statusQuota': {
     'zh-CN': '状态栏额度',
@@ -4112,43 +4112,43 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Não definido'
   },
   'settings.consumption.title': {
-    'zh-CN': '消费模式偏好',
-    'en-US': 'Consumption mode preference',
-    'zh-TW': '消費模式偏好',
-    'ja-JP': '消費モード設定',
-    'ko-KR': '소비 모드 설정',
-    'th-TH': 'ตั้งค่าโหมดการใช้',
-    'vi-VN': 'Tùy chọn chế độ tiêu dùng',
-    'id-ID': 'Preferensi mode konsumsi',
-        'my': 'စားသုံးမှုပုံစံ ဦးစားပေး',
-'es-ES': 'Preferencia de consumo',
-    'pt-BR': 'Preferência de consumo'
+    'zh-CN': '消费模式',
+    'en-US': 'Consumption mode',
+    'zh-TW': '消費模式',
+    'ja-JP': '消費モード',
+    'ko-KR': '소비 모드',
+    'th-TH': 'โหมดการใช้',
+    'vi-VN': 'Chế độ tiêu dùng',
+    'id-ID': 'Mode konsumsi',
+        'my': 'စားသုံးမှုပုံစံ',
+'es-ES': 'Modo de consumo',
+    'pt-BR': 'Modo de consumo'
   },
   'settings.consumption.leadEditable': {
-    'zh-CN': '点击一种模式后，后端会按该模式解析额度；不点击则保持组织默认模式。',
-    'en-US': 'Click a mode to make the backend resolve quota by that mode; otherwise the organization default stays in effect.',
-    'zh-TW': '點擊一種模式後，後端會按該模式解析額度；不點擊則保持組織預設模式。',
-    'ja-JP': 'モードを選ぶと、バックエンドはその方式で枠を解決します。未選択なら組織既定を維持します。',
-    'ko-KR': '모드를 선택하면 백엔드가 해당 방식으로 한도를 해석합니다. 선택하지 않으면 조직 기본값을 유지합니다.',
-    'th-TH': 'เลือกโหมดเพื่อให้หลังบ้าน解析โควตาตามโหมดนั้น ไม่เลือกจะใช้ค่าองค์กร',
-    'vi-VN': 'Chọn một chế độ để backend tính hạn mức theo chế độ đó; nếu không sẽ giữ mặc định tổ chức.',
-    'id-ID': 'Pilih mode agar backend menghitung kuota dengan mode itu; jika tidak, tetap default organisasi.',
-        'my': 'မုဒ်တစ်ခုကို နှိပ်ပြီးနောက်၊ နောက်ကွယ်မှသည် ထိုမုဒ်အရ ခွဲတမ်းကို ခွဲခြမ်းစိတ်ဖြာပါမည်။ မနှိပ်ပါက၊ အဖွဲ့အစည်း၏ ပုံသေမုဒ်ကို ထိန်းသိမ်းထားမည်ဖြစ်သည်။',
-'es-ES': 'Elige un modo para que el backend resuelva la cuota; si no, se mantiene el predeterminado.',
-    'pt-BR': 'Escolha um modo para o backend resolver a cota; caso contrário, mantém o padrão.'
+    'zh-CN': '服务端允许切换时，可选择一种消费模式；实际生效以服务端策略为准。',
+    'en-US': 'When the server allows switching, choose one mode; the effective mode is still resolved by the server policy.',
+    'zh-TW': '服務端允許切換時，可選擇一種消費模式；實際生效以服務端策略為準。',
+    'ja-JP': 'サーバーが切替を許可している場合のみ選択できます。実際の有効モードはサーバーポリシーで決まります。',
+    'ko-KR': '서버가 전환을 허용할 때만 선택할 수 있으며 실제 적용은 서버 정책을 따릅니다.',
+    'th-TH': 'เลือกได้เมื่อเซิร์ฟเวอร์อนุญาตเท่านั้น โหมดที่มีผลจริงอิงตามนโยบายเซิร์ฟเวอร์',
+    'vi-VN': 'Chỉ chọn được khi máy chủ cho phép; chế độ hiệu lực do chính sách máy chủ quyết định.',
+    'id-ID': 'Hanya dapat dipilih saat server mengizinkan; mode efektif mengikuti kebijakan server.',
+        'my': 'ဆာဗာက ခွင့်ပြုထားမှသာ ရွေးနိုင်သည်။ အသက်ဝင်မည့်မုဒ်ကို ဆာဗာမူဝါဒက သတ်မှတ်သည်။',
+'es-ES': 'Solo se puede elegir si el servidor lo permite; el modo efectivo lo decide la política del servidor.',
+    'pt-BR': 'Só é possível escolher quando o servidor permite; o modo efetivo segue a política do servidor.'
   },
   'settings.consumption.preference': {
-    'zh-CN': '个人偏好',
-    'en-US': 'Preference',
-    'zh-TW': '個人偏好',
-    'ja-JP': '個人設定',
-    'ko-KR': '개인 설정',
-    'th-TH': 'ค่าที่เลือก',
-    'vi-VN': 'Tùy chọn',
-    'id-ID': 'Preferensi',
-        'my': 'ပုဂ္ဂိုလ်ရေးဦးစားပေး',
-'es-ES': 'Preferencia',
-    'pt-BR': 'Preferência'
+    'zh-CN': '当前选择',
+    'en-US': 'Selected',
+    'zh-TW': '目前選擇',
+    'ja-JP': '選択中',
+    'ko-KR': '선택됨',
+    'th-TH': 'ที่เลือก',
+    'vi-VN': 'Đã chọn',
+    'id-ID': 'Dipilih',
+        'my': 'ရွေးချယ်ထားသည်။',
+'es-ES': 'Seleccionado',
+    'pt-BR': 'Selecionado'
   },
   'settings.consumption.switching': {
     'zh-CN': '正在切换',
@@ -7916,15 +7916,15 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
   {
     id: 'consumption',
     label: {
-      'zh-CN': '消费偏好',
+      'zh-CN': '消费模式',
       'en-US': 'Consumption',
-      'zh-TW': '消費偏好',
+      'zh-TW': '消費模式',
       'ja-JP': '利用設定',
       'ko-KR': '사용량 설정',
       'th-TH': 'การใช้งาน',
       'vi-VN': 'Mức sử dụng',
       'id-ID': 'Konsumsi',
-            'my': 'စားသုံးမှုဦးစားပေး',
+            'my': 'စားသုံးမှုပုံစံ',
 'es-ES': 'Consumo',
       'pt-BR': 'Consumo'
     }
@@ -10117,23 +10117,9 @@ function normalizeQuotaAvailabilityResourceType(
   }
 }
 
-function isQuotaAvailabilityValidUntil(value: string | null | undefined) {
-  const normalized = `${value ?? ''}`.trim();
-  if (!normalized) {
-    return true;
-  }
-  const validUntilMs = Date.parse(normalized);
-  return !Number.isFinite(validUntilMs) || validUntilMs > Date.now();
-}
-
 function resolveQuotaAvailabilityAmount(resource: EntitlementResourceAvailabilityForQuotaDisplay | undefined) {
   const amount = parseQuotaDisplayNumber(resource?.availableAmount);
   return amount === null ? null : Math.max(0, Math.floor(amount));
-}
-
-function isQuotaAvailabilityUsable(resource: EntitlementResourceAvailabilityForQuotaDisplay | undefined) {
-  const amount = resolveQuotaAvailabilityAmount(resource);
-  return Boolean(resource && resource.allowed !== false && amount !== null && amount > 0 && isQuotaAvailabilityValidUntil(resource.validUntil));
 }
 
 function resolveQuotaAvailabilityForMode(
@@ -10146,35 +10132,6 @@ function resolveQuotaAvailabilityForMode(
   return entitlementResource?.eligibility.resources?.find(
     (resource) => normalizeQuotaAvailabilityResourceType(resource.resourceType) === mode
   );
-}
-
-function resolveUniqueAvailableQuotaConsumptionMode(
-  policy: DesktopConsumptionModePolicyV1 | null | undefined,
-  entitlementResource: EntitlementResourceForQuotaDisplay | null | undefined
-): Kt4ConsumptionModeCodeV1 | null {
-  if (!policy || policy.lockedReason === 'locked_by_institution') {
-    return null;
-  }
-  const availableModes = (policy.availableModes ?? []).filter(
-    (mode): mode is Kt4ConsumptionModeCodeV1 => mode === 'character' || mode === 'port' || mode === 'day'
-  );
-  const resources = entitlementResource?.eligibility.resources;
-  if (!availableModes.length || !Array.isArray(resources) || !resources.length) {
-    return null;
-  }
-  const usableModes = availableModes.filter((mode) => isQuotaAvailabilityUsable(resolveQuotaAvailabilityForMode(entitlementResource, mode)));
-  return usableModes.length === 1 ? usableModes[0] : null;
-}
-
-function buildQuotaAvailabilitySignature(entitlementResource: EntitlementResourceForQuotaDisplay | null | undefined) {
-  return (entitlementResource?.eligibility.resources ?? [])
-    .map((resource) => [
-      normalizeQuotaAvailabilityResourceType(resource.resourceType) ?? '',
-      resource.allowed === false ? '0' : '1',
-      resolveQuotaAvailabilityAmount(resource) ?? '',
-      resource.validUntil ?? ''
-    ].join(':'))
-    .join('|');
 }
 
 function resolveQuotaDisplayAmountForMode(
@@ -10481,8 +10438,6 @@ export function App() {
   const quotaStatusBarRefreshInFlightRef = useRef(false);
   const refreshingPlatformInstanceIdsRef = useRef<Set<string>>(new Set());
   const refreshingPlatformInstanceClearTimersRef = useRef<Map<string, number>>(new Map());
-  const autoConsumptionModeApplyKeyRef = useRef('');
-  const autoConsumptionModeNoticeKeyRef = useRef('');
 
   const commitAuth = (nextAuth: DesktopAuthSnapshotV1 | null) => {
     const nextSignature = stableSerialize(nextAuth);
@@ -12298,74 +12253,6 @@ export function App() {
     };
   }, [bridge, auth?.status, auth?.userId]);
 
-  useEffect(() => {
-    if (!bridge?.applyAutoConsumptionMode || !isAuthenticated || !consumptionModePolicy || consumptionModeActionState === 'switching') {
-      return;
-    }
-
-    const entitlementResourceForAutoMode = summary?.entitlement?.resource ?? null;
-    const autoMode = resolveUniqueAvailableQuotaConsumptionMode(consumptionModePolicy, entitlementResourceForAutoMode);
-    const shouldApplyAutoMode = Boolean(autoMode && consumptionModePolicy.effectiveMode !== autoMode);
-    const shouldClearAutoMode = Boolean(!autoMode && consumptionModePolicy.autoSelectedMode);
-    if (!shouldApplyAutoMode && !shouldClearAutoMode) {
-      return;
-    }
-
-    const nextAutoMode = shouldApplyAutoMode ? autoMode : null;
-    const applyKey = [
-      auth?.userId ?? '',
-      consumptionModePolicy.institutionId,
-      nextAutoMode ?? 'clear',
-      consumptionModePolicy.effectiveMode,
-      consumptionModePolicy.autoSelectedMode ?? '',
-      buildQuotaAvailabilitySignature(entitlementResourceForAutoMode)
-    ].join('|');
-    if (autoConsumptionModeApplyKeyRef.current === applyKey) {
-      return;
-    }
-    autoConsumptionModeApplyKeyRef.current = applyKey;
-
-    let cancelled = false;
-    void bridge.applyAutoConsumptionMode({ selectedMode: nextAutoMode })
-      .then((policy) => {
-        if (cancelled) {
-          return;
-        }
-        setConsumptionModePolicy(policy);
-        if (!nextAutoMode) {
-          return;
-        }
-        const noticeKey = `${auth?.userId ?? ''}:${nextAutoMode}`;
-        if (autoConsumptionModeNoticeKeyRef.current === noticeKey) {
-          return;
-        }
-        autoConsumptionModeNoticeKeyRef.current = noticeKey;
-        showAppMessage(
-          isChineseDesktopUiLocale(locale)
-            ? `已自动切换为${formatConsumptionModeLabel(nextAutoMode, locale)}`
-            : `Automatically switched to ${formatConsumptionModeLabel(nextAutoMode, locale)}`,
-          'info'
-        );
-      })
-      .catch(() => {
-        if (!cancelled) {
-          autoConsumptionModeApplyKeyRef.current = '';
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    auth?.userId,
-    bridge,
-    consumptionModeActionState,
-    consumptionModePolicy,
-    isAuthenticated,
-    locale,
-    summary?.entitlement?.resource
-  ]);
-
   function resolveNetworkText() {
     const probes = diagnostics?.probes ?? [];
     const successfulLatencies = probes
@@ -12444,14 +12331,18 @@ export function App() {
     if (consumptionModeActionState === 'switching') {
       return;
     }
+    if (!consumptionModePolicy?.editable || (consumptionModePolicy.availableModes?.length ?? 0) <= 1) {
+      showAppError(formatConsumptionModeLockedReason(consumptionModeLockReason, locale));
+      return;
+    }
 
     setConsumptionModeActionState('switching');
     setPendingConsumptionMode(selectedMode);
     clearAppError();
     showAppMessage(
       isChineseDesktopUiLocale(locale)
-        ? `正在保存消费偏好：${formatConsumptionModeLabel(selectedMode, locale)}`
-        : `Saving consumption preference: ${formatConsumptionModeLabel(selectedMode, locale)}`,
+        ? `正在保存消费模式：${formatConsumptionModeLabel(selectedMode, locale)}`
+        : `Saving consumption mode: ${formatConsumptionModeLabel(selectedMode, locale)}`,
       'info'
     );
     try {
@@ -14924,6 +14815,12 @@ export function App() {
   const quotaStatusBarSnapshot = entitlementState?.statusBar ?? null;
   const effectiveConsumptionMode =
     consumptionModePolicy?.effectiveMode ?? resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
+  const availableConsumptionModes = consumptionModePolicy?.availableModes ?? [];
+  const canSwitchConsumptionMode = Boolean(consumptionModePolicy?.editable && availableConsumptionModes.length > 1);
+  const consumptionModeLockReason =
+    availableConsumptionModes.length === 1
+      ? 'single_mode_only'
+      : consumptionModePolicy?.lockedReason;
   const quotaStatusBarText = isAuthenticated
     ? resolveQuotaStatusBarTextForConsumptionMode(
         quotaStatusBarSnapshot,
@@ -22707,14 +22604,14 @@ export function App() {
                                           <Box>
                                             <Text fw={800}>{workspaceText(locale, 'settings.consumption.title')}</Text>
                                             <Text size="sm" c="dimmed" mt={4}>
-                                              {consumptionModePolicy?.editable
+                                              {canSwitchConsumptionMode
                                                 ? workspaceText(locale, 'settings.consumption.leadEditable')
-                                                : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
+                                                : formatConsumptionModeLockedReason(consumptionModeLockReason, locale)}
                                             </Text>
                                           </Box>
                                         </Group>
                                         <Group gap={10} wrap="wrap">
-                                          {(consumptionModePolicy?.availableModes ?? []).map((mode) => {
+                                          {availableConsumptionModes.map((mode) => {
                                             const active = consumptionModePolicy?.effectiveMode === mode;
                                             const selected = consumptionModePolicy?.selectedMode === mode;
                                             const switching = pendingConsumptionMode === mode;
@@ -22727,9 +22624,9 @@ export function App() {
                                                 data-selected={selected ? 'true' : 'false'}
                                                 data-loading={switching ? 'true' : 'false'}
                                                 aria-busy={switching}
-                                                disabled={!consumptionModePolicy?.editable || consumptionModeActionState === 'switching'}
+                                                disabled={!canSwitchConsumptionMode || consumptionModeActionState === 'switching'}
                                                 onClick={() => {
-                                                  if (!selected) {
+                                                  if (canSwitchConsumptionMode && !selected) {
                                                     void handleSwitchConsumptionMode(mode);
                                                   }
                                                 }}
@@ -23429,14 +23326,14 @@ export function App() {
                                       <Box>
                                         <Text fw={700}>{workspaceText(locale, 'settings.consumption.title')}</Text>
                                         <Text size="sm" c="dimmed" mt={4}>
-                                          {consumptionModePolicy?.editable
+                                          {canSwitchConsumptionMode
                                             ? workspaceText(locale, 'settings.consumption.leadEditable')
-                                            : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
+                                            : formatConsumptionModeLockedReason(consumptionModeLockReason, locale)}
                                         </Text>
                                       </Box>
                                     </Group>
                                     <Group gap="xs" wrap="wrap">
-                                      {(consumptionModePolicy?.availableModes ?? []).map((mode) => {
+                                      {availableConsumptionModes.map((mode) => {
                                         const active = consumptionModePolicy?.effectiveMode === mode;
                                         const selected = consumptionModePolicy?.selectedMode === mode;
                                         const switching = pendingConsumptionMode === mode;
@@ -23446,9 +23343,9 @@ export function App() {
                                             size="xs"
                                             variant={active ? 'filled' : 'light'}
                                             loading={switching}
-                                            disabled={!consumptionModePolicy?.editable || consumptionModeActionState === 'switching'}
+                                            disabled={!canSwitchConsumptionMode || consumptionModeActionState === 'switching'}
                                             onClick={() => {
-                                              if (!selected) {
+                                              if (canSwitchConsumptionMode && !selected) {
                                                 void handleSwitchConsumptionMode(mode);
                                               }
                                             }}

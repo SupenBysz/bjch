@@ -20,6 +20,9 @@ interface BillingResolvedPolicyEnvelope {
   memberCanSwitch: boolean;
   memberAvailableModes?: Kt4ConsumptionModeCodeV1[];
   memberSelectedMode?: Kt4ConsumptionModeCodeV1;
+  memberConsumptionOrder?: Kt4ConsumptionModeCodeV1[];
+  configuredOrder?: Kt4ConsumptionModeCodeV1[];
+  effectiveOrder?: Kt4ConsumptionModeCodeV1[];
   effectiveMode: Kt4ConsumptionModeCodeV1;
   editable: boolean;
   lockedReason?: string;
@@ -62,6 +65,8 @@ function mapResolvedPolicy(input: BillingResolvedPolicyEnvelope): DesktopConsump
     defaultMode: input.institutionDefaultMode || input.platformDefaultMode,
     memberCanSwitch: Boolean(input.memberCanSwitch),
     selectedMode: input.memberSelectedMode,
+    configuredOrder: input.memberConsumptionOrder?.length ? input.memberConsumptionOrder : input.configuredOrder,
+    effectiveOrder: input.effectiveOrder?.length ? input.effectiveOrder : [input.effectiveMode],
     effectiveMode: input.effectiveMode,
     editable: Boolean(input.editable),
     lockedReason: input.lockedReason
