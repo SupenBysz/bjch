@@ -2,6 +2,53 @@
 
 本文件按版本维护，不再按日期段落记录。桌面客户端版本以根目录 `package.json` 为准。
 
+## v4.4.2
+
+- 更新时间：2026-06-01 02:05:00 +08:00（Asia/Shanghai）。
+
+变更内容：
+- 新增 Beta 更新检测开关，可在设置页和更新窗口控制是否检查 Beta 版本。
+- 启用 Beta 后更新检查优先检查 Beta，无可用更新或检查失败时自动回退稳定版。
+- 更新包缓存按通道隔离，避免 Beta 和稳定版安装包缓存互相污染。
+- 优化 WhatsApp 临时会话搜索打开方式，避免输入号码后触发页面整体刷新。
+- 发布桌面端 4.4.2 稳定版更新包，并同步后台版本快照。
+
+验证方式：
+- `npm run verify:desktop-shell`
+- `npm run build:desktop-shell`
+- `npm run test -w @kt4/desktop-main -- test/app-update-runtime.test.js`
+- macOS arm64/x64 pkg 版本与 hash 校验
+- Windows x64/arm64 MSI 解包、架构、UI 和用户级安装范围校验
+
+## v4.4.1
+
+- 更新时间：2026-05-31 23:45:00 +08:00（Asia/Shanghai）。
+
+变更内容：
+- 修复 4.4.0 发布后的桌面端更新包记录和安装包校验链路。
+- 保持 Windows MSI 用户级安装、标准安装界面和四端 manifest 完整性校验。
+
+验证方式：
+- `npm run verify:desktop-shell`
+- `npm run build:desktop-shell`
+- macOS arm64/x64 pkg 与 Windows x64/arm64 MSI 发布校验
+
+## v4.4.0
+
+- 更新时间：2026-05-31 18:28:00 +08:00（Asia/Shanghai）。
+
+变更内容：
+- 适配服务端配额消费模式策略，客户端消费模式按服务端返回的有效顺序和可用类型执行。
+- 客户端界面语言补齐缅甸语默认语言库，减少远程语言包缺失时的英文回退。
+- 优化启动安全检测页布局和检测结果展示，安全检测完成后保留检测项信息。
+- 修复 WhatsApp/Telegram 消息展示、翻译缓存、队列发送和对话滚动相关问题。
+- 优化快捷话术编辑窗口和自动标题生成入口。
+
+验证方式：
+- `npm run build:desktop-shell`
+- desktop-main 回归测试
+- macOS arm64/x64 pkg 与 Windows x64/arm64 MSI 发布校验
+
 ## v4.3.1
 
 - 更新时间：2026-05-30 07:13:07 +08:00（Asia/Shanghai）。
