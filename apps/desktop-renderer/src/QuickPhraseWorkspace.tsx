@@ -1745,23 +1745,6 @@ export function QuickPhraseEditorForm({
     onSave();
   }
 
-  const titleLabel = (
-    <Group gap={8} justify="space-between" wrap="nowrap" w="100%">
-      <Text span size="sm" fw={500}>
-        {quickPhraseText(locale, 'phraseTitle')}
-      </Text>
-      {draft.replyType === 'text' ? (
-        <Checkbox
-          size="xs"
-          label={quickPhraseText(locale, 'autoGenerateTitle')}
-          checked={autoGenerateTitle}
-          disabled={!writable || saving}
-          onChange={(event) => handleAutoGenerateTitleChange(event.currentTarget.checked)}
-        />
-      ) : null}
-    </Group>
-  );
-
   const platformScopeLabel = (
     <Group gap={4} wrap="nowrap">
       <Text span size="sm" fw={500}>
@@ -1797,15 +1780,29 @@ export function QuickPhraseEditorForm({
 
   return (
     <Stack gap="sm" className="quick-phrase-modal-body">
-      <TextInput
-        classNames={themedFieldClassNames}
-        label={titleLabel}
-        value={draft.title}
-        disabled={!writable || autoGenerateTitle || titleGenerating}
-        error={titleGenerateError}
-        rightSection={titleGenerating ? <Loader size={14} /> : undefined}
-        onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
-      />
+      <Group gap="sm" align="flex-start" wrap="nowrap">
+        <TextInput
+          classNames={themedFieldClassNames}
+          label={quickPhraseText(locale, 'phraseTitle')}
+          value={draft.title}
+          disabled={!writable || autoGenerateTitle || titleGenerating}
+          error={titleGenerateError}
+          rightSection={titleGenerating ? <Loader size={14} /> : undefined}
+          style={{ flex: 1 }}
+          onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
+        />
+        {draft.replyType === 'text' ? (
+          <Checkbox
+            size="xs"
+            mt={34}
+            label={quickPhraseText(locale, 'autoGenerateTitle')}
+            checked={autoGenerateTitle}
+            disabled={!writable || saving}
+            style={{ flexShrink: 0 }}
+            onChange={(event) => handleAutoGenerateTitleChange(event.currentTarget.checked)}
+          />
+        ) : null}
+      </Group>
 
       <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
         <Select
