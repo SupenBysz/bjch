@@ -132,6 +132,7 @@ import type {
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
   RuntimeComposerTextInjectionResultV1,
+  RuntimeExternalLinkOpenResultV1,
   RuntimeInjectionSignalTypeV1,
   WhatsAppDuplicateFanDetailWindowPayloadV1,
   RuntimeMessageDisplayTranslationResolveRequestV1,
@@ -1246,6 +1247,11 @@ export interface RuntimeBridgeApi {
     replaceExisting?: boolean;
     occurredAt?: string;
   }): Promise<RuntimeComposerTextInjectionResultV1>;
+  openExternalLinkPopup(args: {
+    url: string;
+    source?: 'message-link' | 'workspace-navigation' | string;
+    occurredAt?: string;
+  }): Promise<RuntimeExternalLinkOpenResultV1>;
   resolveMessageDisplayTranslations(
     args: Omit<
       RuntimeMessageDisplayTranslationResolveRequestV1,
@@ -2286,6 +2292,18 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       text: String(args?.text ?? ''),
       replaceExisting: args?.replaceExisting !== false,
       occurredAt: args?.occurredAt ?? new Date().toISOString()
+    });
+  },
+  async openExternalLinkPopup(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-open-external-link-popup', {
+      ...runtimeTarget,
+      url: args.url,
+      source: args.source ?? 'message-link',
+      occurredAt: args.occurredAt ?? new Date().toISOString()
     });
   },
   async resolveMessageDisplayTranslations(args) {

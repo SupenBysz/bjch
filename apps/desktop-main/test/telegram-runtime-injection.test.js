@@ -2245,3 +2245,44 @@ test('local telegram runtime keeps message display translations warm in a front 
   assert.match(applySnippet, /status: 'ready'/);
   assert.match(applySnippet, /status: 'skipped'/);
 });
+
+test('local telegram runtime auto-scrolls after safe outgoing sends and opens message links in a detached popup', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../../desktop-preload/src/index.ts'), 'utf8');
+  const contractSource = fs.readFileSync(path.join(__dirname, '../../../packages/contracts/src/runtime-bridge.ts'), 'utf8');
+
+  const processStart = source.indexOf('async function processTelegramOutgoingSendQueue()');
+  const successStart = source.indexOf("scheduleTelegramPostSendObservationRefresh('telegram_internal_sent')");
+  const linkHandlerStart = source.indexOf('function installTelegramExternalMessageLinkHandler()');
+  assert.notEqual(processStart, -1);
+  assert.notEqual(successStart, -1);
+  assert.notEqual(linkHandlerStart, -1);
+
+  const processSnippet = source.slice(processStart, processStart + 2400);
+  const successSnippet = source.slice(successStart - 260, successStart + 420);
+  const linkSnippet = source.slice(linkHandlerStart, linkHandlerStart + 1800);
+
+  assert.match(source, /function scheduleTelegramPostSendScrollToBottom\(reason\)/);
+  assert.match(source, /function scrollTelegramConversationToBottom\(reason\)/);
+  assert.match(source, /function installTelegramPostSendAutoScrollGuards\(\)/);
+  assert.match(source, /function rememberTelegramOutgoingSendIntent\(reason\)/);
+  assert.match(source, /function shouldTelegramAutoScrollForOutgoingObservation\(payload\)/);
+  assert.match(source, /rememberTelegramOutgoingSendIntent\(trigger \+ '_native_passthrough'\)/);
+  assert.match(source, /shouldTelegramAutoScrollForOutgoingObservation\(payload\)[\s\S]*scheduleTelegramPostSendScrollToBottom\('outgoing_observation_echo'\)/);
+  assert.match(processSnippet, /let sentInDrain = false/);
+  assert.match(processSnippet, /scheduleTelegramPostSendScrollToBottom\('queued_send_drain_finished'\)/);
+  assert.match(successSnippet, /scheduleTelegramPostSendScrollToBottom\('telegram_internal_sent'\)/);
+  assert.match(successSnippet, /scheduleTelegramPostSendObservationRefresh\('telegram_internal_sent'\)/);
+  assert.match(source, /scheduleTelegramPostSendScrollToBottom\('telegram_internal_echo_confirmed'\)/);
+  assert.match(linkSnippet, /bridge\.openExternalLinkPopup/);
+  assert.match(linkSnippet, /source: 'message-link'/);
+  assert.match(linkSnippet, /event\.stopImmediatePropagation/);
+  assert.match(source, /function findTelegramExternalMessageLinkAnchor\(targetNode\)/);
+  assert.match(source, /anchor\.closest\('#MiddleColumn'\)/);
+  assert.match(source, /anchor\.closest\('\.middle-column-footer, \.MiddleHeader/);
+  assert.match(contractSource, /interface RuntimeExternalLinkOpenRequestV1/);
+  assert.match(preloadSource, /runtime-open-external-link-popup/);
+  assert.match(mainSource, /runtime-open-external-link-popup/);
+  assert.match(mainSource, /detached: true/);
+});

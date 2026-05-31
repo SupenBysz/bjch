@@ -2354,6 +2354,11 @@ KT4Runtime.define({
     let outgoingSendBoundButton = null;
     let outgoingSendBoundButtonClickHandler = null;
     let outgoingSendGlobalKeydownHandler = null;
+    let whatsAppPostSendScrollSession = null;
+    let whatsAppPostSendUserScrollAbortUntil = 0;
+    let whatsAppRecentOutgoingSendIntentUntil = 0;
+    let whatsAppExternalMessageLinkLastOpenKey = '';
+    let whatsAppExternalMessageLinkLastOpenAt = 0;
     let outgoingSendGlobalBeforeInputHandler = null;
     let outgoingSendStateEmitScheduled = false;
     let outgoingSendStateEmitReason = 'bootstrap';
@@ -12830,6 +12835,219 @@ ${contactProfileInjectedPanelRuntime}
       });
     }
 
+    function isTelegramPostSendScrollAbortActive() {
+      return telegramPostSendUserScrollAbortUntil > 0 && Date.now() < telegramPostSendUserScrollAbortUntil;
+    }
+
+    function findTelegramConversationScrollContainer() {
+      const middleColumn = document.querySelector('#MiddleColumn');
+      if (!(middleColumn instanceof HTMLElement)) {
+        return null;
+      }
+      const candidates = [middleColumn].concat(
+        Array.from(middleColumn.querySelectorAll('.messages-container, [class*="messages"], [class*="scroll"], [class*="Transition"], [data-role="messages"]'))
+      );
+      const usable = [];
+      candidates.forEach((candidate) => {
+        if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate)) {
+          return;
+        }
+        const rect = candidate.getBoundingClientRect();
+        if (rect.height < 120 || candidate.scrollHeight <= candidate.clientHeight + 24) {
+          return;
+        }
+        usable.push({
+          node: candidate,
+          area: Math.max(0, rect.width) * Math.max(0, rect.height),
+          overflow: candidate.scrollHeight - candidate.clientHeight
+        });
+      });
+      usable.sort((left, right) => {
+        if (right.overflow !== left.overflow) {
+          return right.overflow - left.overflow;
+        }
+        return right.area - left.area;
+      });
+      return usable.length ? usable[0].node : middleColumn;
+    }
+
+    function findTelegramLastVisibleMessageElement() {
+      const roots = Array.from(document.querySelectorAll(
+        '#MiddleColumn .Message.message-list-item, #MiddleColumn .message-list-item, #MiddleColumn [data-message-id], #MiddleColumn [data-mid], #MiddleColumn [data-msg-id]'
+      )).filter((node) => node instanceof HTMLElement && isElementVisible(node) && !isKt4InjectedNode(node));
+      return roots.length ? roots[roots.length - 1] : null;
+    }
+
+    function scrollTelegramConversationToBottom(reason) {
+      if (isTelegramPostSendScrollAbortActive()) {
+        return false;
+      }
+      const container = findTelegramConversationScrollContainer();
+      let scrolled = false;
+      if (container instanceof HTMLElement) {
+        try {
+          container.scrollTop = container.scrollHeight;
+          scrolled = true;
+        } catch (_error) {
+          scrolled = false;
+        }
+      }
+      const lastMessage = findTelegramLastVisibleMessageElement();
+      if (lastMessage instanceof HTMLElement) {
+        try {
+          lastMessage.scrollIntoView({ block: 'end', inline: 'nearest', behavior: 'auto' });
+          scrolled = true;
+        } catch (_error) {
+          // Some embedded pages patch scrollIntoView; keep the direct scroll result.
+        }
+      }
+      if (container instanceof HTMLElement) {
+        try {
+          container.scrollTop = container.scrollHeight;
+          scrolled = true;
+        } catch (_error) {
+          // Keep the previous scroll result.
+        }
+      }
+      updateOutgoingSendDiagnostics('telegram_post_send_scroll_to_bottom', {
+        lastPrepareReasonCode: reason || 'post_send_scroll',
+        lastInternalSendSuccess: scrolled
+      });
+      return scrolled;
+    }
+
+    function scheduleTelegramPostSendScrollToBottom(reason) {
+      const session = {
+        id: 'telegram-post-send-scroll-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        reason: reason || 'post_send_scroll',
+        startedAt: Date.now()
+      };
+      telegramPostSendScrollSession = session;
+      [0, 80, 180, 420, 900, 1600, 2200].forEach((delay) => {
+        window.setTimeout(() => {
+          if (telegramPostSendScrollSession !== session) {
+            return;
+          }
+          scrollTelegramConversationToBottom(session.reason);
+        }, delay);
+      });
+    }
+
+    function rememberTelegramOutgoingSendIntent(reason) {
+      telegramRecentOutgoingSendIntentUntil = Date.now() + 8000;
+      updateOutgoingSendDiagnostics('telegram_outgoing_send_intent_seen', {
+        lastPrepareReasonCode: reason || 'outgoing_send_intent',
+        lastTrigger: reason || ''
+      });
+    }
+
+    function shouldTelegramAutoScrollForOutgoingObservation(payload) {
+      return !!(
+        payload &&
+        payload.direction === 'outgoing' &&
+        Date.now() < telegramRecentOutgoingSendIntentUntil
+      );
+    }
+
+    function markTelegramPostSendAutoScrollAbortedByUser(event) {
+      if (!telegramPostSendScrollSession || !(event && event.target instanceof Element)) {
+        return;
+      }
+      if (!event.target.closest('#MiddleColumn')) {
+        return;
+      }
+      if (event.type === 'wheel' && typeof event.deltaY === 'number' && event.deltaY >= 0) {
+        return;
+      }
+      telegramPostSendUserScrollAbortUntil = Date.now() + 2500;
+    }
+
+    function installTelegramPostSendAutoScrollGuards() {
+      if (window.__kt4TelegramPostSendAutoScrollGuardsInstalled) {
+        return;
+      }
+      window.__kt4TelegramPostSendAutoScrollGuardsInstalled = true;
+      window.addEventListener('wheel', markTelegramPostSendAutoScrollAbortedByUser, true);
+      window.addEventListener('touchmove', markTelegramPostSendAutoScrollAbortedByUser, true);
+      window.addEventListener('pointerdown', markTelegramPostSendAutoScrollAbortedByUser, true);
+    }
+
+    function normalizeTelegramExternalMessageLinkUrl(value) {
+      const text = normalizeText(value);
+      if (!text || /^(javascript|file|data|about):/i.test(text)) {
+        return '';
+      }
+      try {
+        const parsed = new URL(text, window.location.href);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return '';
+        }
+        return parsed.href;
+      } catch (_error) {
+        return '';
+      }
+    }
+
+    function findTelegramExternalMessageLinkAnchor(targetNode) {
+      const anchor = targetNode instanceof Element ? targetNode.closest('a[href]') : null;
+      if (!(anchor instanceof HTMLAnchorElement)) {
+        return null;
+      }
+      if (!anchor.closest('#MiddleColumn')) {
+        return null;
+      }
+      if (anchor.closest('.middle-column-footer, .MiddleHeader, [class*="MiddleHeader"], [role="menu"], .Menu, .kt4-telegram-message-display-translation, [data-kt4-owned="true"]')) {
+        return null;
+      }
+      if (!anchor.closest('.Message, .message-list-item, [data-message-id], [data-mid], [data-msg-id], .bubble-content, .message-content-wrapper')) {
+        return null;
+      }
+      const url = normalizeTelegramExternalMessageLinkUrl(anchor.href || anchor.getAttribute('href'));
+      return url ? { anchor, url } : null;
+    }
+
+    function installTelegramExternalMessageLinkHandler() {
+      if (window.__kt4TelegramExternalMessageLinkHandlerInstalled) {
+        return;
+      }
+      window.__kt4TelegramExternalMessageLinkHandlerInstalled = true;
+      window.addEventListener('click', (event) => {
+        if (!bridge || typeof bridge.openExternalLinkPopup !== 'function') {
+          return;
+        }
+        const match = findTelegramExternalMessageLinkAnchor(event.target);
+        if (!match) {
+          return;
+        }
+        const nowMs = Date.now();
+        const dedupeKey = match.url;
+        if (telegramExternalMessageLinkLastOpenKey === dedupeKey && nowMs - telegramExternalMessageLinkLastOpenAt < 700) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (typeof event.stopImmediatePropagation === 'function') {
+            event.stopImmediatePropagation();
+          }
+          return;
+        }
+        telegramExternalMessageLinkLastOpenKey = dedupeKey;
+        telegramExternalMessageLinkLastOpenAt = nowMs;
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') {
+          event.stopImmediatePropagation();
+        }
+        void bridge.openExternalLinkPopup({
+          url: match.url,
+          source: 'message-link'
+        }).catch((error) => {
+          void bridge.log('warn', 'telegram external message link popup failed', {
+            url: match.url,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+      }, true);
+    }
+
     function scheduleTelegramPostSendObservationRefresh(reason) {
       const delays = [0, 60, 160, 360, 800, 1400, 2400, 4200];
       delays.forEach((delay) => {
@@ -12970,6 +13188,7 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       outgoingSendQueueProcessing = true;
+      let sentInDrain = false;
       try {
         while (outgoingSendQueue.length > 0) {
           const queuedInput = outgoingSendQueue.shift();
@@ -12986,6 +13205,9 @@ ${contactProfileInjectedPanelRuntime}
             currentQueuedSendQueuedAt: queuedInput && queuedInput.queuedAt
           });
           const processed = await prepareAndReplayOutgoingSend(queuedInput);
+          if (processed === true || queuedInput.status === 'echo_confirmed') {
+            sentInDrain = true;
+          }
           if (outgoingSendActiveQueueItem === queuedInput) {
             outgoingSendActiveQueueItem = null;
           }
@@ -13003,6 +13225,9 @@ ${contactProfileInjectedPanelRuntime}
         });
         updateTelegramOutgoingSendQueueControls('queued_send_drain_finished');
         updateTelegramManagedComposerSendButton(telegramManagedComposerNativeInput, 'queued_send_drain_finished');
+        if (sentInDrain) {
+          scheduleTelegramPostSendScrollToBottom('queued_send_drain_finished');
+        }
       }
     }
 
@@ -13343,6 +13568,7 @@ ${contactProfileInjectedPanelRuntime}
           clearTelegramManagedComposerDraft(prepareRequest.conversationId);
           input.status = 'waiting_echo';
           updateTelegramOutgoingSendQueueControls('queued_send_waiting_echo');
+          scheduleTelegramPostSendScrollToBottom('telegram_internal_sent');
           scheduleTelegramPostSendObservationRefresh('telegram_internal_sent');
           const echoConfirmed = await waitForTelegramOutgoingEchoConfirmed(pendingEcho, 'telegram_internal_sent_wait_echo');
           if (!echoConfirmed) {
@@ -13368,6 +13594,7 @@ ${contactProfileInjectedPanelRuntime}
           input.status = 'echo_confirmed';
           clearOutgoingSendStatus(input.inputNode, 'telegram_internal_send_success', { queueStatus: true });
           updateTelegramOutgoingSendQueueControls('queued_send_echo_confirmed');
+          scheduleTelegramPostSendScrollToBottom('telegram_internal_echo_confirmed');
           return true;
         }
       } catch (error) {
@@ -13426,8 +13653,10 @@ ${contactProfileInjectedPanelRuntime}
         return false;
       }
       if (isAllowedNativeOutgoingReplayText(nativeText || sourceText)) {
+        rememberTelegramOutgoingSendIntent(trigger + '_native_passthrough');
         return false;
       }
+      rememberTelegramOutgoingSendIntent(trigger);
       if (event) {
         event.__kt4OutgoingSendIntercepted = true;
       }
@@ -16449,6 +16678,9 @@ ${contactProfileInjectedPanelRuntime}
       void emitRuntimeSignal('message_observed', payload).then(() => {
         if (payload.deleted !== true) {
           scheduleMessageDisplayTranslationAfterObservation(payload);
+          if (shouldTelegramAutoScrollForOutgoingObservation(payload)) {
+            scheduleTelegramPostSendScrollToBottom('outgoing_observation_echo');
+          }
         }
       });
       return true;
@@ -19512,6 +19744,8 @@ ${contactProfileInjectedPanelRuntime}
         window.addEventListener('scroll', () => scheduleMessageDisplayTranslationViewportSettle('viewport'), true);
         window.addEventListener('resize', () => scheduleMessageDisplayTranslationViewportSettle('viewport'), true);
 
+        installTelegramPostSendAutoScrollGuards();
+        installTelegramExternalMessageLinkHandler();
         scheduleLiveDomProbe();
         scheduleLiveMessageObservation();
         scheduleMessageDisplayTranslationOverlayWarmup('startup_visible_reuse');
@@ -19774,6 +20008,8 @@ ${contactProfileInjectedPanelRuntime}
     window.addEventListener('scroll', () => scheduleMessageDisplayTranslationViewportSettle('fixture_viewport'), true);
     window.addEventListener('resize', () => scheduleMessageDisplayTranslationViewportSettle('fixture_viewport'), true);
 
+    installTelegramPostSendAutoScrollGuards();
+    installTelegramExternalMessageLinkHandler();
     scheduleLiveDomProbe();
     scheduleMessageDisplayTranslationOverlayWarmup('fixture_startup_visible_reuse');
     window.setTimeout(scheduleLiveDomProbe, 240);
@@ -21866,6 +22102,11 @@ KT4Runtime.define({
     window.__kt4WhatsAppOutgoingSendQueueFailures = outgoingSendQueueFailures;
     let outgoingSendActiveQueueItem = null;
     let outgoingSendQueueProcessing = false;
+    let telegramPostSendScrollSession = null;
+    let telegramPostSendUserScrollAbortUntil = 0;
+    let telegramRecentOutgoingSendIntentUntil = 0;
+    let telegramExternalMessageLinkLastOpenKey = '';
+    let telegramExternalMessageLinkLastOpenAt = 0;
     let outgoingSendBoundInput = null;
     let outgoingSendBoundInputKeydownHandler = null;
     let outgoingSendBoundButton = null;
@@ -35748,6 +35989,7 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       outgoingSendQueueProcessing = true;
+      let sentInDrain = false;
       try {
         while (outgoingSendQueue.length > 0) {
           const queuedInput = outgoingSendQueue.shift();
@@ -35765,6 +36007,9 @@ ${contactProfileInjectedPanelRuntime}
             currentQueuedSendQueuedAt: queuedInput && queuedInput.queuedAt
           });
           await prepareAndReplayOutgoingSend(queuedInput);
+          if (queuedInput.status === 'sent') {
+            sentInDrain = true;
+          }
           if (outgoingSendActiveQueueItem === queuedInput) {
             outgoingSendActiveQueueItem = null;
           }
@@ -35779,7 +36024,221 @@ ${contactProfileInjectedPanelRuntime}
         });
         updateWhatsAppOutgoingSendQueueControls('queued_send_drain_finished');
         updateWhatsAppManagedComposerSendButton(getWhatsAppManagedComposerNativeInput(null), 'queued_send_drain_finished');
+        if (sentInDrain) {
+          scheduleWhatsAppPostSendScrollToBottom('queued_send_drain_finished');
+        }
       }
+    }
+
+    function isWhatsAppPostSendScrollAbortActive() {
+      return whatsAppPostSendUserScrollAbortUntil > 0 && Date.now() < whatsAppPostSendUserScrollAbortUntil;
+    }
+
+    function findWhatsAppConversationScrollContainer() {
+      const main = document.querySelector('#main');
+      if (!(main instanceof HTMLElement)) {
+        return null;
+      }
+      const candidates = [main].concat(
+        Array.from(main.querySelectorAll('[role="application"], [role="region"], [tabindex="-1"], [class*="copyable-area"], [class*="conversation"], [class*="message"], [data-testid="conversation-panel-messages"]'))
+      );
+      const usable = [];
+      candidates.forEach((candidate) => {
+        if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate)) {
+          return;
+        }
+        const rect = candidate.getBoundingClientRect();
+        if (rect.height < 120 || candidate.scrollHeight <= candidate.clientHeight + 24) {
+          return;
+        }
+        usable.push({
+          node: candidate,
+          area: Math.max(0, rect.width) * Math.max(0, rect.height),
+          overflow: candidate.scrollHeight - candidate.clientHeight
+        });
+      });
+      usable.sort((left, right) => {
+        if (right.overflow !== left.overflow) {
+          return right.overflow - left.overflow;
+        }
+        return right.area - left.area;
+      });
+      return usable.length ? usable[0].node : main;
+    }
+
+    function findWhatsAppLastVisibleMessageElement() {
+      const roots = collectMessageRoots().filter((node) => node instanceof HTMLElement && isElementVisible(node) && !isKt4OwnedNode(node));
+      return roots.length ? roots[roots.length - 1] : null;
+    }
+
+    function scrollWhatsAppConversationToBottom(reason) {
+      if (isWhatsAppPostSendScrollAbortActive()) {
+        return false;
+      }
+      const container = findWhatsAppConversationScrollContainer();
+      let scrolled = false;
+      if (container instanceof HTMLElement) {
+        try {
+          container.scrollTop = container.scrollHeight;
+          scrolled = true;
+        } catch (_error) {
+          scrolled = false;
+        }
+      }
+      const lastMessage = findWhatsAppLastVisibleMessageElement();
+      if (lastMessage instanceof HTMLElement) {
+        try {
+          lastMessage.scrollIntoView({ block: 'end', inline: 'nearest', behavior: 'auto' });
+          scrolled = true;
+        } catch (_error) {
+          // Keep the direct scroll result when WhatsApp patches scrollIntoView.
+        }
+      }
+      if (container instanceof HTMLElement) {
+        try {
+          container.scrollTop = container.scrollHeight;
+          scrolled = true;
+        } catch (_error) {
+          // Keep the previous scroll result.
+        }
+      }
+      updateOutgoingSendDiagnostics('whatsapp_post_send_scroll_to_bottom', {
+        lastPrepareReasonCode: reason || 'post_send_scroll',
+        lastInternalSendSuccess: scrolled
+      });
+      return scrolled;
+    }
+
+    function scheduleWhatsAppPostSendScrollToBottom(reason) {
+      const session = {
+        id: 'whatsapp-post-send-scroll-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        reason: reason || 'post_send_scroll',
+        startedAt: Date.now()
+      };
+      whatsAppPostSendScrollSession = session;
+      [0, 80, 180, 420, 900, 1600, 2200].forEach((delay) => {
+        window.setTimeout(() => {
+          if (whatsAppPostSendScrollSession !== session) {
+            return;
+          }
+          scrollWhatsAppConversationToBottom(session.reason);
+        }, delay);
+      });
+    }
+
+    function rememberWhatsAppOutgoingSendIntent(reason) {
+      whatsAppRecentOutgoingSendIntentUntil = Date.now() + 8000;
+      updateOutgoingSendDiagnostics('whatsapp_outgoing_send_intent_seen', {
+        lastPrepareReasonCode: reason || 'outgoing_send_intent',
+        lastTrigger: reason || ''
+      });
+    }
+
+    function shouldWhatsAppAutoScrollForOutgoingObservation(payload) {
+      return !!(
+        payload &&
+        payload.direction === 'outgoing' &&
+        Date.now() < whatsAppRecentOutgoingSendIntentUntil
+      );
+    }
+
+    function markWhatsAppPostSendAutoScrollAbortedByUser(event) {
+      if (!whatsAppPostSendScrollSession || !(event && event.target instanceof Element)) {
+        return;
+      }
+      if (!event.target.closest('#main')) {
+        return;
+      }
+      if (event.type === 'wheel' && typeof event.deltaY === 'number' && event.deltaY >= 0) {
+        return;
+      }
+      whatsAppPostSendUserScrollAbortUntil = Date.now() + 2500;
+    }
+
+    function installWhatsAppPostSendAutoScrollGuards() {
+      if (window.__kt4WhatsAppPostSendAutoScrollGuardsInstalled) {
+        return;
+      }
+      window.__kt4WhatsAppPostSendAutoScrollGuardsInstalled = true;
+      window.addEventListener('wheel', markWhatsAppPostSendAutoScrollAbortedByUser, true);
+      window.addEventListener('touchmove', markWhatsAppPostSendAutoScrollAbortedByUser, true);
+      window.addEventListener('pointerdown', markWhatsAppPostSendAutoScrollAbortedByUser, true);
+    }
+
+    function normalizeWhatsAppExternalMessageLinkUrl(value) {
+      const text = normalizeText(value);
+      if (!text || /^(javascript|file|data|about):/i.test(text)) {
+        return '';
+      }
+      try {
+        const parsed = new URL(text, window.location.href);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return '';
+        }
+        return parsed.href;
+      } catch (_error) {
+        return '';
+      }
+    }
+
+    function findWhatsAppExternalMessageLinkAnchor(targetNode) {
+      const anchor = targetNode instanceof Element ? targetNode.closest('a[href]') : null;
+      if (!(anchor instanceof HTMLAnchorElement)) {
+        return null;
+      }
+      if (!anchor.closest('#main')) {
+        return null;
+      }
+      if (anchor.closest('header, footer, [role="menu"], [data-testid*="menu"], .kt4-whatsapp-message-display-translation, [data-kt4-owned="true"]')) {
+        return null;
+      }
+      if (!anchor.closest('[data-pre-plain-text], [data-testid="msg-container"], .message-in, .message-out, [data-id]')) {
+        return null;
+      }
+      const url = normalizeWhatsAppExternalMessageLinkUrl(anchor.href || anchor.getAttribute('href'));
+      return url ? { anchor, url } : null;
+    }
+
+    function installWhatsAppExternalMessageLinkHandler() {
+      if (window.__kt4WhatsAppExternalMessageLinkHandlerInstalled) {
+        return;
+      }
+      window.__kt4WhatsAppExternalMessageLinkHandlerInstalled = true;
+      window.addEventListener('click', (event) => {
+        if (!bridge || typeof bridge.openExternalLinkPopup !== 'function') {
+          return;
+        }
+        const match = findWhatsAppExternalMessageLinkAnchor(event.target);
+        if (!match) {
+          return;
+        }
+        const nowMs = Date.now();
+        const dedupeKey = match.url;
+        if (whatsAppExternalMessageLinkLastOpenKey === dedupeKey && nowMs - whatsAppExternalMessageLinkLastOpenAt < 700) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (typeof event.stopImmediatePropagation === 'function') {
+            event.stopImmediatePropagation();
+          }
+          return;
+        }
+        whatsAppExternalMessageLinkLastOpenKey = dedupeKey;
+        whatsAppExternalMessageLinkLastOpenAt = nowMs;
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') {
+          event.stopImmediatePropagation();
+        }
+        void bridge.openExternalLinkPopup({
+          url: match.url,
+          source: 'message-link'
+        }).catch((error) => {
+          void bridge.log('warn', 'whatsapp external message link popup failed', {
+            url: match.url,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+      }, true);
     }
 
     function scheduleWhatsAppPostSendObservationRefresh(reason) {
@@ -36185,6 +36644,7 @@ ${contactProfileInjectedPanelRuntime}
           input.status = 'sent';
           releaseWhatsAppOutgoingSendDedupeLock(input, 'whatsapp_internal_sent');
           clearWhatsAppManagedComposerDraft(prepareRequest.conversationId);
+          scheduleWhatsAppPostSendScrollToBottom('whatsapp_internal_sent');
           scheduleWhatsAppPostSendObservationRefresh('whatsapp_internal_sent');
         } else {
           input.status = 'send_failed';
@@ -36236,6 +36696,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       const nativeText = readWhatsAppComposerText(inputNode).trim();
       if (nativeText && isAllowedNativeOutgoingReplayText(nativeText)) {
+        rememberWhatsAppOutgoingSendIntent((trigger || 'unknown') + '_native_passthrough');
         return false;
       }
       const sourceText = nativeText || readWhatsAppOutgoingSourceText(inputNode);
@@ -36250,6 +36711,7 @@ ${contactProfileInjectedPanelRuntime}
       if (event) {
         event.__kt4OutgoingSendIntercepted = true;
       }
+      rememberWhatsAppOutgoingSendIntent(trigger);
       stopNativeOutgoingSendEvent(event);
       updateOutgoingSendDiagnostics('intercepted', {
         lastInterceptSource: trigger || 'unknown',
@@ -38655,6 +39117,9 @@ ${contactProfileInjectedPanelRuntime}
         await emit('message_observed', payload);
         if (!deleted) {
           scheduleWhatsAppMessageDisplayTranslationAfterObservation(payload);
+          if (shouldWhatsAppAutoScrollForOutgoingObservation(payload)) {
+            scheduleWhatsAppPostSendScrollToBottom('outgoing_observation_echo');
+          }
         }
         await emit('checkpoint', {
           conversationId: snapshot.conversationId,
@@ -38894,6 +39359,8 @@ ${contactProfileInjectedPanelRuntime}
       scheduleWhatsAppUnreadCountProbe('unread_interval');
     }, 1000);
 
+    installWhatsAppPostSendAutoScrollGuards();
+    installWhatsAppExternalMessageLinkHandler();
     scheduleProbe('bootstrap');
     scheduleWhatsAppUnreadCountProbe('unread_bootstrap');
     await bridge.log('info', 'whatsapp artifact runtime bootstrapped', {

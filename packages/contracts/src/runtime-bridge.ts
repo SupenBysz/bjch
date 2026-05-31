@@ -352,6 +352,18 @@ export interface RuntimeComposerTextInjectionResultV1 {
   error?: string;
 }
 
+export interface RuntimeExternalLinkOpenRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  url: string;
+  source?: 'message-link' | 'workspace-navigation' | string;
+}
+
+export interface RuntimeExternalLinkOpenResultV1 {
+  ok: boolean;
+  url?: string;
+  error?: string;
+}
+
 export type RuntimeMessageDisplayTranslationDirectionV1 = 'incoming' | 'outgoing';
 
 export type RuntimeMessageDisplayTranslationStatusV1 = 'ready' | 'pending' | 'skipped' | 'failed';

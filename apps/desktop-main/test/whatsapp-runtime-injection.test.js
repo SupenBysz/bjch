@@ -1912,3 +1912,44 @@ test('local whatsapp current conversation snapshot prefers selected stable chat 
   assert.match(artifactSource, /matchingRows\.length === 1 \? matchingRows\[0\]\.chatId : ''/);
   assert.match(artifactSource, /stableChatId \|\|\n\s*\(selectedConversation instanceof HTMLElement/);
 });
+
+test('local whatsapp runtime auto-scrolls after safe outgoing sends and opens message links in a detached popup', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../../desktop-preload/src/index.ts'), 'utf8');
+  const contractSource = fs.readFileSync(path.join(__dirname, '../../../packages/contracts/src/runtime-bridge.ts'), 'utf8');
+
+  const processStart = source.indexOf('async function processWhatsAppOutgoingSendQueue()');
+  const successStart = source.indexOf("scheduleWhatsAppPostSendObservationRefresh('whatsapp_internal_sent')");
+  const linkHandlerStart = source.indexOf('function installWhatsAppExternalMessageLinkHandler()');
+  assert.notEqual(processStart, -1);
+  assert.notEqual(successStart, -1);
+  assert.notEqual(linkHandlerStart, -1);
+
+  const processSnippet = source.slice(processStart, processStart + 2400);
+  const successSnippet = source.slice(successStart - 260, successStart + 420);
+  const linkSnippet = source.slice(linkHandlerStart, linkHandlerStart + 1800);
+
+  assert.match(source, /function scheduleWhatsAppPostSendScrollToBottom\(reason\)/);
+  assert.match(source, /function scrollWhatsAppConversationToBottom\(reason\)/);
+  assert.match(source, /function installWhatsAppPostSendAutoScrollGuards\(\)/);
+  assert.match(source, /function rememberWhatsAppOutgoingSendIntent\(reason\)/);
+  assert.match(source, /function shouldWhatsAppAutoScrollForOutgoingObservation\(payload\)/);
+  assert.match(source, /rememberWhatsAppOutgoingSendIntent\(\(trigger \|\| 'unknown'\) \+ '_native_passthrough'\)/);
+  assert.match(source, /shouldWhatsAppAutoScrollForOutgoingObservation\(payload\)[\s\S]*scheduleWhatsAppPostSendScrollToBottom\('outgoing_observation_echo'\)/);
+  assert.match(processSnippet, /let sentInDrain = false/);
+  assert.match(processSnippet, /queuedInput\.status === 'sent'/);
+  assert.match(processSnippet, /scheduleWhatsAppPostSendScrollToBottom\('queued_send_drain_finished'\)/);
+  assert.match(successSnippet, /scheduleWhatsAppPostSendScrollToBottom\('whatsapp_internal_sent'\)/);
+  assert.match(successSnippet, /scheduleWhatsAppPostSendObservationRefresh\('whatsapp_internal_sent'\)/);
+  assert.match(linkSnippet, /bridge\.openExternalLinkPopup/);
+  assert.match(linkSnippet, /source: 'message-link'/);
+  assert.match(linkSnippet, /event\.stopImmediatePropagation/);
+  assert.match(source, /function findWhatsAppExternalMessageLinkAnchor\(targetNode\)/);
+  assert.match(source, /anchor\.closest\('#main'\)/);
+  assert.match(source, /anchor\.closest\('header, footer/);
+  assert.match(contractSource, /interface RuntimeExternalLinkOpenRequestV1/);
+  assert.match(preloadSource, /runtime-open-external-link-popup/);
+  assert.match(mainSource, /runtime-open-external-link-popup/);
+  assert.match(mainSource, /detached: true/);
+});

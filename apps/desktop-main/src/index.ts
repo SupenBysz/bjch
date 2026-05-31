@@ -135,6 +135,8 @@ import type {
   RuntimeConversationListDecorationsResultV1,
   RuntimeComposerTextInjectionRequestV1,
   RuntimeComposerTextInjectionResultV1,
+  RuntimeExternalLinkOpenRequestV1,
+  RuntimeExternalLinkOpenResultV1,
   RuntimeInjectionSignalV1,
   RuntimeBridgeTargetMetaV1,
   WhatsAppDuplicateFanDetailRecordV1,
@@ -5258,7 +5260,15 @@ async function recoverSuppressedWhatsAppLoginRedirect(binding: WorkspaceBrowserB
   scheduleWhatsAppWorkspaceReloadAfterCookieRecovery(binding);
 }
 
-function openWorkspaceExternalLinkPopup(url: string, binding: WorkspaceBrowserBinding, ownerWindow?: BrowserWindow | null) {
+function openWorkspaceExternalLinkPopup(
+  url: string,
+  binding: WorkspaceBrowserBinding,
+  ownerWindow?: BrowserWindow | null,
+  options?: {
+    detached?: boolean;
+    source?: string;
+  }
+) {
   const normalizedUrl = normalizeWorkspaceWebLink(url);
   if (!normalizedUrl) {
     console.warn('[workspace-browser] blocked non-web external navigation', {
@@ -5270,18 +5280,21 @@ function openWorkspaceExternalLinkPopup(url: string, binding: WorkspaceBrowserBi
   }
 
   const parentWindow =
-    ownerWindow && !ownerWindow.isDestroyed()
-      ? ownerWindow
-      : primaryWindow && !primaryWindow.isDestroyed()
-        ? primaryWindow
-        : undefined;
-  const popup = new BrowserWindow({
+    options?.detached === true
+      ? undefined
+      : (
+          ownerWindow && !ownerWindow.isDestroyed()
+            ? ownerWindow
+            : primaryWindow && !primaryWindow.isDestroyed()
+              ? primaryWindow
+              : undefined
+        );
+  const popupOptions: BrowserWindowConstructorOptions = {
     width: 1080,
     height: 760,
     minWidth: 720,
     minHeight: 520,
     show: false,
-    parent: parentWindow,
     modal: false,
     title: resolveDesktopAppTitle(),
     autoHideMenuBar: true,
@@ -5291,7 +5304,11 @@ function openWorkspaceExternalLinkPopup(url: string, binding: WorkspaceBrowserBi
       nodeIntegration: false,
       sandbox: true
     }
-  });
+  };
+  if (parentWindow) {
+    popupOptions.parent = parentWindow;
+  }
+  const popup = new BrowserWindow(popupOptions);
 
   popup.once('ready-to-show', () => {
     if (!popup.isDestroyed()) {
@@ -15811,6 +15828,49 @@ function resolveRuntimeWorkspaceBrowserViewHandle(target: {
 
   return handle;
 }
+
+ipcMain.handle(
+  'kt4-desktop:runtime-open-external-link-popup',
+  async (_event, request: RuntimeExternalLinkOpenRequestV1): Promise<RuntimeExternalLinkOpenResultV1> => {
+    const handle = resolveRuntimeWorkspaceBrowserViewHandle(request);
+    if (!handle) {
+      console.warn('[runtime-bridge] stale external link popup request ignored', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId,
+        source: request.source
+      });
+      return {
+        ok: false,
+        error: 'runtime_workspace_not_found'
+      };
+    }
+
+    const normalizedUrl = normalizeWorkspaceWebLink(request.url);
+    if (!normalizedUrl) {
+      console.warn('[runtime-bridge] blocked invalid external link popup request', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId,
+        source: request.source,
+        url: request.url
+      });
+      return {
+        ok: false,
+        error: 'invalid_url'
+      };
+    }
+
+    openWorkspaceExternalLinkPopup(normalizedUrl, handle.binding, null, {
+      detached: true,
+      source: request.source ?? 'message-link'
+    });
+    return {
+      ok: true,
+      url: normalizedUrl
+    };
+  }
+);
 
 type RuntimeQuickPhraseMediaReplyType = 'image' | 'voice';
 
