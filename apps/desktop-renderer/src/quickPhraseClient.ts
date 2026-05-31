@@ -12,6 +12,8 @@ import type {
   QuickPhraseListResponseV1,
   QuickPhraseMediaUploadResultV1,
   QuickPhraseReplyTypeV1,
+  QuickPhraseTitleGenerateRequestV1,
+  QuickPhraseTitleGenerateResultV1,
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   ReorderQuickPhrasesResponseV1,
@@ -44,6 +46,7 @@ export interface QuickPhraseDesktopBridge {
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   previewQuickPhraseImportFile(args: QuickPhraseImportPreviewFileRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
+  generateQuickPhraseTitle(args: QuickPhraseTitleGenerateRequestV1): Promise<QuickPhraseTitleGenerateResultV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
   onQuickPhraseCapabilityChanged(
     listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void
@@ -143,6 +146,9 @@ export const quickPhraseClient = {
   },
   commitImport(importId: string) {
     return getQuickPhraseBridge().commitQuickPhraseImport({ importId });
+  },
+  generateTitle(payload: QuickPhraseTitleGenerateRequestV1) {
+    return getQuickPhraseBridge().generateQuickPhraseTitle(payload);
   },
   exportPhrases() {
     return getQuickPhraseBridge().exportQuickPhrases();

@@ -159,6 +159,16 @@ export interface UpdateQuickPhraseRequestV1 {
   sortOrder?: number;
 }
 
+export interface QuickPhraseTitleGenerateRequestV1 {
+  content: string;
+  remark?: string;
+}
+
+export interface QuickPhraseTitleGenerateResultV1 {
+  title: string;
+  source: QuickPhraseImportTitleSourceV1 | string;
+}
+
 export interface DeleteQuickPhraseResponseV1 {
   id: string;
 }

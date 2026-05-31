@@ -14,6 +14,8 @@ import type {
   QuickPhraseListResponseV1,
   QuickPhraseMediaUploadResultV1,
   QuickPhraseReplyTypeV1,
+  QuickPhraseTitleGenerateRequestV1,
+  QuickPhraseTitleGenerateResultV1,
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   ReorderQuickPhrasesResponseV1,
@@ -192,6 +194,14 @@ export function registerQuickPhraseIpcHandlers(
     'kt4-desktop:quick-phrase-import-commit',
     async (_event, args: { importId: string }): Promise<QuickPhraseImportPreviewV1> => {
       return runtime.commitImport(args.importId);
+    }
+  );
+
+  registerQuickPhraseHandle(
+    ipcMain,
+    'kt4-desktop:quick-phrase-title-generate',
+    async (_event, args: QuickPhraseTitleGenerateRequestV1): Promise<QuickPhraseTitleGenerateResultV1> => {
+      return runtime.generateTitle(args);
     }
   );
 

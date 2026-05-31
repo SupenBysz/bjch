@@ -16,6 +16,8 @@ import type {
   QuickPhraseListRequestV1,
   QuickPhraseListResponseV1,
   QuickPhraseV1,
+  QuickPhraseTitleGenerateRequestV1,
+  QuickPhraseTitleGenerateResultV1,
   ReorderQuickPhrasesRequestV1,
   ReorderQuickPhrasesResponseV1,
   UpdateQuickPhraseCategoryRequestV1,
@@ -44,6 +46,7 @@ export interface QuickPhraseRuntime {
   previewImport(payload: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   previewImportFile(payload: QuickPhraseImportPreviewFileRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitImport(importId: string): Promise<QuickPhraseImportPreviewV1>;
+  generateTitle(payload: QuickPhraseTitleGenerateRequestV1): Promise<QuickPhraseTitleGenerateResultV1>;
   exportPhrases(): Promise<QuickPhraseExportResultV1>;
   uploadMedia(input: { replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>; filePath: string }): Promise<QuickPhraseMediaUploadResultV1>;
   getMediaPreview(input: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
@@ -545,6 +548,12 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
         invalidatePhraseListCache();
         categoriesCache.items = [];
         return result;
+      });
+    },
+    async generateTitle(payload) {
+      return requestWrite(async () => {
+        const auth = await buildAuthContext();
+        return options.client.generateTitle(payload, auth, buildCorrelationId('quick-phrase-title-generate'));
       });
     },
     async exportPhrases() {

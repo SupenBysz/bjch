@@ -85,6 +85,8 @@ import type {
   QuickPhraseListResponseV1,
   QuickPhraseMediaUploadResultV1,
   QuickPhraseReplyTypeV1,
+  QuickPhraseTitleGenerateRequestV1,
+  QuickPhraseTitleGenerateResultV1,
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   ReorderQuickPhrasesResponseV1,
@@ -1070,6 +1072,7 @@ export interface DesktopBridgeApi {
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   previewQuickPhraseImportFile(args: QuickPhraseImportPreviewFileRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
+  generateQuickPhraseTitle(args: QuickPhraseTitleGenerateRequestV1): Promise<QuickPhraseTitleGenerateResultV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
   openQuickPhraseEditWindow(args: QuickPhraseEditWindowPayload): Promise<void>;
   getQuickPhraseEditWindowPayload(): Promise<QuickPhraseEditWindowPayload | null>;
@@ -1912,6 +1915,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async commitQuickPhraseImport(args) {
     return invokeDesktopChannel('quick-phrase-import-commit', args);
+  },
+  async generateQuickPhraseTitle(args) {
+    return invokeDesktopChannel('quick-phrase-title-generate', args);
   },
   async exportQuickPhrases() {
     return invokeDesktopChannel('quick-phrase-export');

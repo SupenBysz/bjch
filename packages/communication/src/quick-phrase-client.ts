@@ -11,6 +11,8 @@ import type {
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
   QuickPhraseListResponseV1,
+  QuickPhraseTitleGenerateRequestV1,
+  QuickPhraseTitleGenerateResultV1,
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   ReorderQuickPhrasesResponseV1,
@@ -119,6 +121,11 @@ export interface QuickPhraseClient extends ServiceClient {
     auth: QuickPhraseAuthContext,
     correlationId: string
   ): Promise<QuickPhraseImportPreviewV1>;
+  generateTitle(
+    payload: QuickPhraseTitleGenerateRequestV1,
+    auth: QuickPhraseAuthContext,
+    correlationId: string
+  ): Promise<QuickPhraseTitleGenerateResultV1>;
   exportPhrases(
     auth: QuickPhraseAuthContext,
     correlationId: string
@@ -362,6 +369,16 @@ export function createQuickPhraseClient(options: QuickPhraseClientOptions): Quic
         timeoutMs: LONG_RUNNING_TIMEOUT_MS
       });
       return ensureQuickPhraseData<QuickPhraseImportPreviewV1>(response, 'quick_phrase_import_commit_failed');
+    },
+    async generateTitle(payload, auth, correlationId) {
+      const response = await send<QuickPhraseTitleGenerateRequestV1, QuickPhraseTitleGenerateResultV1>({
+        method: 'POST',
+        endpoint: `${QUICK_PHRASE_API_PREFIX}/title-generate`,
+        payload,
+        auth,
+        correlationId
+      });
+      return ensureQuickPhraseData<QuickPhraseTitleGenerateResultV1>(response, 'quick_phrase_title_generate_failed');
     },
     async exportPhrases(auth, correlationId) {
       const response = await send<never, QuickPhraseExportResultV1>({

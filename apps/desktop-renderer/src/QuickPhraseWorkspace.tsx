@@ -5,8 +5,10 @@ import {
   Badge,
   Box,
   Button,
+  Checkbox,
   Divider,
   Group,
+  Loader,
   MultiSelect,
   Paper,
   ScrollArea,
@@ -18,6 +20,7 @@ import {
   Textarea,
   TextInput,
   Title,
+  Tooltip,
   UnstyledButton
 } from '@mantine/core';
 import {
@@ -28,6 +31,7 @@ import {
   IconFileExport,
   IconFileImport,
   IconFolderPlus,
+  IconHelpCircle,
   IconMessageCircle,
   IconPhoto,
   IconPlayerPlay,
@@ -222,6 +226,11 @@ type QuickPhraseTextKey =
   | 'save'
   | 'editPhrase'
   | 'phraseTitle'
+  | 'autoGenerateTitle'
+  | 'titleGenerating'
+  | 'titleGenerateEmptyContent'
+  | 'titleGenerateRequired'
+  | 'titleGenerateFailed'
   | 'replyType'
   | 'content'
   | 'remark'
@@ -975,6 +984,71 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
 'es-ES': 'Título',
     'pt-BR': 'Título'
   },
+  autoGenerateTitle: {
+    'zh-CN': '根据内容自动生成',
+    'en-US': 'Auto generate from content',
+    'zh-TW': '根據內容自動產生',
+    'ja-JP': '内容から自動生成',
+    'ko-KR': '내용으로 자동 생성',
+    'th-TH': 'สร้างจากเนื้อหาอัตโนมัติ',
+    'vi-VN': 'Tự tạo từ nội dung',
+    'id-ID': 'Buat otomatis dari isi',
+    'my': 'အကြောင်းအရာမှ အလိုအလျောက် ဖန်တီး',
+    'es-ES': 'Generar desde contenido',
+    'pt-BR': 'Gerar pelo conteúdo'
+  },
+  titleGenerating: {
+    'zh-CN': '标题生成中…',
+    'en-US': 'Generating title...',
+    'zh-TW': '標題產生中…',
+    'ja-JP': 'タイトル生成中…',
+    'ko-KR': '제목 생성 중...',
+    'th-TH': 'กำลังสร้างชื่อ...',
+    'vi-VN': 'Đang tạo tiêu đề...',
+    'id-ID': 'Membuat judul...',
+    'my': 'ခေါင်းစဉ် ဖန်တီးနေသည်...',
+    'es-ES': 'Generando título...',
+    'pt-BR': 'Gerando título...'
+  },
+  titleGenerateEmptyContent: {
+    'zh-CN': '请先填写内容，再自动生成标题',
+    'en-US': 'Enter content before generating the title.',
+    'zh-TW': '請先填寫內容，再自動產生標題',
+    'ja-JP': '先に内容を入力してください',
+    'ko-KR': '먼저 내용을 입력하세요',
+    'th-TH': 'กรอกเนื้อหาก่อนสร้างชื่อ',
+    'vi-VN': 'Nhập nội dung trước khi tạo tiêu đề.',
+    'id-ID': 'Isi konten sebelum membuat judul.',
+    'my': 'ခေါင်းစဉ်မဖန်တီးမီ အကြောင်းအရာ ဖြည့်ပါ။',
+    'es-ES': 'Ingresa contenido antes de generar el título.',
+    'pt-BR': 'Informe o conteúdo antes de gerar o título.'
+  },
+  titleGenerateRequired: {
+    'zh-CN': '已启用自动生成标题，请先生成标题后再保存',
+    'en-US': 'Auto title is enabled. Generate a title before saving.',
+    'zh-TW': '已啟用自動產生標題，請先產生標題後再儲存',
+    'ja-JP': '自動タイトルが有効です。保存前に生成してください',
+    'ko-KR': '자동 제목이 켜져 있습니다. 저장 전 생성하세요',
+    'th-TH': 'เปิดสร้างชื่ออัตโนมัติแล้ว โปรดสร้างชื่อก่อนบันทึก',
+    'vi-VN': 'Đã bật tự tạo tiêu đề. Hãy tạo tiêu đề trước khi lưu.',
+    'id-ID': 'Judul otomatis aktif. Buat judul sebelum menyimpan.',
+    'my': 'အလိုအလျောက် ခေါင်းစဉ်ကို ဖွင့်ထားသည်။ သိမ်းမီ ခေါင်းစဉ် ဖန်တီးပါ။',
+    'es-ES': 'El título automático está activo. Genéralo antes de guardar.',
+    'pt-BR': 'Título automático ativo. Gere o título antes de salvar.'
+  },
+  titleGenerateFailed: {
+    'zh-CN': '标题生成失败，请稍后重试或取消自动生成',
+    'en-US': 'Title generation failed. Retry later or turn off auto title.',
+    'zh-TW': '標題產生失敗，請稍後重試或取消自動產生',
+    'ja-JP': 'タイトル生成に失敗しました。後で再試行するか自動生成を解除してください',
+    'ko-KR': '제목 생성에 실패했습니다. 나중에 다시 시도하거나 자동 생성을 끄세요',
+    'th-TH': 'สร้างชื่อไม่สำเร็จ โปรดลองใหม่หรือปิดอัตโนมัติ',
+    'vi-VN': 'Tạo tiêu đề thất bại. Thử lại sau hoặc tắt tự động.',
+    'id-ID': 'Gagal membuat judul. Coba lagi atau matikan otomatis.',
+    'my': 'ခေါင်းစဉ် ဖန်တီးမအောင်မြင်ပါ။ နောက်မှ ထပ်စမ်းပါ သို့မဟုတ် အလိုအလျောက်ကို ပိတ်ပါ။',
+    'es-ES': 'No se pudo generar el título. Reintenta o desactiva la opción.',
+    'pt-BR': 'Falha ao gerar título. Tente depois ou desative a opção.'
+  },
   replyType: {
     'zh-CN': '类型',
     'en-US': 'Type',
@@ -1581,9 +1655,159 @@ export function QuickPhraseEditorForm({
   onCancel,
   onSave
 }: QuickPhraseEditorFormProps) {
+  const [autoGenerateTitle, setAutoGenerateTitle] = useState(false);
+  const [titleGenerating, setTitleGenerating] = useState(false);
+  const [titleGenerateError, setTitleGenerateError] = useState<string | null>(null);
+  const [platformHintOpened, setPlatformHintOpened] = useState(false);
+  const contentRef = useRef(draft.content);
+  const titleGenerationSeqRef = useRef(0);
+  const lastGeneratedContentRef = useRef('');
+
+  useEffect(() => {
+    contentRef.current = draft.content;
+  }, [draft.content]);
+
+  useEffect(() => {
+    if (draft.replyType === 'text') {
+      return;
+    }
+    titleGenerationSeqRef.current += 1;
+    setAutoGenerateTitle(false);
+    setTitleGenerating(false);
+    setTitleGenerateError(null);
+  }, [draft.replyType]);
+
+  async function handleGenerateTitleFromContent(force = false) {
+    if ((!autoGenerateTitle && !force) || draft.replyType !== 'text' || !writable) {
+      return;
+    }
+    const content = contentRef.current.trim();
+    if (!content) {
+      setTitleGenerateError(quickPhraseText(locale, 'titleGenerateEmptyContent'));
+      return;
+    }
+    if (!force && content === lastGeneratedContentRef.current) {
+      return;
+    }
+
+    const sequence = titleGenerationSeqRef.current + 1;
+    titleGenerationSeqRef.current = sequence;
+    setTitleGenerating(true);
+    setTitleGenerateError(null);
+    try {
+      const result = await quickPhraseClient.generateTitle({ content });
+      const title = `${result.title ?? ''}`.trim();
+      if (!title) {
+        throw new Error('quick_phrase_title_generate_empty');
+      }
+      if (titleGenerationSeqRef.current !== sequence || contentRef.current.trim() !== content) {
+        return;
+      }
+      setDraft((current) => (current.content.trim() === content ? { ...current, title } : current));
+      lastGeneratedContentRef.current = content;
+    } catch (error) {
+      if (titleGenerationSeqRef.current === sequence) {
+        const normalized = normalizeQuickPhraseError(error);
+        setTitleGenerateError(normalized || quickPhraseText(locale, 'titleGenerateFailed'));
+      }
+    } finally {
+      if (titleGenerationSeqRef.current === sequence) {
+        setTitleGenerating(false);
+      }
+    }
+  }
+
+  function handleAutoGenerateTitleChange(checked: boolean) {
+    setAutoGenerateTitle(checked);
+    setTitleGenerateError(null);
+    if (!checked) {
+      titleGenerationSeqRef.current += 1;
+      setTitleGenerating(false);
+      return;
+    }
+    window.setTimeout(() => {
+      void handleGenerateTitleFromContent(true);
+    }, 0);
+  }
+
+  function handleSaveClick() {
+    if (autoGenerateTitle && draft.replyType === 'text') {
+      if (titleGenerating) {
+        setTitleGenerateError(quickPhraseText(locale, 'titleGenerating'));
+        return;
+      }
+      if (!draft.title.trim()) {
+        setTitleGenerateError(quickPhraseText(locale, 'titleGenerateRequired'));
+        void handleGenerateTitleFromContent(true);
+        return;
+      }
+    }
+    onSave();
+  }
+
+  const titleLabel = (
+    <Group gap={8} justify="space-between" wrap="nowrap" w="100%">
+      <Text span size="sm" fw={500}>
+        {quickPhraseText(locale, 'phraseTitle')}
+      </Text>
+      {draft.replyType === 'text' ? (
+        <Checkbox
+          size="xs"
+          label={quickPhraseText(locale, 'autoGenerateTitle')}
+          checked={autoGenerateTitle}
+          disabled={!writable || saving}
+          onChange={(event) => handleAutoGenerateTitleChange(event.currentTarget.checked)}
+        />
+      ) : null}
+    </Group>
+  );
+
+  const platformScopeLabel = (
+    <Group gap={4} wrap="nowrap">
+      <Text span size="sm" fw={500}>
+        {quickPhraseText(locale, 'platformScope')}
+      </Text>
+      <Tooltip
+        opened={platformHintOpened}
+        label={quickPhraseText(locale, 'platformScopeDescription')}
+        withArrow
+        multiline
+        w={260}
+        position="top-start"
+        withinPortal
+      >
+        <ActionIcon
+          size="xs"
+          variant="subtle"
+          aria-label={quickPhraseText(locale, 'platformScopeDescription')}
+          onClick={(event) => {
+            event.preventDefault();
+            setPlatformHintOpened((current) => !current);
+          }}
+          onMouseEnter={() => setPlatformHintOpened(true)}
+          onMouseLeave={() => setPlatformHintOpened(false)}
+          onFocus={() => setPlatformHintOpened(true)}
+          onBlur={() => setPlatformHintOpened(false)}
+        >
+          <IconHelpCircle size={14} />
+        </ActionIcon>
+      </Tooltip>
+    </Group>
+  );
+
   return (
     <Stack gap="sm" className="quick-phrase-modal-body">
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+      <TextInput
+        classNames={themedFieldClassNames}
+        label={titleLabel}
+        value={draft.title}
+        disabled={!writable || autoGenerateTitle || titleGenerating}
+        error={titleGenerateError}
+        rightSection={titleGenerating ? <Loader size={14} /> : undefined}
+        onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
+      />
+
+      <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
         <Select
           classNames={themedSelectClassNames}
           comboboxProps={themedComboboxProps}
@@ -1610,24 +1834,80 @@ export function QuickPhraseEditorForm({
             }));
           }}
         />
-        <TextInput
-          classNames={themedFieldClassNames}
-          label={quickPhraseText(locale, 'phraseTitle')}
-          value={draft.title}
+        <Select
+          classNames={themedSelectClassNames}
+          comboboxProps={themedComboboxProps}
+          label={quickPhraseText(locale, 'table.status')}
+          value={draft.status}
+          data={[
+            { value: 'enabled', label: quickPhraseText(locale, 'status.enabled') },
+            { value: 'disabled', label: quickPhraseText(locale, 'status.disabled') }
+          ]}
           disabled={!writable}
-          onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
+          onChange={(value) => setDraft((current) => ({ ...current, status: value === 'disabled' ? 'disabled' : 'enabled' }))}
         />
       </SimpleGrid>
+
+      <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
+        <Select
+          classNames={themedSelectClassNames}
+          comboboxProps={themedComboboxProps}
+          label={quickPhraseText(locale, 'category')}
+          value={draft.categoryId}
+          data={categoryOptions}
+          disabled={!writable}
+          onChange={(value) => setDraft((current) => ({ ...current, categoryId: value ?? '' }))}
+        />
+        <MultiSelect
+          classNames={themedSelectClassNames}
+          comboboxProps={themedComboboxProps}
+          label={platformScopeLabel}
+          value={normalizePlatformScopeValues(draft.platformScopeText)}
+          data={QUICK_PHRASE_PLATFORM_OPTIONS}
+          searchable
+          clearable={false}
+          disabled={!writable}
+          onChange={(values) => setDraft((current) => {
+            const currentValues = normalizePlatformScopeValues(current.platformScopeText);
+            const nextValues =
+              values.includes('all') && currentValues.includes('all') && values.length > 1
+                ? values.filter((value) => value !== 'all')
+                : values.includes('all')
+                  ? ['all']
+                  : values;
+            return { ...current, platformScopeText: setPlatformScopeValues(nextValues) };
+          })}
+        />
+      </SimpleGrid>
+
+      <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
+        <TextInput
+          classNames={themedFieldClassNames}
+          label={quickPhraseText(locale, 'table.tags')}
+          value={draft.tagsText}
+          disabled={!writable}
+          onChange={(event) => setDraft((current) => ({ ...current, tagsText: event.currentTarget.value }))}
+        />
+        <TextInput
+          classNames={themedFieldClassNames}
+          label={quickPhraseText(locale, 'variables')}
+          value={draft.variablesText}
+          disabled={!writable}
+          onChange={(event) => setDraft((current) => ({ ...current, variablesText: event.currentTarget.value }))}
+        />
+      </SimpleGrid>
+
       {draft.replyType === 'text' ? (
         <Textarea
           classNames={themedFieldClassNames}
           label={quickPhraseText(locale, 'content')}
-          minRows={3}
+          minRows={4}
           maxRows={10}
           autosize
           value={draft.content}
           disabled={!writable}
           onChange={(event) => setDraft((current) => ({ ...current, content: event.currentTarget.value }))}
+          onBlur={() => void handleGenerateTitleFromContent()}
         />
       ) : (
         <Stack gap={8} className="quick-phrase-media-editor">
@@ -1659,81 +1939,25 @@ export function QuickPhraseEditorForm({
               {quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : 'selectImage')}
             </Button>
           </Group>
-          <Textarea
-            classNames={themedFieldClassNames}
-            label={quickPhraseText(locale, 'remark')}
-            minRows={2}
-            maxRows={5}
-            autosize
-            value={draft.remark}
-            disabled={!writable}
-            onChange={(event) => setDraft((current) => ({ ...current, remark: event.currentTarget.value }))}
-          />
         </Stack>
       )}
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-        <Select
-          classNames={themedSelectClassNames}
-          comboboxProps={themedComboboxProps}
-          label={quickPhraseText(locale, 'category')}
-          value={draft.categoryId}
-          data={categoryOptions}
-          disabled={!writable}
-          onChange={(value) => setDraft((current) => ({ ...current, categoryId: value ?? '' }))}
-        />
-        <Select
-          classNames={themedSelectClassNames}
-          comboboxProps={themedComboboxProps}
-          label={quickPhraseText(locale, 'table.status')}
-          value={draft.status}
-          data={[
-            { value: 'enabled', label: quickPhraseText(locale, 'status.enabled') },
-            { value: 'disabled', label: quickPhraseText(locale, 'status.disabled') }
-          ]}
-          disabled={!writable}
-          onChange={(value) => setDraft((current) => ({ ...current, status: value === 'disabled' ? 'disabled' : 'enabled' }))}
-        />
-      </SimpleGrid>
-      <MultiSelect
-        classNames={themedSelectClassNames}
-        comboboxProps={themedComboboxProps}
-        label={quickPhraseText(locale, 'platformScope')}
-        description={quickPhraseText(locale, 'platformScopeDescription')}
-        value={normalizePlatformScopeValues(draft.platformScopeText)}
-        data={QUICK_PHRASE_PLATFORM_OPTIONS}
-        searchable
-        clearable={false}
-        disabled={!writable}
-        onChange={(values) => setDraft((current) => {
-          const currentValues = normalizePlatformScopeValues(current.platformScopeText);
-          const nextValues =
-            values.includes('all') && currentValues.includes('all') && values.length > 1
-              ? values.filter((value) => value !== 'all')
-              : values.includes('all')
-                ? ['all']
-                : values;
-          return { ...current, platformScopeText: setPlatformScopeValues(nextValues) };
-        })}
-      />
-      <TextInput
+
+      <Textarea
         classNames={themedFieldClassNames}
-        label={quickPhraseText(locale, 'table.tags')}
-        value={draft.tagsText}
+        label={quickPhraseText(locale, 'remark')}
+        minRows={2}
+        maxRows={5}
+        autosize
+        value={draft.remark}
         disabled={!writable}
-        onChange={(event) => setDraft((current) => ({ ...current, tagsText: event.currentTarget.value }))}
+        onChange={(event) => setDraft((current) => ({ ...current, remark: event.currentTarget.value }))}
       />
-      <TextInput
-        classNames={themedFieldClassNames}
-        label={quickPhraseText(locale, 'variables')}
-        value={draft.variablesText}
-        disabled={!writable}
-        onChange={(event) => setDraft((current) => ({ ...current, variablesText: event.currentTarget.value }))}
-      />
+
       <Group justify="flex-end" mt="sm">
         <Button variant="subtle" onClick={onCancel}>
           {quickPhraseText(locale, 'cancel')}
         </Button>
-        <Button disabled={!writable || saving} onClick={onSave}>
+        <Button disabled={!writable || saving || titleGenerating} onClick={handleSaveClick}>
           {quickPhraseText(locale, saving ? 'saving' : 'save')}
         </Button>
       </Group>
