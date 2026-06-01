@@ -17258,6 +17258,75 @@ async function sendRuntimeQuickPhraseMediaFile(
       }
     }
 
+    if (platform === 'telegram' && (media.replyType === 'image' || media.replyType === 'video')) {
+      const previewResult = await contents.executeJavaScript(
+        `(async () => {
+          const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+          const isVisibleElement = (element) => {
+            if (!(element instanceof HTMLElement) || element.hidden) {
+              return false;
+            }
+            const rect = element.getBoundingClientRect();
+            const style = window.getComputedStyle(element);
+            const opacity = Number.parseFloat(style.opacity || '1');
+            return rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              Number.isFinite(opacity) &&
+              opacity > 0.1;
+          };
+          const source = (element) => [
+            element.getAttribute('aria-label') || '',
+            element.getAttribute('title') || '',
+            element.getAttribute('id') || '',
+            element.getAttribute('class') || '',
+            String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+          ].join(' ').toLowerCase();
+          const hasSendIcon = (element) => Array.from(element.querySelectorAll('.icon-send, [class*="icon-send"], [class*="send" i]'))
+            .some((node) => isVisibleElement(node));
+          const collect = () => {
+            const roots = [
+              ...Array.from(document.querySelectorAll('.modal-dialog, .Modal, .media-viewer, .MediaViewer, .preview, [role="dialog"], [aria-modal="true"]')),
+              ...Array.from(document.querySelectorAll('.Composer, #MiddleColumn'))
+            ].filter((node) => node instanceof HTMLElement && isVisibleElement(node));
+            const mediaNodes = Array.from(document.querySelectorAll('video, img, canvas'))
+              .filter((node) => node instanceof HTMLElement && isVisibleElement(node));
+            const sendButtons = roots.flatMap((root) => Array.from(root.querySelectorAll('button, [role="button"], .Button')))
+              .filter((node, index, list) => node instanceof HTMLElement && list.indexOf(node) === index)
+              .filter((node) => {
+                const text = source(node);
+                if (/voice|record|microphone|mic|audio|attach|attachment|emoji|cancel|close|back/.test(text)) {
+                  return false;
+                }
+                return hasSendIcon(node) || /\\bsend\\b|发送|btn-send|paper-?plane/.test(text);
+              });
+            return {
+              mediaCount: mediaNodes.length,
+              sendButtonCount: sendButtons.length,
+              ok: mediaNodes.length > 0 && sendButtons.length > 0
+            };
+          };
+          const startedAt = Date.now();
+          let snapshot = collect();
+          while (!snapshot.ok && Date.now() - startedAt < 8000) {
+            await sleep(160);
+            snapshot = collect();
+          }
+          return snapshot;
+        })()`,
+        true
+      ) as { ok?: boolean; mediaCount?: number; sendButtonCount?: number } | null;
+      if (!previewResult?.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: 'telegram_visual_media_preview_not_ready',
+          diagnostics: previewResult ?? null
+        };
+      }
+    }
+
     if (!(await assertConversationUnchanged('after_file_input_change'))) {
       return {
         ok: false,
@@ -17342,12 +17411,16 @@ async function sendRuntimeQuickPhraseMediaFile(
             return null;
           }
           const source = buttonSource(button);
+          const isRecordingControl = /voice|record|microphone|mic|audio/.test(source);
           const explicitSend = /\\bsend\\b|发送|send-message|btn-send|paper-?plane|wds-ic-send-filled/.test(source);
           const sendIcon = hasVisibleSendIcon(button);
+          if (isRecordingControl && !sendIcon) {
+            return null;
+          }
           if (!explicitSend && !sendIcon) {
             return null;
           }
-          if (/search|attach|attachment|emoji|voice|record|microphone|mic|audio|camera|schedule|cancel|close|back|edit|sticker|plus|menu/.test(source) && !explicitSend && !sendIcon) {
+          if (/search|attach|attachment|emoji|camera|schedule|cancel|close|back|edit|sticker|plus|menu/.test(source) && !sendIcon) {
             return null;
           }
           return button;
