@@ -20450,10 +20450,15 @@ const telegramAdapterStyles = String.raw`
 
 .middle-column-footer {
   margin-top: 28px !important;
+  padding-right: 0 !important;
 }
 
 #MiddleColumn .middle-column-footer::before {
   top: -2.25rem !important;
+}
+
+#MiddleColumn .messages-container {
+  max-width: none !important;
 }
 
 .kt4-telegram-managed-composer-host {

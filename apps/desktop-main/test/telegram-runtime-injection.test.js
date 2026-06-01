@@ -593,8 +593,11 @@ test('local telegram runtime reserves footer notch space for preview toolbar', (
 
   assert.match(source, /\.middle-column-footer \{/);
   assert.match(source, /margin-top: 28px !important;/);
+  assert.match(source, /padding-right: 0 !important;/);
   assert.match(source, /#MiddleColumn \.middle-column-footer::before \{/);
   assert.match(source, /top: -2\.25rem !important;/);
+  assert.match(source, /#MiddleColumn \.messages-container \{/);
+  assert.match(source, /max-width: none !important;/);
   assert.doesNotMatch(source, /\.middle-column-footer\.with-notch \{/);
   assert.doesNotMatch(source, /padding-top: 28px !important;/);
 });
