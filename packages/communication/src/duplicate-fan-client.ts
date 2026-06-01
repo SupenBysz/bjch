@@ -26,6 +26,7 @@ import type {
   DesktopValidContactPlatformAccountCandidateListResponseV1,
   DesktopValidContactPlatformAccountCandidateV1,
   DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactPlatformV1,
   DesktopValidContactRuntimeContactSyncEventsRequestV1,
   DesktopValidContactRuntimeContactSyncEventsResponseV1,
   DesktopValidContactRuntimePlatformAccountSnapshotRequestV1,
@@ -438,8 +439,8 @@ function normalizeAction(value: unknown): DesktopDuplicateFanApplyDecisionRespon
 }
 
 
-function normalizeValidContactPlatform(_value: unknown) {
-  return 'whatsapp' as const;
+function normalizeValidContactPlatform(value: unknown): DesktopValidContactPlatformV1 {
+  return value === 'telegram' ? 'telegram' : 'whatsapp';
 }
 
 function normalizeValidContactSummary(value: unknown) {
@@ -757,7 +758,7 @@ export function createDuplicateFanClient(options: DuplicateFanClientOptions): Du
     },
     async bindSelectedPlatformAccountToTicket(payload, auth, correlationId) {
       const response = await send<
-        { items: Array<{ platform: 'whatsapp'; platformAccountId: string }> },
+        { items: Array<{ platform: DesktopValidContactPlatformV1; platformAccountId: string }> },
         DesktopValidContactAccountBindingListResponseV1
       >({
         method: 'POST',

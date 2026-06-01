@@ -1926,9 +1926,9 @@ test('whatsapp duplicate fan uses merged phone and whatsapp id results for list 
   const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
 
   assert.match(mainSource, /function mergeRuntimeWhatsAppDuplicateFanDecorations/);
-  assert.match(mainSource, /const \[externalUidHits, phoneHits\] = await Promise\.all/);
+  assert.match(mainSource, /const \[externalUidHits, usernameHits, phoneHits\] = await Promise\.all/);
   assert.doesNotMatch(mainSource, /phoneCandidates\.filter\(\(candidate\) => !externalUidHits\.has\(candidate\.conversationId\)\)/);
-  assert.match(mainSource, /const duplicateFanConversationIds = new Set\(\[\.\.\.phoneHits\.keys\(\), \.\.\.externalUidHits\.keys\(\)\]\)/);
+  assert.match(mainSource, /const duplicateFanConversationIds = new Set\(\[\.\.\.phoneHits\.keys\(\), \.\.\.externalUidHits\.keys\(\), \.\.\.usernameHits\.keys\(\)\]\)/);
   assert.match(mainSource, /const conversationPhoneKey = conversationId \+ '\|' \+ phone/);
 
   assert.match(artifactSource, /function resolveLatestWhatsAppDuplicateFanDetailDecoration/);
