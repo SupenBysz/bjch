@@ -2471,6 +2471,8 @@ KT4Runtime.define({
     let telegramRuntimeApiLastScanAt = 0;
     let telegramInternalSendBridge;
     let telegramInternalSendBridgeLastScanAt = 0;
+    let telegramAttachmentBridge;
+    let telegramAttachmentBridgeLastScanAt = 0;
     let telegramInternalSendBypassDepth = 0;
     const telegramInternalSendRecentIntentFingerprints =
       window.__kt4TelegramInternalSendRecentIntentFingerprints instanceof Map
@@ -8364,6 +8366,199 @@ ${contactProfileInjectedPanelRuntime}
       const bridge = getTelegramInternalRuntimeAccessors();
       return installTelegramInternalSendInterceptor(bridge);
     }
+
+    function getTelegramAttachmentRuntimeAccessors() {
+      const now = Date.now();
+      if (
+        telegramAttachmentBridge &&
+        typeof telegramAttachmentBridge.buildAttachment === 'function' &&
+        typeof telegramAttachmentBridge.serializeAttachments === 'function' &&
+        now - telegramAttachmentBridgeLastScanAt < 60000
+      ) {
+        return telegramAttachmentBridge;
+      }
+
+      const require = getTelegramWebpackRequire();
+      const modules = require && require.m;
+      if (!require || !modules || typeof modules !== 'object') {
+        return null;
+      }
+
+      telegramAttachmentBridgeLastScanAt = now;
+      for (const moduleId of Object.keys(modules)) {
+        const moduleFactory = modules[moduleId];
+        const moduleSource = typeof moduleFactory === 'function' ? String(moduleFactory) : '';
+        if (!/\bAy\s*:\s*\(\)\s*=>/.test(moduleSource) || !/\bLx\s*:\s*\(\)\s*=>/.test(moduleSource)) {
+          continue;
+        }
+        let exportsValue;
+        try {
+          exportsValue = require(moduleId);
+        } catch (_error) {
+          continue;
+        }
+        if (
+          exportsValue &&
+          typeof exportsValue.Ay === 'function' &&
+          typeof exportsValue.Lx === 'function'
+        ) {
+          telegramAttachmentBridge = {
+            moduleId,
+            buildAttachment: exportsValue.Ay,
+            serializeAttachments: exportsValue.Lx
+          };
+          return telegramAttachmentBridge;
+        }
+      }
+
+      return null;
+    }
+
+    function decodeTelegramQuickVoiceBase64(base64) {
+      const clean = normalizeText(base64).replace(/^data:[^;]+;base64,/i, '');
+      if (!clean) {
+        return new Uint8Array();
+      }
+      const binary = window.atob(clean);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) {
+        bytes[index] = binary.charCodeAt(index);
+      }
+      return bytes;
+    }
+
+    function buildTelegramQuickVoiceFile(input) {
+      const bytes = decodeTelegramQuickVoiceBase64(input && (input.dataBase64 || input.data || input.base64));
+      if (!bytes.length) {
+        throw new Error('voice_data_empty');
+      }
+      const rawName = normalizeText(input && input.fileName) || 'quick-phrase-voice.ogg';
+      const fileName = /\.ogg$/i.test(rawName) ? rawName : rawName + '.ogg';
+      const mimeType = normalizeText(input && input.mimeType) || 'audio/ogg';
+      return new File([bytes], fileName, {
+        type: mimeType,
+        lastModified: Date.now()
+      });
+    }
+
+    async function inspectTelegramQuickVoiceAudio(file) {
+      let duration = 1;
+      let waveform = new Array(64).fill(0);
+      try {
+        const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextCtor) {
+          return { duration, waveform };
+        }
+        const context = new AudioContextCtor();
+        const buffer = await file.arrayBuffer();
+        const audioBuffer = await context.decodeAudioData(buffer.slice(0));
+        duration = Math.max(1, Math.floor(audioBuffer.duration || 1));
+        const channel = audioBuffer.numberOfChannels > 0 ? audioBuffer.getChannelData(0) : null;
+        if (channel && channel.length) {
+          const nextWaveform = new Array(64).fill(0);
+          const step = Math.max(1, Math.floor(channel.length / nextWaveform.length));
+          for (let index = 0; index < nextWaveform.length; index += 1) {
+            let peak = 0;
+            const start = index * step;
+            const end = Math.min(channel.length, start + step);
+            for (let sampleIndex = start; sampleIndex < end; sampleIndex += 1) {
+              peak = Math.max(peak, Math.abs(channel[sampleIndex] || 0));
+            }
+            nextWaveform[index] = Math.max(0, Math.min(255, Math.round(peak * 255)));
+          }
+          waveform = nextWaveform;
+        }
+        if (typeof context.close === 'function') {
+          context.close();
+        }
+      } catch (_error) {
+      }
+      return { duration, waveform };
+    }
+
+    async function sendTelegramQuickPhraseVoice(input) {
+      const diagnostics = {
+        hasInternalBridge: false,
+        hasActions: false,
+        hasSendMessage: false,
+        hasAttachmentBridge: false,
+        targetConversationId: ''
+      };
+      window.__kt4TelegramQuickPhraseVoiceDiagnostics = diagnostics;
+
+      const bridge = getTelegramInternalRuntimeAccessors();
+      diagnostics.hasInternalBridge = Boolean(bridge);
+      const actions = safeInvoke(bridge && bridge.getActions);
+      diagnostics.hasActions = Boolean(actions);
+      diagnostics.hasSendMessage = Boolean(actions && typeof actions.sendMessage === 'function');
+      const attachmentBridge = getTelegramAttachmentRuntimeAccessors();
+      diagnostics.hasAttachmentBridge = Boolean(attachmentBridge);
+      diagnostics.attachmentBridgeModuleId = attachmentBridge && attachmentBridge.moduleId;
+      if (!bridge || !actions || typeof actions.sendMessage !== 'function' || !attachmentBridge) {
+        return {
+          ok: false,
+          method: 'telegram_internal_voice',
+          error: 'telegram_voice_bridge_unavailable',
+          diagnostics
+        };
+      }
+
+      const target = resolveTelegramInternalCurrentSendTarget(bridge);
+      const messageList = cloneTelegramInternalMessageList(target && target.messageList);
+      diagnostics.targetConversationId =
+        (target && target.conversationId) ||
+        buildTelegramInternalConversationId(messageList);
+      diagnostics.tabId = target && target.tabId;
+      if (!messageList) {
+        return {
+          ok: false,
+          method: 'telegram_internal_voice',
+          error: 'telegram_message_list_unavailable',
+          diagnostics
+        };
+      }
+
+      try {
+        const file = buildTelegramQuickVoiceFile(input || {});
+        const audio = await inspectTelegramQuickVoiceAudio(file);
+        diagnostics.fileName = file.name;
+        diagnostics.mimeType = file.type;
+        diagnostics.size = file.size;
+        diagnostics.duration = audio.duration;
+        const attachment = await attachmentBridge.buildAttachment(file.name, file, {
+          voice: {
+            duration: audio.duration,
+            waveform: audio.waveform
+          }
+        });
+        const attachments = attachmentBridge.serializeAttachments([attachment], false);
+        const result = actions.sendMessage({
+          messageList,
+          text: '',
+          entities: [],
+          attachments,
+          shouldGroupMessages: false,
+          tabId: target && target.tabId
+        });
+        if (result && typeof result.then === 'function') {
+          await result;
+        }
+        diagnostics.sent = result !== false;
+        window.__kt4TelegramQuickPhraseVoiceDiagnostics = diagnostics;
+        return { ok: result !== false, method: 'telegram_internal_voice', sendMethod: 'TelegramWebA.sendMessage.attachments.voice' };
+      } catch (error) {
+        diagnostics.failureReason = error instanceof Error ? error.message : String(error);
+        window.__kt4TelegramQuickPhraseVoiceDiagnostics = diagnostics;
+        return {
+          ok: false,
+          method: 'telegram_internal_voice',
+          error: diagnostics.failureReason,
+          diagnostics
+        };
+      }
+    }
+
+    window.__kt4SendTelegramQuickPhraseVoice = sendTelegramQuickPhraseVoice;
 
     function normalizeTelegramInternalThreadId(threadId) {
       const normalized = normalizeText(threadId);

@@ -16094,73 +16094,19 @@ async function sendRuntimeQuickPhraseMediaFile(
       const content = await readFile(media.filePath);
       const voiceResult = await contents.executeJavaScript(
         `(async () => {
-          const dataBase64 = ${JSON.stringify(content.toString('base64'))};
-          const binary = window.atob(String(dataBase64 || '').replace(/^data:[^;]+;base64,/i, ''));
-          const bytes = new Uint8Array(binary.length);
-          for (let index = 0; index < binary.length; index += 1) {
-            bytes[index] = binary.charCodeAt(index);
+          const sender = window.__kt4SendTelegramQuickPhraseVoice;
+          if (typeof sender !== 'function') {
+            return { ok: false, method: 'telegram_internal_voice', error: 'telegram_voice_bridge_unavailable' };
           }
-          if (!bytes.length) {
-            return { ok: false, method: 'telegram_internal_voice', error: 'voice_data_empty' };
-          }
-          const manager = window.appImManager;
-          const messagesManager = manager && manager.managers && manager.managers.appMessagesManager;
-          if (!manager || !manager.chat || typeof manager.chat.getMessageSendingParams !== 'function' || !messagesManager || typeof messagesManager.sendFile !== 'function') {
-            return {
-              ok: false,
-              method: 'telegram_internal_voice',
-              error: 'telegram_voice_bridge_unavailable',
-              diagnostics: {
-                hasAppImManager: Boolean(manager),
-                hasChatParams: Boolean(manager && manager.chat && typeof manager.chat.getMessageSendingParams === 'function'),
-                hasMessagesManager: Boolean(messagesManager),
-                hasSendFile: Boolean(messagesManager && typeof messagesManager.sendFile === 'function')
-              }
-            };
-          }
-          const blob = new Blob([bytes], { type: 'audio/ogg' });
-          let duration = 1;
-          let waveform = new Uint8Array(64).fill(0);
-          let objectURL = undefined;
-          try {
-            const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
-            if (AudioContextCtor) {
-              const context = new AudioContextCtor();
-              const audioBuffer = await context.decodeAudioData(await blob.arrayBuffer());
-              duration = Math.max(1, Math.floor(audioBuffer.duration || 1));
-              if (typeof context.close === 'function') {
-                context.close();
-              }
-            }
-          } catch (_error) {
-          }
-          try {
-            const opus = window.opusDecodeController;
-            if (opus && typeof opus.decode === 'function') {
-              const decoded = await opus.decode(bytes, true);
-              if (decoded && decoded.waveform) {
-                waveform = decoded.waveform;
-              }
-              if (decoded && decoded.url) {
-                objectURL = decoded.url;
-              }
-              if (typeof opus.setKeepAlive === 'function') {
-                opus.setKeepAlive(false);
-              }
-            }
-          } catch (_error) {
-          }
-          messagesManager.sendFile({
-            ...manager.chat.getMessageSendingParams(),
-            file: blob,
-            isVoiceMessage: true,
-            isMedia: true,
-            duration,
-            waveform,
-            objectURL,
-            clearDraft: true
+          return await sender({
+            conversationId: ${JSON.stringify(expectedConversationKey)},
+            conversationKey: ${JSON.stringify(expectedConversationKey)},
+            conversationTitle: ${JSON.stringify(expectedConversationTitle)},
+            fileName: ${JSON.stringify(media.fileName)},
+            mimeType: ${JSON.stringify(media.mimeType)},
+            size: ${JSON.stringify(content.length)},
+            dataBase64: ${JSON.stringify(content.toString('base64'))}
           });
-          return { ok: true, method: 'telegram_internal_voice' };
         })()`,
         true
       ) as RuntimeQuickPhraseMediaSendResult | null;
