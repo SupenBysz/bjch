@@ -16012,6 +16012,487 @@ async function downloadQuickPhraseMediaToTempFile(
   };
 }
 
+async function setWhatsAppVisualMediaFileByChooser(
+  contents: WebContents,
+  filePath: string
+): Promise<{ ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }> {
+  const debuggerApi = contents.debugger;
+  let interceptEnabled = false;
+  type VisualMediaTarget = {
+    ok?: boolean;
+    action?: 'click_attach' | 'click_visual_media';
+    rect?: unknown;
+    error?: string;
+    diagnostics?: unknown;
+    target?: unknown;
+    inputsBeforeChooser?: unknown;
+  };
+  const locateVisualMediaTargetScript = `(() => {
+    const isVisibleElement = (element, options = {}) => {
+      if (!(element instanceof HTMLElement) || element.hidden) {
+        return false;
+      }
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      const opacity = Number.parseFloat(style.opacity || '1');
+      return rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        (options.allowTransparent === true || (Number.isFinite(opacity) && opacity > 0.1));
+    };
+    const source = (element) => [
+      element.getAttribute('aria-label') || '',
+      element.getAttribute('title') || '',
+      element.getAttribute('data-testid') || '',
+      element.getAttribute('data-icon') || '',
+      element.getAttribute('id') || '',
+      element.getAttribute('role') || '',
+      element.getAttribute('class') || '',
+      String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+    ].join(' ').toLowerCase();
+    const rectValues = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)];
+    };
+    const normalizeButton = (node) => {
+      if (!(node instanceof HTMLElement)) {
+        return null;
+      }
+      if (node.matches('button, [role="button"], [role="menuitem"], [tabindex]')) {
+        return node;
+      }
+      const closest = node.closest('button, [role="button"], [role="menuitem"], [tabindex]');
+      return closest instanceof HTMLElement ? closest : null;
+    };
+    const summarize = (element) => ({
+      tag: element.tagName,
+      role: element.getAttribute('role') || '',
+      ariaLabel: element.getAttribute('aria-label') || '',
+      dataIcon: element.getAttribute('data-icon') || '',
+      text: String(element.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 160),
+      source: source(element).slice(0, 260),
+      rect: rectValues(element)
+    });
+    const listInputs = () => Array.from(document.querySelectorAll('input[type="file"]'))
+      .map((input, index) => {
+        const values = [];
+        let node = input;
+        for (let depth = 0; node instanceof HTMLElement && depth < 8; depth += 1) {
+          values.push(source(node).slice(0, 160));
+          node = node.parentElement;
+        }
+        return {
+          index,
+          accept: input instanceof HTMLInputElement ? input.accept : '',
+          multiple: input instanceof HTMLInputElement ? input.multiple : false,
+          parentSource: values
+        };
+      });
+    const visualMediaScore = (button) => {
+      const rect = button.getBoundingClientRect();
+      const text = source(button);
+      const role = button.getAttribute('role') || '';
+      const hasVisualLabel = /(照片和视频|photo\\s*(and|&)\\s*video|photos\\s*(and|&)\\s*videos|photo.*video|image.*video|ic-filter-filled)/i.test(text);
+      if (!hasVisualLabel) {
+        return -100;
+      }
+      let score = 0;
+      if (/(照片和视频|photo\\s*(and|&)\\s*video|photos\\s*(and|&)\\s*videos|photo.*video|image.*video)/i.test(text)) {
+        score += 100;
+      }
+      if (/视频通话|video\\s*call|videocam|ic-videocam/i.test(text)) {
+        score -= 300;
+      }
+      if (/文档|document|文件/i.test(text)) {
+        score -= 300;
+      }
+      if (role === 'menuitem') {
+        score += 80;
+      }
+      if (rect.width > 0 && rect.width <= 260 && rect.height > 0 && rect.height <= 90) {
+        score += 60;
+      } else {
+        score -= 240;
+      }
+      if (/ic-filter-filled|照片和视频|photo.*video|photos.*videos/i.test(text)) {
+        score += 30;
+      }
+      if (/app-wrapper|conversation-panel|chat-list|kt4-|duplicate-fan/i.test(text)) {
+        score -= 300;
+      }
+      return score;
+    };
+    const findVisualMediaItem = () => Array.from(document.querySelectorAll('button, [role="menuitem"], [role="button"], [tabindex]'))
+      .map(normalizeButton)
+      .filter((button, index, list) => button && list.indexOf(button) === index)
+      .filter((button) => button instanceof HTMLElement && isVisibleElement(button, { allowTransparent: true }))
+      .map((button) => ({ button, score: visualMediaScore(button) }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score)[0]?.button || null;
+    const attachScore = (button) => {
+      const rect = button.getBoundingClientRect();
+      const text = source(button);
+      const hasAttachLabel = /(^|\s)(附加|attach)(\s|$)/i.test(text);
+      const hasAttachIcon = /plus-rounded|clip|paperclip/i.test(text);
+      if (!hasAttachLabel && !hasAttachIcon) {
+        return -100;
+      }
+      let score = 0;
+      if (/附加|attach/i.test(text)) {
+        score += 120;
+      }
+      if (/plus-rounded|clip|paperclip/i.test(text)) {
+        score += 40;
+      }
+      if (rect.width <= 84 && rect.height <= 84) {
+        score += 30;
+      } else {
+        score -= 160;
+      }
+      if (rect.y > window.innerHeight * 0.65) {
+        score += 30;
+      }
+      if (/person-add|添加联系人|add contact|新列表|new list|new-chat|新聊天|chat-list|app-wrapper|conversation-panel-messages|kt4-|duplicate-fan/i.test(text)) {
+        score -= 220;
+      }
+      return score;
+    };
+    const findAttachButton = () => Array.from(document.querySelectorAll('button, [role="button"], [tabindex]'))
+      .map(normalizeButton)
+      .filter((button, index, list) => button && list.indexOf(button) === index)
+      .filter((button) => button instanceof HTMLElement && isVisibleElement(button))
+      .map((button) => ({ button, score: attachScore(button) }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score)[0]?.button || null;
+    const visualItem = findVisualMediaItem();
+    if (visualItem instanceof HTMLElement) {
+      return {
+        ok: true,
+        action: 'click_visual_media',
+        rect: rectValues(visualItem),
+        target: summarize(visualItem),
+        inputsBeforeChooser: listInputs()
+      };
+    }
+    const attachButton = findAttachButton();
+    if (attachButton instanceof HTMLElement) {
+      return {
+        ok: true,
+        action: 'click_attach',
+        rect: rectValues(attachButton),
+        target: summarize(attachButton),
+        inputsBeforeChooser: listInputs()
+      };
+    }
+    return {
+      ok: false,
+      error: 'whatsapp_attach_button_not_found',
+      diagnostics: { inputs: listInputs() }
+    };
+  })()`;
+  const collectVisualMediaDiagnosticsScript = `(() => {
+    const isVisibleElement = (element) => {
+      if (!(element instanceof HTMLElement) || element.hidden) return false;
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+    };
+    const source = (element) => [
+      element.getAttribute('aria-label') || '',
+      element.getAttribute('title') || '',
+      element.getAttribute('data-testid') || '',
+      element.getAttribute('data-icon') || '',
+      element.getAttribute('role') || '',
+      element.getAttribute('class') || '',
+      String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+    ].join(' ').toLowerCase();
+    const rectValues = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)];
+    };
+    return {
+      menuCandidates: Array.from(document.querySelectorAll('button, [role="menuitem"], [role="button"], [tabindex]'))
+        .filter((node) => node instanceof HTMLElement && isVisibleElement(node))
+        .map((node) => ({ source: source(node).slice(0, 260), rect: rectValues(node) }))
+        .filter((item) => /(文档|照片|图片|视频|photo|image|video|document|media)/i.test(item.source))
+        .slice(0, 30)
+    };
+  })()`;
+  const installHiddenVisualMediaMenuStyleScript = `(() => {
+    const styleId = 'kt4-whatsapp-visual-media-menu-hidden';
+    let style = document.getElementById(styleId);
+    if (!(style instanceof HTMLStyleElement)) {
+      style = document.createElement('style');
+      style.id = styleId;
+      document.documentElement.appendChild(style);
+    }
+    style.textContent = [
+      '[role="menu"] {',
+      '  opacity: 0 !important;',
+      '  pointer-events: none !important;',
+      '  transition: none !important;',
+      '}'
+    ].join('\\n');
+    return true;
+  })()`;
+  const removeHiddenVisualMediaMenuStyleScript = `(() => {
+    document.getElementById('kt4-whatsapp-visual-media-menu-hidden')?.remove();
+    return true;
+  })()`;
+  const invokeVisualMediaMenuItemScript = `(() => {
+    const isRenderableElement = (element) => {
+      if (!(element instanceof HTMLElement) || element.hidden) {
+        return false;
+      }
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      return rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden';
+    };
+    const source = (element) => [
+      element.getAttribute('aria-label') || '',
+      element.getAttribute('title') || '',
+      element.getAttribute('data-testid') || '',
+      element.getAttribute('data-icon') || '',
+      element.getAttribute('id') || '',
+      element.getAttribute('role') || '',
+      element.getAttribute('class') || '',
+      String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+    ].join(' ').toLowerCase();
+    const rectValues = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)];
+    };
+    const normalizeButton = (node) => {
+      if (!(node instanceof HTMLElement)) {
+        return null;
+      }
+      if (node.matches('button, [role="button"], [role="menuitem"], [tabindex]')) {
+        return node;
+      }
+      const closest = node.closest('button, [role="button"], [role="menuitem"], [tabindex]');
+      return closest instanceof HTMLElement ? closest : null;
+    };
+    const visualMediaScore = (button) => {
+      const rect = button.getBoundingClientRect();
+      const text = source(button);
+      const role = button.getAttribute('role') || '';
+      const hasVisualLabel = /(照片和视频|photo\\s*(and|&)\\s*video|photos\\s*(and|&)\\s*videos|photo.*video|image.*video|ic-filter-filled)/i.test(text);
+      if (!hasVisualLabel) {
+        return -100;
+      }
+      let score = 0;
+      if (/(照片和视频|photo\\s*(and|&)\\s*video|photos\\s*(and|&)\\s*videos|photo.*video|image.*video)/i.test(text)) {
+        score += 100;
+      }
+      if (/视频通话|video\\s*call|videocam|ic-videocam/i.test(text)) {
+        score -= 300;
+      }
+      if (/文档|document|文件/i.test(text)) {
+        score -= 300;
+      }
+      if (role === 'menuitem') {
+        score += 80;
+      }
+      if (rect.width > 0 && rect.width <= 260 && rect.height > 0 && rect.height <= 90) {
+        score += 60;
+      } else {
+        score -= 240;
+      }
+      if (/ic-filter-filled|照片和视频|photo.*video|photos.*videos/i.test(text)) {
+        score += 30;
+      }
+      if (/app-wrapper|conversation-panel|chat-list|kt4-|duplicate-fan/i.test(text)) {
+        score -= 300;
+      }
+      return score;
+    };
+    const visualItem = Array.from(document.querySelectorAll('button, [role="menuitem"], [role="button"], [tabindex]'))
+      .map(normalizeButton)
+      .filter((button, index, list) => button && list.indexOf(button) === index)
+      .filter((button) => button instanceof HTMLElement && isRenderableElement(button))
+      .map((button) => ({ button, score: visualMediaScore(button) }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score)[0];
+    if (!visualItem || !(visualItem.button instanceof HTMLElement)) {
+      return { ok: false, error: 'whatsapp_visual_media_menu_item_not_found' };
+    }
+    const button = visualItem.button;
+    const reactKeys = Object.getOwnPropertyNames(button).filter((key) => key.startsWith('__react'));
+    const reactPropsKey = reactKeys.find((key) => key.startsWith('__reactProps'));
+    const onClick = reactPropsKey ? button[reactPropsKey]?.onClick : null;
+    if (typeof onClick === 'function') {
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true, view: window });
+      onClick.call(button, event);
+      return {
+        ok: true,
+        method: 'react_onclick',
+        rect: rectValues(button),
+        target: source(button).slice(0, 260)
+      };
+    }
+    button.click();
+    return {
+      ok: true,
+      method: 'element_click',
+      rect: rectValues(button),
+      target: source(button).slice(0, 260)
+    };
+  })()`;
+  const dispatchMouseClick = async (rect: unknown) => {
+    const values = Array.isArray(rect) ? rect.map((value) => Number(value)) : [];
+    if (values.length < 4 || values.some((value) => !Number.isFinite(value))) {
+      throw new Error('whatsapp_visual_media_click_rect_invalid');
+    }
+    const x = Math.round(values[0] + values[2] / 2);
+    const y = Math.round(values[1] + values[3] / 2);
+    await debuggerApi.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
+    await debuggerApi.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await debuggerApi.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  };
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const locateVisualMediaTarget = () => contents.executeJavaScript(
+    locateVisualMediaTargetScript,
+    true
+  ) as Promise<VisualMediaTarget | null>;
+  try {
+    await debuggerApi.sendCommand('Page.enable').catch(() => undefined);
+    await debuggerApi.sendCommand('Input.setIgnoreInputEvents', { ignore: false }).catch(() => undefined);
+    await debuggerApi.sendCommand('DOM.enable').catch(() => undefined);
+    await contents.executeJavaScript(installHiddenVisualMediaMenuStyleScript, true).catch(() => undefined);
+    await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true });
+    interceptEnabled = true;
+
+    const chooserResult = await new Promise<
+      { ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }
+    >((resolve) => {
+      let settled = false;
+      let openDiagnostics: unknown = null;
+      const finish = (
+        result: { ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }
+      ) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        debuggerApi.removeListener('message', onMessage);
+        resolve(result);
+      };
+      const onMessage = (_event: unknown, method: string, params: unknown) => {
+        if (method !== 'Page.fileChooserOpened') {
+          return;
+        }
+        const payload = params && typeof params === 'object' ? params as { backendNodeId?: unknown; mode?: unknown } : {};
+        const backendNodeId = Number(payload.backendNodeId);
+        if (Number.isFinite(backendNodeId) && backendNodeId > 0) {
+          finish({
+            ok: true,
+            backendNodeId,
+            mode: typeof payload.mode === 'string' ? payload.mode : undefined
+          });
+          return;
+        }
+        finish({
+          ok: false,
+          error: 'whatsapp_visual_media_file_chooser_node_missing',
+          diagnostics: payload
+        });
+      };
+      const timer = setTimeout(() => {
+        finish({
+          ok: false,
+          error: 'whatsapp_visual_media_file_chooser_not_opened',
+          diagnostics: openDiagnostics
+        });
+      }, 5000);
+      debuggerApi.on('message', onMessage);
+      void (async () => {
+        let target = await locateVisualMediaTarget();
+        openDiagnostics = target;
+        if (!target || target.ok !== true) {
+          finish({
+            ok: false,
+            error: typeof target?.error === 'string' ? target.error : 'whatsapp_visual_media_target_not_found',
+            diagnostics: target
+          });
+          return;
+        }
+        if (target.action === 'click_attach') {
+          await dispatchMouseClick(target.rect);
+          await sleep(520);
+          const visualTarget = await locateVisualMediaTarget();
+          openDiagnostics = { clickedAttach: target, visualTarget };
+          if (!visualTarget || visualTarget.ok !== true || visualTarget.action !== 'click_visual_media') {
+            const diagnostics = await contents.executeJavaScript(collectVisualMediaDiagnosticsScript, true)
+              .catch(() => null);
+            finish({
+              ok: false,
+              error: 'whatsapp_visual_media_menu_item_not_found',
+              diagnostics: { clickedAttach: target, visualTarget, diagnostics }
+            });
+            return;
+          }
+          target = visualTarget;
+        }
+        if (target.action !== 'click_visual_media') {
+          finish({
+            ok: false,
+            error: 'whatsapp_visual_media_menu_item_not_found',
+            diagnostics: target
+          });
+          return;
+        }
+        const invokeResult = await contents.executeJavaScript(invokeVisualMediaMenuItemScript, true)
+          .catch((error) => ({
+            ok: false,
+            error: 'whatsapp_visual_media_invoke_exception',
+            diagnostics: error instanceof Error ? error.message : String(error)
+          }));
+        openDiagnostics = { target, invokeResult };
+        if (!invokeResult || invokeResult.ok !== true) {
+          finish({
+            ok: false,
+            error: typeof invokeResult?.error === 'string'
+              ? invokeResult.error
+              : 'whatsapp_visual_media_menu_item_not_found',
+            diagnostics: { target, invokeResult }
+          });
+        }
+      })().catch((error) => {
+        finish({
+          ok: false,
+          error: 'whatsapp_visual_media_click_exception',
+          diagnostics: error instanceof Error ? error.message : String(error)
+        });
+      });
+    });
+
+    if (!chooserResult.ok) {
+      return chooserResult;
+    }
+    await debuggerApi.sendCommand('DOM.setFileInputFiles', {
+      backendNodeId: chooserResult.backendNodeId,
+      files: [filePath]
+    });
+    return chooserResult;
+  } catch (error) {
+    return {
+      ok: false,
+      error: 'whatsapp_visual_media_file_input_failed',
+      diagnostics: error instanceof Error ? error.message : String(error)
+    };
+  } finally {
+    await contents.executeJavaScript(removeHiddenVisualMediaMenuStyleScript, true).catch(() => undefined);
+    if (interceptEnabled) {
+      await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => undefined);
+    }
+  }
+}
+
 async function sendRuntimeQuickPhraseMediaFile(
   handle: WorkspaceBrowserViewHandle,
   media: DownloadedQuickPhraseMediaFile
@@ -16199,8 +16680,9 @@ async function sendRuntimeQuickPhraseMediaFile(
       attachedForMedia = true;
     }
 
-    const token = `kt4-media-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const platform = handle.binding.platform;
+    const useWhatsAppVisualMediaChooser =
+      platform === 'whatsapp' && (media.replyType === 'image' || media.replyType === 'video');
     if (!(await assertConversationUnchanged('before_file_input'))) {
       return {
         ok: false,
@@ -16208,8 +16690,20 @@ async function sendRuntimeQuickPhraseMediaFile(
         error: 'conversation_changed'
       };
     }
-    const prepareResult = await contents.executeJavaScript(
-      `(async () => {
+    if (useWhatsAppVisualMediaChooser) {
+      const chooserResult = await setWhatsAppVisualMediaFileByChooser(contents, media.filePath);
+      if (!chooserResult.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: chooserResult.error,
+          diagnostics: chooserResult.diagnostics
+        };
+      }
+    } else {
+      const token = `kt4-media-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const prepareResult = await contents.executeJavaScript(
+        `(async () => {
         const token = ${JSON.stringify(token)};
         const replyType = ${JSON.stringify(media.replyType)};
         const platform = ${JSON.stringify(platform)};
@@ -16247,6 +16741,33 @@ async function sendRuntimeQuickPhraseMediaFile(
           element.getAttribute('class') || '',
           String(element.textContent || '').replace(/\\s+/g, ' ').trim()
         ].join(' ').toLowerCase();
+        const inputSource = (input) => {
+          const values = [];
+          let node = input;
+          for (let depth = 0; node instanceof HTMLElement && depth < 10; depth += 1) {
+            values.push(elementSource(node));
+            node = node.parentElement;
+          }
+          return values.join(' ');
+        };
+        const isWhatsAppVisualMedia = () => platform === 'whatsapp' && (replyType === 'image' || replyType === 'video');
+        const hasWhatsAppVideoPreview = () => {
+          if (platform !== 'whatsapp') {
+            return false;
+          }
+          const visibleVideos = Array.from(document.querySelectorAll('video'))
+            .filter((node) => isVisibleElement(node));
+          if (visibleVideos.length > 0) {
+            return true;
+          }
+          const hasCaptionInput = Array.from(document.querySelectorAll('[data-testid="media-caption-input-container"], [role="textbox"][aria-label*="输入消息"]'))
+            .some((node) => isVisibleElement(node));
+          const hasVideoThumbnail = Array.from(document.querySelectorAll('[aria-label*="视频缩略图"], [data-testid*="video" i], [data-icon*="video" i]'))
+            .some((node) => isVisibleElement(node));
+          const hasMediaSend = Array.from(document.querySelectorAll('button, [role="button"], [aria-label]'))
+            .some((node) => isVisibleElement(node) && /发送\\s*\\d+\\s*项|send\\s+\\d+\\s+selected/i.test(elementSource(node)));
+          return hasCaptionInput && (hasVideoThumbnail || hasMediaSend);
+        };
         const clickAttachMenu = async () => {
           const selectors = platform === 'telegram'
             ? [
@@ -16263,9 +16784,16 @@ async function sendRuntimeQuickPhraseMediaFile(
                 '[aria-label*="Attach" i]',
                 '[title*="Attach" i]',
                 'span[data-icon="plus"]',
+                'span[data-icon*="plus" i]',
+                '[data-icon*="plus" i]',
+                'span[data-icon*="add" i]',
                 'span[data-icon="clip"]',
+                'span[data-icon*="clip" i]',
                 'span[data-icon*="attach" i]',
                 '[role="button"]:has(span[data-icon="plus"])',
+                '[role="button"]:has(span[data-icon*="plus" i])',
+                '[role="button"]:has([data-icon*="add" i])',
+                '[role="button"]:has(span[data-icon*="clip" i])',
                 '[role="button"]:has(span[data-icon*="attach" i])'
               ];
           for (const selector of selectors) {
@@ -16301,7 +16829,17 @@ async function sendRuntimeQuickPhraseMediaFile(
             input.getAttribute('title') || '',
             input.getAttribute('data-testid') || '',
             input.getAttribute('class') || ''
-          ].join(' ').toLowerCase();
+          ].join(' ').toLowerCase() + ' ' + inputSource(input);
+          const sourceText = source.trim();
+          const mediaSource = /media|photo|image|video|caption|drawer|gallery|相册|照片|图片|视频|媒体/.test(source);
+          const documentSource = /document|file|文件|文档/.test(source);
+          const mediaAccept = /image|photo|png|jpe?g|webp|video|mp4/.test(accept);
+          if (isWhatsAppVisualMedia() && documentSource && /\\*/.test(accept) && !mediaAccept) {
+            return -100;
+          }
+          if (isWhatsAppVisualMedia() && /\\*/.test(accept) && !mediaSource && !sourceText) {
+            return -100;
+          }
           let score = 0;
           if (replyType === 'image') {
             if (/image|photo|png|jpe?g|webp/.test(accept + ' ' + source)) {
@@ -16312,6 +16850,12 @@ async function sendRuntimeQuickPhraseMediaFile(
             }
             if (/audio|ogg|opus/.test(accept) && !/image|photo/.test(accept)) {
               score -= 8;
+            }
+            if (platform === 'whatsapp' && mediaSource) {
+              score += 14;
+            }
+            if (platform === 'whatsapp' && documentSource && !mediaSource) {
+              score -= 10;
             }
           } else if (replyType === 'video') {
             if (/video|mp4/.test(accept + ' ' + source)) {
@@ -16343,6 +16887,12 @@ async function sendRuntimeQuickPhraseMediaFile(
           if (platform === 'whatsapp' && /document|file|attach/.test(source)) {
             score += replyType === 'voice' ? 4 : replyType === 'video' ? 2 : 1;
           }
+          if (platform === 'whatsapp' && replyType === 'video' && mediaSource) {
+            score += 14;
+          }
+          if (platform === 'whatsapp' && replyType === 'video' && documentSource && !mediaSource) {
+            score -= 10;
+          }
           if (platform === 'telegram' && /file|media|attach|document/.test(source)) {
             score += 2;
           }
@@ -16353,10 +16903,14 @@ async function sendRuntimeQuickPhraseMediaFile(
             input,
             score: scoreInput(input),
             accept: input instanceof HTMLInputElement ? String(input.accept || '') : '',
-            source: input instanceof HTMLInputElement ? elementSource(input) : ''
+            source: input instanceof HTMLInputElement ? inputSource(input) : ''
           }))
           .filter((entry) => entry.score >= 0)
           .sort((left, right) => right.score - left.score);
+        if (platform === 'whatsapp' && replyType === 'video' && !hasWhatsAppVideoPreview()) {
+          await clickAttachMenu();
+          await sleep(520);
+        }
         let candidates = collectCandidates();
         if (candidates.length === 0) {
           await clickAttachMenu();
@@ -16387,43 +16941,43 @@ async function sendRuntimeQuickPhraseMediaFile(
           source: selected.source,
           count: candidates.length
         };
-      })()`,
-      true
-    ) as { ok?: boolean; error?: string; token?: string; count?: number; score?: number; accept?: string; source?: string } | null;
+        })()`,
+        true
+      ) as { ok?: boolean; error?: string; token?: string; count?: number; score?: number; accept?: string; source?: string } | null;
 
-    if (!prepareResult?.ok) {
-      return {
-        ok: false,
-        method: 'host_media_file_input',
-        error: prepareResult?.error ?? 'media_file_input_not_found'
-      };
-    }
+      if (!prepareResult?.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: prepareResult?.error ?? 'media_file_input_not_found'
+        };
+      }
 
-    const documentResult = await debuggerApi.sendCommand('DOM.getDocument', {
-      depth: -1,
-      pierce: true
-    }) as { root?: { nodeId?: number } };
-    const rootNodeId = Number(documentResult?.root?.nodeId);
-    if (!Number.isFinite(rootNodeId) || rootNodeId <= 0) {
-      throw new Error('media_dom_root_unavailable');
-    }
-    const selector = `input[data-kt4-quick-phrase-media-token="${token}"]`;
-    const queryResult = await debuggerApi.sendCommand('DOM.querySelector', {
-      nodeId: rootNodeId,
-      selector
-    }) as { nodeId?: number };
-    const inputNodeId = Number(queryResult?.nodeId);
-    if (!Number.isFinite(inputNodeId) || inputNodeId <= 0) {
-      throw new Error('media_file_input_node_unavailable');
-    }
+      const documentResult = await debuggerApi.sendCommand('DOM.getDocument', {
+        depth: -1,
+        pierce: true
+      }) as { root?: { nodeId?: number } };
+      const rootNodeId = Number(documentResult?.root?.nodeId);
+      if (!Number.isFinite(rootNodeId) || rootNodeId <= 0) {
+        throw new Error('media_dom_root_unavailable');
+      }
+      const selector = `input[data-kt4-quick-phrase-media-token="${token}"]`;
+      const queryResult = await debuggerApi.sendCommand('DOM.querySelector', {
+        nodeId: rootNodeId,
+        selector
+      }) as { nodeId?: number };
+      const inputNodeId = Number(queryResult?.nodeId);
+      if (!Number.isFinite(inputNodeId) || inputNodeId <= 0) {
+        throw new Error('media_file_input_node_unavailable');
+      }
 
-    await debuggerApi.sendCommand('DOM.setFileInputFiles', {
-      nodeId: inputNodeId,
-      files: [media.filePath]
-    });
+      await debuggerApi.sendCommand('DOM.setFileInputFiles', {
+        nodeId: inputNodeId,
+        files: [media.filePath]
+      });
 
-    const changeResult = await contents.executeJavaScript(
-      `(() => {
+      const changeResult = await contents.executeJavaScript(
+        `(() => {
         const token = ${JSON.stringify(token)};
         const input = document.querySelector('input[data-kt4-quick-phrase-media-token="' + token + '"]');
         if (!(input instanceof HTMLInputElement)) {
@@ -16436,15 +16990,76 @@ async function sendRuntimeQuickPhraseMediaFile(
           input.dispatchEvent(new Event('change', { bubbles: true }));
         }
         return { ok: true, valueLength: String(input.value || '').length, files: input.files ? input.files.length : 0 };
-      })()`,
-      true
-    ) as { ok?: boolean; error?: string } | null;
-    if (!changeResult?.ok) {
-      return {
-        ok: false,
-        method: 'host_media_file_input',
-        error: changeResult?.error ?? 'media_file_input_change_failed'
-      };
+        })()`,
+        true
+      ) as { ok?: boolean; error?: string } | null;
+      if (!changeResult?.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: changeResult?.error ?? 'media_file_input_change_failed'
+        };
+      }
+    }
+
+    if (platform === 'whatsapp' && media.replyType === 'video') {
+      const previewResult = await contents.executeJavaScript(
+        `(async () => {
+          const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+          const isVisibleElement = (element) => {
+            if (!(element instanceof HTMLElement) || element.hidden) {
+              return false;
+            }
+            const rect = element.getBoundingClientRect();
+            const style = window.getComputedStyle(element);
+            const opacity = Number.parseFloat(style.opacity || '1');
+            return rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              Number.isFinite(opacity) &&
+              opacity > 0.1;
+          };
+          const source = (element) => [
+            element.getAttribute('aria-label') || '',
+            element.getAttribute('title') || '',
+            element.getAttribute('data-testid') || '',
+            element.getAttribute('data-icon') || '',
+            element.getAttribute('class') || '',
+            String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+          ].join(' ').toLowerCase();
+          const collect = () => {
+            const videoCount = Array.from(document.querySelectorAll('video')).filter(isVisibleElement).length;
+            const captionCount = Array.from(document.querySelectorAll('[data-testid="media-caption-input-container"], [role="textbox"][aria-label*="输入消息"]')).filter(isVisibleElement).length;
+            const thumbnailCount = Array.from(document.querySelectorAll('[aria-label*="视频缩略图"], [data-testid*="video" i], [data-icon*="video" i]')).filter(isVisibleElement).length;
+            const sendButtons = Array.from(document.querySelectorAll('button, [role="button"], [aria-label]'))
+              .filter((node) => isVisibleElement(node) && /发送\\s*\\d+\\s*项|send\\s+\\d+\\s+selected/i.test(source(node)));
+            return {
+              videoCount,
+              captionCount,
+              thumbnailCount,
+              mediaSendButtonCount: sendButtons.length,
+              ok: videoCount > 0 || (captionCount > 0 && (thumbnailCount > 0 || sendButtons.length > 0))
+            };
+          };
+          const startedAt = Date.now();
+          let snapshot = collect();
+          while (!snapshot.ok && Date.now() - startedAt < 8000) {
+            await sleep(160);
+            snapshot = collect();
+          }
+          return snapshot;
+        })()`,
+        true
+      ) as { ok?: boolean; videoCount?: number; captionCount?: number; thumbnailCount?: number; mediaSendButtonCount?: number } | null;
+      if (!previewResult?.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: 'whatsapp_video_preview_not_ready',
+          diagnostics: previewResult ?? null
+        };
+      }
     }
 
     if (!(await assertConversationUnchanged('after_file_input_change'))) {
