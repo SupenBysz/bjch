@@ -40,7 +40,7 @@ export interface QuickPhraseDesktopBridge {
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
   selectQuickPhraseMedia(args: {
-    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
   }): Promise<QuickPhraseMediaUploadResultV1 | null>;
   getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
@@ -132,7 +132,7 @@ export const quickPhraseClient = {
   reorderPhrases(payload: ReorderQuickPhrasesRequestV1) {
     return getQuickPhraseBridge().reorderQuickPhrases(payload);
   },
-  selectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>) {
+  selectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>) {
     return getQuickPhraseBridge().selectQuickPhraseMedia({ replyType });
   },
   getMediaPreview(assetId: string, ttlSeconds?: number) {

@@ -48,7 +48,7 @@ export interface QuickPhraseRuntime {
   commitImport(importId: string): Promise<QuickPhraseImportPreviewV1>;
   generateTitle(payload: QuickPhraseTitleGenerateRequestV1): Promise<QuickPhraseTitleGenerateResultV1>;
   exportPhrases(): Promise<QuickPhraseExportResultV1>;
-  uploadMedia(input: { replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>; filePath: string }): Promise<QuickPhraseMediaUploadResultV1>;
+  uploadMedia(input: { replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>; filePath: string }): Promise<QuickPhraseMediaUploadResultV1>;
   getMediaPreview(input: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   onCapabilityChanged(listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void): () => void;
 }
@@ -65,6 +65,8 @@ interface QuickPhraseRuntimeOptions {
 const QUICK_PHRASE_CAPABILITY_TTL_MS = 15_000;
 const QUICK_PHRASE_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const QUICK_PHRASE_MAX_VOICE_BYTES = 20 * 1024 * 1024;
+const QUICK_PHRASE_MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+type QuickPhraseMediaReplyType = Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
 
 function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
@@ -129,10 +131,13 @@ function normalizeErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error ?? '');
 }
 
-function inferMediaMimeType(filePath: string, replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>) {
+function inferMediaMimeType(filePath: string, replyType: QuickPhraseMediaReplyType) {
   const extension = path.extname(filePath).toLowerCase();
   if (replyType === 'voice') {
     return extension === '.ogg' ? 'audio/ogg' : 'application/octet-stream';
+  }
+  if (replyType === 'video') {
+    return extension === '.mp4' ? 'video/mp4' : 'application/octet-stream';
   }
   switch (extension) {
     case '.jpg':
@@ -147,7 +152,7 @@ function inferMediaMimeType(filePath: string, replyType: Extract<QuickPhraseRepl
   }
 }
 
-function validateMediaFile(filePath: string, replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>, size: number) {
+function validateMediaFile(filePath: string, replyType: QuickPhraseMediaReplyType, size: number) {
   const extension = path.extname(filePath).toLowerCase();
   if (replyType === 'voice') {
     if (extension !== '.ogg') {
@@ -158,11 +163,26 @@ function validateMediaFile(filePath: string, replyType: Extract<QuickPhraseReply
     }
     return;
   }
+  if (replyType === 'video') {
+    if (extension !== '.mp4') {
+      throw new Error('quick_phrase_video_mp4_required');
+    }
+    if (size <= 0 || size > QUICK_PHRASE_MAX_VIDEO_BYTES) {
+      throw new Error('quick_phrase_video_file_size_invalid');
+    }
+    return;
+  }
   if (!['.jpg', '.jpeg', '.png', '.webp'].includes(extension)) {
     throw new Error('quick_phrase_image_type_invalid');
   }
   if (size <= 0 || size > QUICK_PHRASE_MAX_IMAGE_BYTES) {
     throw new Error('quick_phrase_image_file_size_invalid');
+  }
+}
+
+function validateMp4Signature(content: Buffer) {
+  if (content.length < 12 || content.toString('ascii', 4, 8) !== 'ftyp') {
+    throw new Error('quick_phrase_video_mp4_signature_invalid');
   }
 }
 
@@ -571,7 +591,8 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
     },
     async uploadMedia(input) {
       return requestWrite(async () => {
-        const replyType = input.replyType === 'voice' ? 'voice' : 'image';
+        const replyType: QuickPhraseMediaReplyType =
+          input.replyType === 'voice' ? 'voice' : input.replyType === 'video' ? 'video' : 'image';
         const filePath = `${input.filePath ?? ''}`.trim();
         if (!filePath) {
           throw new Error('quick_phrase_media_file_required');
@@ -582,6 +603,9 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
         }
         validateMediaFile(filePath, replyType, fileStat.size);
         const content = await readFile(filePath);
+        if (replyType === 'video') {
+          validateMp4Signature(content);
+        }
         const sha256 = createHash('sha256').update(content).digest('hex');
         const mimeType = inferMediaMimeType(filePath, replyType);
         const fileName = path.basename(filePath);
@@ -596,7 +620,7 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
             instanceId: auth.deviceId ?? 'desktop',
             accountId: auth.userId ?? 'desktop-user',
             conversationId: 'quick-reply-media',
-            kind: replyType === 'voice' ? 'audio' : 'image',
+            kind: replyType === 'voice' ? 'audio' : replyType === 'video' ? 'video' : 'image',
             purpose: 'quick_reply_media',
             preferredUploadMode: 'auto',
             businessRefType: 'quick_reply',

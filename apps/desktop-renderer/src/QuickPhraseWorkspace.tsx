@@ -37,6 +37,7 @@ import {
   IconPlayerPlay,
   IconPlayerStop,
   IconPlus,
+  IconVideo,
   IconVolume,
   IconTrash
 } from '@tabler/icons-react';
@@ -196,6 +197,7 @@ type QuickPhraseTextKey =
   | 'type.text'
   | 'type.image'
   | 'type.voice'
+  | 'type.video'
   | 'platformExample'
   | 'platformExampleWithValue'
   | 'expandAll'
@@ -206,6 +208,7 @@ type QuickPhraseTextKey =
   | 'newText'
   | 'newImage'
   | 'newVoice'
+  | 'newVideo'
   | 'table.nameContent'
   | 'table.type'
   | 'table.platform'
@@ -236,6 +239,7 @@ type QuickPhraseTextKey =
   | 'remark'
   | 'selectImage'
   | 'selectVoice'
+  | 'selectVideo'
   | 'mediaSelected'
   | 'voiceDuration'
   | 'category'
@@ -594,6 +598,19 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
 'es-ES': 'Voz',
     'pt-BR': 'Voz'
   },
+  'type.video': {
+    'zh-CN': '视频',
+    'en-US': 'Video',
+    'zh-TW': '影片',
+    'ja-JP': '動画',
+    'ko-KR': '동영상',
+    'th-TH': 'วิดีโอ',
+    'vi-VN': 'Video',
+    'id-ID': 'Video',
+        'my': 'ဗီဒီယို',
+'es-ES': 'Vídeo',
+    'pt-BR': 'Vídeo'
+  },
   platformExample: {
     'zh-CN': '平台范围，例如 telegram',
     'en-US': 'Platform, e.g. telegram',
@@ -723,6 +740,19 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
         'my': 'အသံထည့်ပါ။',
 'es-ES': 'Nueva voz',
     'pt-BR': 'Nova voz'
+  },
+  newVideo: {
+    'zh-CN': '新增视频',
+    'en-US': 'New Video',
+    'zh-TW': '新增影片',
+    'ja-JP': '新規動画',
+    'ko-KR': '동영상 추가',
+    'th-TH': 'เพิ่มวิดีโอ',
+    'vi-VN': 'Thêm video',
+    'id-ID': 'Video baru',
+        'my': 'ဗီဒီယိုထည့်ပါ။',
+'es-ES': 'Nuevo vídeo',
+    'pt-BR': 'Novo vídeo'
   },
   'table.nameContent': {
     'zh-CN': '名称 / 内容',
@@ -1114,6 +1144,19 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
 'es-ES': 'Elegir OGG',
     'pt-BR': 'Selecionar OGG'
   },
+  selectVideo: {
+    'zh-CN': '选择MP4',
+    'en-US': 'Select MP4',
+    'zh-TW': '選擇MP4',
+    'ja-JP': 'MP4を選択',
+    'ko-KR': 'MP4 선택',
+    'th-TH': 'เลือก MP4',
+    'vi-VN': 'Chọn MP4',
+    'id-ID': 'Pilih MP4',
+        'my': 'MP4 ကိုရွေးချယ်ပါ။',
+'es-ES': 'Elegir MP4',
+    'pt-BR': 'Selecionar MP4'
+  },
   mediaSelected: {
     'zh-CN': '已选择 {name}',
     'en-US': 'Selected {name}',
@@ -1365,7 +1408,7 @@ function quickPhraseStatusLabel(locale: Locale, status: QuickPhraseStatusV1) {
 }
 
 function quickPhraseReplyTypeLabel(locale: Locale, replyType?: QuickPhraseReplyTypeV1 | null) {
-  const normalized = replyType === 'image' || replyType === 'voice' ? replyType : 'text';
+  const normalized = replyType === 'image' || replyType === 'voice' || replyType === 'video' ? replyType : 'text';
   return quickPhraseText(locale, `type.${normalized}` as QuickPhraseTextKey);
 }
 
@@ -1383,6 +1426,9 @@ function summarizePhraseContent(phrase: QuickPhraseV1) {
     const duration = phrase.durationSeconds ?? phrase.media?.durationSeconds ?? 0;
     const fileName = phrase.mediaFileName || phrase.media?.fileName || '';
     return `${formatDurationSeconds(duration)}${phrase.remark ? ` · ${phrase.remark}` : fileName ? ` · ${fileName}` : ''}`;
+  }
+  if (replyType === 'video') {
+    return phrase.remark || phrase.mediaFileName || phrase.media?.fileName || '-';
   }
   return phrase.content;
 }
@@ -1639,7 +1685,7 @@ export interface QuickPhraseEditorFormProps {
   draft: QuickPhraseDraft;
   setDraft: Dispatch<SetStateAction<QuickPhraseDraft>>;
   categoryOptions: Array<{ value: string; label: string }>;
-  onSelectMedia: (replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>) => void;
+  onSelectMedia: (replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>) => void;
   onCancel: () => void;
   onSave: () => void;
 }
@@ -1813,11 +1859,12 @@ export function QuickPhraseEditorForm({
           data={[
             { value: 'text', label: quickPhraseText(locale, 'type.text') },
             { value: 'image', label: quickPhraseText(locale, 'type.image') },
-            { value: 'voice', label: quickPhraseText(locale, 'type.voice') }
+            { value: 'voice', label: quickPhraseText(locale, 'type.voice') },
+            { value: 'video', label: quickPhraseText(locale, 'type.video') }
           ]}
           disabled={!writable}
           onChange={(value) => {
-            const replyType = value === 'image' || value === 'voice' ? value : 'text';
+            const replyType = value === 'image' || value === 'voice' || value === 'video' ? value : 'text';
             setDraft((current) => ({
               ...current,
               replyType,
@@ -1911,13 +1958,15 @@ export function QuickPhraseEditorForm({
           <Group justify="space-between" align="center" wrap="nowrap">
             <Box miw={0}>
               <Text size="sm" fw={650}>
-                {draft.mediaFileName || quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : 'selectImage')}
+                {draft.mediaFileName || quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : draft.replyType === 'video' ? 'selectVideo' : 'selectImage')}
               </Text>
               <Text size="xs" c="dimmed" truncate>
                 {draft.mediaFileName
                   ? quickPhraseText(locale, 'mediaSelected', { name: draft.mediaFileName })
                   : draft.replyType === 'voice'
                     ? 'OGG'
+                    : draft.replyType === 'video'
+                      ? 'MP4'
                     : 'JPG, PNG, WebP'}
               </Text>
               {draft.replyType === 'voice' && draft.durationSeconds ? (
@@ -1929,11 +1978,11 @@ export function QuickPhraseEditorForm({
             <Button
               size="xs"
               variant="light"
-              leftSection={draft.replyType === 'voice' ? <IconVolume size={14} /> : <IconPhoto size={14} />}
+              leftSection={draft.replyType === 'voice' ? <IconVolume size={14} /> : draft.replyType === 'video' ? <IconVideo size={14} /> : <IconPhoto size={14} />}
               disabled={!writable || saving}
-              onClick={() => onSelectMedia(draft.replyType === 'voice' ? 'voice' : 'image')}
+              onClick={() => onSelectMedia(draft.replyType === 'voice' ? 'voice' : draft.replyType === 'video' ? 'video' : 'image')}
             >
-              {quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : 'selectImage')}
+              {quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : draft.replyType === 'video' ? 'selectVideo' : 'selectImage')}
             </Button>
           </Group>
         </Stack>
@@ -2520,7 +2569,8 @@ export function QuickPhraseWorkspace({
                   { value: 'all', label: quickPhraseText(locale, 'type.all') },
                   { value: 'text', label: quickPhraseText(locale, 'type.text') },
                   { value: 'image', label: quickPhraseText(locale, 'type.image') },
-                  { value: 'voice', label: quickPhraseText(locale, 'type.voice') }
+                  { value: 'voice', label: quickPhraseText(locale, 'type.voice') },
+                  { value: 'video', label: quickPhraseText(locale, 'type.video') }
                 ]}
               />
               <Select
@@ -2591,6 +2641,9 @@ export function QuickPhraseWorkspace({
                 </Button>
                 <Button size="xs" variant="light" leftSection={<IconVolume size={14} />} disabled={writeActionsDisabled} onClick={() => beginCreatePhrase('', 'voice')}>
                   {quickPhraseText(locale, 'newVoice')}
+                </Button>
+                <Button size="xs" variant="light" leftSection={<IconVideo size={14} />} disabled={writeActionsDisabled} onClick={() => beginCreatePhrase('', 'video')}>
+                  {quickPhraseText(locale, 'newVideo')}
                 </Button>
               </Group>
             </Group>
@@ -2696,11 +2749,13 @@ export function QuickPhraseWorkspace({
                                     </ActionIcon>
                                   ) : phrase.replyType === 'image' ? (
                                     <IconPhoto size={16} color="var(--kt4-window-accent)" />
+                                  ) : phrase.replyType === 'video' ? (
+                                    <IconVideo size={16} color="var(--kt4-window-accent)" />
                                   ) : (
                                     <IconMessageCircle size={16} color="var(--kt4-window-muted)" />
                                   )}
                                   <Stack gap={0} className="quick-phrase-type-stack">
-                                    <Badge size="xs" variant="light" color={phrase.replyType === 'voice' ? 'teal' : phrase.replyType === 'image' ? 'blue' : 'gray'}>
+                                    <Badge size="xs" variant="light" color={phrase.replyType === 'voice' ? 'teal' : phrase.replyType === 'image' ? 'blue' : phrase.replyType === 'video' ? 'violet' : 'gray'}>
                                       {quickPhraseReplyTypeLabel(locale, phrase.replyType)}
                                     </Badge>
                                     {phrase.replyType === 'voice' ? (

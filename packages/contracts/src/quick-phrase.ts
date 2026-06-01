@@ -34,7 +34,7 @@ export interface QuickPhraseCategoryV1 {
 }
 
 export type QuickPhraseStatusV1 = 'enabled' | 'disabled';
-export type QuickPhraseReplyTypeV1 = 'text' | 'image' | 'voice';
+export type QuickPhraseReplyTypeV1 = 'text' | 'image' | 'voice' | 'video';
 
 export interface QuickPhraseMediaV1 {
   assetId?: string;
@@ -47,7 +47,7 @@ export interface QuickPhraseMediaV1 {
 }
 
 export interface QuickPhraseMediaUploadResultV1 {
-  replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+  replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
   mediaAssetId: string;
   mediaObjectKey: string;
   mediaMimeType: string;

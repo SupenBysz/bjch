@@ -90,6 +90,7 @@ import {
   IconX,
   IconUserCircle,
   IconUsersGroup,
+  IconVideo,
   IconVolume,
   IconVolumeOff
 } from '@tabler/icons-react';
@@ -923,13 +924,18 @@ type DesktopBridgeApi = {
     instanceId: string;
     conversationKey?: string;
     conversationTitle?: string;
-    replyType: 'image' | 'voice';
+    replyType: 'image' | 'voice' | 'video';
     assetId: string;
     fileName?: string;
     mimeType?: string;
   }): Promise<{
     ok: boolean;
-    method: 'host_media_file_input' | 'host_media_button' | 'host_quick_phrase_media_send';
+    method:
+      | 'host_media_file_input'
+      | 'host_media_button'
+      | 'host_quick_phrase_media_send'
+      | 'whatsapp_internal_voice'
+      | 'telegram_internal_voice';
     error?: string;
   }>;
   openWorkspaceCustomerPortraitPanel(args: {
@@ -4806,6 +4812,9 @@ function socialQuickPhraseReplyTypeLabel(locale: Locale, phrase: QuickPhraseV1) 
   if (phrase.replyType === 'voice') {
     return isChineseDesktopUiLocale(locale) ? '语音' : 'Voice';
   }
+  if (phrase.replyType === 'video') {
+    return isChineseDesktopUiLocale(locale) ? '视频' : 'Video';
+  }
   return isChineseDesktopUiLocale(locale) ? '话术' : 'Text';
 }
 
@@ -4897,7 +4906,7 @@ function buildSocialQuickPhraseCategoryOptions(
 }
 
 function socialQuickPhraseMediaRemark(phrase: QuickPhraseV1) {
-  if (phrase.replyType !== 'image' && phrase.replyType !== 'voice') {
+  if (phrase.replyType !== 'image' && phrase.replyType !== 'voice' && phrase.replyType !== 'video') {
     return '';
   }
   return `${phrase.remark ?? ''}`.trim();
@@ -4912,6 +4921,9 @@ function socialQuickPhraseSummary(locale: Locale, phrase: QuickPhraseV1) {
     const fileName = phrase.mediaFileName || phrase.media?.fileName || '';
     const fallback = isChineseDesktopUiLocale(locale) ? '语音素材' : 'Voice asset';
     return `${formatQuickPhraseSeconds(duration)} · ${fileName || fallback}`;
+  }
+  if (phrase.replyType === 'video') {
+    return phrase.mediaFileName || phrase.media?.fileName || (isChineseDesktopUiLocale(locale) ? '视频素材' : 'Video asset');
   }
   return phrase.content || '';
 }
@@ -14229,7 +14241,7 @@ export function App() {
       ) {
         return;
       }
-      const isMediaPhrase = phrase.replyType === 'image' || phrase.replyType === 'voice';
+      const isMediaPhrase = phrase.replyType === 'image' || phrase.replyType === 'voice' || phrase.replyType === 'video';
       if (!isMediaPhrase && !phrase.content) {
         return;
       }
@@ -14271,6 +14283,8 @@ export function App() {
             throw new Error(
               phrase.replyType === 'voice'
                 ? 'quick_phrase_voice_asset_unavailable'
+                : phrase.replyType === 'video'
+                  ? 'quick_phrase_video_asset_unavailable'
                 : 'quick_phrase_image_asset_unavailable'
             );
           }
@@ -14282,7 +14296,7 @@ export function App() {
               typeof socialQuickPhraseObservedPlatformState?.currentConversation?.title === 'string'
                 ? socialQuickPhraseObservedPlatformState.currentConversation.title
                 : undefined,
-            replyType: phrase.replyType === 'voice' ? 'voice' : 'image',
+            replyType: phrase.replyType === 'voice' ? 'voice' : phrase.replyType === 'video' ? 'video' : 'image',
             assetId,
             fileName: phrase.mediaFileName || phrase.media?.fileName || phrase.title || undefined,
             mimeType: phrase.mediaMimeType || phrase.media?.mimeType || undefined
@@ -21452,6 +21466,13 @@ export function App() {
                                             <IconPhoto size={13} />
                                             <Text className="platform-quick-phrase-dock__voice-time">
                                               {isChineseDesktopUiLocale(locale) ? '点击预览' : 'Click to preview'}
+                                            </Text>
+                                          </Group>
+                                        ) : phrase.replyType === 'video' ? (
+                                          <Group gap={5} wrap="nowrap" className="platform-quick-phrase-dock__voice">
+                                            <IconVideo size={13} />
+                                            <Text className="platform-quick-phrase-dock__voice-time">
+                                              MP4
                                             </Text>
                                           </Group>
                                         ) : null}

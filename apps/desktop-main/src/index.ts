@@ -880,7 +880,7 @@ interface QuickPhraseEditWindowPayload {
   locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
   platform?: string | null;
-  defaultReplyType?: 'text' | 'image' | 'voice';
+  defaultReplyType?: 'text' | 'image' | 'voice' | 'video';
   defaultCategoryId?: string;
   defaultTags?: string[];
   defaultPlatformScope?: string[];
@@ -15877,7 +15877,7 @@ ipcMain.handle(
   }
 );
 
-type RuntimeQuickPhraseMediaReplyType = 'image' | 'voice';
+type RuntimeQuickPhraseMediaReplyType = 'image' | 'voice' | 'video';
 
 interface RuntimeQuickPhraseMediaSendRequest extends RuntimeBridgeTargetMetaV1 {
   occurredAt: string;
@@ -15911,7 +15911,7 @@ interface DownloadedQuickPhraseMediaFile {
 }
 
 function normalizeQuickPhraseMediaReplyType(value: unknown): RuntimeQuickPhraseMediaReplyType {
-  return value === 'voice' ? 'voice' : 'image';
+  return value === 'voice' ? 'voice' : value === 'video' ? 'video' : 'image';
 }
 
 function resolveQuickPhraseMediaExtension(
@@ -15934,7 +15934,10 @@ function resolveQuickPhraseMediaExtension(
   if (normalizedMimeType.includes('mpeg')) {
     return '.mp3';
   }
-  return replyType === 'voice' ? '.ogg' : '.png';
+  if (normalizedMimeType.includes('mp4')) {
+    return '.mp4';
+  }
+  return replyType === 'voice' ? '.ogg' : replyType === 'video' ? '.mp4' : '.png';
 }
 
 function sanitizeQuickPhraseMediaFileName(
@@ -15942,7 +15945,12 @@ function sanitizeQuickPhraseMediaFileName(
   replyType: RuntimeQuickPhraseMediaReplyType,
   mimeType?: string | null
 ) {
-  const fallback = replyType === 'voice' ? 'quick-phrase-voice' : 'quick-phrase-image';
+  const fallback =
+    replyType === 'voice'
+      ? 'quick-phrase-voice'
+      : replyType === 'video'
+        ? 'quick-phrase-video'
+        : 'quick-phrase-image';
   const basename = path.basename(`${rawFileName ?? ''}`.trim() || fallback);
   const sanitized = basename
     .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
@@ -15979,7 +15987,10 @@ async function downloadQuickPhraseMediaToTempFile(
     throw new Error(`quick_phrase_media_download_failed:${response.status}`);
   }
   const responseMimeType = response.headers.get('content-type') || '';
-  const mimeType = `${request.mimeType ?? ''}`.trim() || responseMimeType || (replyType === 'voice' ? 'audio/ogg' : 'image/png');
+  const mimeType =
+    `${request.mimeType ?? ''}`.trim() ||
+    responseMimeType ||
+    (replyType === 'voice' ? 'audio/ogg' : replyType === 'video' ? 'video/mp4' : 'image/png');
   const content = Buffer.from(await response.arrayBuffer());
   if (content.length <= 0) {
     throw new Error('quick_phrase_media_download_empty');
@@ -16302,6 +16313,16 @@ async function sendRuntimeQuickPhraseMediaFile(
             if (/audio|ogg|opus/.test(accept) && !/image|photo/.test(accept)) {
               score -= 8;
             }
+          } else if (replyType === 'video') {
+            if (/video|mp4/.test(accept + ' ' + source)) {
+              score += 12;
+            }
+            if (!accept || /\\*|application|file|document/.test(accept)) {
+              score += 6;
+            }
+            if (/audio|ogg|opus/.test(accept) && !/video|mp4|application|\\*/.test(accept)) {
+              score -= 8;
+            }
           } else {
             if (/audio|voice|ogg|opus/.test(accept + ' ' + source)) {
               score += 12;
@@ -16313,14 +16334,14 @@ async function sendRuntimeQuickPhraseMediaFile(
               score -= 10;
             }
           }
-          if (/attach|attachment|file|media|document|photo|image|audio|voice/.test(source)) {
+          if (/attach|attachment|file|media|document|photo|image|audio|voice|video/.test(source)) {
             score += 2;
           }
           if (input.multiple) {
             score += 1;
           }
           if (platform === 'whatsapp' && /document|file|attach/.test(source)) {
-            score += replyType === 'voice' ? 4 : 1;
+            score += replyType === 'voice' ? 4 : replyType === 'video' ? 2 : 1;
           }
           if (platform === 'telegram' && /file|media|attach|document/.test(source)) {
             score += 2;
@@ -18737,7 +18758,7 @@ async function openQuickPhraseEditWindow(
     locale?: DesktopBrandLocale | null;
     theme?: DesktopWindowTheme | string | null;
     platform?: string | null;
-    defaultReplyType?: 'text' | 'image' | 'voice' | null;
+    defaultReplyType?: 'text' | 'image' | 'voice' | 'video' | null;
     defaultCategoryId?: string | null;
     defaultTags?: string[] | null;
     defaultPlatformScope?: string[] | null;
@@ -18763,7 +18784,9 @@ async function openQuickPhraseEditWindow(
     theme,
     platform: typeof args.platform === 'string' ? args.platform.trim() || null : null,
     defaultReplyType:
-      args.defaultReplyType === 'image' || args.defaultReplyType === 'voice' ? args.defaultReplyType : 'text',
+      args.defaultReplyType === 'image' || args.defaultReplyType === 'voice' || args.defaultReplyType === 'video'
+        ? args.defaultReplyType
+        : 'text',
     defaultCategoryId: typeof args.defaultCategoryId === 'string' ? args.defaultCategoryId : '',
     defaultTags: Array.isArray(args.defaultTags)
       ? args.defaultTags.map((item) => String(item).trim()).filter(Boolean)
@@ -22046,7 +22069,7 @@ ipcMain.handle(
       locale?: DesktopBrandLocale | null;
       theme?: DesktopWindowTheme | string | null;
       platform?: string | null;
-      defaultReplyType?: 'text' | 'image' | 'voice' | null;
+      defaultReplyType?: 'text' | 'image' | 'voice' | 'video' | null;
       defaultCategoryId?: string | null;
       defaultTags?: string[] | null;
       defaultPlatformScope?: string[] | null;

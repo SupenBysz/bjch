@@ -1014,7 +1014,7 @@ export interface DesktopBridgeApi {
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
   selectQuickPhraseMedia(args: {
-    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
   }): Promise<QuickPhraseMediaUploadResultV1 | null>;
   getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   listQuickPhraseCustomerSendStates(
@@ -1042,13 +1042,18 @@ export interface DesktopBridgeApi {
     instanceId: string;
     conversationKey?: string;
     conversationTitle?: string;
-    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
     assetId: string;
     fileName?: string;
     mimeType?: string;
   }): Promise<{
     ok: boolean;
-    method: 'host_media_file_input' | 'host_media_button' | 'host_quick_phrase_media_send';
+    method:
+      | 'host_media_file_input'
+      | 'host_media_button'
+      | 'host_quick_phrase_media_send'
+      | 'whatsapp_internal_voice'
+      | 'telegram_internal_voice';
     error?: string;
   }>;
   openWorkspaceCustomerPortraitPanel(args: {
@@ -1878,7 +1883,7 @@ const bridgeApi: DesktopBridgeApi = {
       viewId: `${platform}-workspace-${instanceId}`,
       conversationKey: String(args?.conversationKey ?? '').trim(),
       conversationTitle: String(args?.conversationTitle ?? '').trim(),
-      replyType: args?.replyType === 'voice' ? 'voice' : 'image',
+      replyType: args?.replyType === 'voice' ? 'voice' : args?.replyType === 'video' ? 'video' : 'image',
       assetId: String(args?.assetId ?? '').trim(),
       fileName: String(args?.fileName ?? '').trim(),
       mimeType: String(args?.mimeType ?? '').trim(),

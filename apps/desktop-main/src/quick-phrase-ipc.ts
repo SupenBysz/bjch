@@ -140,15 +140,17 @@ export function registerQuickPhraseIpcHandlers(
     'kt4-desktop:quick-phrase-select-media',
     async (
       event,
-      args?: { replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'> }
+      args?: { replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'> }
     ): Promise<QuickPhraseMediaUploadResultV1 | null> => {
-      const replyType = args?.replyType === 'voice' ? 'voice' : 'image';
+      const replyType = args?.replyType === 'voice' ? 'voice' : args?.replyType === 'video' ? 'video' : 'image';
       const dialogOptions = {
         properties: ['openFile'] as Array<'openFile'>,
         filters: [
           replyType === 'voice'
             ? { name: 'OGG voice', extensions: ['ogg'] }
-            : { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }
+            : replyType === 'video'
+              ? { name: 'MP4 video', extensions: ['mp4'] }
+              : { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }
         ]
       };
       const ownerWindow = BrowserWindow.fromWebContents(event.sender);
