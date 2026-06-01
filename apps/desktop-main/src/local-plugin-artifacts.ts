@@ -22451,6 +22451,7 @@ KT4Runtime.define({
         : new Map();
     window.__kt4WhatsAppInternalMediaSendRecentIntentFingerprints = whatsAppInternalMediaSendRecentIntentFingerprints;
     let whatsAppInternalMediaSendBypassDepth = 0;
+    let whatsAppInternalMediaPayloadSendBypassDepth = 0;
     function buildWhatsAppOutgoingSendDedupeKey(input, sourceText) {
       const sessionSnapshot = input && input.sessionSnapshot ? input.sessionSnapshot : readConversationSnapshot();
       const conversationId = normalizeText(
@@ -36465,6 +36466,168 @@ ${contactProfileInjectedPanelRuntime}
       });
     }
 
+    function resolveWhatsAppInternalGenericSendAction() {
+      const module = requireWhatsAppRuntimeModule('WAWebSendMsgChatAction');
+      if (module && typeof module.addAndSendMsgToChat === 'function') {
+        return module;
+      }
+      if (module && module.default && typeof module.default.addAndSendMsgToChat === 'function') {
+        return module.default;
+      }
+      return null;
+    }
+
+    function isWhatsAppInternalMediaMessagePayload(value) {
+      if (!isWhatsAppObjectLike(value)) {
+        return false;
+      }
+      const type = normalizeText(value.type || value.__x_type || value.mediaType).toLowerCase();
+      const hasMediaType = /^(image|video|document|audio|ptt|sticker|gif|ptv)$/.test(type);
+      const hasMediaFields = !!(
+        value.mediaData ||
+        value.mimetype ||
+        value.clientUrl ||
+        value.directPath ||
+        value.deprecatedMms3Url ||
+        value.filehash ||
+        value.fileHash ||
+        value.mediaKey ||
+        value.size
+      );
+      const hasCaption = !!normalizeText(
+        typeof value.caption === 'string'
+          ? value.caption
+          : typeof value.body === 'string'
+            ? value.body
+            : ''
+      );
+      return hasCaption && (hasMediaType || hasMediaFields);
+    }
+
+    function resolveWhatsAppInternalMediaPayloadMessageArg(argsLike) {
+      const args = buildWhatsAppInternalMediaSendInvocationArgs(argsLike);
+      for (let index = 0; index < Math.min(args.length, 5); index += 1) {
+        const candidate = args[index];
+        if (isWhatsAppInternalMediaMessagePayload(candidate)) {
+          return { index, message: candidate };
+        }
+        if (isWhatsAppObjectLike(candidate) && isWhatsAppInternalMediaMessagePayload(candidate.msg)) {
+          return { index, message: candidate.msg, containerKey: 'msg' };
+        }
+        if (isWhatsAppObjectLike(candidate) && isWhatsAppInternalMediaMessagePayload(candidate.message)) {
+          return { index, message: candidate.message, containerKey: 'message' };
+        }
+      }
+      return null;
+    }
+
+    function resolveWhatsAppInternalMediaPayloadCaptionFromArgs(argsLike) {
+      const match = resolveWhatsAppInternalMediaPayloadMessageArg(argsLike);
+      const message = match && match.message;
+      if (!message) {
+        return '';
+      }
+      return normalizeText(
+        typeof message.caption === 'string'
+          ? message.caption
+          : typeof message.body === 'string'
+            ? message.body
+            : ''
+      );
+    }
+
+    function patchWhatsAppInternalMediaPayloadMessage(message, sendText) {
+      if (!isWhatsAppObjectLike(message)) {
+        return message;
+      }
+      const next = {
+        ...message,
+        __kt4BypassOutgoingMediaPayloadInterception: true
+      };
+      if (typeof message.caption === 'string' || !normalizeText(message.caption)) {
+        next.caption = sendText;
+      }
+      if (typeof message.body === 'string') {
+        next.body = sendText;
+      }
+      if (isWhatsAppObjectLike(message.mediaData) && typeof message.mediaData.caption === 'string') {
+        next.mediaData = {
+          ...message.mediaData,
+          caption: sendText
+        };
+      }
+      return next;
+    }
+
+    function buildWhatsAppInternalMediaPayloadReplayArgs(argsLike, sendText) {
+      const args = buildWhatsAppInternalMediaSendInvocationArgs(argsLike);
+      const match = resolveWhatsAppInternalMediaPayloadMessageArg(args);
+      if (!match || !isWhatsAppObjectLike(match.message)) {
+        return args;
+      }
+      const patchedMessage = patchWhatsAppInternalMediaPayloadMessage(match.message, sendText);
+      const originalArg = args[match.index];
+      if (match.containerKey && isWhatsAppObjectLike(originalArg)) {
+        args[match.index] = {
+          ...originalArg,
+          [match.containerKey]: patchedMessage,
+          __kt4BypassOutgoingMediaPayloadInterception: true
+        };
+      } else {
+        args[match.index] = patchedMessage;
+      }
+      return args;
+    }
+
+    function resolveWhatsAppInternalMediaPayloadChatId(argsLike) {
+      const args = buildWhatsAppInternalMediaSendInvocationArgs(argsLike);
+      const match = resolveWhatsAppInternalMediaPayloadMessageArg(args);
+      const message = match && match.message;
+      const candidates = [
+        args[0],
+        message && message.to,
+        message && message.chat,
+        message && message.id && message.id.remote,
+        message && message.id && message.id.to
+      ];
+      for (const candidate of candidates) {
+        const chatId = getWhatsAppSerializedWid(candidate);
+        if (chatId) {
+          return normalizeWhatsAppInternalSendChatId(chatId);
+        }
+      }
+      return '';
+    }
+
+    function buildWhatsAppInternalMediaPayloadSessionSnapshot(argsLike) {
+      const snapshot = readConversationSnapshot();
+      const chatId = resolveWhatsAppInternalMediaPayloadChatId(argsLike) ||
+        normalizeWhatsAppInternalSendChatId(snapshot && snapshot.chatId);
+      if (!chatId) {
+        return snapshot;
+      }
+      return {
+        ...(snapshot || {}),
+        conversationId: 'whatsapp:' + chatId,
+        chatId
+      };
+    }
+
+    function buildWhatsAppInternalMediaPayloadIntentFingerprint(argsLike, sourceText, sessionSnapshot) {
+      const match = resolveWhatsAppInternalMediaPayloadMessageArg(argsLike);
+      const message = match && match.message;
+      const messageId = isWhatsAppObjectLike(message && message.id)
+        ? normalizeText(message.id.id || message.id._serialized || message.id.serialized || '')
+        : normalizeText(message && message.id);
+      return JSON.stringify({
+        textHash: hashString(normalizeText(sourceText)),
+        conversationId: normalizeText(sessionSnapshot && sessionSnapshot.conversationId),
+        chatId: normalizeText(sessionSnapshot && sessionSnapshot.chatId),
+        messageId,
+        type: normalizeText(message && (message.type || message.__x_type || message.mediaType))
+      });
+    }
+
     function isDuplicateWhatsAppInternalMediaSendIntent(fingerprint) {
       const normalized = normalizeText(fingerprint);
       if (!normalized) {
@@ -36530,15 +36693,65 @@ ${contactProfileInjectedPanelRuntime}
       return Promise.resolve(undefined);
     }
 
+    function captureWhatsAppInternalMediaPayloadCaptionIntent(invocation) {
+      const args = buildWhatsAppInternalMediaSendInvocationArgs(invocation && invocation.args);
+      const originalAddAndSendMsgToChat = invocation && invocation.originalAddAndSendMsgToChat;
+      const sourceText = resolveWhatsAppInternalMediaPayloadCaptionFromArgs(args);
+      if (!sourceText && typeof originalAddAndSendMsgToChat === 'function') {
+        return originalAddAndSendMsgToChat.apply(invocation && invocation.thisArg, args);
+      }
+      if (typeof originalAddAndSendMsgToChat !== 'function') {
+        updateOutgoingSendDiagnostics('whatsapp_internal_media_payload_original_unavailable', {
+          lastInternalSendFailureReason: 'original generic media send action unavailable',
+          lastTrigger: 'whatsapp_internal_media_payload_caption'
+        });
+        return Promise.resolve(undefined);
+      }
+      const sessionSnapshot = buildWhatsAppInternalMediaPayloadSessionSnapshot(args);
+      const fingerprint = buildWhatsAppInternalMediaPayloadIntentFingerprint(args, sourceText, sessionSnapshot);
+      if (isDuplicateWhatsAppInternalMediaSendIntent(fingerprint)) {
+        updateOutgoingSendDiagnostics('whatsapp_internal_media_payload_caption_duplicate_suppressed', {
+          lastInternalSendIntentFingerprint: fingerprint,
+          lastInternalSendIntentSourceTextCharCount: sourceText.length,
+          lastTrigger: 'whatsapp_internal_media_payload_caption'
+        });
+        return Promise.resolve(undefined);
+      }
+      const inputNode = getWhatsAppManagedComposerNativeInput(null) || findComposerElement();
+      rememberWhatsAppOutgoingSendIntent('whatsapp_internal_media_payload_caption');
+      updateOutgoingSendDiagnostics('whatsapp_internal_media_payload_caption_intent_captured', {
+        lastInternalSendIntentFingerprint: fingerprint,
+        lastInternalSendIntentSourceTextCharCount: sourceText.length,
+        lastInternalSendTargetConversationId: sessionSnapshot && sessionSnapshot.conversationId,
+        lastTrigger: 'whatsapp_internal_media_payload_caption'
+      });
+      enqueueWhatsAppOutgoingSend({
+        inputNode,
+        sendButton: null,
+        trigger: 'whatsapp_internal_media_payload_caption',
+        sourceText,
+        sessionSnapshot,
+        whatsappOriginalMediaPayloadSendInvocation: {
+          originalAddAndSendMsgToChat,
+          thisArg: invocation && invocation.thisArg,
+          args
+        },
+        whatsappMediaSendInvocationFingerprint: fingerprint,
+        skipComposerClearOnEnqueue: true
+      });
+      return Promise.resolve(undefined);
+    }
+
     function installWhatsAppInternalMediaSendInterceptor(reason) {
       const store = resolveWhatsAppInternalSendStore();
       const action = store && store.MediaPrepAction;
+      const payloadInterceptorReady = installWhatsAppInternalMediaPayloadSendInterceptor(reason || 'media_send_interceptor');
       if (!action || typeof action.sendMediaMsgToChat !== 'function') {
         updateOutgoingSendDiagnostics('whatsapp_internal_media_send_bridge_missing', {
           lastInternalSendFailureReason: 'whatsapp media send action unavailable',
           lastPrepareReasonCode: reason || 'media_send_interceptor'
         });
-        return false;
+        return payloadInterceptorReady;
       }
       if (action.sendMediaMsgToChat.__kt4WhatsAppMediaSendInterceptor === true) {
         updateOutgoingSendDiagnostics('whatsapp_internal_media_send_bridge_ready', {
@@ -36578,6 +36791,63 @@ ${contactProfileInjectedPanelRuntime}
       }
       updateOutgoingSendDiagnostics('whatsapp_internal_media_send_bridge_ready', {
         lastPrepareReasonCode: reason || 'media_send_interceptor',
+        lastInternalSendFailureReason: undefined
+      });
+      return true;
+    }
+
+    function installWhatsAppInternalMediaPayloadSendInterceptor(reason) {
+      const action = resolveWhatsAppInternalGenericSendAction();
+      if (!action || typeof action.addAndSendMsgToChat !== 'function') {
+        updateOutgoingSendDiagnostics('whatsapp_internal_media_payload_bridge_missing', {
+          lastInternalSendFailureReason: 'whatsapp generic media send action unavailable',
+          lastPrepareReasonCode: reason || 'media_payload_send_interceptor'
+        });
+        return false;
+      }
+      if (action.addAndSendMsgToChat.__kt4WhatsAppMediaPayloadSendInterceptor === true) {
+        updateOutgoingSendDiagnostics('whatsapp_internal_media_payload_bridge_ready', {
+          lastPrepareReasonCode: reason || 'media_payload_send_interceptor',
+          lastInternalSendFailureReason: undefined
+        });
+        return true;
+      }
+      const originalAddAndSendMsgToChat =
+        action.addAndSendMsgToChat.__kt4OriginalWhatsAppAddAndSendMsgToChat ||
+        action.addAndSendMsgToChat;
+      const wrappedAddAndSendMsgToChat = function kt4WhatsAppMediaPayloadSendInterceptor() {
+        const args = buildWhatsAppInternalMediaSendInvocationArgs(arguments);
+        const match = resolveWhatsAppInternalMediaPayloadMessageArg(args);
+        const message = match && match.message;
+        if (
+          whatsAppInternalMediaPayloadSendBypassDepth > 0 ||
+          (isWhatsAppObjectLike(message) && message.__kt4BypassOutgoingMediaPayloadInterception === true) ||
+          (isWhatsAppObjectLike(args[0]) && args[0].__kt4BypassOutgoingMediaPayloadInterception === true)
+        ) {
+          return originalAddAndSendMsgToChat.apply(this, args);
+        }
+        if (!message) {
+          return originalAddAndSendMsgToChat.apply(this, args);
+        }
+        return captureWhatsAppInternalMediaPayloadCaptionIntent({
+          originalAddAndSendMsgToChat,
+          thisArg: this,
+          args
+        });
+      };
+      wrappedAddAndSendMsgToChat.__kt4WhatsAppMediaPayloadSendInterceptor = true;
+      wrappedAddAndSendMsgToChat.__kt4OriginalWhatsAppAddAndSendMsgToChat = originalAddAndSendMsgToChat;
+      try {
+        action.addAndSendMsgToChat = wrappedAddAndSendMsgToChat;
+      } catch (error) {
+        updateOutgoingSendDiagnostics('whatsapp_internal_media_payload_bridge_install_failed', {
+          lastInternalSendFailureReason: error instanceof Error ? error.message : String(error),
+          lastPrepareReasonCode: reason || 'media_payload_send_interceptor'
+        });
+        return false;
+      }
+      updateOutgoingSendDiagnostics('whatsapp_internal_media_payload_bridge_ready', {
+        lastPrepareReasonCode: reason || 'media_payload_send_interceptor',
         lastInternalSendFailureReason: undefined
       });
       return true;
@@ -36662,6 +36932,37 @@ ${contactProfileInjectedPanelRuntime}
           return false;
         } finally {
           whatsAppInternalMediaSendBypassDepth = Math.max(0, whatsAppInternalMediaSendBypassDepth - 1);
+        }
+      }
+      const mediaPayloadInvocation = input && input.whatsappOriginalMediaPayloadSendInvocation;
+      if (mediaPayloadInvocation && typeof mediaPayloadInvocation.originalAddAndSendMsgToChat === 'function') {
+        const replayArgs = buildWhatsAppInternalMediaPayloadReplayArgs(mediaPayloadInvocation.args, sendText);
+        try {
+          whatsAppInternalMediaPayloadSendBypassDepth += 1;
+          const result = mediaPayloadInvocation.originalAddAndSendMsgToChat.apply(mediaPayloadInvocation.thisArg, replayArgs);
+          if (result && typeof result.then === 'function') {
+            await result;
+          }
+          updateOutgoingSendDiagnostics('whatsapp_internal_media_payload_caption_send_invoked', {
+            lastInternalSendCandidate: 'SendMsgChatAction.addAndSendMsgToChat',
+            lastInternalSendSuccess: result !== false,
+            lastInternalSendFailureReason: undefined,
+            lastInternalSendTargetConversationId: conversationId,
+            lastInternalSendTargetChatId: chatId,
+            lastSendTextCharCount: sendText.length
+          });
+          return result !== false;
+        } catch (error) {
+          updateOutgoingSendDiagnostics('whatsapp_internal_media_payload_caption_send_failed', {
+            lastInternalSendCandidate: 'SendMsgChatAction.addAndSendMsgToChat',
+            lastInternalSendSuccess: false,
+            lastInternalSendFailureReason: error instanceof Error ? error.message : String(error),
+            lastInternalSendTargetConversationId: conversationId,
+            lastInternalSendTargetChatId: chatId
+          });
+          return false;
+        } finally {
+          whatsAppInternalMediaPayloadSendBypassDepth = Math.max(0, whatsAppInternalMediaPayloadSendBypassDepth - 1);
         }
       }
       const store = resolveWhatsAppInternalSendStore();
