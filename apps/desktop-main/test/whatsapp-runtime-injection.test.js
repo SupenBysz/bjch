@@ -356,6 +356,18 @@ test('local whatsapp live runtime gates native sends and uses safe queued delive
   assert.match(source, /whatsappOriginalMediaPayloadSendInvocation/);
   assert.match(source, /whatsAppInternalMediaSendBypassDepth \+= 1/);
   assert.match(source, /whatsAppInternalMediaPayloadSendBypassDepth \+= 1/);
+  assert.match(source, /function interceptWhatsAppMediaCaptionDomSendEvent\(event, targetNode, trigger\)/);
+  assert.match(source, /function prepareAndReplayWhatsAppMediaCaptionDomSend\(input\)/);
+  assert.match(source, /function resolveWhatsAppMediaCaptionTargetSendButton\(root, targetNode\)/);
+  assert.match(source, /const directSendButton = resolveWhatsAppMediaCaptionTargetSendButton\(root, targetNode\)/);
+  assert.match(source, /trigger === 'media_caption_keyboard'/);
+  assert.match(source, /source: 'whatsapp_media_caption_dom_write'/);
+  assert.match(source, /forceHost: true/);
+  assert.match(source, /inputNode\.textContent = '';\n\s*dispatchComposerInputEvents\(inputNode\);\n\s*await waitForWhatsAppComposerWriteFrame\(\)/);
+  assert.match(source, /whatsapp_media_caption_dom_intercepted/);
+  assert.match(source, /whatsapp_media_caption_dom_replay_click/);
+  assert.match(source, /media_caption_click/);
+  assert.match(source, /media_caption_keyboard/);
   assert.match(source, /skipComposerClearOnEnqueue: true/);
   assert.match(source, /sessionSnapshot: input && input\.sessionSnapshot \? input\.sessionSnapshot : readConversationSnapshot\(\)/);
   assert.match(source, /native_composer_cleanup_deferred/);

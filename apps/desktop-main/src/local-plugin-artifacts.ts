@@ -22452,6 +22452,7 @@ KT4Runtime.define({
     window.__kt4WhatsAppInternalMediaSendRecentIntentFingerprints = whatsAppInternalMediaSendRecentIntentFingerprints;
     let whatsAppInternalMediaSendBypassDepth = 0;
     let whatsAppInternalMediaPayloadSendBypassDepth = 0;
+    let whatsAppMediaCaptionDomReplayGuard = null;
     function buildWhatsAppOutgoingSendDedupeKey(input, sourceText) {
       const sessionSnapshot = input && input.sessionSnapshot ? input.sessionSnapshot : readConversationSnapshot();
       const conversationId = normalizeText(
@@ -38034,6 +38035,375 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
+    function findWhatsAppMediaCaptionInput(root) {
+      if (!(root instanceof HTMLElement)) {
+        return null;
+      }
+      const selectors = [
+        '[contenteditable="true"][role="textbox"]',
+        '[contenteditable="plaintext-only"][role="textbox"]',
+        '[role="textbox"][contenteditable]',
+        'textarea',
+        'input[type="text"]',
+        'div[contenteditable="true"]',
+        'div[contenteditable="plaintext-only"]'
+      ];
+      for (const selector of selectors) {
+        const candidates = Array.from(root.querySelectorAll(selector));
+        for (const candidate of candidates) {
+          if (!(candidate instanceof HTMLElement) || isKt4OwnedNode(candidate) || !isElementVisible(candidate)) {
+            continue;
+          }
+          if (candidate.closest('#main footer, footer [data-kt4-owned="true"]')) {
+            continue;
+          }
+          return candidate;
+        }
+      }
+      return null;
+    }
+
+    function isWhatsAppMediaCaptionSendButton(node) {
+      if (!(node instanceof HTMLElement) || isKt4OwnedNode(node) || !isElementVisible(node)) {
+        return false;
+      }
+      const descriptor = normalizeText([
+        node.getAttribute('aria-label') || '',
+        node.getAttribute('title') || '',
+        node.getAttribute('data-icon') || '',
+        node.getAttribute('data-testid') || '',
+        node.textContent || ''
+      ].join(' ')).toLowerCase();
+      return /(^|\\s)(send|发送|傳送|送出)(\\s|$)/i.test(descriptor) ||
+        /send/.test(descriptor) ||
+        node.querySelector('[data-icon="send"], [data-testid*="send" i]') instanceof Element;
+    }
+
+    function findWhatsAppMediaCaptionSendButton(root, targetNode) {
+      const targetButton = resolveWhatsAppMediaCaptionTargetSendButton(root, targetNode);
+      if (targetButton) {
+        return targetButton;
+      }
+      if (!(root instanceof HTMLElement)) {
+        return null;
+      }
+      const candidates = Array.from(root.querySelectorAll(
+        'button, [role="button"], [data-icon="send"], [data-testid*="send" i], [aria-label*="Send" i], [title*="Send" i]'
+      ));
+      for (const candidate of candidates) {
+        if (candidate instanceof HTMLElement && isWhatsAppMediaCaptionSendButton(candidate)) {
+          return candidate;
+        }
+      }
+      return null;
+    }
+
+    function resolveWhatsAppMediaCaptionTargetSendButton(root, targetNode) {
+      const targetElement = resolveEventTargetElement(targetNode);
+      const targetButton = targetElement instanceof Element
+        ? targetElement.closest('button, [role="button"], [data-icon], [data-testid], [aria-label], [title]')
+        : null;
+      if (
+        targetButton instanceof HTMLElement &&
+        root instanceof HTMLElement &&
+        root.contains(targetButton) &&
+        isWhatsAppMediaCaptionSendButton(targetButton)
+      ) {
+        return targetButton;
+      }
+      return null;
+    }
+
+    function findWhatsAppMediaCaptionRoot(targetNode) {
+      const targetElement = resolveEventTargetElement(targetNode);
+      if (!(targetElement instanceof Element)) {
+        return null;
+      }
+      if (targetElement.closest('#main footer')) {
+        return null;
+      }
+      const explicitRoot = targetElement.closest('[data-animate-modal-popup], [role="dialog"], [aria-modal="true"]');
+      if (explicitRoot instanceof HTMLElement && findWhatsAppMediaCaptionInput(explicitRoot)) {
+        return explicitRoot;
+      }
+      let cursor = targetElement instanceof HTMLElement ? targetElement : targetElement.parentElement;
+      while (cursor instanceof HTMLElement && cursor !== document.body) {
+        if (cursor.closest('#main footer')) {
+          return null;
+        }
+        const input = findWhatsAppMediaCaptionInput(cursor);
+        const button = findWhatsAppMediaCaptionSendButton(cursor, targetElement);
+        if (input && button) {
+          const hasMediaPreview = !!cursor.querySelector('img, video, canvas, [data-testid*="media" i], [data-icon*="media" i], [data-icon*="image" i]');
+          const rect = cursor.getBoundingClientRect();
+          if (hasMediaPreview || (rect.width >= 280 && rect.height >= 160 && !cursor.matches('#app, body'))) {
+            return cursor;
+          }
+        }
+        cursor = cursor.parentElement;
+      }
+      const roots = Array.from(document.querySelectorAll('[data-animate-modal-popup], [role="dialog"], [aria-modal="true"]'));
+      for (const root of roots) {
+        if (!(root instanceof HTMLElement) || !isElementVisible(root)) {
+          continue;
+        }
+        if (findWhatsAppMediaCaptionInput(root) && findWhatsAppMediaCaptionSendButton(root, targetElement)) {
+          return root;
+        }
+      }
+      return null;
+    }
+
+    function readWhatsAppMediaCaptionText(inputNode) {
+      if (!(inputNode instanceof HTMLElement)) {
+        return '';
+      }
+      if (inputNode instanceof HTMLInputElement || inputNode instanceof HTMLTextAreaElement) {
+        return normalizeText(inputNode.value || '');
+      }
+      return readWhatsAppComposerText(inputNode);
+    }
+
+    async function setWhatsAppMediaCaptionText(inputNode, text) {
+      if (!(inputNode instanceof HTMLElement)) {
+        return false;
+      }
+      const normalizedText = String(text || '');
+      inputNode.focus();
+      const hostInjected = await setWhatsAppComposerInputTextViaHost(inputNode, normalizedText, {
+        source: 'whatsapp_media_caption_dom_write',
+        forceHost: true
+      });
+      if (hostInjected) {
+        return true;
+      }
+      if (inputNode instanceof HTMLInputElement || inputNode instanceof HTMLTextAreaElement) {
+        inputNode.value = normalizedText;
+        dispatchComposerInputEvents(inputNode);
+        return whatsappComposerTextsEqual(readWhatsAppMediaCaptionText(inputNode), normalizedText);
+      }
+      if (inputNode.isContentEditable) {
+        inputNode.textContent = '';
+        dispatchComposerInputEvents(inputNode);
+        await waitForWhatsAppComposerWriteFrame();
+      }
+      let inserted = false;
+      try {
+        prepareWhatsAppComposerTextSelection(inputNode, true);
+        inserted = document.execCommand('insertText', false, normalizedText);
+      } catch (_error) {
+        inserted = false;
+      }
+      if (!inserted || !whatsappComposerTextsEqual(readWhatsAppMediaCaptionText(inputNode), normalizedText)) {
+        inputNode.textContent = normalizedText;
+      }
+      dispatchComposerInputEvents(inputNode);
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        if (whatsappComposerTextsEqual(readWhatsAppMediaCaptionText(inputNode), normalizedText)) {
+          return true;
+        }
+        await waitForWhatsAppComposerWriteFrame();
+        dispatchComposerInputEvents(inputNode);
+      }
+      return whatsappComposerTextsEqual(readWhatsAppMediaCaptionText(inputNode), normalizedText);
+    }
+
+    function isWhatsAppMediaCaptionDomReplayAllowed(sendButton, captionInput, sourceText) {
+      const guard = whatsAppMediaCaptionDomReplayGuard;
+      if (!guard || Date.now() > guard.allowedUntil) {
+        whatsAppMediaCaptionDomReplayGuard = null;
+        return false;
+      }
+      if (guard.sendButton !== sendButton && guard.captionInput !== captionInput) {
+        return false;
+      }
+      const currentText = readWhatsAppMediaCaptionText(captionInput);
+      return whatsappComposerTextsEqual(currentText, guard.sendText || sourceText);
+    }
+
+    async function prepareAndReplayWhatsAppMediaCaptionDomSend(input) {
+      const captionInput = input && input.captionInput;
+      const sendButton = input && input.sendButton;
+      const sourceText = normalizeText(input && input.sourceText);
+      if (!(captionInput instanceof HTMLElement) || !(sendButton instanceof HTMLElement) || !sourceText || !bridge) {
+        return false;
+      }
+      const clientMessageId = 'whatsapp-media-caption-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      const sessionSnapshot = readConversationSnapshot();
+      updateOutgoingSendDiagnostics('whatsapp_media_caption_dom_prepare_started', {
+        prepareCount: (outgoingSendDiagnostics.prepareCount || 0) + 1,
+        lastClientMessageId: clientMessageId,
+        lastTrigger: input.trigger,
+        lastSourceTextCharCount: sourceText.length,
+        lastPrepareReasonCode: 'media_caption_dom_intercepted'
+      });
+      try {
+        const context = await resolveWhatsAppOutgoingPrepareContext();
+        const prepareRequest = buildOutgoingPrepareRequest({
+          sessionSnapshot,
+          context,
+          clientMessageId,
+          sourceText
+        });
+        const bypass = resolveWhatsAppOutgoingTranslationBypass(sourceText);
+        let preparedTranslation = prepareRequest.preparedTranslation;
+        if (preparedTranslation && !sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation.translatedText)) {
+          preparedTranslation = undefined;
+          prepareRequest.preparedTranslation = undefined;
+        }
+        if (bypass.action === 'blocked') {
+          updateOutgoingSendDiagnostics('whatsapp_media_caption_dom_blocked', {
+            failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
+            lastPrepareAllowed: false,
+            lastPrepareReasonCode: bypass.reasonCode,
+            lastErrorMessage: 'AI internal marker is not allowed to send'
+          });
+          setWhatsAppOutgoingSendStatus(captionInput, '内容异常，已阻止发送', 'error', { queueStatus: true });
+          return false;
+        }
+        if (bypass.action === 'source_original') {
+          preparedTranslation = buildWhatsAppOutgoingSourceOriginalTranslation(prepareRequest, bypass.reasonCode);
+          prepareRequest.preparedTranslation = preparedTranslation;
+        }
+        if (!preparedTranslation || !sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation.translatedText)) {
+          setWhatsAppOutgoingSendStatus(captionInput, '正在翻译图片说明', 'loading', { queueStatus: true });
+          preparedTranslation = await requestWhatsAppOutgoingTranslationForQueuedSend(prepareRequest, context);
+        }
+        const sendText = sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation && preparedTranslation.translatedText);
+        if (!sendText) {
+          updateOutgoingSendDiagnostics('whatsapp_media_caption_dom_translation_failed', {
+            failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
+            lastPrepareAllowed: false,
+            lastPrepareReasonCode: 'media_caption_translation_failed',
+            lastErrorMessage: 'media caption translation failed'
+          });
+          setWhatsAppOutgoingSendStatus(captionInput, '图片说明翻译失败，未发送', 'error', { queueStatus: true });
+          return false;
+        }
+        const prepareResult = {
+          allowed: true,
+          mode: 'send_first_async_report',
+          clientMessageId: prepareRequest.clientMessageId,
+          sourceText: prepareRequest.sourceText,
+          translatedText: sendText,
+          sendText,
+          requestedSourceLang: prepareRequest.requestedSourceLang,
+          detectedSourceLang: preparedTranslation && preparedTranslation.detectedSourceLang,
+          targetLang: (preparedTranslation && preparedTranslation.targetLang) || prepareRequest.targetLang,
+          provider: (preparedTranslation && preparedTranslation.provider) || prepareRequest.provider,
+          translationId: preparedTranslation && preparedTranslation.translationId,
+          translationStatus: preparedTranslation && preparedTranslation.translationStatus,
+          billingStatus: preparedTranslation && preparedTranslation.billingStatus,
+          billingLedgerId: preparedTranslation && preparedTranslation.billingLedgerId,
+          reservationId: preparedTranslation && preparedTranslation.reservationId
+        };
+        const wrote = await setWhatsAppMediaCaptionText(captionInput, sendText);
+        if (!wrote) {
+          updateOutgoingSendDiagnostics('whatsapp_media_caption_dom_write_failed', {
+            failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
+            lastPrepareAllowed: false,
+            lastPrepareReasonCode: 'media_caption_dom_write_failed',
+            lastSendTextCharCount: sendText.length
+          });
+          setWhatsAppOutgoingSendStatus(captionInput, '图片说明写入失败，未发送', 'error', { queueStatus: true });
+          return false;
+        }
+        const pendingEcho = rememberPendingOutgoingSentEcho({
+          prepareRequest,
+          prepareResult,
+          sendText
+        });
+        whatsAppMediaCaptionDomReplayGuard = {
+          sendButton,
+          captionInput,
+          sourceText,
+          sendText,
+          pendingEcho,
+          allowedUntil: Date.now() + 6000
+        };
+        rememberWhatsAppOutgoingSendIntent('whatsapp_media_caption_dom_replay');
+        updateOutgoingSendDiagnostics('whatsapp_media_caption_dom_replay_click', {
+          lastPrepareAllowed: true,
+          lastPrepareMode: prepareResult.mode,
+          lastPrepareReasonCode: bypass.action === 'source_original' ? bypass.reasonCode : 'media_caption_translated',
+          lastProvider: prepareResult.provider || prepareRequest.provider,
+          lastTranslationId: prepareResult.translationId,
+          lastSendTextCharCount: sendText.length,
+          lastPendingEchoClientMessageId: pendingEcho && pendingEcho.clientMessageId,
+          lastTrigger: input.trigger
+        });
+        setWhatsAppOutgoingSendStatus(captionInput, '正在发送图片', 'ready', { queueStatus: true, sendText });
+        sendButton.click();
+        window.setTimeout(() => {
+          if (whatsAppMediaCaptionDomReplayGuard && whatsAppMediaCaptionDomReplayGuard.sendButton === sendButton) {
+            whatsAppMediaCaptionDomReplayGuard = null;
+          }
+        }, 6200);
+        scheduleWhatsAppPostSendScrollToBottom('media_caption_dom_replay');
+        scheduleWhatsAppPostSendObservationRefresh('media_caption_dom_replay');
+        return true;
+      } catch (error) {
+        updateOutgoingSendDiagnostics('whatsapp_media_caption_dom_prepare_failed', {
+          failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
+          lastPrepareAllowed: false,
+          lastPrepareReasonCode: 'media_caption_dom_prepare_failed',
+          lastErrorMessage: error instanceof Error ? error.message : String(error)
+        });
+        setWhatsAppOutgoingSendStatus(captionInput, '图片说明发送校验失败', 'error', { queueStatus: true });
+        return false;
+      }
+    }
+
+    function interceptWhatsAppMediaCaptionDomSendEvent(event, targetNode, trigger) {
+      const root = findWhatsAppMediaCaptionRoot(targetNode);
+      if (!(root instanceof HTMLElement)) {
+        return false;
+      }
+      const captionInput = findWhatsAppMediaCaptionInput(root);
+      const directSendButton = resolveWhatsAppMediaCaptionTargetSendButton(root, targetNode);
+      const sendButton = trigger === 'media_caption_keyboard'
+        ? findWhatsAppMediaCaptionSendButton(root, targetNode)
+        : directSendButton;
+      if (!(captionInput instanceof HTMLElement) || !(sendButton instanceof HTMLElement)) {
+        return false;
+      }
+      if (trigger === 'media_caption_keyboard') {
+        const targetElement = resolveEventTargetElement(targetNode);
+        if (!(targetElement instanceof Element) || (targetElement !== captionInput && !captionInput.contains(targetElement))) {
+          return false;
+        }
+      }
+      const sourceText = readWhatsAppMediaCaptionText(captionInput);
+      if (!sourceText) {
+        return false;
+      }
+      if (isWhatsAppMediaCaptionDomReplayAllowed(sendButton, captionInput, sourceText)) {
+        if (event) {
+          event.__kt4WhatsAppMediaCaptionDomReplayPassthrough = true;
+        }
+        updateOutgoingSendDiagnostics('whatsapp_media_caption_dom_replay_passthrough', {
+          lastTrigger: trigger,
+          lastSendTextCharCount: sourceText.length
+        });
+        return false;
+      }
+      if (event) {
+        event.__kt4OutgoingSendIntercepted = true;
+      }
+      stopNativeOutgoingSendEvent(event);
+      updateOutgoingSendDiagnostics('whatsapp_media_caption_dom_intercepted', {
+        lastTrigger: trigger,
+        lastSourceTextCharCount: sourceText.length
+      });
+      void prepareAndReplayWhatsAppMediaCaptionDomSend({
+        captionInput,
+        sendButton,
+        trigger,
+        sourceText
+      });
+      return true;
+    }
+
     function interceptNativeOutgoingSendEvent(event, inputNode, sendButton, trigger) {
       if (event && event.__kt4OutgoingSendIntercepted) {
         return true;
@@ -38094,6 +38464,13 @@ ${contactProfileInjectedPanelRuntime}
       if (isWhatsAppManagedComposerEventTarget(event && event.target)) {
         return;
       }
+      const targetNode = resolveEventTargetElement(event && event.target);
+      if (targetNode instanceof Element && interceptWhatsAppMediaCaptionDomSendEvent(event, targetNode, 'media_caption_keyboard')) {
+        return;
+      }
+      if (event && event.__kt4WhatsAppMediaCaptionDomReplayPassthrough) {
+        return;
+      }
       const inputNode =
         outgoingSendBoundInput instanceof HTMLElement
           ? outgoingSendBoundInput
@@ -38129,14 +38506,20 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function handleOutgoingSendWindowClick(event) {
-      const inputNode =
-        outgoingSendBoundInput instanceof HTMLElement
-          ? outgoingSendBoundInput
-          : findComposerElement();
       const targetNode = resolveEventTargetElement(event && event.target);
       if (!(targetNode instanceof Element)) {
         return;
       }
+      if (interceptWhatsAppMediaCaptionDomSendEvent(event, targetNode, 'media_caption_click')) {
+        return;
+      }
+      if (event && event.__kt4WhatsAppMediaCaptionDomReplayPassthrough) {
+        return;
+      }
+      const inputNode =
+        outgoingSendBoundInput instanceof HTMLElement
+          ? outgoingSendBoundInput
+          : findComposerElement();
       if (isWhatsAppComposerEditableCandidate(targetNode, inputNode) || isEventInsideWhatsAppComposer(event && event.target, inputNode)) {
         return;
       }
