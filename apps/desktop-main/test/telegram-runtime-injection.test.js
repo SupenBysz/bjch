@@ -297,6 +297,49 @@ test('telegram runtime injection publishes runtime signal diagnostics for auth s
   });
 });
 
+test('telegram runtime injection applies account unread count to session state', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createTelegramRuntimeInjectionController({
+    accountId: 'telegram-account-1',
+    viewId: 'view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal({
+    platform: 'telegram',
+    viewId: 'view-1',
+    accountId: 'telegram-account-1',
+    occurredAt: '2026-04-11T09:02:30.000Z',
+    type: 'account_unread',
+    payload: {
+      unreadCount: 7,
+      source: 'all_folder_tab',
+      confidence: 0.88,
+      sourceSignals: ['dom:chat-folders', 'tab:first-visible']
+    }
+  });
+
+  assert.equal(recorder.sessionUpdates.length, 1);
+  assert.deepEqual(recorder.sessionUpdates[0], {
+    accountId: 'telegram-account-1',
+    unreadCount: 7,
+    extra: {
+      accountSignalType: 'account_unread',
+      source: 'all_folder_tab',
+      confidence: 0.88,
+      sourceSignals: ['dom:chat-folders', 'tab:first-visible']
+    }
+  });
+
+  const runtimeSignalStates = recorder.debugStates
+    .map((state) => state.extra?.runtimeSignals)
+    .filter(Boolean);
+  assert.equal(runtimeSignalStates.length, 1);
+  assert.equal(runtimeSignalStates[0].lastSignalType, 'account_unread');
+  assert.equal(runtimeSignalStates[0].lastOccurredAt, '2026-04-11T09:02:30.000Z');
+  assert.equal(runtimeSignalStates[0].accountUnreadCount, 7);
+});
+
 test('telegram runtime injection publishes outgoing send diagnostics summary', async () => {
   const recorder = createHostApiRecorder();
   const controller = createTelegramRuntimeInjectionController({
@@ -600,6 +643,24 @@ test('local telegram runtime reserves footer notch space for preview toolbar', (
   assert.match(source, /max-width: none !important;/);
   assert.doesNotMatch(source, /\.middle-column-footer\.with-notch \{/);
   assert.doesNotMatch(source, /padding-top: 28px !important;/);
+});
+
+test('local telegram runtime syncs All folder unread count to account badge state', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  const runtimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(runtimeEnd, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeEnd);
+
+  assert.match(runtimeSnippet, /function readTelegramAccountUnreadCountFromAllFolder\(\)/);
+  assert.match(runtimeSnippet, /collectTelegramVisibleAllFolderTabs\(\)/);
+  assert.match(runtimeSnippet, /emitRuntimeSignal\('account_unread'/);
+  assert.match(runtimeSnippet, /source: 'all_folder_tab'/);
+  assert.match(runtimeSnippet, /scheduleTelegramAccountUnreadCountProbe\('account_unread_bootstrap'\)/);
+  assert.match(runtimeSnippet, /scheduleTelegramAccountUnreadCountProbe\('account_unread_interval'\)/);
+  assert.match(runtimeSnippet, /function isTelegramAccountUnreadMutationRecord\(record\)/);
+  assert.match(runtimeSnippet, /window\.__kt4ForceTelegramAccountUnreadProbe = \(\) => \{/);
 });
 
 test('local telegram shared contact profile panel uses complex field layout and dynamic toolbar offset', () => {

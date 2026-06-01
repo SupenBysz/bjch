@@ -86,6 +86,19 @@ export type RuntimeInjectionSignalV1 =
       viewId: string;
       accountId: string;
       occurredAt: string;
+      type: 'account_unread';
+      payload: {
+        unreadCount: number;
+        source?: 'all_folder_tab';
+        confidence?: number;
+        sourceSignals?: string[];
+      };
+    }
+  | {
+      platform: 'telegram';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
       type: 'input_ready';
       payload: {
         selector: string;

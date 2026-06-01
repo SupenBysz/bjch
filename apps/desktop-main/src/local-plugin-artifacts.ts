@@ -2313,6 +2313,9 @@ KT4Runtime.define({
     let sessionCandidateSeenCount = 0;
     let inputCandidateFingerprint;
     let inputCandidateSeenCount = 0;
+    let lastAccountUnreadCountFingerprint = '';
+    let accountUnreadCountProbeScheduled = false;
+    let accountUnreadCountProbeInFlight = false;
     let domProbeScheduled = false;
     let persistentIdentityProbeInFlight = false;
     let conversationListDecorationScheduled = false;
@@ -9485,6 +9488,224 @@ ${contactProfileInjectedPanelRuntime}
         }
       }
       return undefined;
+    }
+
+    function normalizeTelegramAccountUnreadCountValue(value) {
+      const text = normalizeWhitespace(value).replace(/[,，]/g, '');
+      if (!text) {
+        return null;
+      }
+      const plusMatch = text.match(/(\d{1,5})\s*\+/);
+      if (plusMatch) {
+        return Number.parseInt(plusMatch[1], 10);
+      }
+      if (/^\d{1,5}$/.test(text)) {
+        return Number.parseInt(text, 10);
+      }
+      const labeledMatch = text.match(/^(?:all|全部|所有|全部聊天|所有聊天)\s+(\d{1,5})$/i);
+      if (labeledMatch) {
+        return Number.parseInt(labeledMatch[1], 10);
+      }
+      return null;
+    }
+
+    function collectTelegramVisibleAllFolderTabs() {
+      const tabLists = [];
+      const seenLists = new Set();
+      [
+        '.ChatFolders-content.with-tabs .TabList',
+        '.ChatFolders-content .TabList',
+        '[class*="ChatFolders"] [class*="TabList"]',
+        '[class*="chat-folders"] [class*="tab-list"]'
+      ].forEach((selector) => {
+        document.querySelectorAll(selector).forEach((node) => {
+          if (!(node instanceof HTMLElement) || seenLists.has(node) || !isElementVisible(node)) {
+            return;
+          }
+          const rect = node.getBoundingClientRect();
+          if (
+            rect.left < -4 ||
+            rect.left > Math.max(96, window.innerWidth * 0.35) ||
+            rect.top < 36 ||
+            rect.top > Math.max(160, window.innerHeight * 0.28) ||
+            rect.width < 40 ||
+            rect.width > Math.max(420, window.innerWidth * 0.5) ||
+            rect.height < 24 ||
+            rect.height > 88
+          ) {
+            return;
+          }
+          seenLists.add(node);
+          tabLists.push(node);
+        });
+      });
+
+      tabLists.sort((left, right) => {
+        const leftRect = left.getBoundingClientRect();
+        const rightRect = right.getBoundingClientRect();
+        return leftRect.top - rightRect.top || leftRect.left - rightRect.left || leftRect.width - rightRect.width;
+      });
+
+      const tabs = [];
+      for (const tabList of tabLists) {
+        const listRect = tabList.getBoundingClientRect();
+        const children = Array.from(tabList.children).filter((child) => child instanceof HTMLElement);
+        const candidates = children.length ? children : Array.from(tabList.querySelectorAll(':scope > *'));
+        for (const candidate of candidates) {
+          if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate)) {
+            continue;
+          }
+          const rect = candidate.getBoundingClientRect();
+          if (
+            rect.width < 24 ||
+            rect.height < 20 ||
+            Math.abs(rect.top - listRect.top) > 18 ||
+            rect.left < listRect.left - 4
+          ) {
+            continue;
+          }
+          tabs.push(candidate);
+        }
+        if (tabs.length) {
+          break;
+        }
+      }
+      tabs.sort((left, right) => left.getBoundingClientRect().left - right.getBoundingClientRect().left);
+      return tabs.length ? [tabs[0]] : [];
+    }
+
+    function readTelegramAccountUnreadCountFromAllFolder() {
+      const allTabs = collectTelegramVisibleAllFolderTabs();
+      const allTab = allTabs[0];
+      if (!(allTab instanceof HTMLElement)) {
+        return 0;
+      }
+      const badgeCandidates = [];
+      allTab.querySelectorAll('span, div, i, b, em, strong, [class*="badge"], [class*="counter"]').forEach((node) => {
+        if (!(node instanceof HTMLElement) || node === allTab || !isElementVisible(node)) {
+          return;
+        }
+        const rect = node.getBoundingClientRect();
+        const tabRect = allTab.getBoundingClientRect();
+        if (
+          rect.width > tabRect.width * 0.72 ||
+          rect.height > tabRect.height * 0.9 ||
+          rect.left < tabRect.left ||
+          rect.right > tabRect.right + 2
+        ) {
+          return;
+        }
+        const count = normalizeTelegramAccountUnreadCountValue(node.textContent);
+        if (typeof count === 'number' && Number.isFinite(count)) {
+          badgeCandidates.push({
+            count,
+            score:
+              (/badge|counter|unread/i.test(String(node.className || '')) ? 100 : 0) +
+              Math.max(0, rect.left - tabRect.left)
+          });
+        }
+      });
+      badgeCandidates.sort((left, right) => right.score - left.score);
+      if (badgeCandidates.length) {
+        return Math.max(0, badgeCandidates[0].count);
+      }
+      const fallbackCount = normalizeTelegramAccountUnreadCountValue(allTab.textContent);
+      return typeof fallbackCount === 'number' && Number.isFinite(fallbackCount) ? Math.max(0, fallbackCount) : 0;
+    }
+
+    async function emitTelegramAccountUnreadCountState(reason) {
+      if (accountUnreadCountProbeInFlight) {
+        return;
+      }
+      accountUnreadCountProbeInFlight = true;
+      try {
+        if (!detectTelegramLoggedInDom()) {
+          lastAccountUnreadCountFingerprint = '';
+          return;
+        }
+        const unreadCount = readTelegramAccountUnreadCountFromAllFolder();
+        const fingerprint = String(unreadCount);
+        if (fingerprint === lastAccountUnreadCountFingerprint) {
+          return;
+        }
+        lastAccountUnreadCountFingerprint = fingerprint;
+        await emitRuntimeSignal('account_unread', {
+          unreadCount,
+          source: 'all_folder_tab',
+          confidence: 0.88,
+          sourceSignals: ['dom:chat-folders', 'tab:first-visible', reason || 'account_unread_probe']
+        });
+      } catch (error) {
+        await bridge.log('warn', 'telegram account unread count probe failed', {
+          reason,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      } finally {
+        accountUnreadCountProbeInFlight = false;
+      }
+    }
+
+    function scheduleTelegramAccountUnreadCountProbe(reason) {
+      if (accountUnreadCountProbeScheduled) {
+        return;
+      }
+      accountUnreadCountProbeScheduled = true;
+      window.setTimeout(() => {
+        accountUnreadCountProbeScheduled = false;
+        void emitTelegramAccountUnreadCountState(reason || 'account_unread_probe');
+      }, 60);
+    }
+
+    window.__kt4ForceTelegramAccountUnreadProbe = () => {
+      const unreadCount = readTelegramAccountUnreadCountFromAllFolder();
+      scheduleTelegramAccountUnreadCountProbe('account_unread_force_probe');
+      return {
+        unreadCount,
+        source: 'all_folder_tab',
+        fingerprint: lastAccountUnreadCountFingerprint
+      };
+    };
+
+    function isTelegramAccountUnreadMutationNode(node) {
+      const element =
+        node instanceof HTMLElement
+          ? node
+          : node && node.parentElement instanceof HTMLElement
+            ? node.parentElement
+            : null;
+      if (!(element instanceof HTMLElement) || isKt4InjectedNode(element)) {
+        return false;
+      }
+      if (
+        element.closest(
+          '.ChatFolders, .ChatFolders-content, .TabList, [class*="ChatFolders"], [class*="TabList"], [class*="chat-folders"], [class*="tab-list"]'
+        )
+      ) {
+        return true;
+      }
+      const rect = element.getBoundingClientRect();
+      return rect.left >= -4 && rect.left < 360 && rect.top >= 36 && rect.top < 150;
+    }
+
+    function isTelegramAccountUnreadMutationRecord(record) {
+      if (isTelegramAccountUnreadMutationNode(record.target)) {
+        return true;
+      }
+      if (record.addedNodes) {
+        for (const node of record.addedNodes) {
+          if (isTelegramAccountUnreadMutationNode(node)) {
+            return true;
+          }
+        }
+      }
+      if (record.removedNodes) {
+        for (const node of record.removedNodes) {
+          if (isTelegramAccountUnreadMutationNode(node)) {
+            return true;
+          }
+        }
+      }
+      return false;
     }
 
     function extractConversationKind(node, title) {
@@ -19898,6 +20119,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!window.__kt4TelegramLiveDomProbeInstalled) {
         window.__kt4TelegramLiveDomProbeInstalled = true;
         const liveObserver = new MutationObserver((records) => {
+          if (records.some(isTelegramAccountUnreadMutationRecord)) {
+            scheduleTelegramAccountUnreadCountProbe('account_unread_mutation');
+          }
           const hasExternalMutation = records.some((record) => {
             if (record.type === 'attributes' && isKt4InjectedNode(record.target)) {
               return false;
@@ -19949,11 +20173,32 @@ ${contactProfileInjectedPanelRuntime}
             ],
             characterData: false
           });
+          const accountUnreadObserver = new MutationObserver((records) => {
+            if (records.some(isTelegramAccountUnreadMutationRecord)) {
+              scheduleTelegramAccountUnreadCountProbe('account_unread_mutation');
+            }
+          });
+          accountUnreadObserver.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['class', 'title', 'aria-label'],
+            characterData: true
+          });
         }
 
-        window.addEventListener('focus', scheduleLiveDomProbe, true);
-        window.addEventListener('click', scheduleLiveDomProbe, true);
-        window.addEventListener('keyup', scheduleLiveDomProbe, true);
+        window.addEventListener('focus', () => {
+          scheduleLiveDomProbe();
+          scheduleTelegramAccountUnreadCountProbe('account_unread_focus');
+        }, true);
+        window.addEventListener('click', () => {
+          scheduleLiveDomProbe();
+          scheduleTelegramAccountUnreadCountProbe('account_unread_click');
+        }, true);
+        window.addEventListener('keyup', () => {
+          scheduleLiveDomProbe();
+          scheduleTelegramAccountUnreadCountProbe('account_unread_keyup');
+        }, true);
         window.addEventListener('scroll', scheduleRenderVisibleConversationDecorationsFromCache, true);
         window.addEventListener('resize', scheduleRenderVisibleConversationDecorationsFromCache, true);
         window.addEventListener('scroll', scheduleConversationListDecorationUpdate, true);
@@ -19968,14 +20213,21 @@ ${contactProfileInjectedPanelRuntime}
         installTelegramPostSendAutoScrollGuards();
         installTelegramExternalMessageLinkHandler();
         scheduleLiveDomProbe();
+        scheduleTelegramAccountUnreadCountProbe('account_unread_bootstrap');
         scheduleLiveMessageObservation();
         scheduleMessageDisplayTranslationOverlayWarmup('startup_visible_reuse');
         scheduleConversationListDecorationUpdate();
         scheduleConversationEditButtonUpdate();
+        window.setInterval(() => {
+          scheduleTelegramAccountUnreadCountProbe('account_unread_interval');
+        }, 1000);
         window.setTimeout(scheduleLiveDomProbe, 160);
         window.setTimeout(scheduleLiveDomProbe, 480);
         window.setTimeout(scheduleLiveDomProbe, 960);
         window.setTimeout(scheduleLiveDomProbe, 1800);
+        window.setTimeout(() => scheduleTelegramAccountUnreadCountProbe('account_unread_bootstrap'), 160);
+        window.setTimeout(() => scheduleTelegramAccountUnreadCountProbe('account_unread_bootstrap'), 480);
+        window.setTimeout(() => scheduleTelegramAccountUnreadCountProbe('account_unread_bootstrap'), 1200);
         window.setTimeout(scheduleLiveMessageObservation, 220);
         window.setTimeout(scheduleLiveMessageObservation, 720);
         window.setTimeout(scheduleLiveMessageObservation, 1440);

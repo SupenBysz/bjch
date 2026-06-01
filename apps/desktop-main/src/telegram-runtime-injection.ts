@@ -1115,6 +1115,29 @@ export function createTelegramRuntimeInjectionController(
           });
           await publishRuntimeSignalSummary();
           break;
+        case 'account_unread': {
+          runtimeSignalSummary.lastSignalType = signal.type;
+          runtimeSignalSummary.lastOccurredAt = signal.occurredAt;
+          Object.assign(runtimeSignalSummary, {
+            accountUnreadCount: signal.payload.unreadCount
+          });
+          await options.hostApi.session.updateState({
+            accountId: options.accountId,
+            unreadCount: signal.payload.unreadCount,
+            extra: {
+              accountSignalType: 'account_unread',
+              source: signal.payload.source,
+              confidence: signal.payload.confidence,
+              sourceSignals: Array.isArray(signal.payload.sourceSignals)
+                ? signal.payload.sourceSignals.filter(
+                    (value): value is string => typeof value === 'string'
+                  )
+                : undefined
+            }
+          });
+          await publishRuntimeSignalSummary();
+          break;
+        }
         case 'input_ready':
           markStage('input_runtime');
           runtimeSignalSummary.inputSelector = signal.payload.selector;
