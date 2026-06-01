@@ -965,6 +965,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
           conversationId,
           peerId,
           title: normalizePanelText(input && input.title) || peerId || conversationId,
+          username: normalizePanelText(input && input.username) || undefined,
+          phone: normalizePanelText(input && input.phone) || undefined,
+          titlePhone: normalizePanelText(input && input.titlePhone) || undefined,
           kind: normalizePanelText(input && input.kind) || 'user',
           avatarUrl: normalizePanelText(input && input.avatarUrl) || undefined,
           avatarInitials: normalizePanelText(input && input.avatarInitials) || undefined,
@@ -1432,6 +1435,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
           conversationId,
           peerId,
           title,
+          username: normalizePanelText(conversation.username) || undefined,
+          phone: normalizePanelText(conversation.phone) || undefined,
+          titlePhone: normalizePanelText(conversation.titlePhone) || undefined,
           kind: normalizePanelText(conversation.kind) || 'user',
           active: true,
           avatarUrl: normalizePanelText(conversation.avatarUrl) || undefined,
@@ -5077,11 +5083,17 @@ ${contactProfileInjectedPanelRuntime}
         if (!identity) {
           continue;
         }
+        const username = extractTelegramConversationUsername(rowNode, title, peerId, identity);
+        const titlePhone = normalizeTelegramConversationTitlePhone(title);
+        const phone = extractTelegramConversationPhone(rowNode, title) || titlePhone;
         seen.add(rowNode);
         rows.push({
           node: rowNode,
           conversationId: identity,
           peerId,
+          username,
+          phone,
+          titlePhone,
           title
         });
         if (rows.length >= 32) {
@@ -6323,6 +6335,9 @@ ${contactProfileInjectedPanelRuntime}
       return {
         conversationId,
         peerId,
+        username: extractTelegramConversationUsername(rowNode, title, peerId, conversationId),
+        phone: extractTelegramConversationPhone(rowNode, title),
+        titlePhone: normalizeTelegramConversationTitlePhone(title),
         title,
         kind: rowNode instanceof HTMLElement ? extractConversationKind(rowNode, title) : 'user',
         active: true
@@ -6730,6 +6745,111 @@ ${contactProfileInjectedPanelRuntime}
       return candidates.length ? candidates[0] : '';
     }
 
+    function normalizeTelegramDuplicateFanUsername(value) {
+      const text = normalizeWhitespace(value).replace(/^@+/, '').toLowerCase();
+      if (!text || !/^[a-z][a-z0-9_]{2,63}$/.test(text)) {
+        return '';
+      }
+      return text;
+    }
+
+    function extractTelegramUsernameFromCandidate(value, allowBare) {
+      const text = normalizeWhitespace(safeDecodeConversationIdentityValue(String(value == null ? '' : value)));
+      if (!text) {
+        return '';
+      }
+      const explicitAtMatch = text.match(/(?:^|[^A-Za-z0-9_])@([A-Za-z][A-Za-z0-9_]{2,63})(?=$|[^A-Za-z0-9_])/);
+      if (explicitAtMatch && explicitAtMatch[1]) {
+        return normalizeTelegramDuplicateFanUsername(explicitAtMatch[1]);
+      }
+      const domainMatch = text.match(/(?:t\.me|telegram\.me)\/([A-Za-z][A-Za-z0-9_]{2,63})(?=$|[/?#&])/i);
+      if (domainMatch && domainMatch[1]) {
+        return normalizeTelegramDuplicateFanUsername(domainMatch[1]);
+      }
+      const queryMatch = text.match(/[?&#](?:domain|username)=([A-Za-z][A-Za-z0-9_]{2,63})(?=$|[&#])/i);
+      if (queryMatch && queryMatch[1]) {
+        return normalizeTelegramDuplicateFanUsername(queryMatch[1]);
+      }
+      return allowBare ? normalizeTelegramDuplicateFanUsername(text) : '';
+    }
+
+    function extractTelegramConversationUsername(node, title, peerId, conversationId) {
+      const datasetKeys = ['username', 'userName', 'peerUsername', 'dialogUsername', 'chatUsername'];
+      const attributeKeys = ['data-username', 'data-user-name', 'data-peer-username', 'data-dialog-username', 'data-chat-username'];
+      if (node instanceof HTMLElement) {
+        for (const candidate of collectConversationIdentityNodes(node)) {
+          for (const key of datasetKeys) {
+            const username = extractTelegramUsernameFromCandidate(candidate.dataset && candidate.dataset[key], true);
+            if (username) {
+              return username;
+            }
+          }
+          for (const key of attributeKeys) {
+            const username = extractTelegramUsernameFromCandidate(candidate.getAttribute(key), true);
+            if (username) {
+              return username;
+            }
+          }
+          const hrefUsername = extractTelegramUsernameFromCandidate(candidate.getAttribute('href'), false);
+          if (hrefUsername) {
+            return hrefUsername;
+          }
+        }
+      }
+
+      return (
+        extractTelegramUsernameFromCandidate(peerId, true) ||
+        extractTelegramUsernameFromCandidate(conversationId, true) ||
+        extractTelegramUsernameFromCandidate(title, false)
+      );
+    }
+
+    function normalizeTelegramDuplicateFanPhone(value) {
+      const text = normalizeWhitespace(value);
+      if (!text || /[A-Za-z_@]/.test(text)) {
+        return '';
+      }
+      const digits = text.replace(/\D/g, '');
+      if (digits.length < 5 || digits.length > 18) {
+        return '';
+      }
+      return digits;
+    }
+
+    function normalizeTelegramConversationTitlePhone(value) {
+      const text = normalizeWhitespace(value);
+      if (!text || /@/i.test(text)) {
+        return '';
+      }
+      const disallowed = text.replace(/[0-9\s()+.\-]/g, '');
+      if (disallowed) {
+        return '';
+      }
+      return normalizeTelegramDuplicateFanPhone(text);
+    }
+
+    function extractTelegramConversationPhone(node, title) {
+      const datasetKeys = ['phone', 'phoneNumber', 'titlePhone', 'contactPhone'];
+      const attributeKeys = ['data-phone', 'data-phone-number', 'data-title-phone', 'data-contact-phone'];
+      if (node instanceof HTMLElement) {
+        for (const candidate of collectConversationIdentityNodes(node)) {
+          for (const key of datasetKeys) {
+            const phone = normalizeTelegramDuplicateFanPhone(candidate.dataset && candidate.dataset[key]);
+            if (phone) {
+              return phone;
+            }
+          }
+          for (const key of attributeKeys) {
+            const phone = normalizeTelegramDuplicateFanPhone(candidate.getAttribute(key));
+            if (phone) {
+              return phone;
+            }
+          }
+        }
+      }
+      return normalizeTelegramConversationTitlePhone(title);
+    }
+
     function collectConversationIdentityNodes(node) {
       const candidates = [];
       const seen = new Set();
@@ -7069,11 +7189,17 @@ ${contactProfileInjectedPanelRuntime}
         if (!identity) {
           continue;
         }
+        const username = extractTelegramConversationUsername(row, title, peerId, identity);
+        const titlePhone = normalizeTelegramConversationTitlePhone(title);
+        const phone = extractTelegramConversationPhone(row, title) || titlePhone;
         seen.add(row);
         rows.push({
           node: row,
           conversationId: identity,
           peerId,
+          username,
+          phone,
+          titlePhone,
           title,
           kind: extractConversationKind(row, title)
         });
@@ -7456,6 +7582,9 @@ ${contactProfileInjectedPanelRuntime}
         return {
           conversationId: row.conversationId,
           peerId: row.peerId,
+          username: isActiveRow ? activeConversation.username : row.username,
+          phone: isActiveRow ? activeConversation.phone : row.phone,
+          titlePhone: isActiveRow ? activeConversation.titlePhone : row.titlePhone,
           title: row.title,
           kind: isActiveRow ? activeConversation.kind : row.kind,
           active: isActiveRow,
@@ -7474,6 +7603,9 @@ ${contactProfileInjectedPanelRuntime}
         requestRows.push({
           conversationId: activeConversation.conversationId,
           peerId: activeConversation.peerId,
+          username: activeConversation.username,
+          phone: activeConversation.phone,
+          titlePhone: activeConversation.titlePhone,
           title: activeConversation.title,
           kind: activeConversation.kind,
           active: true,
@@ -7508,6 +7640,9 @@ ${contactProfileInjectedPanelRuntime}
         rowsNeedingPrefetch.push({
           conversationId: activeConversation.conversationId,
           peerId: activeConversation.peerId,
+          username: activeConversation.username,
+          phone: activeConversation.phone,
+          titlePhone: activeConversation.titlePhone,
           title: activeConversation.title,
           kind: activeConversation.kind,
           active: true,
@@ -9601,6 +9736,10 @@ ${contactProfileInjectedPanelRuntime}
         buildTelegramDisplayName(chat)
         || buildTelegramDisplayName(user)
         || readNonEmptyString(chat && chat.title);
+      const username = pickTelegramUsername(user) || pickTelegramUsername(chat);
+      const phone =
+        readNonEmptyString(user && (user.phoneNumber || user.phone || user.phone_number)) ||
+        readNonEmptyString(chat && (chat.phoneNumber || chat.phone || chat.phone_number));
 
       if (!chatId || !title) {
         return undefined;
@@ -9634,6 +9773,9 @@ ${contactProfileInjectedPanelRuntime}
         conversationId,
         peerId: chatId,
         title,
+        username,
+        phone,
+        titlePhone: normalizeTelegramConversationTitlePhone(title),
         kind: mapRuntimeConversationKind(chat, user),
         unreadCount: readRuntimeUnreadCount(chat),
         firstVisibleMessageDate: resolveVisibleTelegramFirstMessageDate() || undefined,
@@ -10135,9 +10277,15 @@ ${contactProfileInjectedPanelRuntime}
 
       const identity = resolveActiveConversationIdentity(node, title) || extractConversationIdentity(node, title);
       const peerId = resolveActiveConversationPeerId(node) || extractConversationPeerId(node) || identity;
+      const username = extractTelegramConversationUsername(node, title, peerId, identity);
+      const titlePhone = normalizeTelegramConversationTitlePhone(title);
+      const phone = extractTelegramConversationPhone(node, title) || titlePhone;
       return {
         conversationId: identity,
         peerId,
+        username,
+        phone,
+        titlePhone,
         title,
         kind: extractConversationKind(node, title),
         unreadCount: extractUnreadCount(node),

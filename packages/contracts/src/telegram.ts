@@ -13,6 +13,9 @@ export interface TelegramConversationSnapshotV1 {
   conversationId: string;
   peerId: string;
   title: string;
+  username?: string;
+  phone?: string;
+  titlePhone?: string;
   kind: 'user' | 'group' | 'channel' | 'bot';
   avatarUrl?: string;
   avatarInitials?: string;

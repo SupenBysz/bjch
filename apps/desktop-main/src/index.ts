@@ -12803,6 +12803,9 @@ function buildRuntimeConversationProfileRecordsEnsureKey(request: RuntimeConvers
       .map((row) => [
         normalizeRuntimeContactProfilePanelText(row.conversationId),
         normalizeRuntimeContactProfilePanelText(row.peerId),
+        normalizeRuntimeContactProfilePanelText(row.username),
+        normalizeRuntimeContactProfilePanelText(row.phone),
+        normalizeRuntimeContactProfilePanelText(row.titlePhone),
         normalizeRuntimeContactProfilePanelText(row.title),
         row.active === true ? '1' : '0'
       ].join(':'))
@@ -12876,8 +12879,12 @@ function buildRuntimeContactProfileAutoCreatePayload(
   setTextField('name', title);
   setTextField('peerId', peerId);
   setTextField('conversationId', conversationId);
+  setTextField('username', row.username);
   setTextField('kind', normalizeRuntimeContactProfilePanelText(row.kind) || 'user');
-  const phoneCandidate = peerId.replace(/[^\d+]/g, '');
+  const phoneCandidate =
+    normalizeRuntimeContactProfilePanelText(row.phone) ||
+    normalizeRuntimeContactProfilePanelText(row.titlePhone) ||
+    peerId.replace(/[^\d+]/g, '');
   if (phoneCandidate.length >= 5) {
     setTextField('phone', phoneCandidate);
   }
@@ -20416,6 +20423,9 @@ ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
             conversationId: signal.payload.conversationId,
             peerId: signal.payload.peerId,
             title: signal.payload.title,
+            username: signal.payload.username,
+            phone: signal.payload.phone,
+            titlePhone: signal.payload.titlePhone,
             kind: signal.payload.kind,
             avatarUrl: signal.payload.avatarUrl,
             avatarInitials: signal.payload.avatarInitials,

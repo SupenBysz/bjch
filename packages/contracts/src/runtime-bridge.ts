@@ -563,6 +563,9 @@ export interface RuntimeContactProfilePanelConversationV1 {
   conversationId: string;
   peerId?: string;
   title: string;
+  username?: string;
+  phone?: string;
+  titlePhone?: string;
   kind?: string;
   avatarUrl?: string;
   avatarInitials?: string;

@@ -2354,3 +2354,52 @@ test('local telegram runtime auto-scrolls after safe outgoing sends and opens me
   assert.match(mainSource, /runtime-open-external-link-popup/);
   assert.match(mainSource, /detached: true/);
 });
+
+
+test('local telegram conversation decorations pass stable identity fields for duplicate fan detection', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const listStart = source.indexOf('async function refreshConversationListDecorations()');
+  const detailStart = source.indexOf('function buildTelegramDuplicateFanDetailLookupRow(decoration, rowNode)');
+  const snapshotStart = source.indexOf('function buildRuntimeSessionSnapshot()');
+  assert.notEqual(listStart, -1);
+  assert.notEqual(detailStart, -1);
+  assert.notEqual(snapshotStart, -1);
+
+  const listSnippet = source.slice(listStart, listStart + 5200);
+  const detailSnippet = source.slice(detailStart, detailStart + 1200);
+  const snapshotSnippet = source.slice(snapshotStart, snapshotStart + 3000);
+
+  assert.ok(source.includes('function normalizeTelegramDuplicateFanUsername(value)'));
+  assert.ok(source.includes('function extractTelegramConversationUsername(node, title, peerId, conversationId)'));
+  assert.ok(source.includes('function normalizeTelegramConversationTitlePhone(value)'));
+  assert.ok(source.includes('function extractTelegramConversationPhone(node, title)'));
+  assert.ok(listSnippet.includes('username: isActiveRow ? activeConversation.username : row.username'));
+  assert.ok(listSnippet.includes('phone: isActiveRow ? activeConversation.phone : row.phone'));
+  assert.ok(listSnippet.includes('titlePhone: isActiveRow ? activeConversation.titlePhone : row.titlePhone'));
+  assert.ok(detailSnippet.includes('username: extractTelegramConversationUsername(rowNode, title, peerId, conversationId)'));
+  assert.ok(detailSnippet.includes('phone: extractTelegramConversationPhone(rowNode, title)'));
+  assert.ok(snapshotSnippet.includes('const username = pickTelegramUsername(user) || pickTelegramUsername(chat)'));
+  assert.ok(snapshotSnippet.includes('titlePhone: normalizeTelegramConversationTitlePhone(title)'));
+});
+
+test('desktop main checks telegram duplicate fans by telegram id, username, and phone', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const enrichStart = mainSource.indexOf('async function enrichRuntimeWhatsAppDuplicateFanDecorations');
+  assert.notEqual(enrichStart, -1);
+  const enrichSnippet = mainSource.slice(enrichStart, enrichStart + 5600);
+
+  assert.ok(enrichSnippet.includes("request.platform !== 'whatsapp' && request.platform !== 'telegram'"));
+  assert.ok(enrichSnippet.includes("const platform = request.platform === 'telegram' ? 'telegram' : 'whatsapp'"));
+  const platformBranchIndex = enrichSnippet.indexOf("platform === 'telegram'");
+  const externalUidIndex = enrichSnippet.indexOf('normalizeRuntimeTelegramDuplicateFanExternalUid(row)');
+  assert.ok(platformBranchIndex >= 0 && externalUidIndex > platformBranchIndex);
+  assert.ok(enrichSnippet.includes('const username = normalizeRuntimeTelegramDuplicateFanUsername(row)'));
+  assert.ok(enrichSnippet.includes("platform === 'telegram' ? 'telegram_id' : 'whatsapp_id'"));
+  assert.ok(enrichSnippet.includes(`'username',
+      'username',
+      'username'`));
+  assert.ok(enrichSnippet.includes(`'contact',
+      'phone',
+      'phone'`));
+  assert.ok(enrichSnippet.includes('const duplicateFanConversationIds = new Set([...phoneHits.keys(), ...externalUidHits.keys(), ...usernameHits.keys()])'));
+});
