@@ -1592,6 +1592,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(ensureSnippet, /requestAnimationFrame\(\(\) => syncMessageDisplaySlotWidth\(slot, nativeMessage, bubbleContent\)\)/);
   assert.match(openReuseSnippet, /conversationOpenReuseTriggerCount/);
   assert.match(openReuseSnippet, /lastConversationOpenReuseKey = conversationKey/);
+  assert.match(openReuseSnippet, /scheduleTelegramPostSendScrollToBottom\('conversation_open_reuse'\)/);
   assert.match(openReuseSnippet, /scheduleMessageDisplayTranslationOverlayWarmup\('conversation_open_reuse'\)/);
   assert.match(refreshSnippet, /markMessageDisplayConversationOpenReuse\(sessionSnapshot, \{ skipSchedule: true \}\)/);
   assert.match(refreshSnippet, /collectMessageDisplayTranslationCandidates\(sessionSnapshot\)/);

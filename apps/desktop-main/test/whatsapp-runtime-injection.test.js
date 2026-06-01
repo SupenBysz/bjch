@@ -1971,6 +1971,7 @@ test('local whatsapp runtime auto-scrolls after safe outgoing sends and opens me
   assert.match(source, /function scheduleWhatsAppPostSendScrollAfterMessageDisplayRender\(metadata\)/);
   assert.match(source, /function rememberWhatsAppOutgoingSendIntent\(reason\)/);
   assert.match(source, /function shouldWhatsAppAutoScrollForOutgoingObservation\(payload\)/);
+  assert.match(source, /scheduleWhatsAppPostSendScrollToBottom\('conversation_open_reuse'\)/);
   assert.match(source, /rememberWhatsAppOutgoingSendIntent\(\(trigger \|\| 'unknown'\) \+ '_native_passthrough'\)/);
   assert.match(source, /shouldWhatsAppAutoScrollForOutgoingObservation\(payload\)[\s\S]*scheduleWhatsAppPostSendScrollToBottom\('outgoing_observation_echo'\)/);
   assert.match(source, /nextState === 'ready'[\s\S]*scheduleWhatsAppPostSendScrollAfterMessageDisplayRender\(metadata\)/);

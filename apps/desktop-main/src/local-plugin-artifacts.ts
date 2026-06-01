@@ -16663,6 +16663,7 @@ ${contactProfileInjectedPanelRuntime}
       messageDisplayTranslationState.lastConversationOpenReuseKey = conversationKey;
       messageDisplayTranslationState.lastTriggerReason = 'conversation_open_reuse';
       messageDisplayTranslationState.lastConversationOpenReuseCandidateCount = 0;
+      scheduleTelegramPostSendScrollToBottom('conversation_open_reuse');
       if (!(options && options.skipSchedule)) {
         scheduleMessageDisplayTranslationOverlayWarmup('conversation_open_reuse');
       }
@@ -40162,6 +40163,7 @@ ${contactProfileInjectedPanelRuntime}
       messageDisplayTranslationState.lastConversationOpenReuseKey = conversationKey;
       messageDisplayTranslationState.lastTriggerReason = 'conversation_open_reuse';
       messageDisplayTranslationState.lastConversationOpenReuseCandidateCount = 0;
+      scheduleWhatsAppPostSendScrollToBottom('conversation_open_reuse');
       if (!(options && options.skipSchedule)) {
         scheduleWhatsAppMessageDisplayTranslationOverlay(120, 'conversation_open_reuse');
       }
