@@ -13265,6 +13265,153 @@ function buildRuntimeWhatsAppContactFactSyncRows(
     .slice(0, RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_BATCH_LIMIT);
 }
 
+
+function normalizeRuntimeTelegramUsername(value: unknown) {
+  const text = normalizeRuntimeContactProfilePanelText(value).replace(/^@+/, '').toLowerCase();
+  if (!text || !/^[a-z0-9_]{3,64}$/.test(text)) {
+    return '';
+  }
+  return text;
+}
+
+function normalizeRuntimeTelegramContactUid(value: unknown) {
+  const text = normalizeRuntimeContactProfilePanelText(value)
+    .replace(/^telegram:/i, '')
+    .replace(/^tg:/i, '')
+    .trim();
+  if (!/^\d{4,32}$/.test(text)) {
+    return '';
+  }
+  return text;
+}
+
+function normalizeRuntimeTelegramConversationKind(row: RuntimeConversationListDecorationsRequestV1['rows'][number]) {
+  const kind = normalizeRuntimeContactProfilePanelText(row.kind).toLowerCase();
+  return kind || 'user';
+}
+
+function buildRuntimeTelegramContactFactAccountSnapshot(
+  request: RuntimeConversationListDecorationsRequestV1,
+  capturedAt: string
+): DesktopValidContactRuntimePlatformAccountSnapshotRequestV1 | null {
+  const accountUid =
+    normalizeRuntimeTelegramContactUid(request.currentAccountUid) ||
+    normalizeRuntimeTelegramContactUid(request.accountId);
+  const username =
+    normalizeRuntimeTelegramUsername(request.currentAccountUid) ||
+    normalizeRuntimeTelegramUsername(request.accountId) ||
+    undefined;
+  const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(request.currentAccountPhone) || undefined;
+  if (!accountUid && !username && !phone) {
+    return null;
+  }
+  return {
+    eventId: `runtime-telegram-account-snapshot:${request.accountId}:${capturedAt}`,
+    platform: 'telegram',
+    instanceId: normalizeRuntimeContactProfilePanelText(request.accountId) || undefined,
+    accountUid: accountUid || undefined,
+    username,
+    phone,
+    displayName: normalizeRuntimeContactProfilePanelText(request.currentAccountDisplayName) || accountUid || username || phone || undefined,
+    onlineStatus: 'online',
+    capturedAt
+  };
+}
+
+function buildRuntimeTelegramContactFactSyncRows(
+  request: RuntimeConversationListDecorationsRequestV1,
+  capturedAt: string
+): DesktopValidContactRuntimeContactSyncRecordV1[] {
+  const rows = Array.isArray(request.rows) ? request.rows : [];
+  const contactsByUid = new Map<string, DesktopValidContactRuntimeContactSyncRecordV1>();
+  for (const row of rows) {
+    if (normalizeRuntimeTelegramConversationKind(row) !== 'user') {
+      continue;
+    }
+    const contactUid =
+      normalizeRuntimeTelegramContactUid(row.peerId) ||
+      normalizeRuntimeTelegramContactUid(row.conversationId);
+    if (!contactUid) {
+      continue;
+    }
+    const username =
+      normalizeRuntimeTelegramUsername(row.username) ||
+      normalizeRuntimeTelegramUsername(row.peerId) ||
+      normalizeRuntimeTelegramUsername(row.conversationId) ||
+      undefined;
+    const phone =
+      normalizeRuntimeWhatsAppDuplicateFanPhone(row.phone) ||
+      normalizeRuntimeWhatsAppDuplicateFanPhone(row.titlePhone) ||
+      normalizeRuntimeWhatsAppDuplicateFanTitlePhone(row.title) ||
+      undefined;
+    const displayName = normalizeRuntimeContactProfilePanelText(row.title);
+    const avatarUrl = normalizeRuntimeContactProfilePanelText(row.avatarUrl);
+    const firstSeenAt = normalizeRuntimeContactProfilePanelText(row.firstVisibleMessageDate) || undefined;
+    const contactPayload = {
+      contactUid,
+      username,
+      kind: 'user',
+      phone,
+      displayName: displayName || undefined,
+      avatarUrl: avatarUrl || undefined,
+      firstSeenAt,
+      lastSeenAt: capturedAt
+    };
+    contactsByUid.set(contactUid, {
+      eventType: 'snapshot_contact_seen',
+      ...contactPayload,
+      payloadHash: buildRuntimeWhatsAppContactFactPayloadHash(contactPayload),
+      occurredAt: capturedAt,
+      timeSource: 'client_observed'
+    });
+  }
+  return Array.from(contactsByUid.values())
+    .sort((left, right) => left.contactUid.localeCompare(right.contactUid))
+    .slice(0, RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_BATCH_LIMIT);
+}
+
+function buildRuntimeTelegramContactFactSyncPayload(
+  request: RuntimeConversationListDecorationsRequestV1
+): RuntimeWhatsAppContactFactSyncBuildResult | null {
+  if (request.platform !== 'telegram') {
+    return null;
+  }
+  const capturedAt = new Date().toISOString();
+  const accountSnapshot = buildRuntimeTelegramContactFactAccountSnapshot(request, capturedAt);
+  if (!accountSnapshot) {
+    return null;
+  }
+  const contacts = buildRuntimeTelegramContactFactSyncRows(request, capturedAt);
+  if (!contacts.length) {
+    return null;
+  }
+  const stablePayload = {
+    platform: 'telegram',
+    accountId: normalizeRuntimeContactProfilePanelText(request.accountId),
+    accountUid: accountSnapshot.accountUid,
+    accountUsername: accountSnapshot.username,
+    accountPhone: accountSnapshot.phone,
+    contacts: contacts.map((contact) => ({
+      contactUid: contact.contactUid,
+      payloadHash: contact.payloadHash
+    }))
+  };
+  const hash = buildRuntimeWhatsAppContactFactPayloadHash(stablePayload);
+  return {
+    eventId: `runtime-telegram-contact-snapshot:${hash.slice(0, 32)}`,
+    accountSnapshot,
+    contacts
+  };
+}
+
+function buildRuntimeContactFactSyncPayload(
+  request: RuntimeConversationListDecorationsRequestV1
+): RuntimeWhatsAppContactFactSyncBuildResult | null {
+  return request.platform === 'telegram'
+    ? buildRuntimeTelegramContactFactSyncPayload(request)
+    : buildRuntimeWhatsAppContactFactSyncPayload(request);
+}
+
 function buildRuntimeWhatsAppContactFactSyncPayload(
   request: RuntimeConversationListDecorationsRequestV1
 ): RuntimeWhatsAppContactFactSyncBuildResult | null {
@@ -13281,6 +13428,7 @@ function buildRuntimeWhatsAppContactFactSyncPayload(
     return null;
   }
   const stablePayload = {
+    platform: 'whatsapp',
     accountId: normalizeRuntimeContactProfilePanelText(request.accountId),
     accountUid: accountSnapshot.accountUid,
     accountPhone: accountSnapshot.phone,
@@ -13299,7 +13447,7 @@ function buildRuntimeWhatsAppContactFactSyncPayload(
 
 function shouldQueueRuntimeWhatsAppContactFactSync(payload: RuntimeWhatsAppContactFactSyncBuildResult) {
   const now = Date.now();
-  const memoKey = `${normalizeRuntimeWhatsAppContactFactComparable(payload.accountSnapshot.accountUid || payload.accountSnapshot.phone)}:${payload.eventId}`;
+  const memoKey = `${payload.accountSnapshot.platform}:${normalizeRuntimeWhatsAppContactFactComparable(payload.accountSnapshot.accountUid || payload.accountSnapshot.username || payload.accountSnapshot.phone)}:${payload.eventId}`;
   const memo = runtimeWhatsAppContactFactSyncMemo.get(memoKey);
   const payloadHash = buildRuntimeWhatsAppContactFactPayloadHash(payload.contacts.map((contact) => [contact.contactUid, contact.payloadHash]));
   if (memo && memo.payloadHash === payloadHash && now - memo.queuedAt < RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_MIN_INTERVAL_MS) {
@@ -13318,20 +13466,21 @@ function shouldQueueRuntimeWhatsAppContactFactSync(payload: RuntimeWhatsAppConta
 }
 
 function scheduleRuntimeWhatsAppContactFactSync(request: RuntimeConversationListDecorationsRequestV1) {
-  const payload = buildRuntimeWhatsAppContactFactSyncPayload(request);
+  const payload = buildRuntimeContactFactSyncPayload(request);
   if (!payload || !shouldQueueRuntimeWhatsAppContactFactSync(payload)) {
     return;
   }
   void validContactRuntimeContactSyncOutbox.enqueue({
     eventId: payload.eventId,
     eventType: 'snapshot_contact_seen',
-    platform: 'whatsapp',
+    platform: payload.accountSnapshot.platform,
     accountSnapshot: payload.accountSnapshot,
     contacts: payload.contacts
   }).catch((error) => {
     const message = error instanceof Error ? error.message : String(error);
     if (!/auth_required/i.test(message)) {
-      console.warn('[runtime-bridge] whatsapp contact fact sync enqueue failed', {
+      console.warn('[runtime-bridge] contact fact sync enqueue failed', {
+        platform: request.platform,
         accountId: request.accountId,
         rowCount: request.rows.length,
         error: message
@@ -13407,6 +13556,23 @@ function normalizeRuntimeWhatsAppDuplicateFanTitlePhone(value: unknown) {
   return digits.length >= 5 && digits.length <= 18 ? digits : '';
 }
 
+
+function normalizeRuntimeTelegramDuplicateFanExternalUid(row: RuntimeConversationListDecorationsRequestV1['rows'][number]) {
+  return normalizeRuntimeTelegramContactUid(row.peerId) || normalizeRuntimeTelegramContactUid(row.conversationId);
+}
+
+function normalizeRuntimeTelegramDuplicateFanUsername(row: RuntimeConversationListDecorationsRequestV1['rows'][number]) {
+  return (
+    normalizeRuntimeTelegramUsername(row.username) ||
+    normalizeRuntimeTelegramUsername(row.peerId) ||
+    normalizeRuntimeTelegramUsername(row.conversationId)
+  );
+}
+
+function isRuntimeTelegramDuplicateFanUserRow(row: RuntimeConversationListDecorationsRequestV1['rows'][number]) {
+  return normalizeRuntimeTelegramConversationKind(row) === 'user';
+}
+
 function buildRuntimeWhatsAppDuplicateFanSelfContext(
   request: RuntimeConversationListDecorationsRequestV1
 ): RuntimeWhatsAppDuplicateFanSelfContext {
@@ -13441,6 +13607,8 @@ function isRuntimeWhatsAppDuplicateFanSelfMatch(
     match.businessAccountDisplayName,
     target.accountId,
     target.instanceId,
+    target.externalUid,
+    target.username,
     target.phone,
     target.displayName
   ];
@@ -13520,6 +13688,8 @@ function buildRuntimeWhatsAppDuplicateFanMatchMergeKey(match: DesktopDuplicateFa
       match.businessAccountDisplayName ||
       target.accountId ||
       target.instanceId ||
+      target.externalUid ||
+      target.username ||
       target.phone ||
       target.displayName
   );
@@ -13534,9 +13704,10 @@ function buildRuntimeWhatsAppDuplicateFanMatchMergeKey(match: DesktopDuplicateFa
 
 function mergeRuntimeWhatsAppDuplicateFanDecorations(
   phoneHit: RuntimeConversationListDuplicateFanDecoration | undefined,
-  externalUidHit: RuntimeConversationListDuplicateFanDecoration | undefined
+  externalUidHit: RuntimeConversationListDuplicateFanDecoration | undefined,
+  usernameHit?: RuntimeConversationListDuplicateFanDecoration | undefined
 ): RuntimeConversationListDuplicateFanDecoration | null {
-  const hits = [phoneHit, externalUidHit].filter(Boolean) as RuntimeConversationListDuplicateFanDecoration[];
+  const hits = [phoneHit, externalUidHit, usernameHit].filter(Boolean) as RuntimeConversationListDuplicateFanDecoration[];
   if (!hits.length) {
     return null;
   }
@@ -13560,9 +13731,11 @@ function mergeRuntimeWhatsAppDuplicateFanDecorations(
 
   return {
     duplicated: true,
-    matchedBy: phoneHit ? 'phone' : 'whatsapp_id',
+    matchedBy: phoneHit?.matchedBy || externalUidHit?.matchedBy || usernameHit?.matchedBy || 'phone',
     matchCount: sortedMatches.length,
-    normalizedValue: normalizeRuntimeContactProfilePanelText(phoneHit?.normalizedValue || externalUidHit?.normalizedValue),
+    normalizedValue: normalizeRuntimeContactProfilePanelText(
+      phoneHit?.normalizedValue || externalUidHit?.normalizedValue || usernameHit?.normalizedValue
+    ),
     label: '重粉',
     tooltip: '查看重粉记录',
     matches: sortedMatches
@@ -13587,6 +13760,7 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
   candidates: RuntimeWhatsAppDuplicateFanCandidate[]
 ) {
   const hits = new Map<string, RuntimeConversationListDuplicateFanDecoration>();
+  const platform = request.platform === 'telegram' ? 'telegram' : 'whatsapp';
   const submittedCandidates = candidates.slice(0, RUNTIME_WHATSAPP_DUPLICATE_FAN_BATCH_LIMIT);
   if (!submittedCandidates.length) {
     return hits;
@@ -13595,9 +13769,9 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
 
   try {
     const response = await duplicateFanRuntime.checkBatch({
-      batchId: 'runtime-whatsapp-duplicate-fan-' + detectionMode + '-' + Date.now(),
+      batchId: 'runtime-' + platform + '-duplicate-fan-' + detectionMode + '-' + Date.now(),
       detectionMode,
-      platform: 'whatsapp',
+      platform,
       sourceMode: 'manual',
       currentAccountId: request.accountId,
       currentInstanceId: request.accountId,
@@ -13606,7 +13780,7 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
         sourceIndex: candidate.sourceIndex,
         rawInput: candidate.rawInput,
         inputKind,
-        platform: 'whatsapp',
+        platform,
         normalizedValue: candidate.normalizedValue
       }))
     });
@@ -13628,7 +13802,7 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
       hits.set(candidate.conversationId, buildRuntimeWhatsAppDuplicateFanDecoration({ ...item, matches: filteredMatches }, matchedBy));
     }
   } catch (error) {
-    console.warn('[runtime-bridge] whatsapp duplicate fan decoration check skipped', {
+    console.warn('[runtime-bridge] duplicate fan decoration check skipped', {
       platform: request.platform,
       accountId: request.accountId,
       detectionMode,
@@ -13660,21 +13834,29 @@ async function enrichRuntimeWhatsAppDuplicateFanDecorations(
   request: RuntimeConversationListDecorationsRequestV1,
   result: RuntimeConversationListDecorationsResultV1
 ): Promise<RuntimeConversationListDecorationsResultV1> {
-  if (request.platform !== 'whatsapp' || !Array.isArray(request.rows) || request.rows.length === 0) {
+  if ((request.platform !== 'whatsapp' && request.platform !== 'telegram') || !Array.isArray(request.rows) || request.rows.length === 0) {
     return result;
   }
 
   const externalUidCandidates: RuntimeWhatsAppDuplicateFanCandidate[] = [];
+  const usernameCandidates: RuntimeWhatsAppDuplicateFanCandidate[] = [];
   const phoneCandidates: RuntimeWhatsAppDuplicateFanCandidate[] = [];
   const seenExternalUids = new Set<string>();
+  const seenUsernames = new Set<string>();
   const seenConversationPhones = new Set<string>();
+  const platform = request.platform === 'telegram' ? 'telegram' : 'whatsapp';
 
   for (const row of request.rows) {
     const conversationId = normalizeRuntimeContactProfilePanelText(row.conversationId);
     if (!conversationId) {
       continue;
     }
-    const externalUid = normalizeRuntimeWhatsAppDuplicateFanExternalUid(row);
+    if (platform === 'telegram' && !isRuntimeTelegramDuplicateFanUserRow(row)) {
+      continue;
+    }
+    const externalUid = platform === 'telegram'
+      ? normalizeRuntimeTelegramDuplicateFanExternalUid(row)
+      : normalizeRuntimeWhatsAppDuplicateFanExternalUid(row);
     if (externalUid && !seenExternalUids.has(externalUid)) {
       seenExternalUids.add(externalUid);
       externalUidCandidates.push({
@@ -13684,10 +13866,25 @@ async function enrichRuntimeWhatsAppDuplicateFanDecorations(
         sourceIndex: externalUidCandidates.length
       });
     }
+    if (platform === 'telegram') {
+      const username = normalizeRuntimeTelegramDuplicateFanUsername(row);
+      if (username) {
+        const conversationUsernameKey = conversationId + '|' + username;
+        if (!seenUsernames.has(conversationUsernameKey)) {
+          seenUsernames.add(conversationUsernameKey);
+          usernameCandidates.push({
+            conversationId,
+            rawInput: username,
+            normalizedValue: username,
+            sourceIndex: usernameCandidates.length
+          });
+        }
+      }
+    }
     const phoneSources = [
       normalizeRuntimeWhatsAppDuplicateFanPhone(row.phone),
       normalizeRuntimeWhatsAppDuplicateFanPhone(row.titlePhone),
-      normalizeRuntimeWhatsAppDuplicateFanPhone(row.peerId || row.conversationId),
+      platform === 'whatsapp' ? normalizeRuntimeWhatsAppDuplicateFanPhone(row.peerId || row.conversationId) : '',
       normalizeRuntimeWhatsAppDuplicateFanTitlePhone(row.title)
     ].filter(Boolean);
     for (const phone of phoneSources) {
@@ -13705,17 +13902,24 @@ async function enrichRuntimeWhatsAppDuplicateFanDecorations(
     }
   }
 
-  if (!externalUidCandidates.length && !phoneCandidates.length) {
+  if (!externalUidCandidates.length && !usernameCandidates.length && !phoneCandidates.length) {
     return result;
   }
 
-  const [externalUidHits, phoneHits] = await Promise.all([
+  const [externalUidHits, usernameHits, phoneHits] = await Promise.all([
     checkRuntimeWhatsAppDuplicateFanCandidates(
       request,
       'external_uid',
       'external_uid',
-      'whatsapp_id',
+      platform === 'telegram' ? 'telegram_id' : 'whatsapp_id',
       externalUidCandidates
+    ),
+    checkRuntimeWhatsAppDuplicateFanCandidates(
+      request,
+      'username',
+      'username',
+      'username',
+      usernameCandidates
     ),
     checkRuntimeWhatsAppDuplicateFanCandidates(
       request,
@@ -13725,7 +13929,7 @@ async function enrichRuntimeWhatsAppDuplicateFanDecorations(
       phoneCandidates
     )
   ]);
-  if (!externalUidHits.size && !phoneHits.size) {
+  if (!externalUidHits.size && !usernameHits.size && !phoneHits.size) {
     return result;
   }
 
@@ -13736,11 +13940,12 @@ async function enrichRuntimeWhatsAppDuplicateFanDecorations(
       decorationsByConversationId.set(conversationId, decoration);
     }
   }
-  const duplicateFanConversationIds = new Set([...phoneHits.keys(), ...externalUidHits.keys()]);
+  const duplicateFanConversationIds = new Set([...phoneHits.keys(), ...externalUidHits.keys(), ...usernameHits.keys()]);
   for (const conversationId of duplicateFanConversationIds) {
     const duplicateFan = mergeRuntimeWhatsAppDuplicateFanDecorations(
       phoneHits.get(conversationId),
-      externalUidHits.get(conversationId)
+      externalUidHits.get(conversationId),
+      usernameHits.get(conversationId)
     );
     if (!duplicateFan) {
       continue;
@@ -20194,7 +20399,7 @@ async function openPlatformPortDialogWindow(
 
 
 ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
-  if (signal.type === 'duplicate_fan_detail_request' && signal.platform === 'whatsapp') {
+  if (signal.type === 'duplicate_fan_detail_request' && (signal.platform === 'whatsapp' || signal.platform === 'telegram')) {
     await openWhatsAppDuplicateFanDetailWindow({
       ...signal.payload,
       locale: signal.payload.locale ?? 'zh-CN',

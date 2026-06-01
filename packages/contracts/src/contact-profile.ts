@@ -204,6 +204,7 @@ export interface ContactProfileEffectiveSchemasV1 {
 export interface ContactConversationListLookupV1 {
   conversationId: string;
   peerId?: string;
+  username?: string;
   title?: string;
   phone?: string;
   titlePhone?: string;
@@ -223,7 +224,7 @@ export interface ContactConversationListChipV1 {
 
 export interface ContactConversationListDuplicateFanV1 {
   duplicated: boolean;
-  matchedBy: "whatsapp_id" | "phone";
+  matchedBy: "whatsapp_id" | "telegram_id" | "username" | "phone";
   matchCount?: number;
   normalizedValue?: string;
   label?: string;

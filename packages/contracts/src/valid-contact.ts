@@ -1,4 +1,4 @@
-export type DesktopValidContactPlatformV1 = 'whatsapp';
+export type DesktopValidContactPlatformV1 = 'whatsapp' | 'telegram';
 
 export type DesktopValidContactTicketStatusV1 =
   | 'draft'
@@ -70,6 +70,8 @@ export interface DesktopValidContactRuntimeContactSyncRecordV1 {
   eventType?: DesktopValidContactRuntimeContactEventTypeV1;
   contactUid: string;
   contactId?: string;
+  username?: string;
+  kind?: string;
   phone?: string;
   displayName?: string;
   remarkName?: string;

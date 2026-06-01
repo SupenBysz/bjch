@@ -3991,20 +3991,62 @@ ${contactProfileInjectedPanelRuntime}
       span.style.marginTop = '26px';
     }
 
+    function hasConversationDuplicateFanDecoration(decoration) {
+      const duplicateFan = decoration && decoration.duplicateFan;
+      if (!duplicateFan || duplicateFan.duplicated !== true) {
+        return false;
+      }
+      return Number(duplicateFan.matchCount || 0) > 0 || (Array.isArray(duplicateFan.matches) && duplicateFan.matches.length > 0);
+    }
+
+    function isRenderableConversationDecoration(decoration) {
+      return Boolean(
+        decoration &&
+        (
+          (Array.isArray(decoration.chips) && decoration.chips.some((chip) => chip && typeof chip.text === 'string' && chip.text.trim())) ||
+          hasConversationDuplicateFanDecoration(decoration)
+        )
+      );
+    }
+
+    function normalizeConversationDuplicateFanSignature(duplicateFan) {
+      if (!duplicateFan || duplicateFan.duplicated !== true) {
+        return null;
+      }
+      return {
+        duplicated: true,
+        matchedBy: typeof duplicateFan.matchedBy === 'string' ? duplicateFan.matchedBy : '',
+        matchCount: Number(duplicateFan.matchCount || 0),
+        normalizedValue: typeof duplicateFan.normalizedValue === 'string' ? duplicateFan.normalizedValue : '',
+        matches: Array.isArray(duplicateFan.matches)
+          ? duplicateFan.matches.map((match) => ({
+              matchId: typeof match.matchId === 'string' ? match.matchId : '',
+              normalizedValue: typeof match.normalizedValue === 'string' ? match.normalizedValue : '',
+              matchedValue: typeof match.matchedValue === 'string' ? match.matchedValue : '',
+              lastContactedAt: typeof match.lastContactedAt === 'string' ? match.lastContactedAt : ''
+            }))
+          : []
+      };
+    }
+
     function buildConversationDecorationSignature(decoration) {
-      if (!decoration || !Array.isArray(decoration.chips)) {
+      if (!isRenderableConversationDecoration(decoration)) {
         return '';
       }
+      const chips = Array.isArray(decoration.chips)
+        ? decoration.chips
+            .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
+            .map((chip) => ({
+              text: chip.text.trim(),
+              color: typeof chip.color === 'string' ? chip.color.trim() : '',
+              label: typeof chip.label === 'string' ? chip.label.trim() : ''
+            }))
+        : [];
       return JSON.stringify({
         conversationId: typeof decoration.conversationId === 'string' ? decoration.conversationId : '',
         matchedContactId: typeof decoration.matchedContactId === 'string' ? decoration.matchedContactId : '',
-        chips: decoration.chips
-          .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
-          .map((chip) => ({
-            text: chip.text.trim(),
-            color: typeof chip.color === 'string' ? chip.color.trim() : '',
-            label: typeof chip.label === 'string' ? chip.label.trim() : ''
-          }))
+        chips,
+        duplicateFan: normalizeConversationDuplicateFanSignature(decoration.duplicateFan)
       });
     }
 
@@ -4014,10 +4056,10 @@ ${contactProfileInjectedPanelRuntime}
       }
       try {
         const parsed = JSON.parse(signature);
-        if (!parsed || !Array.isArray(parsed.chips) || parsed.chips.length === 0) {
+        if (!parsed || !Array.isArray(parsed.chips)) {
           return undefined;
         }
-        return {
+        const decoration = {
           conversationId: typeof parsed.conversationId === 'string' ? parsed.conversationId : '',
           matchedContactId: typeof parsed.matchedContactId === 'string' ? parsed.matchedContactId : undefined,
           chips: parsed.chips
@@ -4026,8 +4068,18 @@ ${contactProfileInjectedPanelRuntime}
               text: chip.text.trim(),
               color: typeof chip.color === 'string' ? chip.color.trim() : undefined,
               label: typeof chip.label === 'string' && chip.label.trim() ? chip.label.trim() : undefined
-            }))
+            })),
+          duplicateFan: parsed.duplicateFan && parsed.duplicateFan.duplicated === true
+            ? {
+                duplicated: true,
+                matchedBy: typeof parsed.duplicateFan.matchedBy === 'string' ? parsed.duplicateFan.matchedBy : undefined,
+                matchCount: Number(parsed.duplicateFan.matchCount || 0),
+                normalizedValue: typeof parsed.duplicateFan.normalizedValue === 'string' ? parsed.duplicateFan.normalizedValue : undefined,
+                matches: Array.isArray(parsed.duplicateFan.matches) ? parsed.duplicateFan.matches : []
+              }
+            : undefined
         };
+        return isRenderableConversationDecoration(decoration) ? decoration : undefined;
       } catch (_error) {
         return undefined;
       }
@@ -4334,7 +4386,7 @@ ${contactProfileInjectedPanelRuntime}
         return false;
       }
       const renderedDecoration = extractRenderedConversationDecoration(row.node);
-      if (!renderedDecoration || !Array.isArray(renderedDecoration.chips) || renderedDecoration.chips.length === 0) {
+      if (!isRenderableConversationDecoration(renderedDecoration)) {
         return false;
       }
       if (doesRenderedConversationDecorationBelongToRow(row, renderedDecoration)) {
@@ -4770,7 +4822,7 @@ ${contactProfileInjectedPanelRuntime}
       let foundLanguageChip = false;
       const nextChips = [];
 
-      for (const chip of decoration.chips) {
+      for (const chip of (Array.isArray(decoration.chips) ? decoration.chips : [])) {
         if (!chip || typeof chip.text !== 'string' || !chip.text.trim()) {
           continue;
         }
@@ -4918,7 +4970,7 @@ ${contactProfileInjectedPanelRuntime}
         const decoration = getCachedConversationDecoration(row);
         rowDecorationMap.set(row, decoration);
         rememberConversationRowStableIdentity(row);
-        if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
+        if (!isRenderableConversationDecoration(decoration)) {
           if (hasConversationDecorationRenderCacheEntry(row)) {
             if (row.node instanceof HTMLElement) {
               row.node.dataset.kt4ConversationDecorationState = 'empty';
@@ -6174,6 +6226,228 @@ ${contactProfileInjectedPanelRuntime}
       viewport.dataset.kt4ScrollAnimationFrame = String(frame);
     }
 
+    function normalizeTelegramDuplicateFanDetailText(value) {
+      return normalizeWhitespace(String(value == null ? '' : value));
+    }
+
+    function maskTelegramDuplicateFanDetailValue(value) {
+      const text = normalizeTelegramDuplicateFanDetailText(value);
+      if (!text || /[*＊•]/.test(text)) {
+        return text;
+      }
+      const digits = text.replace(/\D/g, '');
+      if (digits.length < 7) {
+        return text;
+      }
+      return digits.slice(0, Math.min(4, Math.max(1, digits.length - 4))) + '****' + digits.slice(-4);
+    }
+
+    function formatTelegramDuplicateFanDetailTime(value) {
+      const text = normalizeTelegramDuplicateFanDetailText(value);
+      if (!text) {
+        return '-';
+      }
+      const time = Date.parse(text);
+      if (!Number.isFinite(time)) {
+        return text;
+      }
+      return new Date(time).toLocaleString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      });
+    }
+
+    function normalizeTelegramDuplicateFanDetailRecord(match, index) {
+      const target = match && match.candidateTarget ? match.candidateTarget : {};
+      const rawBusinessAccount =
+        normalizeTelegramDuplicateFanDetailText(match && match.businessAccountDisplayName) ||
+        normalizeTelegramDuplicateFanDetailText(target && target.displayName) ||
+        normalizeTelegramDuplicateFanDetailText(target && (target.accountId || target.instanceId)) ||
+        '-';
+      const rawMatchedValue =
+        normalizeTelegramDuplicateFanDetailText(target && target.username ? '@' + target.username : '') ||
+        normalizeTelegramDuplicateFanDetailText(target && target.externalUid) ||
+        normalizeTelegramDuplicateFanDetailText(target && target.phone) ||
+        normalizeTelegramDuplicateFanDetailText(match && match.normalizedValue) ||
+        normalizeTelegramDuplicateFanDetailText(match && match.matchedValue) ||
+        '-';
+      const rawCustomerName =
+        normalizeTelegramDuplicateFanDetailText(match && match.customerName) ||
+        normalizeTelegramDuplicateFanDetailText(match && match.socialAccountName) ||
+        normalizeTelegramDuplicateFanDetailText(target && target.displayName) ||
+        rawMatchedValue;
+      const rawTime = normalizeTelegramDuplicateFanDetailText(match && match.lastContactedAt);
+      return {
+        key: normalizeTelegramDuplicateFanDetailText(match && match.matchId) || String(index),
+        businessAccount: maskTelegramDuplicateFanDetailValue(rawBusinessAccount) || '-',
+        customerName: maskTelegramDuplicateFanDetailValue(rawCustomerName) || '-',
+        phone: maskTelegramDuplicateFanDetailValue(rawMatchedValue) || '-',
+        rawTime,
+        recent: formatTelegramDuplicateFanDetailTime(rawTime)
+      };
+    }
+
+    function normalizeTelegramDuplicateFanDetailRecords(matches) {
+      return (Array.isArray(matches) ? matches : [])
+        .map(normalizeTelegramDuplicateFanDetailRecord)
+        .filter((record) => record && (record.businessAccount !== '-' || record.customerName !== '-' || record.phone !== '-'));
+    }
+
+    function buildTelegramDuplicateFanDetailWindowRecords(records) {
+      return (Array.isArray(records) ? records : []).map((record) => ({
+        key: record.key,
+        businessAccount: record.businessAccount,
+        customerName: record.customerName,
+        phone: record.phone,
+        lastContactedAt: record.rawTime,
+        lastContactedAtText: record.recent,
+        rawTime: record.rawTime,
+        recent: record.recent
+      }));
+    }
+
+    function buildTelegramDuplicateFanDetailLookupRow(decoration, rowNode) {
+      const rowTitle = rowNode instanceof HTMLElement ? extractTitleFromNode(rowNode) : '';
+      const conversationId =
+        normalizeTelegramDuplicateFanDetailText(decoration && decoration.conversationId) ||
+        (rowNode instanceof HTMLElement ? extractConversationIdentity(rowNode, rowTitle) : '');
+      const peerId = rowNode instanceof HTMLElement ? extractConversationPeerId(rowNode) || conversationId : conversationId;
+      const title = rowTitle || conversationId || peerId;
+      if (!conversationId || !title) {
+        return null;
+      }
+      return {
+        conversationId,
+        peerId,
+        title,
+        kind: rowNode instanceof HTMLElement ? extractConversationKind(rowNode, title) : 'user',
+        active: true
+      };
+    }
+
+    async function resolveLatestTelegramDuplicateFanDetailDecoration(decoration, rowNode) {
+      if (!bridge || typeof bridge.requestConversationListDecorations !== 'function') {
+        return decoration;
+      }
+      const lookupRow = buildTelegramDuplicateFanDetailLookupRow(decoration, rowNode);
+      if (!lookupRow) {
+        return decoration;
+      }
+      try {
+        const response = await bridge.requestConversationListDecorations({
+          rows: [lookupRow],
+          force: true,
+          decorationMode: 'duplicate_only'
+        });
+        const latestDecoration = response && Array.isArray(response.decorations)
+          ? response.decorations[0]
+          : null;
+        if (latestDecoration && latestDecoration.duplicateFan) {
+          cacheConversationDecorations(response.decorations);
+          return latestDecoration;
+        }
+      } catch (error) {
+        if (bridge && typeof bridge.log === 'function') {
+          void bridge.log('warn', 'telegram duplicate fan detail refresh failed', {
+            conversationId: normalizeTelegramDuplicateFanDetailText(decoration && decoration.conversationId),
+            error: error instanceof Error ? error.message : String(error)
+          }).catch(() => {});
+        }
+      }
+      return decoration;
+    }
+
+    async function emitTelegramDuplicateFanDetailWindowPayload(payload) {
+      try {
+        await emit('duplicate_fan_detail_request', payload);
+      } catch (error) {
+        if (bridge && typeof bridge.log === 'function') {
+          void bridge.log('warn', 'telegram duplicate fan detail request failed', {
+            error: error instanceof Error ? error.message : String(error)
+          }).catch(() => {});
+        }
+      }
+    }
+
+    async function requestTelegramDuplicateFanDetailWindow(decoration, rowNode) {
+      const initialDuplicateFan = decoration && decoration.duplicateFan;
+      const initialRecords = normalizeTelegramDuplicateFanDetailRecords(initialDuplicateFan && initialDuplicateFan.matches);
+      const initialValue =
+        normalizeTelegramDuplicateFanDetailText(initialDuplicateFan && initialDuplicateFan.normalizedValue) ||
+        (initialRecords[0] && initialRecords[0].phone) ||
+        '-';
+      await emitTelegramDuplicateFanDetailWindowPayload({
+        locale: 'zh-CN',
+        source: 'conversation-list-badge',
+        phone: maskTelegramDuplicateFanDetailValue(initialValue) || '-',
+        loading: true,
+        records: []
+      });
+
+      const latestDecoration = await resolveLatestTelegramDuplicateFanDetailDecoration(decoration, rowNode);
+      const duplicateFan = latestDecoration && latestDecoration.duplicateFan;
+      const records = normalizeTelegramDuplicateFanDetailRecords(duplicateFan && duplicateFan.matches);
+      const value =
+        normalizeTelegramDuplicateFanDetailText(duplicateFan && duplicateFan.normalizedValue) ||
+        (records[0] && records[0].phone) ||
+        initialValue ||
+        '-';
+      if (!records.length && Number(duplicateFan && duplicateFan.matchCount || 0) <= 0) {
+        await emitTelegramDuplicateFanDetailWindowPayload({
+          locale: 'zh-CN',
+          source: 'conversation-list-badge',
+          phone: maskTelegramDuplicateFanDetailValue(value) || '-',
+          loading: false,
+          errorMessage: '重粉详情加载失败，请重试',
+          records: []
+        });
+        return;
+      }
+      await emitTelegramDuplicateFanDetailWindowPayload({
+        locale: 'zh-CN',
+        source: 'conversation-list-badge',
+        phone: maskTelegramDuplicateFanDetailValue(value) || '-',
+        loading: false,
+        records: buildTelegramDuplicateFanDetailWindowRecords(records)
+      });
+    }
+
+    function appendTelegramDuplicateFanChip(contentRoot, decoration, rowNode) {
+      if (!(contentRoot instanceof HTMLElement) || !hasConversationDuplicateFanDecoration(decoration)) {
+        return;
+      }
+      const duplicateFan = decoration.duplicateFan;
+      const matchCount = Number(duplicateFan && duplicateFan.matchCount || 0);
+      const chipEl = document.createElement('span');
+      chipEl.className = 'kt4-telegram-conversation-tag-chip kt4-telegram-duplicate-fan-chip';
+      chipEl.textContent = matchCount > 0 ? '重粉' + matchCount : '重粉';
+      chipEl.title = '查看重粉记录';
+      chipEl.setAttribute('aria-label', '查看重粉记录');
+      chipEl.setAttribute('role', 'button');
+      chipEl.tabIndex = 0;
+      chipEl.style.cursor = 'pointer';
+      chipEl.style.color = '#a45b00';
+      chipEl.style.backgroundColor = 'rgba(255, 177, 66, 0.18)';
+      const openDetail = (event) => {
+        if (event) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        void requestTelegramDuplicateFanDetailWindow(decoration, rowNode instanceof HTMLElement ? rowNode : findActiveConversationRowNode());
+      };
+      chipEl.addEventListener('click', openDetail);
+      chipEl.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          openDetail(event);
+        }
+      });
+      contentRoot.appendChild(chipEl);
+    }
+
     function renderOwnedTagStrip(host, stripClassName, decoration) {
       if (!(host instanceof HTMLElement)) {
         return;
@@ -6207,7 +6481,7 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       let scope = mount && mount.parent instanceof HTMLElement ? mount.parent : host;
-      if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
+      if (!isRenderableConversationDecoration(decoration)) {
         if (conversationRow instanceof HTMLElement) {
           restoreConversationTitleForTagRow(conversationRow);
           restoreConversationLastMessagePrefixForTagRow(conversationRow);
@@ -6325,7 +6599,7 @@ ${contactProfileInjectedPanelRuntime}
       const contentRoot = strip;
       contentRoot.replaceChildren();
 
-      const chipsToRender = decoration.chips;
+      const chipsToRender = Array.isArray(decoration.chips) ? decoration.chips : [];
       for (const chip of chipsToRender) {
         if (!chip || typeof chip.text !== 'string' || !chip.text.trim()) {
           continue;
@@ -6353,7 +6627,7 @@ ${contactProfileInjectedPanelRuntime}
       if (!isConversationStrip) {
         const overflowCount = typeof decoration.overflowCount === 'number'
           ? decoration.overflowCount
-          : Math.max(0, decoration.chips.length - chipsToRender.length);
+          : Math.max(0, (Array.isArray(decoration.chips) ? decoration.chips.length : 0) - chipsToRender.length);
         if (overflowCount > 0) {
           const overflowEl = document.createElement('span');
           overflowEl.className = 'kt4-telegram-conversation-tag-chip kt4-telegram-conversation-tag-chip--overflow';
@@ -6361,6 +6635,7 @@ ${contactProfileInjectedPanelRuntime}
           contentRoot.appendChild(overflowEl);
         }
       }
+      appendTelegramDuplicateFanChip(contentRoot, decoration, conversationRow);
 
       if (!contentRoot.childElementCount) {
         if (isConversationStrip && conversationRow instanceof HTMLElement) {
@@ -6799,7 +7074,8 @@ ${contactProfileInjectedPanelRuntime}
           node: row,
           conversationId: identity,
           peerId,
-          title
+          title,
+          kind: extractConversationKind(row, title)
         });
       }
       return rows.slice(0, maxRows);
@@ -6982,7 +7258,7 @@ ${contactProfileInjectedPanelRuntime}
         clearConversationHeaderTagStrip();
         return;
       }
-      if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
+      if (!isRenderableConversationDecoration(decoration)) {
         clearConversationHeaderTagStrip();
         return;
       }
@@ -7052,7 +7328,7 @@ ${contactProfileInjectedPanelRuntime}
       }
 
       strip.replaceChildren();
-      for (const chip of decoration.chips) {
+      for (const chip of (Array.isArray(decoration.chips) ? decoration.chips : [])) {
         if (!chip || typeof chip.text !== 'string' || !chip.text.trim()) {
           continue;
         }
@@ -7082,6 +7358,7 @@ ${contactProfileInjectedPanelRuntime}
         }
         strip.appendChild(chipEl);
       }
+      appendTelegramDuplicateFanChip(strip, decoration, findActiveConversationRowNode());
 
       if (!strip.childElementCount) {
         clearConversationHeaderTagStrip();
@@ -7130,7 +7407,7 @@ ${contactProfileInjectedPanelRuntime}
 
     function resolveConversationDecoration(decorationMap, rows, conversation) {
       const decoration = resolveConversationDecorationRecord(decorationMap, rows, conversation);
-      if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
+      if (!isRenderableConversationDecoration(decoration)) {
         return undefined;
       }
       return decoration;
@@ -7140,13 +7417,13 @@ ${contactProfileInjectedPanelRuntime}
       const activeRowNode = findActiveConversationRowNode();
       if (activeRowNode instanceof HTMLElement) {
         const renderedDecoration = extractRenderedConversationDecoration(activeRowNode);
-        if (renderedDecoration && Array.isArray(renderedDecoration.chips) && renderedDecoration.chips.length > 0) {
+        if (isRenderableConversationDecoration(renderedDecoration)) {
           return renderedDecoration;
         }
         const activeRow = rows.find((row) => row && row.node === activeRowNode);
         if (activeRow && rowDecorationMap instanceof Map) {
           const rowDecoration = rowDecorationMap.get(activeRow);
-          if (rowDecoration && Array.isArray(rowDecoration.chips) && rowDecoration.chips.length > 0) {
+          if (isRenderableConversationDecoration(rowDecoration)) {
             return rowDecoration;
           }
         }
@@ -7260,7 +7537,7 @@ ${contactProfileInjectedPanelRuntime}
         const response = await bridge.requestConversationListDecorations({
           rows: forceRefresh ? requestRows : rowsNeedingPrefetch,
           force: forceRefresh,
-          decorationMode: 'contact_only'
+          decorationMode: 'all'
         });
         const responseStale = Boolean(response && response.stale);
         cacheConversationDecorations(response && response.decorations);
@@ -7272,7 +7549,7 @@ ${contactProfileInjectedPanelRuntime}
 
         for (const row of rows) {
           const decorationRecord = resolveConversationDecorationRecord(decorationMap, rows, row);
-          const decoration = decorationRecord && Array.isArray(decorationRecord.chips) && decorationRecord.chips.length > 0
+          const decoration = isRenderableConversationDecoration(decorationRecord)
             ? decorationRecord
             : undefined;
           rowDecorationMap.set(row, decoration);
@@ -32035,7 +32312,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       const rowHost = normalizeWhatsAppConversationRowNode(row.node);
       const renderedDecoration = extractRenderedWhatsAppConversationDecoration(rowHost);
-      if (!renderedDecoration || !Array.isArray(renderedDecoration.chips) || renderedDecoration.chips.length === 0) {
+      if (!isRenderableConversationDecoration(renderedDecoration)) {
         return false;
       }
       if (doesRenderedWhatsAppConversationDecorationBelongToRow(row, renderedDecoration)) {
@@ -33886,7 +34163,7 @@ ${contactProfileInjectedPanelRuntime}
       const overflowCount =
         typeof decoration.overflowCount === 'number' && Number.isFinite(decoration.overflowCount)
           ? decoration.overflowCount
-          : Math.max(0, decoration.chips.length - chipsToRender.length);
+          : Math.max(0, (Array.isArray(decoration.chips) ? decoration.chips.length : 0) - chipsToRender.length);
       if (overflowCount > 0) {
         const overflowEl = document.createElement('span');
         overflowEl.className =

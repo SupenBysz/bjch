@@ -213,7 +213,7 @@ export type RuntimeInjectionSignalV1 =
       };
     }
   | {
-      platform: 'whatsapp';
+      platform: 'whatsapp' | 'telegram';
       viewId: string;
       accountId: string;
       occurredAt: string;

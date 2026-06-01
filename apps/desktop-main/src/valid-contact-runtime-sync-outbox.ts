@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import type {
+  DesktopValidContactPlatformV1,
   DesktopValidContactRuntimeContactEventTypeV1,
   DesktopValidContactRuntimeContactSyncRecordV1,
   DesktopValidContactRuntimePlatformAccountSnapshotRequestV1
@@ -19,7 +20,7 @@ const MAX_DRAIN_BATCH_SIZE = 8;
 export interface ValidContactRuntimeContactSyncOutboxInput {
   eventId: string;
   eventType: DesktopValidContactRuntimeContactEventTypeV1;
-  platform: 'whatsapp';
+  platform: DesktopValidContactPlatformV1;
   accountSnapshot: DesktopValidContactRuntimePlatformAccountSnapshotRequestV1;
   contacts: DesktopValidContactRuntimeContactSyncRecordV1[];
 }
@@ -62,6 +63,8 @@ function serializePayload(input: ValidContactRuntimeContactSyncOutboxInput) {
       eventType: contact.eventType ?? input.eventType,
       contactUid: contact.contactUid.trim(),
       contactId: contact.contactId,
+      username: contact.username,
+      kind: contact.kind,
       phone: contact.phone,
       displayName: contact.displayName,
       remarkName: contact.remarkName,
@@ -82,10 +85,10 @@ function serializePayload(input: ValidContactRuntimeContactSyncOutboxInput) {
   return {
     eventId: input.eventId,
     eventType: input.eventType,
-    platform: 'whatsapp' as const,
+    platform: input.platform,
     accountSnapshot: {
       ...input.accountSnapshot,
-      platform: 'whatsapp' as const,
+      platform: input.platform,
       capturedAt: input.accountSnapshot.capturedAt || nowIso()
     },
     contacts
@@ -95,7 +98,12 @@ function serializePayload(input: ValidContactRuntimeContactSyncOutboxInput) {
 function parsePayload(value: string): ValidContactRuntimeContactSyncOutboxInput | null {
   try {
     const parsed = JSON.parse(value) as ValidContactRuntimeContactSyncOutboxInput;
-    if (!parsed || parsed.platform !== 'whatsapp' || !parsed.eventId || !Array.isArray(parsed.contacts)) {
+    if (
+      !parsed ||
+      (parsed.platform !== 'whatsapp' && parsed.platform !== 'telegram') ||
+      !parsed.eventId ||
+      !Array.isArray(parsed.contacts)
+    ) {
       return null;
     }
     return parsed;
@@ -191,7 +199,7 @@ export function createValidContactRuntimeContactSyncOutbox(
     await options.duplicateFanRuntime.syncValidContactRuntimeContactEvents({
       eventId: payload.eventId,
       eventType: payload.eventType,
-      platform: 'whatsapp',
+      platform: payload.platform,
       platformAccountId: account.platformAccountId,
       contacts: payload.contacts
     });
@@ -275,7 +283,7 @@ export function createValidContactRuntimeContactSyncOutbox(
         INSERT INTO ${OUTBOX_TABLE} (
           event_id, user_id, platform, event_type, payload_json, payload_hash,
           status, attempt_count, next_retry_at, last_error, created_at, updated_at
-        ) VALUES (?, ?, 'whatsapp', ?, ?, ?, 'pending', 0, ?, NULL, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, NULL, ?, ?)
         ON CONFLICT(event_id) DO UPDATE SET
           payload_json = excluded.payload_json,
           payload_hash = excluded.payload_hash,
@@ -284,7 +292,7 @@ export function createValidContactRuntimeContactSyncOutbox(
           next_retry_at = excluded.next_retry_at,
           last_error = NULL,
           updated_at = excluded.updated_at
-      `).run(payload.eventId, userId, payload.eventType, payloadJson, hash, now, now, now);
+      `).run(payload.eventId, userId, payload.platform, payload.eventType, payloadJson, hash, now, now, now);
       prune(db, userId);
       flushSoon();
     },
