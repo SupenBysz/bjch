@@ -1140,6 +1140,7 @@ test('local telegram live runtime captures internal send intents and resumes ori
   assert.match(source, /function installTelegramInternalSendInterceptor\(bridge\)/);
   assert.match(source, /function captureTelegramInternalSendIntent\(invocation\)/);
   assert.match(source, /function buildTelegramInternalSendReplayArgs\(argsLike, sendText\)/);
+  assert.match(source, /function isTelegramInternalSendInvocationWithAttachments\(argsLike\)/);
   assert.match(source, /function readTelegramInternalDraftSnapshot\(bridge, target\)/);
   assert.match(source, /function buildTelegramInternalReplayDraftGuard\(bridge, actions, target, input, sourceText, sendText\)/);
   assert.match(source, /async function restoreTelegramInternalReplayDraftGuard\(guard, reason\)/);
@@ -1159,10 +1160,12 @@ test('local telegram live runtime captures internal send intents and resumes ori
   assert.match(source, /await restoreTelegramInternalReplayDraftGuard\(draftGuard, 'telegram_internal_replay_draft_guard_restored'\)/);
   assert.match(source, /telegram_internal_original_send_invoked/);
   assert.match(source, /telegram_internal_send_intent_captured/);
+  assert.match(source, /telegram_internal_media_caption/);
   assert.match(source, /telegram_internal_send_duplicate_suppressed/);
   assert.match(source, /actions\.sendMessage\(\{/);
   assert.match(source, /messageList,/);
   assert.match(source, /text: sendText,/);
+  assert.match(source, /attachmentCount/);
   assert.match(source, /telegram_internal_send_conversation_changed/);
   assert.match(liveSnippet, /triggerTelegramInternalOutgoingSend\(input, prepareRequest, prepareResult\)/);
   assert.doesNotMatch(liveSnippet, /await setTelegramComposerInputTextForNativeReplay\(input\.inputNode, sendText\)/);
