@@ -9537,6 +9537,16 @@ textarea.kt4-themed-field__input {
   color: var(--inner-text-muted, rgba(226, 232, 240, 0.68));
 }
 
+.platform-quick-phrase-dock__voice-send {
+  flex: 0 0 auto;
+  color: var(--home-toolbar-active, #f5c77e);
+}
+
+.platform-quick-phrase-dock__voice-send:hover {
+  color: #f8fafc;
+  background: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 18%, transparent);
+}
+
 .platform-quick-phrase-dock__voice-time {
   min-width: 0;
   color: inherit;

@@ -81,6 +81,7 @@ import {
   IconRefresh,
   IconSearch,
   IconSettings,
+  IconSend,
   IconSparkles,
   IconPlus,
   IconSunHigh,
@@ -920,6 +921,8 @@ type DesktopBridgeApi = {
   sendWorkspaceQuickPhraseMedia(args: {
     platform: string;
     instanceId: string;
+    conversationKey?: string;
+    conversationTitle?: string;
     replyType: 'image' | 'voice';
     assetId: string;
     fileName?: string;
@@ -10648,6 +10651,7 @@ export function App() {
   const [socialQuickPhraseError, setSocialQuickPhraseError] = useState<string | null>(null);
   const [socialQuickPhraseInsertingId, setSocialQuickPhraseInsertingId] = useState<string | null>(null);
   const [socialQuickPhraseSendingId, setSocialQuickPhraseSendingId] = useState<string | null>(null);
+  const socialQuickPhraseSendingTaskRef = useRef<string | null>(null);
   const [socialQuickPhraseSentStates, setSocialQuickPhraseSentStates] = useState<
     Record<string, DesktopQuickPhraseCustomerSendStateV1>
   >({});
@@ -14164,7 +14168,6 @@ export function App() {
         return;
       }
       if (phrase.replyType === 'voice') {
-        await toggleSocialQuickPhraseVoicePreview(phrase);
         return;
       }
       if (phrase.replyType === 'image') {
@@ -14238,6 +14241,11 @@ export function App() {
         showAppMessage(message, 'info');
         return;
       }
+      const sendingTaskKey = `${selectedPlatform}:${selectedInstance.instanceId}:${socialQuickPhraseConversationKey}:${phrase.id}`;
+      if (socialQuickPhraseSendingTaskRef.current === sendingTaskKey) {
+        return;
+      }
+      socialQuickPhraseSendingTaskRef.current = sendingTaskKey;
       setSocialQuickPhraseSendingId(phrase.id);
       setSocialQuickPhraseFeedback('');
       setSocialQuickPhraseError(null);
@@ -14269,6 +14277,11 @@ export function App() {
           const sendResult = await bridge.sendWorkspaceQuickPhraseMedia({
             platform: selectedPlatform,
             instanceId: selectedInstance.instanceId,
+            conversationKey: socialQuickPhraseConversationKey,
+            conversationTitle:
+              typeof socialQuickPhraseObservedPlatformState?.currentConversation?.title === 'string'
+                ? socialQuickPhraseObservedPlatformState.currentConversation.title
+                : undefined,
             replyType: phrase.replyType === 'voice' ? 'voice' : 'image',
             assetId,
             fileName: phrase.mediaFileName || phrase.media?.fileName || phrase.title || undefined,
@@ -14325,6 +14338,9 @@ export function App() {
         setSocialQuickPhraseError(message);
         showAppMessage(message, 'error');
       } finally {
+        if (socialQuickPhraseSendingTaskRef.current === sendingTaskKey) {
+          socialQuickPhraseSendingTaskRef.current = null;
+        }
         setSocialQuickPhraseSendingId(null);
       }
     },
@@ -14334,6 +14350,7 @@ export function App() {
       selectedInstance,
       selectedPlatform,
       showAppMessage,
+      socialQuickPhraseObservedPlatformState?.currentConversation,
       socialQuickPhraseConversationKey,
       stopSocialQuickPhraseVoicePreview,
       writeSocialQuickPhraseSendState
@@ -21386,6 +21403,29 @@ export function App() {
                                         ) : null}
                                         {phrase.replyType === 'voice' ? (
                                           <Group gap={6} wrap="nowrap" className="platform-quick-phrase-dock__voice">
+                                            <Tooltip label={isChineseDesktopUiLocale(locale) ? '发送语音' : 'Send voice'} withArrow openDelay={120}>
+                                              <ActionIcon
+                                                size={22}
+                                                radius={5}
+                                                variant="subtle"
+                                                color="blue"
+                                                loading={sending}
+                                                disabled={Boolean(socialQuickPhraseInsertingId || (socialQuickPhraseSendingId && !sending))}
+                                                className="platform-quick-phrase-dock__voice-send"
+                                                onClick={(event) => {
+                                                  event.preventDefault();
+                                                  event.stopPropagation();
+                                                  void handleSendSocialQuickPhrase(phrase);
+                                                }}
+                                                onDoubleClick={(event) => {
+                                                  event.preventDefault();
+                                                  event.stopPropagation();
+                                                }}
+                                                aria-label={isChineseDesktopUiLocale(locale) ? '发送语音' : 'Send voice'}
+                                              >
+                                                <IconSend size={13} stroke={1.9} />
+                                              </ActionIcon>
+                                            </Tooltip>
                                             <ActionIcon
                                               size={22}
                                               radius={5}

@@ -15881,6 +15881,8 @@ type RuntimeQuickPhraseMediaReplyType = 'image' | 'voice';
 
 interface RuntimeQuickPhraseMediaSendRequest extends RuntimeBridgeTargetMetaV1 {
   occurredAt: string;
+  conversationKey?: string;
+  conversationTitle?: string;
   replyType: RuntimeQuickPhraseMediaReplyType;
   assetId: string;
   fileName?: string;
@@ -15889,8 +15891,14 @@ interface RuntimeQuickPhraseMediaSendRequest extends RuntimeBridgeTargetMetaV1 {
 
 interface RuntimeQuickPhraseMediaSendResult {
   ok: boolean;
-  method: 'host_media_file_input' | 'host_media_button' | 'host_quick_phrase_media_send';
+  method:
+    | 'host_media_file_input'
+    | 'host_media_button'
+    | 'host_quick_phrase_media_send'
+    | 'whatsapp_internal_voice'
+    | 'telegram_internal_voice';
   error?: string;
+  diagnostics?: unknown;
 }
 
 interface DownloadedQuickPhraseMediaFile {
@@ -15898,6 +15906,8 @@ interface DownloadedQuickPhraseMediaFile {
   fileName: string;
   mimeType: string;
   replyType: RuntimeQuickPhraseMediaReplyType;
+  expectedConversationKey?: string;
+  expectedConversationTitle?: string;
 }
 
 function normalizeQuickPhraseMediaReplyType(value: unknown): RuntimeQuickPhraseMediaReplyType {
@@ -15998,6 +16008,74 @@ async function sendRuntimeQuickPhraseMediaFile(
   const contents = handle.view.webContents;
   const debuggerApi = contents.debugger;
   let attachedForMedia = false;
+  const expectedConversationKey = `${media.expectedConversationKey ?? ''}`.trim();
+  const expectedConversationTitle = `${media.expectedConversationTitle ?? ''}`.trim();
+
+  const assertConversationUnchanged = async (stage: string) => {
+    if (!expectedConversationKey && !expectedConversationTitle) {
+      return true;
+    }
+    try {
+      const currentKey = await contents.executeJavaScript(
+        `(() => {
+          const platform = ${JSON.stringify(handle.binding.platform)};
+          const values = [];
+          const push = (value) => {
+            const text = String(value || '').trim();
+            if (text) values.push(text);
+          };
+          const readText = (selector) => {
+            try {
+              const node = document.querySelector(selector);
+              return node ? String(node.textContent || '').trim() : '';
+            } catch (_error) {
+              return '';
+            }
+          };
+          if (platform === 'whatsapp') {
+            push(location.pathname.replace(/^\\//, ''));
+            push(readText('#main header [title]'));
+            push(readText('#main header span[title]'));
+            const main = document.querySelector('#main');
+            push(main && main.getAttribute('data-id'));
+          } else {
+            push(location.hash.replace(/^#/, ''));
+            push(location.pathname.replace(/^\\//, ''));
+            push(readText('#MiddleColumn header [title]'));
+            push(readText('#MiddleColumn header .peer-title'));
+            push(readText('.middle-column-header [title]'));
+          }
+          return values.join(' | ');
+        })()`,
+        true
+      );
+      const normalizedCurrent = String(currentKey || '').toLowerCase();
+      const expectedValues = [expectedConversationTitle, expectedConversationKey]
+        .map((value) => value.trim().toLowerCase())
+        .filter((value) => value.length >= 3);
+      if (
+        !normalizedCurrent ||
+        expectedValues.length === 0 ||
+        expectedValues.some((expectedValue) => normalizedCurrent.includes(expectedValue))
+      ) {
+        return true;
+      }
+      if (!expectedConversationTitle) {
+        return true;
+      }
+      console.warn('[runtime-bridge] quick phrase media conversation check inconclusive', {
+        platform: handle.binding.platform,
+        instanceId: handle.binding.instanceId,
+        stage,
+        expectedConversationKey,
+        expectedConversationTitle,
+        currentKey
+      });
+      return true;
+    } catch {
+      return true;
+    }
+  };
 
   if (primaryWindow && !primaryWindow.isDestroyed() && isWorkspaceBrowserViewActuallyAttached(handle)) {
     primaryWindow.setTopBrowserView(handle.view);
@@ -16005,6 +16083,160 @@ async function sendRuntimeQuickPhraseMediaFile(
   contents.focus();
 
   try {
+    if (handle.binding.platform === 'telegram' && media.replyType === 'voice') {
+      if (!(await assertConversationUnchanged('before_telegram_voice_send'))) {
+        return {
+          ok: false,
+          method: 'telegram_internal_voice',
+          error: 'conversation_changed'
+        };
+      }
+      const content = await readFile(media.filePath);
+      const voiceResult = await contents.executeJavaScript(
+        `(async () => {
+          const dataBase64 = ${JSON.stringify(content.toString('base64'))};
+          const binary = window.atob(String(dataBase64 || '').replace(/^data:[^;]+;base64,/i, ''));
+          const bytes = new Uint8Array(binary.length);
+          for (let index = 0; index < binary.length; index += 1) {
+            bytes[index] = binary.charCodeAt(index);
+          }
+          if (!bytes.length) {
+            return { ok: false, method: 'telegram_internal_voice', error: 'voice_data_empty' };
+          }
+          const manager = window.appImManager;
+          const messagesManager = manager && manager.managers && manager.managers.appMessagesManager;
+          if (!manager || !manager.chat || typeof manager.chat.getMessageSendingParams !== 'function' || !messagesManager || typeof messagesManager.sendFile !== 'function') {
+            return {
+              ok: false,
+              method: 'telegram_internal_voice',
+              error: 'telegram_voice_bridge_unavailable',
+              diagnostics: {
+                hasAppImManager: Boolean(manager),
+                hasChatParams: Boolean(manager && manager.chat && typeof manager.chat.getMessageSendingParams === 'function'),
+                hasMessagesManager: Boolean(messagesManager),
+                hasSendFile: Boolean(messagesManager && typeof messagesManager.sendFile === 'function')
+              }
+            };
+          }
+          const blob = new Blob([bytes], { type: 'audio/ogg' });
+          let duration = 1;
+          let waveform = new Uint8Array(64).fill(0);
+          let objectURL = undefined;
+          try {
+            const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+            if (AudioContextCtor) {
+              const context = new AudioContextCtor();
+              const audioBuffer = await context.decodeAudioData(await blob.arrayBuffer());
+              duration = Math.max(1, Math.floor(audioBuffer.duration || 1));
+              if (typeof context.close === 'function') {
+                context.close();
+              }
+            }
+          } catch (_error) {
+          }
+          try {
+            const opus = window.opusDecodeController;
+            if (opus && typeof opus.decode === 'function') {
+              const decoded = await opus.decode(bytes, true);
+              if (decoded && decoded.waveform) {
+                waveform = decoded.waveform;
+              }
+              if (decoded && decoded.url) {
+                objectURL = decoded.url;
+              }
+              if (typeof opus.setKeepAlive === 'function') {
+                opus.setKeepAlive(false);
+              }
+            }
+          } catch (_error) {
+          }
+          messagesManager.sendFile({
+            ...manager.chat.getMessageSendingParams(),
+            file: blob,
+            isVoiceMessage: true,
+            isMedia: true,
+            duration,
+            waveform,
+            objectURL,
+            clearDraft: true
+          });
+          return { ok: true, method: 'telegram_internal_voice' };
+        })()`,
+        true
+      ) as RuntimeQuickPhraseMediaSendResult | null;
+      if (voiceResult && !voiceResult.ok) {
+        console.warn('[runtime-bridge] quick phrase telegram voice send failed', {
+          platform: handle.binding.platform,
+          instanceId: handle.binding.instanceId,
+          method: voiceResult.method,
+          error: voiceResult.error,
+          diagnostics: voiceResult.diagnostics
+        });
+      }
+      if (voiceResult?.ok && !(await assertConversationUnchanged('after_telegram_voice_send'))) {
+        return {
+          ok: false,
+          method: 'telegram_internal_voice',
+          error: 'conversation_changed'
+        };
+      }
+      return {
+        ok: voiceResult?.ok === true,
+        method: voiceResult?.method ?? 'telegram_internal_voice',
+        ...(voiceResult?.error ? { error: voiceResult.error } : {})
+      };
+    }
+
+    if (handle.binding.platform === 'whatsapp' && media.replyType === 'voice') {
+      if (!(await assertConversationUnchanged('before_whatsapp_voice_send'))) {
+        return {
+          ok: false,
+          method: 'whatsapp_internal_voice',
+          error: 'conversation_changed'
+        };
+      }
+      const content = await readFile(media.filePath);
+      const voiceResult = await contents.executeJavaScript(
+        `(async () => {
+          const sender = window.__kt4SendWhatsAppQuickPhraseVoice;
+          if (typeof sender !== 'function') {
+            return { ok: false, method: 'whatsapp_internal_voice', error: 'whatsapp_voice_bridge_unavailable' };
+          }
+          return await sender({
+            conversationId: ${JSON.stringify(expectedConversationKey)},
+            conversationKey: ${JSON.stringify(expectedConversationKey)},
+            conversationTitle: ${JSON.stringify(expectedConversationTitle)},
+            fileName: ${JSON.stringify(media.fileName)},
+            mimeType: ${JSON.stringify(media.mimeType)},
+            size: ${JSON.stringify(content.length)},
+            dataBase64: ${JSON.stringify(content.toString('base64'))}
+          });
+        })()`,
+        true
+      ) as RuntimeQuickPhraseMediaSendResult | null;
+      if (voiceResult && !voiceResult.ok) {
+        console.warn('[runtime-bridge] quick phrase whatsapp voice send failed', {
+          platform: handle.binding.platform,
+          instanceId: handle.binding.instanceId,
+          method: voiceResult.method,
+          error: voiceResult.error,
+          diagnostics: voiceResult.diagnostics
+        });
+      }
+      if (voiceResult?.ok && !(await assertConversationUnchanged('after_whatsapp_voice_send'))) {
+        return {
+          ok: false,
+          method: 'whatsapp_internal_voice',
+          error: 'conversation_changed'
+        };
+      }
+      return {
+        ok: voiceResult?.ok === true,
+        method: voiceResult?.method ?? 'whatsapp_internal_voice',
+        ...(voiceResult?.error ? { error: voiceResult.error } : {})
+      };
+    }
+
     if (!debuggerApi.isAttached()) {
       debuggerApi.attach('1.3');
       attachedForMedia = true;
@@ -16012,11 +16244,91 @@ async function sendRuntimeQuickPhraseMediaFile(
 
     const token = `kt4-media-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const platform = handle.binding.platform;
+    if (!(await assertConversationUnchanged('before_file_input'))) {
+      return {
+        ok: false,
+        method: 'host_quick_phrase_media_send',
+        error: 'conversation_changed'
+      };
+    }
     const prepareResult = await contents.executeJavaScript(
-      `(() => {
+      `(async () => {
         const token = ${JSON.stringify(token)};
         const replyType = ${JSON.stringify(media.replyType)};
         const platform = ${JSON.stringify(platform)};
+        const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+        const isVisibleElement = (element) => {
+          if (!(element instanceof HTMLElement) || element.hidden) {
+            return false;
+          }
+          const rect = element.getBoundingClientRect();
+          const style = window.getComputedStyle(element);
+          const opacity = Number.parseFloat(style.opacity || '1');
+          return rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            Number.isFinite(opacity) &&
+            opacity > 0.1;
+        };
+        const normalizeButton = (node) => {
+          if (!(node instanceof HTMLElement)) {
+            return null;
+          }
+          if (node.matches('button, [role="button"], [tabindex]')) {
+            return node;
+          }
+          const closest = node.closest('button, [role="button"], [tabindex]');
+          return closest instanceof HTMLElement ? closest : null;
+        };
+        const elementSource = (element) => [
+          element.getAttribute('aria-label') || '',
+          element.getAttribute('title') || '',
+          element.getAttribute('data-testid') || '',
+          element.getAttribute('data-icon') || '',
+          element.getAttribute('id') || '',
+          element.getAttribute('class') || '',
+          String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+        ].join(' ').toLowerCase();
+        const clickAttachMenu = async () => {
+          const selectors = platform === 'telegram'
+            ? [
+                'button[aria-label*="Attach" i]',
+                '[role="button"][aria-label*="Attach" i]',
+                'button[title*="Attach" i]',
+                '.AttachMenu button',
+                '.btn-icon:has(.icon-attach)',
+                'button:has(.icon-attach)',
+                '[class*="attach" i]'
+              ]
+            : [
+                '[data-testid*="attach" i]',
+                '[aria-label*="Attach" i]',
+                '[title*="Attach" i]',
+                'span[data-icon="plus"]',
+                'span[data-icon="clip"]',
+                'span[data-icon*="attach" i]',
+                '[role="button"]:has(span[data-icon="plus"])',
+                '[role="button"]:has(span[data-icon*="attach" i])'
+              ];
+          for (const selector of selectors) {
+            let nodes = [];
+            try {
+              nodes = Array.from(document.querySelectorAll(selector));
+            } catch (_error) {
+              nodes = [];
+            }
+            for (const node of nodes) {
+              const button = normalizeButton(node);
+              if (button && isVisibleElement(button)) {
+                button.click();
+                await sleep(260);
+                return true;
+              }
+            }
+          }
+          return false;
+        };
         const scoreInput = (input) => {
           if (!(input instanceof HTMLInputElement) || input.type !== 'file' || input.disabled) {
             return -100;
@@ -16069,20 +16381,34 @@ async function sendRuntimeQuickPhraseMediaFile(
           }
           return score;
         };
-        const candidates = Array.from(document.querySelectorAll('input[type="file"]'))
+        const collectCandidates = () => Array.from(document.querySelectorAll('input[type="file"]'))
           .map((input) => ({
             input,
             score: scoreInput(input),
-            accept: input instanceof HTMLInputElement ? String(input.accept || '') : ''
+            accept: input instanceof HTMLInputElement ? String(input.accept || '') : '',
+            source: input instanceof HTMLInputElement ? elementSource(input) : ''
           }))
           .filter((entry) => entry.score >= 0)
           .sort((left, right) => right.score - left.score);
+        let candidates = collectCandidates();
+        if (candidates.length === 0) {
+          await clickAttachMenu();
+          const startedAt = Date.now();
+          while (Date.now() - startedAt < 2400) {
+            candidates = collectCandidates();
+            if (candidates.length > 0) {
+              break;
+            }
+            await sleep(120);
+          }
+        }
         const selected = candidates[0];
         if (!selected || !(selected.input instanceof HTMLInputElement)) {
           return {
             ok: false,
             error: 'media_file_input_not_found',
-            count: document.querySelectorAll('input[type="file"]').length
+            count: document.querySelectorAll('input[type="file"]').length,
+            candidateCount: candidates.length
           };
         }
         selected.input.setAttribute('data-kt4-quick-phrase-media-token', token);
@@ -16091,11 +16417,12 @@ async function sendRuntimeQuickPhraseMediaFile(
           token,
           score: selected.score,
           accept: selected.accept,
+          source: selected.source,
           count: candidates.length
         };
       })()`,
       true
-    ) as { ok?: boolean; error?: string; token?: string; count?: number; score?: number; accept?: string } | null;
+    ) as { ok?: boolean; error?: string; token?: string; count?: number; score?: number; accept?: string; source?: string } | null;
 
     if (!prepareResult?.ok) {
       return {
@@ -16153,6 +16480,14 @@ async function sendRuntimeQuickPhraseMediaFile(
       };
     }
 
+    if (!(await assertConversationUnchanged('after_file_input_change'))) {
+      return {
+        ok: false,
+        method: 'host_quick_phrase_media_send',
+        error: 'conversation_changed'
+      };
+    }
+
     const sendResult = await contents.executeJavaScript(
       `(async () => {
         const platform = ${JSON.stringify(platform)};
@@ -16175,10 +16510,21 @@ async function sendRuntimeQuickPhraseMediaFile(
           if (!(node instanceof HTMLElement)) {
             return null;
           }
-          if (node.matches('button, [role="button"]')) {
+          if (
+            node.matches('button, [role="button"]') ||
+            /send|发送|paper-?plane|wds-ic-send-filled/i.test([
+              node.getAttribute('aria-label') || '',
+              node.getAttribute('title') || '',
+              node.getAttribute('data-testid') || '',
+              node.getAttribute('data-icon') || '',
+              node.getAttribute('class') || ''
+            ].join(' '))
+          ) {
             return node;
           }
-          const closest = node.closest('button, [role="button"]');
+          const closest = node.closest(
+            'button, [role="button"], [aria-label*="Send" i], [aria-label*="发送"], [title*="Send" i], [data-testid*="send" i], [data-icon*="send" i], [class*="send" i]'
+          );
           return closest instanceof HTMLElement ? closest : null;
         };
         const buttonSource = (button) => [
@@ -16232,33 +16578,52 @@ async function sendRuntimeQuickPhraseMediaFile(
           ? [
               'button[aria-label*="Send" i]',
               '[role="button"][aria-label*="Send" i]',
+              '[aria-label*="Send" i]',
               'button[aria-label*="发送"]',
               '[role="button"][aria-label*="发送"]',
+              '[aria-label*="发送"]',
               'button[title*="Send" i]',
               '[role="button"][title*="Send" i]',
+              '[title*="Send" i]',
               '.btn-send',
               '[class*="btn-send"]',
               'button:has(.icon-send)',
               '.Button:has(.icon-send)',
+              '.icon-send',
               'button[class*="send" i]',
-              '[role="button"][class*="send" i]'
+              '[role="button"][class*="send" i]',
+              '[class*="send" i]'
             ]
           : [
               'div[role="button"][aria-label*="Send" i]',
               'button[aria-label*="Send" i]',
+              '[aria-label*="Send" i]',
               '[role="button"][aria-label*="发送"]',
               'button[aria-label*="发送"]',
+              '[aria-label*="发送"]',
               'div[role="button"]:has(span[data-icon*="send" i])',
               'button:has(span[data-icon*="send" i])',
+              '[data-icon="send"]',
+              '[data-icon="wds-ic-send-filled"]',
               '[data-icon*="send" i]',
-              '[data-testid*="send" i]'
+              '[data-testid*="send" i]',
+              '[class*="send" i]'
             ];
         const findButton = () => {
           const scopedRoots = [
             ...Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], [data-testid*="media" i], [data-testid*="conversation" i]')),
-            document
+            ...Array.from(document.querySelectorAll('[class*="modal" i], [class*="preview" i], [class*="attachment" i], [class*="media" i]'))
           ];
+          scopedRoots.push(document);
+          const visitedRoots = new Set();
           for (const root of scopedRoots) {
+            if (visitedRoots.has(root)) {
+              continue;
+            }
+            visitedRoots.add(root);
+            if (root !== document && root instanceof HTMLElement && !isVisibleElement(root)) {
+              continue;
+            }
             for (const selector of selectors) {
               let nodes = [];
               try {
@@ -16276,6 +16641,40 @@ async function sendRuntimeQuickPhraseMediaFile(
           }
           return null;
         };
+        const collectSendDiagnostics = () => {
+          const summarize = (node) => {
+            const element = node instanceof HTMLElement ? node : null;
+            if (!element) {
+              return null;
+            }
+            const rect = element.getBoundingClientRect();
+            return {
+              tag: element.tagName,
+              role: element.getAttribute('role') || '',
+              ariaLabel: element.getAttribute('aria-label') || '',
+              title: element.getAttribute('title') || '',
+              dataTestId: element.getAttribute('data-testid') || '',
+              dataIcon: element.getAttribute('data-icon') || '',
+              className: String(element.getAttribute('class') || '').slice(0, 160),
+              text: String(element.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 80),
+              rect: [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)]
+            };
+          };
+          const candidates = [];
+          for (const selector of selectors) {
+            try {
+              for (const node of Array.from(document.querySelectorAll(selector)).slice(0, 12)) {
+                const summary = summarize(node);
+                if (summary) {
+                  candidates.push({ selector, ...summary });
+                }
+              }
+            } catch (_error) {
+              // Ignore unsupported selectors in the embedded web app.
+            }
+          }
+          return candidates.slice(0, 20);
+        };
         const startedAt = Date.now();
         let button = findButton();
         while (!(button instanceof HTMLElement) && Date.now() - startedAt < 8000) {
@@ -16283,7 +16682,12 @@ async function sendRuntimeQuickPhraseMediaFile(
           button = findButton();
         }
         if (!(button instanceof HTMLElement)) {
-          return { ok: false, method: 'host_media_button', error: 'media_send_button_not_found' };
+          return {
+            ok: false,
+            method: 'host_media_button',
+            error: 'media_send_button_not_found',
+            diagnostics: collectSendDiagnostics()
+          };
         }
         button.click();
         await sleep(500);
@@ -16291,6 +16695,24 @@ async function sendRuntimeQuickPhraseMediaFile(
       })()`,
       true
     ) as RuntimeQuickPhraseMediaSendResult | null;
+
+    if (sendResult && !sendResult.ok) {
+      console.warn('[runtime-bridge] quick phrase media send failed', {
+        platform: handle.binding.platform,
+        instanceId: handle.binding.instanceId,
+        method: sendResult.method,
+        error: sendResult.error,
+        diagnostics: sendResult.diagnostics
+      });
+    }
+
+    if (sendResult?.ok && !(await assertConversationUnchanged('after_send_button'))) {
+      return {
+        ok: false,
+        method: 'host_quick_phrase_media_send',
+        error: 'conversation_changed'
+      };
+    }
 
     return {
       ok: sendResult?.ok === true,
@@ -16334,7 +16756,11 @@ async function triggerRuntimeQuickPhraseMediaSend(
 
   try {
     const media = await downloadQuickPhraseMediaToTempFile(request);
-    return sendRuntimeQuickPhraseMediaFile(handle, media);
+    return sendRuntimeQuickPhraseMediaFile(handle, {
+      ...media,
+      expectedConversationKey: request.conversationKey,
+      expectedConversationTitle: request.conversationTitle
+    });
   } catch (error) {
     return {
       ok: false,

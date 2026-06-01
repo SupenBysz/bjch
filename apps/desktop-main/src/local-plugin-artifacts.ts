@@ -35506,7 +35506,10 @@ ${contactProfileInjectedPanelRuntime}
         findChatAction: requireWhatsAppRuntimeModule('WAWebFindChatAction'),
         userPrefs: requireWhatsAppRuntimeModule('WAWebUserPrefsMeUser'),
         connModel: requireWhatsAppRuntimeModule('WAWebConnModel'),
-        stateUtils: requireWhatsAppRuntimeModule('WAWebStateUtils')
+        stateUtils: requireWhatsAppRuntimeModule('WAWebStateUtils'),
+        mediaPrepAction: requireWhatsAppRuntimeModule('WAWebMediaPrep'),
+        prepRawMedia: requireWhatsAppRuntimeModule('WAWebPrepRawMedia'),
+        mediaOpaqueData: requireWhatsAppRuntimeModule('WAWebMediaOpaqueData')
       };
       const chatCollection = runtimeModules.chatCollection && (
         runtimeModules.chatCollection.ChatCollection ||
@@ -35551,6 +35554,15 @@ ${contactProfileInjectedPanelRuntime}
       if (!store.Conn && runtimeModules.connModel && runtimeModules.connModel.Conn) {
         store.Conn = runtimeModules.connModel.Conn;
       }
+      if (!store.MediaPrepAction && runtimeModules.mediaPrepAction && typeof runtimeModules.mediaPrepAction.sendMediaMsgToChat === 'function') {
+        store.MediaPrepAction = runtimeModules.mediaPrepAction;
+      }
+      if (!store.MediaPrep && runtimeModules.prepRawMedia && typeof runtimeModules.prepRawMedia.prepRawMedia === 'function') {
+        store.MediaPrep = runtimeModules.prepRawMedia;
+      }
+      if (!store.OpaqueData && runtimeModules.mediaOpaqueData && typeof runtimeModules.mediaOpaqueData.createFromData === 'function') {
+        store.OpaqueData = runtimeModules.mediaOpaqueData;
+      }
       const candidates = collectWhatsAppWebpackModuleCandidates();
       const inspect = (candidate) => {
         if (!candidate || (typeof candidate !== 'object' && typeof candidate !== 'function')) {
@@ -35574,6 +35586,24 @@ ${contactProfileInjectedPanelRuntime}
           if (!store.MsgKey && (typeof object.newId === 'function' || typeof object === 'function' && /MsgKey/i.test(object.name || ''))) {
             store.MsgKey = object;
           }
+          if (!store.MediaPrep && typeof object.prepRawMedia === 'function') {
+            store.MediaPrep = object;
+          }
+          if (!store.MediaPrepAction && typeof object.sendMediaMsgToChat === 'function') {
+            store.MediaPrepAction = object;
+          }
+          if (!store.MediaUpload && typeof object.uploadMedia === 'function') {
+            store.MediaUpload = object;
+          }
+          if (!store.MediaObject && typeof object.getOrCreateMediaObject === 'function') {
+            store.MediaObject = object;
+          }
+          if (!store.OpaqueData && typeof object.createFromData === 'function') {
+            store.OpaqueData = object;
+          }
+          if (!store.MediaTypes && typeof object.msgToMediaType === 'function') {
+            store.MediaTypes = object;
+          }
           const objectCmdOwner = resolveWhatsAppDirectChatOpenOwner(object);
           if (!store.Cmd && objectCmdOwner) {
             store.Cmd = objectCmdOwner;
@@ -35582,7 +35612,7 @@ ${contactProfileInjectedPanelRuntime}
           if (!store.FindChatAction && objectFindChatActionOwner) {
             store.FindChatAction = objectFindChatActionOwner;
           }
-          ['SendMessage', 'Chat', 'WidFactory', 'MsgKey', 'Cmd', 'FindChatAction'].forEach((key) => {
+          ['SendMessage', 'Chat', 'WidFactory', 'MsgKey', 'Cmd', 'FindChatAction', 'MediaPrepAction', 'MediaPrep', 'MediaUpload', 'MediaObject', 'OpaqueData', 'MediaTypes'].forEach((key) => {
             if (!store[key] && object[key]) {
               store[key] = object[key];
             }
@@ -35887,6 +35917,155 @@ ${contactProfileInjectedPanelRuntime}
         type: 'chat'
       };
     }
+
+    function decodeWhatsAppQuickVoiceBase64(base64) {
+      const clean = normalizeText(base64).replace(/^data:[^;]+;base64,/i, '');
+      if (!clean) {
+        return new Uint8Array();
+      }
+      const binary = window.atob(clean);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) {
+        bytes[index] = binary.charCodeAt(index);
+      }
+      return bytes;
+    }
+
+    function buildWhatsAppQuickVoiceFile(input) {
+      const bytes = decodeWhatsAppQuickVoiceBase64(input && (input.dataBase64 || input.data || input.base64));
+      if (!bytes.length) {
+        throw new Error('voice_data_empty');
+      }
+      const rawName = normalizeText(input && input.fileName) || 'quick-phrase-voice.ogg';
+      const fileName = /\.ogg$/i.test(rawName) ? rawName : rawName + '.ogg';
+      const mimeType = 'audio/ogg; codecs=opus';
+      return new File([bytes], fileName, {
+        type: mimeType,
+        lastModified: Date.now()
+      });
+    }
+
+    async function inspectWhatsAppQuickVoiceAudio(file) {
+      let duration = 1;
+      let waveform = new Uint8Array(64).fill(0);
+      try {
+        const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextCtor) {
+          return { duration, waveform };
+        }
+        const context = new AudioContextCtor();
+        const buffer = await file.arrayBuffer();
+        const audioBuffer = await context.decodeAudioData(buffer.slice(0));
+        duration = Math.max(1, Math.floor(audioBuffer.duration || 1));
+        const channel = audioBuffer.numberOfChannels > 0 ? audioBuffer.getChannelData(0) : null;
+        if (channel && channel.length) {
+          const nextWaveform = new Uint8Array(64);
+          const step = Math.max(1, Math.floor(channel.length / nextWaveform.length));
+          for (let index = 0; index < nextWaveform.length; index += 1) {
+            let peak = 0;
+            const start = index * step;
+            const end = Math.min(channel.length, start + step);
+            for (let sampleIndex = start; sampleIndex < end; sampleIndex += 1) {
+              peak = Math.max(peak, Math.abs(channel[sampleIndex] || 0));
+            }
+            nextWaveform[index] = Math.max(0, Math.min(255, Math.round(peak * 255)));
+          }
+          waveform = nextWaveform;
+        }
+        if (typeof context.close === 'function') {
+          context.close();
+        }
+      } catch (_error) {
+      }
+      return { duration, waveform };
+    }
+
+    async function prepareWhatsAppQuickVoiceMediaData(store, input) {
+      if (!store || !store.MediaPrepAction || !store.MediaPrep || !store.OpaqueData) {
+        const missing = ['MediaPrepAction', 'MediaPrep', 'OpaqueData']
+          .filter((key) => !store || !store[key]);
+        throw new Error('whatsapp_voice_media_store_unavailable:' + missing.join(','));
+      }
+      const file = buildWhatsAppQuickVoiceFile(input);
+      const audio = await inspectWhatsAppQuickVoiceAudio(file);
+      const opaqueData = await store.OpaqueData.createFromData(file, file.type);
+      const mediaPrep = store.MediaPrep.prepRawMedia(opaqueData, {
+        asDocument: false,
+        isPtt: true,
+        precomputedFields: {
+          duration: audio.duration,
+          waveform: audio.waveform
+        }
+      });
+      if (!mediaPrep || typeof mediaPrep.waitForPrep !== 'function') {
+        throw new Error('whatsapp_voice_media_prep_failed');
+      }
+      return mediaPrep;
+    }
+
+    async function sendWhatsAppQuickPhraseVoice(input) {
+      const conversationId = normalizeText(input && (input.conversationId || input.conversationKey || input.chatId));
+      const chatId = normalizeWhatsAppInternalSendChatId(conversationId);
+      const store = resolveWhatsAppInternalSendStore();
+      const diagnostics = {
+        conversationId,
+        chatId,
+        hasChat: Boolean(store && store.Chat),
+        hasSender: Boolean(store && store.SendMessage),
+        hasMediaPrepAction: Boolean(store && store.MediaPrepAction),
+        hasMediaPrep: Boolean(store && store.MediaPrep),
+        hasMediaUpload: Boolean(store && store.MediaUpload),
+        hasMediaObject: Boolean(store && store.MediaObject),
+        hasOpaqueData: Boolean(store && store.OpaqueData),
+        hasMediaTypes: Boolean(store && store.MediaTypes)
+      };
+      window.__kt4WhatsAppQuickPhraseVoiceDiagnostics = diagnostics;
+      if (!chatId) {
+        return { ok: false, method: 'whatsapp_internal_voice', error: 'conversation_id_required', diagnostics };
+      }
+      if (!store || !store.Chat || !store.SendMessage) {
+        return { ok: false, method: 'whatsapp_internal_voice', error: 'whatsapp_internal_store_unavailable', diagnostics };
+      }
+      const chat = await resolveWhatsAppInternalChat(store, chatId);
+      if (!chat) {
+        diagnostics.chatResolved = false;
+        return { ok: false, method: 'whatsapp_internal_voice', error: 'whatsapp_chat_unavailable', diagnostics };
+      }
+      diagnostics.chatResolved = true;
+      try {
+        const prep = await prepareWhatsAppQuickVoiceMediaData(store, input || {});
+        const chatWid = chat && (chat.id || chat.__x_id || chat.wid || chat.__x_wid);
+        const result = store.MediaPrepAction.sendMediaMsgToChat({
+          chat,
+          prep,
+          earlyUpload: null,
+          options: {
+            caption: '',
+            isViewOnce: false,
+            forwardedFromWeb: false,
+            chatWid
+          }
+        });
+        if (result && typeof result.then === 'function') {
+          await result;
+        }
+        diagnostics.sendMethod = 'WAWebMediaPrep.sendMediaMsgToChat';
+        diagnostics.sent = result !== false;
+        window.__kt4WhatsAppQuickPhraseVoiceDiagnostics = diagnostics;
+        return { ok: result !== false, method: 'whatsapp_internal_voice', sendMethod: diagnostics.sendMethod };
+      } catch (error) {
+        diagnostics.failureReason = error instanceof Error ? error.message : String(error);
+        window.__kt4WhatsAppQuickPhraseVoiceDiagnostics = diagnostics;
+        return {
+          ok: false,
+          method: 'whatsapp_internal_voice',
+          error: diagnostics.failureReason,
+          diagnostics
+        };
+      }
+    }
+
+    window.__kt4SendWhatsAppQuickPhraseVoice = sendWhatsAppQuickPhraseVoice;
 
     async function invokeWhatsAppInternalSendCandidate(owner, method, args, diagnostics) {
       if (!owner || typeof owner[method] !== 'function') {

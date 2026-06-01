@@ -1040,6 +1040,8 @@ export interface DesktopBridgeApi {
   sendWorkspaceQuickPhraseMedia(args: {
     platform: string;
     instanceId: string;
+    conversationKey?: string;
+    conversationTitle?: string;
     replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
     assetId: string;
     fileName?: string;
@@ -1874,6 +1876,8 @@ const bridgeApi: DesktopBridgeApi = {
       accountId: instanceId,
       instanceId,
       viewId: `${platform}-workspace-${instanceId}`,
+      conversationKey: String(args?.conversationKey ?? '').trim(),
+      conversationTitle: String(args?.conversationTitle ?? '').trim(),
       replyType: args?.replyType === 'voice' ? 'voice' : 'image',
       assetId: String(args?.assetId ?? '').trim(),
       fileName: String(args?.fileName ?? '').trim(),
