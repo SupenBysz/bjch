@@ -6431,36 +6431,156 @@ ${contactProfileInjectedPanelRuntime}
       });
     }
 
-    function appendTelegramDuplicateFanChip(contentRoot, decoration, rowNode) {
-      if (!(contentRoot instanceof HTMLElement) || !hasConversationDuplicateFanDecoration(decoration)) {
+    function getOwnedTelegramConversationDuplicateFanBadges(scope, rowId) {
+      const root = scope instanceof Element || scope instanceof Document ? scope : document;
+      const badges = Array.from(
+        root.querySelectorAll('.kt4-telegram-duplicate-fan-badge[data-kt4-owned="true"]')
+      ).filter((badge) => badge instanceof HTMLElement);
+      if (typeof rowId !== 'string' || !rowId) {
+        return badges;
+      }
+      return badges.filter((badge) => badge.dataset.kt4RowId === rowId);
+    }
+
+    function cleanupTelegramConversationDuplicateFanBadges(rowHost, keepBadge) {
+      if (!(rowHost instanceof HTMLElement)) {
         return;
       }
-      const duplicateFan = decoration.duplicateFan;
-      const matchCount = Number(duplicateFan && duplicateFan.matchCount || 0);
-      const chipEl = document.createElement('span');
-      chipEl.className = 'kt4-telegram-conversation-tag-chip kt4-telegram-duplicate-fan-chip';
-      chipEl.textContent = matchCount > 0 ? '重粉' + matchCount : '重粉';
-      chipEl.title = '查看重粉记录';
-      chipEl.setAttribute('aria-label', '查看重粉记录');
-      chipEl.setAttribute('role', 'button');
-      chipEl.tabIndex = 0;
-      chipEl.style.cursor = 'pointer';
-      chipEl.style.color = '#a45b00';
-      chipEl.style.backgroundColor = 'rgba(255, 177, 66, 0.18)';
-      const openDetail = (event) => {
-        if (event) {
-          event.preventDefault();
-          event.stopPropagation();
+      getOwnedTelegramConversationDuplicateFanBadges(rowHost).forEach((badge) => {
+        if (!(badge instanceof HTMLElement) || badge === keepBadge) {
+          return;
         }
-        void requestTelegramDuplicateFanDetailWindow(decoration, rowNode instanceof HTMLElement ? rowNode : findActiveConversationRowNode());
+        badge.remove();
+      });
+    }
+
+    function clearTelegramConversationDuplicateFanBadge(node) {
+      const rowHost = normalizeConversationRowNode(node);
+      if (!(rowHost instanceof HTMLElement)) {
+        return;
+      }
+      getOwnedTelegramConversationDuplicateFanBadges(rowHost).forEach((badge) => {
+        if (badge instanceof HTMLElement) {
+          badge.remove();
+        }
+      });
+      delete rowHost.dataset.kt4HasDuplicateFan;
+      const layer = rowHost.querySelector(':scope > .kt4-conversation-row-decoration-layer[data-kt4-owned="true"]');
+      if (layer instanceof HTMLElement) {
+        delete layer.dataset.kt4HasDuplicateFan;
+        const duplicatePart = layer.querySelector(':scope > .kt4-conversation-row-decoration-duplicate');
+        if (duplicatePart instanceof HTMLElement && !duplicatePart.childElementCount) {
+          duplicatePart.remove();
+        }
+        if (!layer.querySelector('[data-kt4-owned="true"]')) {
+          layer.remove();
+          rowHost.classList.remove('kt4-telegram-conversation-decoration-row');
+        }
+      }
+    }
+
+    function clearAllTelegramConversationDuplicateFanBadges() {
+      getOwnedTelegramConversationDuplicateFanBadges(document).forEach((badge) => {
+        if (badge instanceof HTMLElement) {
+          badge.remove();
+        }
+      });
+      document.querySelectorAll('.ListItem.Chat[data-kt4-has-duplicate-fan="true"], .kt4-telegram-conversation-decoration-row[data-kt4-has-duplicate-fan="true"]').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          delete node.dataset.kt4HasDuplicateFan;
+        }
+      });
+      document.querySelectorAll('.kt4-conversation-row-decoration-layer[data-kt4-has-duplicate-fan="true"]').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          delete node.dataset.kt4HasDuplicateFan;
+        }
+      });
+    }
+
+    function renderTelegramConversationDuplicateFanBadge(node, decoration) {
+      const rowHost = normalizeConversationRowNode(node);
+      if (!(rowHost instanceof HTMLElement)) {
+        return;
+      }
+      const rowId = getConversationListRowNodeId(rowHost);
+      const duplicatePart = ensureTelegramConversationDecorationPart(rowHost, null, 'duplicate');
+      if (!hasConversationDuplicateFanDecoration(decoration)) {
+        getOwnedTelegramConversationDuplicateFanBadges(rowHost, rowId).forEach((badge) => {
+          if (badge instanceof HTMLElement) {
+            badge.remove();
+          }
+        });
+        delete rowHost.dataset.kt4HasDuplicateFan;
+        if (duplicatePart instanceof HTMLElement) {
+          const layer = duplicatePart.closest('.kt4-conversation-row-decoration-layer');
+          if (layer instanceof HTMLElement) {
+            delete layer.dataset.kt4HasDuplicateFan;
+          }
+        }
+        if (duplicatePart instanceof HTMLElement && !duplicatePart.childElementCount) {
+          duplicatePart.remove();
+        }
+        return;
+      }
+      if (!(duplicatePart instanceof HTMLElement)) {
+        return;
+      }
+      let badge = getOwnedTelegramConversationDuplicateFanBadges(rowHost, rowId)
+        .find((candidate) => candidate instanceof HTMLButtonElement);
+      if (!(badge instanceof HTMLButtonElement)) {
+        badge = document.createElement('button');
+        badge.type = 'button';
+        badge.className = 'kt4-telegram-duplicate-fan-badge';
+      }
+      setElementDatasetValue(badge, 'kt4Owned', 'true');
+      setElementDatasetValue(badge, 'kt4RowId', rowId);
+      rowHost.dataset.kt4HasDuplicateFan = 'true';
+      const layer = duplicatePart.closest('.kt4-conversation-row-decoration-layer');
+      if (layer instanceof HTMLElement) {
+        layer.dataset.kt4HasDuplicateFan = 'true';
+      }
+      const duplicateFan = decoration.duplicateFan;
+      const detailRecords = normalizeTelegramDuplicateFanDetailRecords(duplicateFan && duplicateFan.matches);
+      const matchCount = Number(duplicateFan && duplicateFan.matchCount || 0) || detailRecords.length;
+      const tooltip = matchCount > 0
+        ? '查看重粉记录，命中 ' + matchCount + ' 个账号'
+        : '查看重粉记录';
+      const signature = JSON.stringify([
+        normalizeWhitespace(decoration.conversationId),
+        duplicateFan && duplicateFan.matchedBy,
+        matchCount,
+        detailRecords.map((record) => [record.businessAccount, record.customerName, record.phone, record.rawTime]).join('||'),
+        tooltip
+      ]);
+      if (badge.dataset.kt4DuplicateFanSignature !== signature) {
+        badge.dataset.kt4DuplicateFanSignature = signature;
+        badge.title = tooltip;
+        badge.setAttribute('aria-label', tooltip);
+        badge.innerHTML = '<svg viewBox="0 0 1163 1024" aria-hidden="true" focusable="false"><path d="M477.090909 395.636364h69.818182v232.727272h-69.818182V395.636364z m0 279.272727h69.818182v69.864727h-69.818182V674.909091z m54.760727-570.600727L974.312727 850.385455a22.388364 22.388364 0 0 1-8.261818 30.906181 23.272727 23.272727 0 0 1-11.566545 3.072H69.515636A22.807273 22.807273 0 0 1 46.545455 861.765818c0-4.002909 1.070545-7.912727 3.118545-11.403636L492.148364 104.331636a23.179636 23.179636 0 0 1 39.703272 0z m-29.905454 145.640727L196.375273 773.771636a11.636364 11.636364 0 0 0 10.077091 17.501091h611.095272a11.636364 11.636364 0 0 0 10.053819-17.501091L522.030545 249.949091a11.636364 11.636364 0 0 0-20.084363 0z" fill="currentColor"></path></svg>';
+      }
+      const stopEventPropagation = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') {
+          event.stopImmediatePropagation();
+        }
       };
-      chipEl.addEventListener('click', openDetail);
-      chipEl.addEventListener('keydown', (event) => {
+      const openDetail = (event) => {
+        stopEventPropagation(event);
+        void requestTelegramDuplicateFanDetailWindow(decoration, rowHost);
+      };
+      badge.onpointerdown = stopEventPropagation;
+      badge.onmousedown = stopEventPropagation;
+      badge.onclick = openDetail;
+      badge.onkeydown = (event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           openDetail(event);
         }
-      });
-      contentRoot.appendChild(chipEl);
+      };
+      if (badge.parentElement !== duplicatePart) {
+        duplicatePart.appendChild(badge);
+      }
+      cleanupTelegramConversationDuplicateFanBadges(rowHost, badge);
     }
 
     function renderOwnedTagStrip(host, stripClassName, decoration) {
@@ -6650,14 +6770,19 @@ ${contactProfileInjectedPanelRuntime}
           contentRoot.appendChild(overflowEl);
         }
       }
-      appendTelegramDuplicateFanChip(contentRoot, decoration, conversationRow);
-
       if (!contentRoot.childElementCount) {
         if (isConversationStrip && conversationRow instanceof HTMLElement) {
           restoreConversationTitleForTagRow(conversationRow);
           restoreConversationLastMessagePrefixForTagRow(conversationRow);
         }
         strip.remove();
+        if (
+          isConversationStrip &&
+          conversationTagsPart instanceof HTMLElement &&
+          !conversationTagsPart.childElementCount
+        ) {
+          conversationTagsPart.remove();
+        }
         return;
       }
 
@@ -7230,12 +7355,14 @@ ${contactProfileInjectedPanelRuntime}
       }
       const host = findConversationTagStripHost(node);
       if (!host) {
+        clearTelegramConversationDuplicateFanBadge(node);
         return;
       }
       removeOwnedTagStrip(
         host,
         '.kt4-telegram-conversation-tags[data-kt4-owned="true"], .kt4-telegram-conversation-tags[data-kt4-owned="true"]'
       );
+      clearTelegramConversationDuplicateFanBadge(node);
     }
 
     function isInsideTelegramTopicListPanel(node) {
@@ -7257,6 +7384,7 @@ ${contactProfileInjectedPanelRuntime}
           '.kt4-telegram-conversation-tags[data-kt4-owned="true"], ' +
           '.kt4-telegram-header-tags[data-kt4-owned="true"], ' +
           '.kt4-conversation-row-decoration-layer[data-kt4-owned="true"], ' +
+          '.kt4-telegram-duplicate-fan-badge[data-kt4-owned="true"], ' +
           '.kt4-telegram-conversation-edit-button[data-kt4-owned="true"]'
         )
         .forEach((node) => {
@@ -7298,6 +7426,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       const host = findConversationTagStripHost(node);
       renderOwnedTagStrip(host, 'kt4-telegram-conversation-tags', decoration);
+      renderTelegramConversationDuplicateFanBadge(node, decoration);
     }
 
     function clearConversationHeaderTagStrip() {
@@ -7484,8 +7613,6 @@ ${contactProfileInjectedPanelRuntime}
         }
         strip.appendChild(chipEl);
       }
-      appendTelegramDuplicateFanChip(strip, decoration, findActiveConversationRowNode());
-
       if (!strip.childElementCount) {
         clearConversationHeaderTagStrip();
       }
@@ -7619,6 +7746,7 @@ ${contactProfileInjectedPanelRuntime}
       if (!requestRows.length) {
         conversationListDecorationLastFingerprint = '';
         removeOwnedTagStrips('.kt4-telegram-conversation-tags[data-kt4-owned="true"]');
+        clearAllTelegramConversationDuplicateFanBadges();
         clearConversationRowLayoutAdjustments();
         clearConversationHeaderTagStrip();
         return;
@@ -22723,6 +22851,46 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   top: 0 !important;
   bottom: auto !important;
   max-height: 100% !important;
+}
+
+.kt4-telegram-conversation-decoration-layer[data-kt4-has-duplicate-fan="true"] .kt4-telegram-conversation-tag-layer {
+  right: max(var(--kt4-contact-list-tags-right, 54px), 76px) !important;
+}
+
+.kt4-telegram-duplicate-fan-badge {
+  position: absolute !important;
+  top: 50% !important;
+  right: 12px !important;
+  z-index: 12 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 19px !important;
+  height: 19px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  color: #d81e06 !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  box-shadow: 0 1px 5px rgba(17, 24, 39, 0.18) !important;
+  transform: translateY(-50%) !important;
+  pointer-events: auto !important;
+  box-sizing: border-box !important;
+  cursor: pointer !important;
+}
+
+.kt4-telegram-duplicate-fan-badge:hover,
+.kt4-telegram-duplicate-fan-badge:focus-visible {
+  outline: none !important;
+  color: #d81e06 !important;
+  background: rgba(255, 255, 255, 0.98) !important;
+  box-shadow: 0 0 0 2px rgba(216, 30, 6, 0.22), 0 3px 10px rgba(17, 24, 39, 0.22) !important;
+}
+
+.kt4-telegram-duplicate-fan-badge svg {
+  width: 16px !important;
+  height: 16px !important;
+  display: block !important;
 }
 
 .kt4-telegram-conversation-tags {

@@ -2382,6 +2382,30 @@ test('local telegram conversation decorations pass stable identity fields for du
   assert.ok(snapshotSnippet.includes('titlePhone: normalizeTelegramConversationTitlePhone(title)'));
 });
 
+test('local telegram duplicate fan uses independent warning badge instead of tag chip', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const renderStart = source.indexOf('function renderTelegramConversationDuplicateFanBadge(node, decoration)');
+  const tagStart = source.indexOf('function renderOwnedTagStrip(host, stripClassName, decoration)');
+  const headerStart = source.indexOf('function renderConversationHeaderTagStrip(decoration)');
+  assert.notEqual(renderStart, -1);
+  assert.notEqual(tagStart, -1);
+  assert.notEqual(headerStart, -1);
+
+  const renderSnippet = source.slice(renderStart, renderStart + 5200);
+  const tagSnippet = source.slice(tagStart, tagStart + 5200);
+  const headerSnippet = source.slice(headerStart, headerStart + 2600);
+
+  assert.ok(source.includes('function getOwnedTelegramConversationDuplicateFanBadges(scope, rowId)'));
+  assert.ok(source.includes('function clearTelegramConversationDuplicateFanBadge(node)'));
+  assert.ok(renderSnippet.includes("ensureTelegramConversationDecorationPart(rowHost, null, 'duplicate')"));
+  assert.ok(renderSnippet.includes("badge.className = 'kt4-telegram-duplicate-fan-badge'"));
+  assert.ok(renderSnippet.includes('requestTelegramDuplicateFanDetailWindow(decoration, rowHost)'));
+  assert.ok(source.includes('.kt4-telegram-conversation-decoration-layer[data-kt4-has-duplicate-fan="true"] .kt4-telegram-conversation-tag-layer'));
+  assert.ok(source.includes('.kt4-telegram-duplicate-fan-badge'));
+  assert.doesNotMatch(tagSnippet, /appendTelegramDuplicateFanChip|kt4-telegram-duplicate-fan-chip/);
+  assert.doesNotMatch(headerSnippet, /appendTelegramDuplicateFanChip|kt4-telegram-duplicate-fan-chip/);
+});
+
 test('desktop main checks telegram duplicate fans by telegram id, username, and phone', () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
   const enrichStart = mainSource.indexOf('async function enrichRuntimeWhatsAppDuplicateFanDecorations');
