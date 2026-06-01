@@ -23487,6 +23487,9 @@ KT4Runtime.define({
         return true;
       }
       if (cached.status === 'skipped') {
+        if (shouldBypassWhatsAppSkippedMessageDisplayCache(cached, payload, targetLang)) {
+          return false;
+        }
         const existingSlot = findWhatsAppMessageDisplaySlot(root);
         if (existingSlot instanceof HTMLElement) {
           renderWhatsAppMessageDisplayTranslationSlot(root, 'skipped', '', {
@@ -23619,6 +23622,57 @@ KT4Runtime.define({
         '[title*="照片"]',
         '[title*="视频"]'
       ].join(',')));
+    }
+
+    function resolveWhatsAppMessageDisplayNonLinguisticSkipReason(text) {
+      const normalized = normalizeWhatsAppMessageDisplayText(text || '');
+      if (!normalized) {
+        return 'empty_source';
+      }
+      if (isWhatsAppEvmWalletAddressText(normalized)) {
+        return 'wallet_address';
+      }
+      if (isWhatsAppPureUrlText(normalized)) {
+        return 'url_text';
+      }
+      if (isWhatsAppPureEmailText(normalized)) {
+        return 'email_text';
+      }
+      if (isLikelyWhatsAppPureMediaMessageText(normalized)) {
+        return 'pure_media_message';
+      }
+      const compact = normalized.replace(/\s+/g, '');
+      if (!compact) {
+        return 'empty_source';
+      }
+      if (!/[\p{L}]/u.test(compact)) {
+        return 'non_linguistic_content';
+      }
+      return '';
+    }
+
+    function shouldBypassWhatsAppSkippedMessageDisplayCache(cached, payload, targetLang) {
+      const reasonCode = normalizeText(cached && cached.reasonCode);
+      if (
+        reasonCode !== 'outgoing_source_same_as_visible' &&
+        reasonCode !== 'outgoing_source_metadata_missing' &&
+        reasonCode !== 'outgoing_translation_not_required'
+      ) {
+        return false;
+      }
+      const sourceText = normalizeWhatsAppMessageDisplayText(
+        payload && (payload.sourceText || payload.text) ||
+        cached && cached.sourceText ||
+        ''
+      );
+      if (!sourceText || resolveWhatsAppMessageDisplayNonLinguisticSkipReason(sourceText)) {
+        return false;
+      }
+      return !shouldSkipWhatsAppMessageDisplayTranslationForText(
+        sourceText,
+        targetLang,
+        payload && (payload.detectedSourceLang || payload.sourceLang)
+      );
     }
 
     async function emit(type, payload) {
@@ -40317,6 +40371,27 @@ ${contactProfileInjectedPanelRuntime}
             nowMs
           )
         ) {
+          continue;
+        }
+        const nonLinguisticSkipReason = resolveWhatsAppMessageDisplayNonLinguisticSkipReason(text);
+        if (nonLinguisticSkipReason) {
+          renderWhatsAppMessageDisplayTranslationSlot(root, 'skipped', '', {
+            fingerprint,
+            requestedAt: nowMs,
+            targetLang,
+            localeGeneration,
+            reasonCode: nonLinguisticSkipReason,
+            direction
+          });
+          rememberWhatsAppMessageDisplayTranslationReadyCache({
+            payload,
+            fingerprint,
+            status: 'skipped',
+            sourceText: text,
+            targetLang,
+            reasonCode: nonLinguisticSkipReason,
+            direction
+          });
           continue;
         }
         if (shouldSkipWhatsAppMessageDisplayTranslationForText(text, targetLang, payload.detectedSourceLang || payload.sourceLang)) {

@@ -114,6 +114,61 @@ function shouldSkipDisplayTranslationForTarget(input: {
   return false;
 }
 
+function isEvmWalletAddressText(value: unknown) {
+  return /^0x[0-9a-fA-F]{40}$/.test(normalizeText(value));
+}
+
+function isPureUrlText(value: unknown) {
+  const tokens = normalizeText(value).split(/\s+/).filter(Boolean);
+  if (!tokens.length) {
+    return false;
+  }
+  return tokens.every((token) =>
+    /^(?:https?:\/\/|www\.)[^\s@]+\.[^\s@]+(?:\/\S*)?$/i.test(token) ||
+    /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:\/\S*)?$/i.test(token)
+  );
+}
+
+function isPureEmailText(value: unknown) {
+  const tokens = normalizeText(value).split(/\s+/).filter(Boolean);
+  if (!tokens.length) {
+    return false;
+  }
+  return tokens.every((token) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(token));
+}
+
+function isLikelyPureMediaMessageText(value: unknown) {
+  const normalized = normalizeText(value).toLocaleLowerCase();
+  return /^(photo|image|picture|pic|video|gif|sticker|voice message|audio|file|document|照片|图片|图像|视频|动图|贴纸|表情|语音消息|语音|音频|文件|文档)$/.test(normalized);
+}
+
+function resolveNonLinguisticDisplaySkipReason(value: unknown) {
+  const text = normalizeText(value);
+  if (!text) {
+    return 'empty_source';
+  }
+  if (isEvmWalletAddressText(text)) {
+    return 'wallet_address';
+  }
+  if (isPureUrlText(text)) {
+    return 'url_text';
+  }
+  if (isPureEmailText(text)) {
+    return 'email_text';
+  }
+  if (isLikelyPureMediaMessageText(text)) {
+    return 'pure_media_message';
+  }
+  const compact = text.replace(/\s+/g, '');
+  if (!compact) {
+    return 'empty_source';
+  }
+  if (!/[\p{L}]/u.test(compact)) {
+    return 'non_linguistic_content';
+  }
+  return '';
+}
+
 function canUseOutgoingSourceAsDisplay(input: {
   sourceText: string;
   targetLang: string;
@@ -750,18 +805,15 @@ export function createMessageDisplayTranslationResolver(
       }
     }
 
-    if (
-      source.reasonCode === 'outgoing_source_metadata_missing' ||
-      source.reasonCode === 'outgoing_source_same_as_visible' ||
-      source.reasonCode === 'outgoing_translation_not_required'
-    ) {
+    const nonLinguisticSkipReason = resolveNonLinguisticDisplaySkipReason(source.sourceText);
+    if (nonLinguisticSkipReason) {
       return rememberResolved({
         messageId: source.messageId,
         clientMessageId: source.clientMessageId,
         status: 'skipped',
         sourceText: source.sourceText,
         targetLang,
-        reasonCode: source.reasonCode
+        reasonCode: nonLinguisticSkipReason
       });
     }
 

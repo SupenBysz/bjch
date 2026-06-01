@@ -585,7 +585,12 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   assert.match(candidateSnippet, /resolveCachedOutgoingSentEcho\(payload\)/);
   assert.match(candidateSnippet, /renderWhatsAppOutgoingSourceMessageDisplayIfAvailable\(root, payload, targetLang, nowMs\)/);
   assert.match(candidateSnippet, /sourceText: payload\.sourceText/);
+  assert.match(candidateSnippet, /resolveWhatsAppMessageDisplayNonLinguisticSkipReason\(text\)/);
   assert.match(source, /function renderWhatsAppOutgoingSourceMessageDisplayIfAvailable\(root, payload, targetLang, nowMs\)/);
+  assert.match(source, /function resolveWhatsAppMessageDisplayNonLinguisticSkipReason\(text\)/);
+  assert.match(source, /function shouldBypassWhatsAppSkippedMessageDisplayCache\(cached, payload, targetLang\)/);
+  assert.match(source, /shouldBypassWhatsAppSkippedMessageDisplayCache\(cached, payload, targetLang\)/);
+  assert.match(source, /reasonCode !== 'outgoing_source_same_as_visible'/);
   assert.match(source, /reasonCode: 'runtime_outgoing_source'/);
   assert.match(source, /provider: 'archive-source'/);
   assert.match(source, /let messageDisplayTranslationWarmupLastScheduledAt = 0/);
