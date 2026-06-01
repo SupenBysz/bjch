@@ -16493,6 +16493,190 @@ async function setWhatsAppVisualMediaFileByChooser(
   }
 }
 
+async function setTelegramVisualMediaFileByChooser(
+  contents: WebContents,
+  filePath: string
+): Promise<{ ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }> {
+  const debuggerApi = contents.debugger;
+  let interceptEnabled = false;
+  const invokeTelegramPhotoVideoChooserScript = `(async () => {
+    const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+    const isRenderableElement = (element, options = {}) => {
+      if (!(element instanceof HTMLElement) || element.hidden) {
+        return false;
+      }
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      const opacity = Number.parseFloat(style.opacity || '1');
+      return rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        (options.allowTransparent === true || (Number.isFinite(opacity) && opacity > 0.1));
+    };
+    const rectValues = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)];
+    };
+    const source = (element) => [
+      element.getAttribute('aria-label') || '',
+      element.getAttribute('title') || '',
+      element.getAttribute('id') || '',
+      element.getAttribute('class') || '',
+      String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+    ].join(' ').toLowerCase();
+    const menu = document.querySelector('.AttachMenu');
+    if (!(menu instanceof HTMLElement)) {
+      return { ok: false, error: 'telegram_attach_menu_not_found' };
+    }
+    const attachButton = menu.querySelector('#attach-menu-button, .AttachMenu--button');
+    if (!(attachButton instanceof HTMLElement)) {
+      return { ok: false, error: 'telegram_attach_button_not_found' };
+    }
+    const isMenuOpen = () => Boolean(menu.querySelector('.menu-container.open, .menu-container.shown'));
+    if (!isMenuOpen()) {
+      for (const eventName of ['mouseenter', 'mouseover', 'pointerenter', 'pointerover']) {
+        attachButton.dispatchEvent(new MouseEvent(eventName, { bubbles: true, cancelable: true, view: window }));
+      }
+      attachButton.click();
+      const startedAt = Date.now();
+      while (!isMenuOpen() && Date.now() - startedAt < 1200) {
+        await sleep(80);
+      }
+    }
+    const menuItems = Array.from(menu.querySelectorAll('[role="menuitem"], .MenuItem'))
+      .filter((node) => node instanceof HTMLElement && isRenderableElement(node, { allowTransparent: true }));
+    const visualItem = menuItems.find((node) => {
+      const text = source(node);
+      return /photo\\s*or\\s*video|photo.*video|image.*video|照片|视频/.test(text) &&
+        !/file|document|文档|文件/.test(text);
+    });
+    if (!(visualItem instanceof HTMLElement)) {
+      return {
+        ok: false,
+        error: 'telegram_photo_video_menu_item_not_found',
+        diagnostics: {
+          menuOpen: isMenuOpen(),
+          items: menuItems.map((node) => ({
+            source: source(node).slice(0, 220),
+            rect: rectValues(node)
+          }))
+        }
+      };
+    }
+    const reactKeys = Object.getOwnPropertyNames(visualItem).filter((key) => key.startsWith('__react'));
+    const reactPropsKey = reactKeys.find((key) => key.startsWith('__reactProps'));
+    const onClick = reactPropsKey ? visualItem[reactPropsKey]?.onClick : null;
+    if (typeof onClick === 'function') {
+      onClick.call(visualItem, new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      return {
+        ok: true,
+        method: 'react_onclick',
+        target: source(visualItem).slice(0, 220),
+        rect: rectValues(visualItem)
+      };
+    }
+    visualItem.click();
+    return {
+      ok: true,
+      method: 'element_click',
+      target: source(visualItem).slice(0, 220),
+      rect: rectValues(visualItem)
+    };
+  })()`;
+  try {
+    await debuggerApi.sendCommand('Page.enable').catch(() => undefined);
+    await debuggerApi.sendCommand('DOM.enable').catch(() => undefined);
+    await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true });
+    interceptEnabled = true;
+
+    const chooserResult = await new Promise<
+      { ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }
+    >((resolve) => {
+      let settled = false;
+      let openDiagnostics: unknown = null;
+      const finish = (
+        result: { ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }
+      ) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        debuggerApi.removeListener('message', onMessage);
+        resolve(result);
+      };
+      const onMessage = (_event: unknown, method: string, params: unknown) => {
+        if (method !== 'Page.fileChooserOpened') {
+          return;
+        }
+        const payload = params && typeof params === 'object' ? params as { backendNodeId?: unknown; mode?: unknown } : {};
+        const backendNodeId = Number(payload.backendNodeId);
+        if (Number.isFinite(backendNodeId) && backendNodeId > 0) {
+          finish({
+            ok: true,
+            backendNodeId,
+            mode: typeof payload.mode === 'string' ? payload.mode : undefined
+          });
+          return;
+        }
+        finish({
+          ok: false,
+          error: 'telegram_visual_media_file_chooser_node_missing',
+          diagnostics: payload
+        });
+      };
+      const timer = setTimeout(() => {
+        finish({
+          ok: false,
+          error: 'telegram_visual_media_file_chooser_not_opened',
+          diagnostics: openDiagnostics
+        });
+      }, 5000);
+      debuggerApi.on('message', onMessage);
+      void contents.executeJavaScript(invokeTelegramPhotoVideoChooserScript, true)
+        .then((result) => {
+          openDiagnostics = result;
+          if (!result || result.ok !== true) {
+            finish({
+              ok: false,
+              error: typeof result?.error === 'string'
+                ? result.error
+                : 'telegram_photo_video_menu_item_not_found',
+              diagnostics: result
+            });
+          }
+        })
+        .catch((error) => {
+          finish({
+            ok: false,
+            error: 'telegram_visual_media_click_exception',
+            diagnostics: error instanceof Error ? error.message : String(error)
+          });
+        });
+    });
+
+    if (!chooserResult.ok) {
+      return chooserResult;
+    }
+    await debuggerApi.sendCommand('DOM.setFileInputFiles', {
+      backendNodeId: chooserResult.backendNodeId,
+      files: [filePath]
+    });
+    return chooserResult;
+  } catch (error) {
+    return {
+      ok: false,
+      error: 'telegram_visual_media_file_input_failed',
+      diagnostics: error instanceof Error ? error.message : String(error)
+    };
+  } finally {
+    if (interceptEnabled) {
+      await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => undefined);
+    }
+  }
+}
+
 async function sendRuntimeQuickPhraseMediaFile(
   handle: WorkspaceBrowserViewHandle,
   media: DownloadedQuickPhraseMediaFile
@@ -16683,6 +16867,8 @@ async function sendRuntimeQuickPhraseMediaFile(
     const platform = handle.binding.platform;
     const useWhatsAppVisualMediaChooser =
       platform === 'whatsapp' && (media.replyType === 'image' || media.replyType === 'video');
+    const useTelegramVisualMediaChooser =
+      platform === 'telegram' && (media.replyType === 'image' || media.replyType === 'video');
     if (!(await assertConversationUnchanged('before_file_input'))) {
       return {
         ok: false,
@@ -16692,6 +16878,16 @@ async function sendRuntimeQuickPhraseMediaFile(
     }
     if (useWhatsAppVisualMediaChooser) {
       const chooserResult = await setWhatsAppVisualMediaFileByChooser(contents, media.filePath);
+      if (!chooserResult.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: chooserResult.error,
+          diagnostics: chooserResult.diagnostics
+        };
+      }
+    } else if (useTelegramVisualMediaChooser) {
+      const chooserResult = await setTelegramVisualMediaFileByChooser(contents, media.filePath);
       if (!chooserResult.ok) {
         return {
           ok: false,
