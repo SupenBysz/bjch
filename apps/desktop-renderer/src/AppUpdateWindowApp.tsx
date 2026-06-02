@@ -87,6 +87,7 @@ export function AppUpdateWindowApp() {
   const [visibleHistoryCount, setVisibleHistoryCount] = useState(INITIAL_HISTORY_VISIBLE_COUNT);
   const [openingHistoryDownloadVersion, setOpeningHistoryDownloadVersion] = useState<string | null>(null);
   const [betaPreferenceSaving, setBetaPreferenceSaving] = useState(false);
+  const [installStarting, setInstallStarting] = useState(false);
   const bodyRef = useRef<HTMLElement | null>(null);
   const bridge = (window as unknown as { kt4Desktop?: AppUpdateBridgeApi }).kt4Desktop;
   useRemoteDesktopLanguageMessages(bridge, locale);
@@ -210,6 +211,21 @@ export function AppUpdateWindowApp() {
     }
   };
 
+  const restartAndInstall = async () => {
+    if (!bridge?.openDownloadedAppUpdate || installStarting) {
+      return;
+    }
+    setError(null);
+    setInstallStarting(true);
+    try {
+      setState(await bridge.openDownloadedAppUpdate());
+    } catch (installError) {
+      setError(normalizeDesktopBridgeError(installError));
+    } finally {
+      setInstallStarting(false);
+    }
+  };
+
   const actions = (
     <Group gap="xs" justify="flex-end" wrap="wrap" className="app-update-window__actions">
       {state?.status === 'downloading' ? (
@@ -248,7 +264,7 @@ export function AppUpdateWindowApp() {
         </Button>
       ) : null}
       {state?.status === 'ready_to_install' ? (
-        <Button disabled={!bridge} onClick={() => void runAction(() => bridge!.openDownloadedAppUpdate())}>
+        <Button disabled={!bridge || installStarting} loading={installStarting} onClick={() => void restartAndInstall()}>
           {t(locale, 'appUpdate.openInstaller')}
         </Button>
       ) : null}

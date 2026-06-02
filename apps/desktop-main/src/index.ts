@@ -474,6 +474,7 @@ setCommunicationNetworkLogObserver((entry) => {
 
 const startupSecurityRuntime = createStartupSecurityRuntime({ app });
 let appUpdateRuntime: DesktopAppUpdateRuntime | null = null;
+let appUpdateInstallInFlight = false;
 
 function broadcastAppUpdateState(state: DesktopAppUpdateStateV1) {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -498,6 +499,108 @@ function getAppUpdateRuntime() {
     onStateChanged: broadcastAppUpdateState
   });
   return appUpdateRuntime;
+}
+
+function collectAppUpdateInstallRiskMessages(locale: DesktopBrandLocale) {
+  const isZh = isChineseDesktopUiLocale(locale);
+  const risks: string[] = [];
+  try {
+    const archiveSnapshot = conversationArchiveRuntime.snapshot();
+    const pendingCaptureCount = archiveSnapshot.assetUploadSummary.pendingCaptureCount;
+    const pendingUploadCount = archiveSnapshot.assetUploadSummary.pendingUploadCount;
+    const pendingAssetCount = pendingCaptureCount + pendingUploadCount;
+    if (pendingAssetCount > 0) {
+      risks.push(isZh
+        ? `仍有 ${pendingAssetCount} 个会话附件待处理或上传。`
+        : `${pendingAssetCount} conversation attachment(s) are still pending processing or upload.`);
+    }
+  } catch {
+    risks.push(isZh
+      ? '暂时无法确认会话附件上传状态。'
+      : 'Conversation attachment upload status could not be confirmed.');
+  }
+
+  if (privateConversationSyncFlushInFlight) {
+    risks.push(isZh ? '会话同步任务仍在执行。' : 'Conversation sync is still running.');
+  }
+  if (riskMirrorFlushInFlight) {
+    risks.push(isZh ? '运行数据同步任务仍在执行。' : 'Runtime data sync is still running.');
+  }
+  return risks;
+}
+
+async function confirmAppUpdateInstall(ownerWindow: BrowserWindow | null, locale: DesktopBrandLocale, version?: string | null) {
+  const isZh = isChineseDesktopUiLocale(locale);
+  const normalizedVersion = `${version ?? ''}`.trim();
+  const firstOptions: MessageBoxOptions = {
+    type: 'question',
+    buttons: [isZh ? '稍后安装' : 'Later', isZh ? '重启并安装' : 'Restart and install'],
+    defaultId: 1,
+    cancelId: 0,
+    noLink: true,
+    title: isZh ? '更新已准备好' : 'Update is ready',
+    message: isZh ? '更新已准备好' : 'Update is ready',
+    detail: isZh
+      ? `新版本${normalizedVersion ? ` V${normalizedVersion}` : ''} 已下载完成。安装更新需要关闭并重新启动软件，是否现在安装？`
+      : `Version${normalizedVersion ? ` ${normalizedVersion}` : ''} has been downloaded. Installing the update requires closing and restarting the app. Install now?`
+  };
+  const firstResult = ownerWindow
+    ? await dialog.showMessageBox(ownerWindow, firstOptions)
+    : await dialog.showMessageBox(firstOptions);
+  if (firstResult.response !== 1) {
+    return false;
+  }
+
+  const risks = collectAppUpdateInstallRiskMessages(locale);
+  if (risks.length === 0) {
+    return true;
+  }
+
+  const riskOptions: MessageBoxOptions = {
+    type: 'warning',
+    buttons: [isZh ? '取消' : 'Cancel', isZh ? '继续安装' : 'Continue installation'],
+    defaultId: 1,
+    cancelId: 0,
+    noLink: true,
+    title: isZh ? '仍有未完成任务' : 'Tasks still running',
+    message: isZh ? '仍有未完成任务' : 'Tasks still running',
+    detail: isZh
+      ? `当前仍有未完成任务，立即安装可能会中断处理。\n\n${risks.join('\n')}\n\n是否继续关闭软件并安装更新？`
+      : `Some tasks are still running. Installing now may interrupt processing.\n\n${risks.join('\n')}\n\nContinue closing the app and installing the update?`
+  };
+  const riskResult = ownerWindow
+    ? await dialog.showMessageBox(ownerWindow, riskOptions)
+    : await dialog.showMessageBox(riskOptions);
+  return riskResult.response === 1;
+}
+
+async function confirmAndOpenDownloadedAppUpdate(ownerWindow: BrowserWindow | null): Promise<DesktopAppUpdateStateV1> {
+  const runtime = getAppUpdateRuntime();
+  if (appUpdateInstallInFlight) {
+    return runtime.getState();
+  }
+
+  const locale = resolveDesktopBrandLocale();
+  const confirmed = await confirmAppUpdateInstall(ownerWindow, locale, runtime.getState().latestVersion);
+  if (!confirmed) {
+    return runtime.getState();
+  }
+
+  appUpdateInstallInFlight = true;
+  try {
+    const nextState = await runtime.openDownloadedUpdate();
+    if (nextState.status === 'failed') {
+      appUpdateInstallInFlight = false;
+      return nextState;
+    }
+    setTimeout(() => {
+      void exitApplication('app_update_install');
+    }, 120);
+    return nextState;
+  } catch (error) {
+    appUpdateInstallInFlight = false;
+    throw error;
+  }
 }
 
 function scheduleStartupAppUpdateCheck() {
@@ -23590,8 +23693,8 @@ ipcMain.handle('kt4-desktop:cancel-app-update-download', async (): Promise<Deskt
   return getAppUpdateRuntime().cancelDownload();
 });
 
-ipcMain.handle('kt4-desktop:open-downloaded-app-update', async (): Promise<DesktopAppUpdateStateV1> => {
-  return getAppUpdateRuntime().openDownloadedUpdate();
+ipcMain.handle('kt4-desktop:open-downloaded-app-update', async (event): Promise<DesktopAppUpdateStateV1> => {
+  return confirmAndOpenDownloadedAppUpdate(BrowserWindow.fromWebContents(event.sender));
 });
 
 ipcMain.handle(
