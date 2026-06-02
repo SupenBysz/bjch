@@ -66,13 +66,18 @@ export interface DesktopQuickPhraseCustomerSendStateUpsertRequestV1 {
 }
 
 export interface DesktopNetworkEgressProbeV1 {
-  status: 'ok' | 'failed';
+  status: 'ok' | 'degraded' | 'failed';
   egressIp?: string | null;
   countryCode?: string | null;
   geoText?: string | null;
   latencyMs?: number | null;
   checkedAt: string;
   error?: string | null;
+  businessStatus?: 'ok' | 'timeout' | 'failed';
+  businessLatencyMs?: number | null;
+  referenceStatus?: 'ok' | 'timeout' | 'failed';
+  referenceLatencyMs?: number | null;
+  referenceError?: string | null;
 }
 
 export interface DesktopPlatformInstanceV1 {

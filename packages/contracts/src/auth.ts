@@ -271,6 +271,17 @@ export interface DesktopAuthSnapshotV1 {
 
 export type DesktopLoginNetworkProbeStatusV1 = 'ok' | 'timeout' | 'failed';
 export type DesktopLoginNetworkProbeIdV1 = 'network' | 'business' | 'kt4-auth';
+export type DesktopLoginNetworkProbeTargetKindV1 = 'business-http' | 'external-http' | 'system-dns' | 'dns';
+
+export interface DesktopLoginNetworkProbeTargetV1 {
+  kind: DesktopLoginNetworkProbeTargetKindV1;
+  target: string;
+  label?: string;
+  latencyMs: number;
+  status: DesktopLoginNetworkProbeStatusV1;
+  error?: string;
+  referenceOnly?: boolean;
+}
 
 export interface DesktopLoginNetworkProbeV1 {
   probeId: DesktopLoginNetworkProbeIdV1;
@@ -278,6 +289,10 @@ export interface DesktopLoginNetworkProbeV1 {
   latencyMs?: number;
   status: DesktopLoginNetworkProbeStatusV1;
   error?: string;
+  details?: DesktopLoginNetworkProbeTargetV1[];
+  stale?: boolean;
+  degraded?: boolean;
+  failureCount?: number;
 }
 
 export type DesktopSystemNetworkTypeV1 =

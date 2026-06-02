@@ -12367,8 +12367,30 @@ export function App() {
 
   function resolveNetworkText() {
     const probes = diagnostics?.probes ?? [];
+    const businessEntry = probes.find((entry) => entry.probeId === 'business');
+    if (businessEntry?.status === 'ok' && typeof businessEntry.latencyMs === 'number') {
+      const latency = businessEntry.latencyMs;
+      const quality =
+        latency <= 120
+          ? copy.excellent
+          : latency <= 220
+            ? copy.good
+            : latency <= 420
+              ? copy.normal
+              : copy.slow;
+      return `${copy.network}${quality}(${latency}ms)`;
+    }
+
+    if (businessEntry?.status === 'timeout') {
+      return `${copy.network}${copy.timeout}`;
+    }
+
+    if (businessEntry) {
+      return `${copy.network}${copy.failed}`;
+    }
+
     const successfulLatencies = probes
-      .filter((entry) => entry.status === 'ok' && typeof entry.latencyMs === 'number')
+      .filter((entry) => entry.probeId !== 'network' && entry.status === 'ok' && typeof entry.latencyMs === 'number')
       .map((entry) => entry.latencyMs as number);
 
     if (successfulLatencies.length > 0) {
@@ -15148,6 +15170,8 @@ export function App() {
     diagnostics?.probes.find((probe) => probe.probeId === 'network') ??
     diagnostics?.probes.find((probe) => probe.probeId === 'kt4-auth');
   const businessProbe = diagnostics?.probes.find((probe) => probe.probeId === 'business');
+  const businessLatencyLabel = isChineseDesktopUiLocale(locale) ? '业务连接' : 'Business service';
+  const externalNetworkLatencyLabel = isChineseDesktopUiLocale(locale) ? '公网出口参考' : 'Public egress reference';
   const homeHeaderMetrics = [
     {
       id: 'mode',
@@ -15269,18 +15293,32 @@ export function App() {
     };
   }
 
-  const networkStatusDisplay = resolveProbeSignalDisplay(networkProbe, statusQuotaText(locale, 'network'));
-  const businessStatusDisplay = resolveProbeSignalDisplay(businessProbe, statusQuotaText(locale, 'business'));
+  const networkStatusDisplay = resolveProbeSignalDisplay(networkProbe, externalNetworkLatencyLabel);
+  const businessStatusDisplay = resolveProbeSignalDisplay(businessProbe, businessLatencyLabel);
+  const externalReferenceDisplay =
+    businessProbe?.status === 'ok' && networkProbe && networkProbe.status !== 'ok'
+      ? {
+          ...networkStatusDisplay,
+          bars: 2,
+          tone: 'normal' as NetworkSignalTone,
+          showOffline: false,
+          animated: false,
+          text: isChineseDesktopUiLocale(locale) ? '待确认' : 'Pending',
+          title: isChineseDesktopUiLocale(locale)
+            ? '业务连接正常，公网出口检测待确认'
+            : 'Business service is reachable; public egress check is pending'
+        }
+      : networkStatusDisplay;
   const visibleLatencyDisplay = businessProbe ? businessStatusDisplay : networkStatusDisplay;
   const connectionLatencyRows = [
     {
       id: 'network',
-      label: statusQuotaText(locale, 'networkLatency'),
-      display: networkStatusDisplay
+      label: externalNetworkLatencyLabel,
+      display: externalReferenceDisplay
     },
     {
       id: 'business',
-      label: statusQuotaText(locale, 'businessLatency'),
+      label: businessLatencyLabel,
       display: businessStatusDisplay
     }
   ];
@@ -15288,16 +15326,23 @@ export function App() {
     <Stack gap={2}>
       <Text size="xs">
         {statusQuotaText(locale, 'latencyLine', {
-          label: statusQuotaText(locale, 'networkLatency'),
-          value: networkStatusDisplay.text
+          label: businessLatencyLabel,
+          value: businessStatusDisplay.text
         })}
       </Text>
       <Text size="xs">
         {statusQuotaText(locale, 'latencyLine', {
-          label: statusQuotaText(locale, 'businessLatency'),
-          value: businessStatusDisplay.text
+          label: externalNetworkLatencyLabel,
+          value: externalReferenceDisplay.text
         })}
       </Text>
+      {businessProbe?.status === 'ok' && networkProbe && networkProbe.status !== 'ok' ? (
+        <Text size="xs" c="dimmed">
+          {isChineseDesktopUiLocale(locale)
+            ? '业务服务可用，外部出口检测不影响登录和业务访问。'
+            : 'Business service is reachable. External egress checks do not block sign-in or service access.'}
+        </Text>
+      ) : null}
     </Stack>
   );
   const visibleLatencyColor = resolveSignalToneColor(visibleLatencyDisplay.tone);
@@ -15337,6 +15382,11 @@ export function App() {
       selectedInstanceProxyConfig?.lastGeoText ?? directEgressProbe?.geoText ?? directEgressProbe?.countryCode,
       locale
     ) ||
+    (!selectedInstanceProxyConfig && directEgressProbe?.status === 'degraded'
+      ? isChineseDesktopUiLocale(locale)
+        ? '业务正常，出口待确认'
+        : 'Business OK, egress pending'
+      : '') ||
     (directEgressProbeState === 'probing'
       ? statusQuotaText(locale, 'checking')
       : '');
@@ -15366,6 +15416,11 @@ export function App() {
       label: statusQuotaText(locale, 'egressIp'),
       value:
         currentNetworkEgressIp ||
+        (!selectedInstanceProxyConfig && directEgressProbe?.status === 'degraded'
+          ? isChineseDesktopUiLocale(locale)
+            ? '待确认'
+            : 'Pending'
+          : '') ||
         (directEgressProbeState === 'probing'
           ? statusQuotaText(locale, 'checking')
           : statusQuotaText(locale, 'unchecked'))
@@ -22970,6 +23025,9 @@ export function App() {
                             <Group justify="space-between" align="center" wrap="nowrap">
                               <Box>
                                 <Title order={3}>{workspaceCopy.tools['proxy-management']}</Title>
+                                <Text className="home-proxy-hero__subtitle" mt={6} size="sm">
+                                  {workspaceText(locale, 'home.card.proxy.lead')}
+                                </Text>
                               </Box>
                               <Group gap={8} wrap="nowrap">
                                 <Button

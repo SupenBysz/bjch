@@ -1244,6 +1244,8 @@ const assetServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_ASSET_SERVI
 const businessProbeTargetUrl = `${authBaseUrl.replace(/\/$/, '')}/healthz`;
 const NETWORK_PROBE_HTTP_TIMEOUT_MS = 2_500;
 const NETWORK_PROBE_DNS_TIMEOUT_MS = 1_800;
+const NETWORK_PROBE_STABLE_FAILURE_THRESHOLD = 3;
+const NETWORK_PROBE_LAST_OK_TTL_MS = 60_000;
 const networkProbeHttpTargets = buildNetworkProbeHttpTargets(process.env.KT4_NETWORK_PROBE_HTTP_TARGETS, authBaseUrl);
 const networkProbeSystemLookupHosts = buildNetworkProbeSystemLookupHosts(authBaseUrl);
 const networkProbeDnsTargets = buildNetworkProbeDnsTargets(process.env.KT4_NETWORK_PROBE_DNS_TARGETS);
@@ -3484,7 +3486,16 @@ async function measureEndpointLatency(
       probeId,
       label,
       latencyMs: Math.max(1, transformLatencyMs(Date.now() - startedAt)),
-      status: 'ok'
+      status: 'ok',
+      details: [
+        {
+          kind: 'business-http',
+          target: targetUrl,
+          label,
+          latencyMs: Date.now() - startedAt,
+          status: 'ok'
+        }
+      ]
     };
   } catch (error) {
     return {
@@ -3492,7 +3503,17 @@ async function measureEndpointLatency(
       label,
       latencyMs: Date.now() - startedAt,
       status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed',
-      error: error instanceof Error ? error.message : 'network_probe_failed'
+      error: error instanceof Error ? error.message : 'network_probe_failed',
+      details: [
+        {
+          kind: 'business-http',
+          target: targetUrl,
+          label,
+          latencyMs: Date.now() - startedAt,
+          status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed',
+          error: error instanceof Error ? error.message : 'network_probe_failed'
+        }
+      ]
     };
   } finally {
     clearTimeout(timer);
@@ -3530,6 +3551,7 @@ function resolveNetworkCountryLabel(countryCode?: string | null) {
 async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> {
   const checkedAt = new Date().toISOString();
   const startedAt = Date.now();
+  const businessProbe = await measureEndpointLatency('business', '业务连通', businessProbeTargetUrl);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5_000);
 
@@ -3554,9 +3576,30 @@ async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> 
       countryCode,
       geoText: countryLabel,
       latencyMs: Date.now() - startedAt,
-      checkedAt
+      checkedAt,
+      businessStatus: businessProbe.status,
+      businessLatencyMs: businessProbe.latencyMs ?? null,
+      referenceStatus: 'ok',
+      referenceLatencyMs: Date.now() - startedAt
     };
   } catch (error) {
+    const referenceStatus = error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed';
+    if (businessProbe.status === 'ok') {
+      return {
+        status: 'degraded',
+        egressIp: null,
+        countryCode: null,
+        geoText: null,
+        latencyMs: businessProbe.latencyMs ?? Date.now() - startedAt,
+        checkedAt,
+        error: null,
+        businessStatus: businessProbe.status,
+        businessLatencyMs: businessProbe.latencyMs ?? null,
+        referenceStatus,
+        referenceLatencyMs: Date.now() - startedAt,
+        referenceError: error instanceof Error ? error.message : 'egress_probe_failed'
+      };
+    }
     return {
       status: 'failed',
       egressIp: null,
@@ -3564,7 +3607,12 @@ async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> 
       geoText: null,
       latencyMs: Date.now() - startedAt,
       checkedAt,
-      error: error instanceof Error ? error.message : 'egress_probe_failed'
+      error: error instanceof Error ? error.message : 'egress_probe_failed',
+      businessStatus: businessProbe.status,
+      businessLatencyMs: businessProbe.latencyMs ?? null,
+      referenceStatus,
+      referenceLatencyMs: Date.now() - startedAt,
+      referenceError: error instanceof Error ? error.message : 'egress_probe_failed'
     };
   } finally {
     clearTimeout(timer);
@@ -3574,7 +3622,97 @@ async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> 
 interface NetworkProbeAttemptResult {
   status: DesktopLoginNetworkProbeV1['status'];
   latencyMs: number;
+  kind: NonNullable<DesktopLoginNetworkProbeV1['details']>[number]['kind'];
+  target: string;
+  label?: string;
   error?: string;
+  referenceOnly?: boolean;
+}
+
+interface StableNetworkProbeState {
+  lastOk?: DesktopLoginNetworkProbeV1;
+  lastOkAt?: number;
+  failureCount: number;
+}
+
+const stableNetworkProbeStates = new Map<DesktopLoginNetworkProbeV1['probeId'], StableNetworkProbeState>();
+
+function toNetworkProbeDetail(attempt: NetworkProbeAttemptResult): NonNullable<DesktopLoginNetworkProbeV1['details']>[number] {
+  return {
+    kind: attempt.kind,
+    target: attempt.target,
+    label: attempt.label,
+    latencyMs: attempt.latencyMs,
+    status: attempt.status,
+    error: attempt.error,
+    referenceOnly: attempt.referenceOnly
+  };
+}
+
+function emitDnsProbeNetworkLog(attempt: NetworkProbeAttemptResult) {
+  if (attempt.kind !== 'dns' && attempt.kind !== 'system-dns') {
+    return;
+  }
+  const endedAt = Date.now();
+  networkLogRuntime.append({
+    channel: 'host',
+    source: 'host.fetch',
+    serviceName: 'kt4-network-probe',
+    method: 'LOOKUP',
+    url: `dns://${attempt.target}`,
+    ok: attempt.status === 'ok',
+    durationMs: attempt.latencyMs,
+    startedAt: new Date(Math.max(0, endedAt - attempt.latencyMs)).toISOString(),
+    endedAt: new Date(endedAt).toISOString(),
+    responseBodyPreview: `${attempt.kind}:${attempt.status}`,
+    error: attempt.error,
+    redacted: false
+  });
+}
+
+function stabilizeNetworkProbe(probe: DesktopLoginNetworkProbeV1): DesktopLoginNetworkProbeV1 {
+  const current = stableNetworkProbeStates.get(probe.probeId) ?? { failureCount: 0 };
+  if (probe.status === 'ok') {
+    stableNetworkProbeStates.set(probe.probeId, {
+      lastOk: probe,
+      lastOkAt: Date.now(),
+      failureCount: 0
+    });
+    return probe;
+  }
+
+  const failureCount = current.failureCount + 1;
+  const lastOk = current.lastOk;
+  const lastOkFresh =
+    lastOk &&
+    typeof current.lastOkAt === 'number' &&
+    Date.now() - current.lastOkAt <= NETWORK_PROBE_LAST_OK_TTL_MS;
+
+  if (lastOk && lastOkFresh && failureCount < NETWORK_PROBE_STABLE_FAILURE_THRESHOLD) {
+    const stabilized: DesktopLoginNetworkProbeV1 = {
+      ...lastOk,
+      stale: true,
+      degraded: true,
+      failureCount,
+      error: probe.error,
+      details: probe.details ?? lastOk.details
+    };
+    stableNetworkProbeStates.set(probe.probeId, {
+      ...current,
+      failureCount
+    });
+    return stabilized;
+  }
+
+  const failedProbe: DesktopLoginNetworkProbeV1 = {
+    ...probe,
+    failureCount
+  };
+  stableNetworkProbeStates.set(probe.probeId, {
+    ...current,
+    failureCount
+  });
+  return failedProbe;
 }
 
 async function measureNetworkHttpProbe(target: NetworkProbeHttpTarget): Promise<NetworkProbeAttemptResult> {
@@ -3594,13 +3732,19 @@ async function measureNetworkHttpProbe(target: NetworkProbeHttpTarget): Promise<
 
     return {
       latencyMs: Date.now() - startedAt,
-      status: 'ok'
+      status: 'ok',
+      kind: 'external-http',
+      target: target.url,
+      referenceOnly: true
     };
   } catch (error) {
     return {
       latencyMs: Date.now() - startedAt,
       status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed',
-      error: error instanceof Error ? error.message : 'network_http_probe_failed'
+      kind: 'external-http',
+      target: target.url,
+      error: error instanceof Error ? error.message : 'network_http_probe_failed',
+      referenceOnly: true
     };
   } finally {
     clearTimeout(timer);
@@ -3616,16 +3760,26 @@ async function measureSystemLookupProbe(lookupHost: string): Promise<NetworkProb
 
   try {
     await Promise.race([lookup(lookupHost), timeoutPromise]);
-    return {
+    const result: NetworkProbeAttemptResult = {
       latencyMs: Date.now() - startedAt,
-      status: 'ok'
+      status: 'ok',
+      kind: 'system-dns',
+      target: lookupHost,
+      referenceOnly: true
     };
+    emitDnsProbeNetworkLog(result);
+    return result;
   } catch (error) {
-    return {
+    const result: NetworkProbeAttemptResult = {
       latencyMs: Date.now() - startedAt,
       status: error instanceof Error && error.message === 'dns_probe_timeout' ? 'timeout' : 'failed',
-      error: error instanceof Error ? error.message : 'dns_probe_failed'
+      kind: 'system-dns',
+      target: lookupHost,
+      error: error instanceof Error ? error.message : 'dns_probe_failed',
+      referenceOnly: true
     };
+    emitDnsProbeNetworkLog(result);
+    return result;
   } finally {
     if (timer) {
       clearTimeout(timer);
@@ -3650,16 +3804,28 @@ async function measureDnsTargetProbe(target: NetworkProbeDnsTarget): Promise<Net
 
   try {
     await Promise.race([resolver.resolve4(target.lookupHost), timeoutPromise]);
-    return {
+    const result: NetworkProbeAttemptResult = {
       latencyMs: Date.now() - startedAt,
-      status: 'ok'
+      status: 'ok',
+      kind: 'dns',
+      target: `${target.dnsServer}:${target.lookupHost}`,
+      label: target.lookupHost,
+      referenceOnly: true
     };
+    emitDnsProbeNetworkLog(result);
+    return result;
   } catch (error) {
-    return {
+    const result: NetworkProbeAttemptResult = {
       latencyMs: Date.now() - startedAt,
       status: error instanceof Error && error.message === 'dns_probe_timeout' ? 'timeout' : 'failed',
-      error: error instanceof Error ? error.message : 'dns_probe_failed'
+      kind: 'dns',
+      target: `${target.dnsServer}:${target.lookupHost}`,
+      label: target.lookupHost,
+      error: error instanceof Error ? error.message : 'dns_probe_failed',
+      referenceOnly: true
     };
+    emitDnsProbeNetworkLog(result);
+    return result;
   } finally {
     if (timer) {
       clearTimeout(timer);
@@ -3672,24 +3838,27 @@ async function measureDnsTargetProbe(target: NetworkProbeDnsTarget): Promise<Net
 
 async function measureNetworkLatency(probeId: 'network', label: string): Promise<DesktopLoginNetworkProbeV1> {
   const httpAttempts = await Promise.all(networkProbeHttpTargets.map((target) => measureNetworkHttpProbe(target)));
+  const httpDetails = httpAttempts.map(toNetworkProbeDetail);
   const successfulHttpLatencies = httpAttempts
     .filter((attempt) => attempt.status === 'ok')
     .map((attempt) => attempt.latencyMs)
     .sort((left, right) => left - right);
   const selectedHttpLatency = successfulHttpLatencies[Math.floor(Math.max(0, successfulHttpLatencies.length - 1) / 2)];
   if (selectedHttpLatency != null) {
-    return {
+    return stabilizeNetworkProbe({
       probeId,
       label,
       latencyMs: Math.max(1, selectedHttpLatency),
-      status: 'ok'
-    };
+      status: 'ok',
+      details: httpDetails
+    });
   }
 
   const dnsAttempts = await Promise.all([
     ...networkProbeSystemLookupHosts.map((lookupHost) => measureSystemLookupProbe(lookupHost)),
     ...networkProbeDnsTargets.map((target) => measureDnsTargetProbe(target))
   ]);
+  const dnsDetails = dnsAttempts.map(toNetworkProbeDetail);
   const successfulDnsAttempts = dnsAttempts
     .filter((attempt) => attempt.status === 'ok')
     .sort((left, right) => left.latencyMs - right.latencyMs);
@@ -3697,13 +3866,14 @@ async function measureNetworkLatency(probeId: 'network', label: string): Promise
   const bestDnsAttempt = successfulDnsAttempts[0];
   const hasTimeout = httpAttempts.some((attempt) => attempt.status === 'timeout') || dnsAttempts.some((attempt) => attempt.status === 'timeout');
 
-  return {
+  return stabilizeNetworkProbe({
     probeId,
     label,
     latencyMs: firstHttpAttempt?.latencyMs ?? bestDnsAttempt?.latencyMs ?? NETWORK_PROBE_HTTP_TIMEOUT_MS,
     status: hasTimeout ? 'timeout' : 'failed',
-    error: firstHttpAttempt?.error ?? (bestDnsAttempt ? 'network_http_probe_failed_dns_ok' : 'network_probe_failed')
-  };
+    error: firstHttpAttempt?.error ?? (bestDnsAttempt ? 'network_http_probe_failed_dns_ok' : 'network_probe_failed'),
+    details: [...httpDetails, ...dnsDetails]
+  });
 }
 
 function resolveActiveNetworkInterfaceNames() {
@@ -3921,21 +4091,20 @@ async function captureSupportFeedbackScreenshot(): Promise<DesktopSupportLocalAt
 }
 
 async function measureLoginDiagnostics() {
-  const [probes, system] = await Promise.all([
-    Promise.all([
-      measureNetworkLatency('network', '网络延时'),
-      measureEndpointLatency('business', '业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2))
-    ]),
+  const [networkProbe, rawBusinessProbe, system] = await Promise.all([
+    measureNetworkLatency('network', '公网出口参考'),
+    measureEndpointLatency('business', '业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2)),
     buildDesktopSystemInfo().catch((error) => {
       console.warn('[login-diagnostics] system probe failed', error);
       return undefined;
     })
   ]);
+  const businessProbe = stabilizeNetworkProbe(rawBusinessProbe);
 
   return {
     appName: resolveDesktopAppTitle(authRuntime.snapshot()),
     appVersion: APP_VERSION,
-    probes,
+    probes: [businessProbe, networkProbe],
     system,
     measuredAt: new Date().toISOString()
   };

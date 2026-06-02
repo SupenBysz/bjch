@@ -43,6 +43,7 @@ import type {
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
   DesktopValidContactBindableTicketV1,
+  DesktopValidContactPlatformV1,
   DesktopValidContactPlatformAccountCandidateListRequestV1,
   DesktopValidContactPlatformAccountCandidateListResponseV1,
   DesktopValidContactPlatformAccountCandidateV1,
@@ -68,6 +69,9 @@ import {
 type Locale = import('./i18n/locales').DesktopUiLocale;
 type WorkbenchTab = 'current' | 'history' | 'tickets';
 type CurrentFilter = 'all' | DesktopDuplicateFanWorkbenchItemStatusV1;
+type TicketPlatformFilter = 'all' | DesktopValidContactPlatformV1;
+
+const VALID_CONTACT_PLATFORMS: DesktopValidContactPlatformV1[] = ['whatsapp', 'telegram'];
 
 export interface DuplicateFanDetectionBridgeApi {
   onDuplicateFanDetectionThemeChanged?(listener: (payload: { theme: DesktopWindowTheme }) => void): () => void;
@@ -129,6 +133,21 @@ function resolveLocale(value: string | null): Locale {
 
 function trimString(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+function isValidContactPlatform(value: unknown): value is DesktopValidContactPlatformV1 {
+  return value === 'whatsapp' || value === 'telegram';
+}
+
+function validContactPlatformName(platform: DesktopValidContactPlatformV1) {
+  return platform === 'telegram' ? 'Telegram' : 'WhatsApp';
+}
+
+function ticketPlatformFilterName(platform: TicketPlatformFilter, locale: Locale) {
+  if (platform === 'all') {
+    return duplicateFanText(locale, 'all');
+  }
+  return validContactPlatformName(platform);
 }
 
 function parseContextPayload(raw: string | null): DuplicateFanContextPayload | null {
@@ -424,6 +443,7 @@ type DuplicateFanTextKey =
   | 'ticket.bind'
   | 'ticket.bound'
   | 'ticket.binding'
+  | 'ticket.platform'
   | 'ticket.unsupported'
   | 'ticket.accountRequired'
   | 'ticket.accountAmbiguous'
@@ -888,11 +908,14 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
   'ticket.binding': { 'zh-CN': '绑定中', 'en-US': 'Binding',
     'my': 'စည်းနှောင်ခြင်း။',
  },
-  'ticket.unsupported': { 'zh-CN': '加粉工单仅支持 WhatsApp。', 'en-US': 'Contact tickets only support WhatsApp.',
-    'my': 'လက်မှတ်များထည့်ခြင်းသည် WhatsApp ကိုသာ ပံ့ပိုးပေးသည်။',
+  'ticket.platform': { 'zh-CN': '工单平台', 'en-US': 'Ticket platform',
+    'my': 'အလုပ်အမိန့် ပလက်ဖောင်း',
  },
-  'ticket.accountRequired': { 'zh-CN': '请选择要绑定的在线 WhatsApp 账号。', 'en-US': 'Select an online WhatsApp account to bind.',
-    'my': 'ချည်နှောင်မည့် အွန်လိုင်း WhatsApp အကောင့်ကို ရွေးချယ်ပါ။',
+  'ticket.unsupported': { 'zh-CN': '当前平台暂不支持加粉工单。', 'en-US': 'Contact tickets are not supported on the current platform.',
+    'my': 'လက်ရှိပလက်ဖောင်းတွင် အလုပ်အမိန့်များကို မပံ့ပိုးသေးပါ။',
+ },
+  'ticket.accountRequired': { 'zh-CN': '请选择要绑定的在线社交账号。', 'en-US': 'Select an online social account to bind.',
+    'my': 'ချည်နှောင်မည့် အွန်လိုင်း လူမှုအကောင့်ကို ရွေးချယ်ပါ။',
  },
   'ticket.accountAmbiguous': { 'zh-CN': '当前账号匹配到多条记录，请先完成账号同步。', 'en-US': 'Current account matches multiple records. Sync it first.',
     'my': 'လက်ရှိအကောင့်သည် မှတ်တမ်းများစွာနှင့် ကိုက်ညီပါသည်။ ကျေးဇူးပြု၍ အကောင့်စင့်ခ်လုပ်ခြင်းကို ဦးစွာ အပြီးသတ်ပါ။',
@@ -909,14 +932,14 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
   'ticket.bindFailed': { 'zh-CN': '绑定失败，请稍后重试。', 'en-US': 'Failed to bind ticket.',
     'my': 'ချိတ်ဆက်မှု မအောင်မြင်ပါ၊ ကျေးဇူးပြု၍ နောက်မှ ထပ်စမ်းကြည့်ပါ။',
  },
-  'ticket.bindSuccess': { 'zh-CN': '已绑定所选 WhatsApp 账号', 'en-US': 'Selected WhatsApp account bound.',
-    'my': 'ရွေးချယ်ထားသော WhatsApp အကောင့်ကို ချည်နှောင်ထားသည်။',
+  'ticket.bindSuccess': { 'zh-CN': '已绑定所选社交账号', 'en-US': 'Selected social account bound.',
+    'my': 'ရွေးချယ်ထားသော လူမှုအကောင့်ကို ချည်နှောင်ထားသည်။',
  },
   'ticket.emptyTitle': { 'zh-CN': '暂无可绑定工单', 'en-US': 'No bindable tickets',
     'my': 'လောလောဆယ်တွင် စည်းရန် အမိန့်မရှိပါ။',
  },
-  'ticket.emptyLead': { 'zh-CN': '这里只展示当前业务用户可绑定、未过期的 WhatsApp 工单。', 'en-US': 'Only unexpired WhatsApp tickets available to the current business user are shown.',
-    'my': 'လက်ရှိလုပ်ငန်းအသုံးပြုသူများနှင့် ချည်နှောင်ထားနိုင်သော သက်တမ်းမကုန်သေးသော WhatsApp အလုပ်အမှာစာများကိုသာ ဤနေရာတွင် ပြသထားသည်။',
+  'ticket.emptyLead': { 'zh-CN': '默认展示所有平台可绑定、未过期的工单。', 'en-US': 'All unexpired bindable tickets are shown by default.',
+    'my': 'မူလအားဖြင့် ပလက်ဖောင်းအားလုံး၏ ချည်နှောင်နိုင်သော သက်တမ်းမကုန်သေးသည့် အလုပ်အမှာစာများကို ပြသထားသည်။',
  },
   'ticket.no': { 'zh-CN': '工单号', 'en-US': 'Ticket no.',
     'my': 'အလုပ်အမိန့်နံပါတ်',
@@ -942,8 +965,8 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
   'ticket.selectAccount': { 'zh-CN': '选择在线账号', 'en-US': 'Select online account',
     'my': 'အွန်လိုင်းအကောင့်တစ်ခုရွေးချယ်ပါ။',
  },
-  'ticket.selectAccountLead': { 'zh-CN': '选择要绑定到该工单的在线 WhatsApp 账号。', 'en-US': 'Choose an online WhatsApp account to bind to this ticket.',
-    'my': 'လက်မှတ်နှင့်ချိတ်ဆက်ရန် အွန်လိုင်း WhatsApp အကောင့်ကို ရွေးပါ။',
+  'ticket.selectAccountLead': { 'zh-CN': '选择要绑定到该工单的在线 {platform} 账号。', 'en-US': 'Choose an online {platform} account to bind to this ticket.',
+    'my': 'လက်မှတ်နှင့်ချိတ်ဆက်ရန် အွန်လိုင်း {platform} အကောင့်ကို ရွေးပါ။',
  },
   'ticket.accountCandidateLoadFailed': { 'zh-CN': '在线账号加载失败，请刷新重试。', 'en-US': 'Failed to load online accounts.',
     'my': 'အွန်လိုင်းအကောင့်ဖွင့်ခြင်း မအောင်မြင်ပါ၊ ကျေးဇူးပြု၍ ပြန်လည်စတင်ပြီး ထပ်စမ်းကြည့်ပါ။',
@@ -1293,6 +1316,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   const [ticketCandidateState, setTicketCandidateState] = useState<'idle' | 'loading'>('idle');
   const [ticketCandidateError, setTicketCandidateError] = useState<string | null>(null);
   const [selectedTicketAccountId, setSelectedTicketAccountId] = useState('');
+  const [ticketPlatform, setTicketPlatform] = useState<TicketPlatformFilter>('all');
 
   useEffect(() => {
     setActiveTab(resolvedInitialTab);
@@ -1312,7 +1336,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   const showHistoryTab = visibleTabs.includes('history');
   const showTicketsTab = visibleTabs.includes('tickets');
   const ticketOnlyMode = showTicketsTab && !showCurrentTab && !showHistoryTab;
-  const hideWorkbenchTitle = embedded && ticketOnlyMode;
+  const hideWorkbenchTitle = false;
   const busy = actionState === 'loading' || snapshot.currentItems.some((item) => item.status === 'running');
   const statusCounts = useMemo(() => countByStatus(snapshot.currentItems), [snapshot.currentItems]);
   const filteredCurrentItems = useMemo(
@@ -1334,11 +1358,18 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   );
 
   const platformOptions = useMemo(
-    () => [
+    (): Array<{ value: DesktopValidContactPlatformV1; label: string }> => [
       { value: 'whatsapp', label: 'WhatsApp' },
       { value: 'telegram', label: 'Telegram' }
     ],
     []
+  );
+  const ticketPlatformOptions = useMemo(
+    (): Array<{ value: TicketPlatformFilter; label: string }> => [
+      { value: 'all', label: duplicateFanText(locale, 'all') },
+      ...platformOptions
+    ],
+    [locale, platformOptions]
   );
   const detectionModeOptions = useMemo(
     () => [
@@ -1441,12 +1472,37 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     setTicketState('loading');
     setTicketError(null);
     try {
-      const list = await bridge!.listBindableValidContactTickets!({
-        platform: 'whatsapp',
-        page: 1,
-        pageSize: 20
-      });
-      setTicketList(list);
+      if (ticketPlatform === 'all') {
+        const lists = await Promise.all(
+          VALID_CONTACT_PLATFORMS.map((platform) =>
+            bridge!.listBindableValidContactTickets!({
+              platform,
+              page: 1,
+              pageSize: 50
+            })
+          )
+        );
+        const items = lists
+          .flatMap((list) => list.items)
+          .sort((left, right) => {
+            const rightTime = Date.parse(right.updatedAt || right.createdAt || '');
+            const leftTime = Date.parse(left.updatedAt || left.createdAt || '');
+            return (Number.isFinite(rightTime) ? rightTime : 0) - (Number.isFinite(leftTime) ? leftTime : 0);
+          });
+        setTicketList({
+          items,
+          page: 1,
+          pageSize: Math.max(50, items.length),
+          total: lists.reduce((total, list) => total + list.total, 0)
+        });
+      } else {
+        const list = await bridge!.listBindableValidContactTickets!({
+          platform: ticketPlatform,
+          page: 1,
+          pageSize: 50
+        });
+        setTicketList(list);
+      }
     } catch (err) {
       setTicketList({ items: [], page: 1, pageSize: 20, total: 0 });
       setTicketError(resolveTicketErrorText(err, locale));
@@ -1460,7 +1516,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       return;
     }
     void loadBindableTickets();
-  }, [activeTab, ticketServiceReady, locale]);
+  }, [activeTab, ticketServiceReady, locale, ticketPlatform]);
 
   const loadTicketCandidates = async (ticket: DesktopValidContactBindableTicketV1 | null) => {
     if (!bridge?.listValidContactPlatformAccountCandidates) {
@@ -1471,7 +1527,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     setTicketCandidateError(null);
     try {
       const list = await bridge.listValidContactPlatformAccountCandidates({
-        platform: 'whatsapp',
+        platform: ticket?.platform ?? (ticketPlatform === 'all' ? 'whatsapp' : ticketPlatform),
         ticketId: ticket?.id,
         onlineOnly: true,
         page: 1,
@@ -1521,7 +1577,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     try {
       await bridge.bindSelectedValidContactPlatformAccountToTicket({
         ticketId: ticketBindTarget.id,
-        platform: 'whatsapp',
+        platform: ticketBindTarget.platform,
         platformAccountId: selectedTicketAccountId
       });
       setMessage(duplicateFanText(locale, 'ticket.bindSuccess'));
@@ -1533,6 +1589,22 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     } finally {
       setTicketState('idle');
     }
+  };
+
+  const handleTicketPlatformChange = (value: string | null) => {
+    const nextPlatform: TicketPlatformFilter | null =
+      value === 'all' || isValidContactPlatform(value) ? value : null;
+    if (!nextPlatform || nextPlatform === ticketPlatform) {
+      return;
+    }
+    setTicketPlatform(nextPlatform);
+    setTicketList({ items: [], page: 1, pageSize: 20, total: 0 });
+    setTicketError(null);
+    setTicketBindOpened(false);
+    setTicketBindTarget(null);
+    setTicketCandidates({ items: [], page: 1, pageSize: 50, total: 0 });
+    setTicketCandidateError(null);
+    setSelectedTicketAccountId('');
   };
 
   const handleImport = async (mode: 'append' | 'replace') => {
@@ -1696,8 +1768,20 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
         <Stack gap="sm" className="duplicate-fan-window__content">
           {hideWorkbenchTitle ? null : (
             <div className="duplicate-fan-workbench-title">
-              <h2>{ticketOnlyMode ? duplicateFanText(locale, 'tickets') : duplicateFanText(locale, 'title')}</h2>
-              <p>{ticketOnlyMode ? duplicateFanText(locale, 'ticket.emptyLead') : duplicateFanText(locale, 'workbenchLead')}</p>
+              <div className="duplicate-fan-workbench-title__copy">
+                <h2>{ticketOnlyMode ? duplicateFanText(locale, 'tickets') : duplicateFanText(locale, 'title')}</h2>
+                <p>{ticketOnlyMode ? duplicateFanText(locale, 'ticket.emptyLead') : duplicateFanText(locale, 'workbenchLead')}</p>
+              </div>
+              {ticketOnlyMode ? (
+                <TicketPlatformActions
+                  locale={locale}
+                  platform={ticketPlatform}
+                  platformOptions={ticketPlatformOptions}
+                  loading={ticketState === 'loading'}
+                  onPlatformChange={handleTicketPlatformChange}
+                  onRefresh={() => void loadBindableTickets()}
+                />
+              ) : null}
             </div>
           )}
           {ticketOnlyMode ? (
@@ -1707,7 +1791,11 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
               loading={ticketState === 'loading'}
               binding={ticketState === 'binding'}
               error={ticketError}
+              platform={ticketPlatform}
+              platformOptions={ticketPlatformOptions}
               hideHeading
+              hideActions
+              onPlatformChange={handleTicketPlatformChange}
               onRefresh={() => void loadBindableTickets()}
               onBind={(ticket) => openBindTicketModal(ticket)}
             />
@@ -1735,7 +1823,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                 ) : null}
               </Tabs.List>
 
-            <Tabs.Panel value="current" pt="sm">
+            <Tabs.Panel value="current">
               <Stack gap="sm">
                 <Group justify="space-between" align="center" gap="sm" className="duplicate-fan-toolbar">
                   <Group gap="xs" className="duplicate-fan-window__stat-row">
@@ -1807,7 +1895,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
               </Stack>
             </Tabs.Panel>
 
-            <Tabs.Panel value="history" pt="sm">
+            <Tabs.Panel value="history">
               <Stack gap="sm">
                 <HistoryTable
                   locale={locale}
@@ -1827,13 +1915,16 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
               </Stack>
             </Tabs.Panel>
 
-            <Tabs.Panel value="tickets" pt="sm">
+            <Tabs.Panel value="tickets">
               <TicketBindingPanel
                 locale={locale}
                 list={ticketList}
                 loading={ticketState === 'loading'}
                 binding={ticketState === 'binding'}
                 error={ticketError}
+                platform={ticketPlatform}
+                platformOptions={ticketPlatformOptions}
+                onPlatformChange={handleTicketPlatformChange}
                 onRefresh={() => void loadBindableTickets()}
                 onBind={(ticket) => openBindTicketModal(ticket)}
               />
@@ -1884,34 +1975,79 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
 }
 
 
+function TicketPlatformActions(props: {
+  locale: Locale;
+  platform: TicketPlatformFilter;
+  platformOptions: Array<{ value: TicketPlatformFilter; label: string }>;
+  loading: boolean;
+  onPlatformChange: (value: string | null) => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <Group gap="xs" wrap="nowrap" className="duplicate-fan-ticket-actions">
+      <Select
+        aria-label={duplicateFanText(props.locale, 'ticket.platform')}
+        value={props.platform}
+        data={props.platformOptions}
+        onChange={props.onPlatformChange}
+        size="xs"
+        w={132}
+        allowDeselect={false}
+        classNames={themedSelectClassNames}
+        comboboxProps={themedComboboxProps}
+      />
+      <Button
+        variant="subtle"
+        size="xs"
+        leftSection={<IconRefresh size={15} />}
+        loading={props.loading}
+        onClick={props.onRefresh}
+      >
+        {duplicateFanText(props.locale, 'ticket.refresh')}
+      </Button>
+    </Group>
+  );
+}
+
+
 function TicketBindingPanel(props: {
   locale: Locale;
   list: DesktopValidContactBindableTicketListResponseV1;
   loading: boolean;
   binding: boolean;
   error: string | null;
+  platform: TicketPlatformFilter;
+  platformOptions: Array<{ value: TicketPlatformFilter; label: string }>;
   hideHeading?: boolean;
+  hideActions?: boolean;
+  onPlatformChange: (value: string | null) => void;
   onRefresh: () => void;
   onBind: (ticket: DesktopValidContactBindableTicketV1) => void;
 }) {
+  const platformName = ticketPlatformFilterName(props.platform, props.locale);
+  const showToolbar = !props.hideHeading || !props.hideActions;
   return (
     <Stack gap="sm">
-      <Group justify="space-between" align="center" gap="sm" className="duplicate-fan-toolbar">
-        {props.hideHeading ? <div /> : (
-          <div className="duplicate-fan-ticket-account">
-            <Text size="sm" fw={600}>{duplicateFanText(props.locale, 'tickets')}</Text>
-            <Text size="xs" c="dimmed">{duplicateFanText(props.locale, 'ticket.emptyLead')}</Text>
-          </div>
-        )}
-        <Button
-          variant="subtle"
-          leftSection={<IconRefresh size={15} />}
-          loading={props.loading}
-          onClick={props.onRefresh}
-        >
-          {duplicateFanText(props.locale, 'ticket.refresh')}
-        </Button>
-      </Group>
+      {showToolbar ? (
+        <Group justify="space-between" align="center" gap="sm" className="duplicate-fan-toolbar">
+          {props.hideHeading ? <div /> : (
+            <div className="duplicate-fan-ticket-account">
+              <Text size="sm" fw={600}>{duplicateFanText(props.locale, 'tickets')}</Text>
+              <Text size="xs" c="dimmed">{duplicateFanText(props.locale, 'ticket.emptyLead', { platform: platformName })}</Text>
+            </div>
+          )}
+          {props.hideActions ? null : (
+            <TicketPlatformActions
+              locale={props.locale}
+              platform={props.platform}
+              platformOptions={props.platformOptions}
+              loading={props.loading}
+              onPlatformChange={props.onPlatformChange}
+              onRefresh={props.onRefresh}
+            />
+          )}
+        </Group>
+      ) : null}
       {props.error ? <div className="duplicate-fan-status-line" data-tone="danger">{props.error}</div> : null}
       {props.list.items.length ? (
         <div className="duplicate-fan-table-shell">
@@ -1920,6 +2056,7 @@ function TicketBindingPanel(props: {
               <Table.Tr>
                 <Table.Th>{duplicateFanText(props.locale, 'ticket.no')}</Table.Th>
                 <Table.Th>{duplicateFanText(props.locale, 'ticket.name')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'table.platform')}</Table.Th>
                 <Table.Th>{duplicateFanText(props.locale, 'ticket.status')}</Table.Th>
                 <Table.Th>{duplicateFanText(props.locale, 'ticket.ownerTeam')}</Table.Th>
                 <Table.Th>{duplicateFanText(props.locale, 'ticket.expiresAt')}</Table.Th>
@@ -1941,6 +2078,7 @@ function TicketBindingPanel(props: {
                         {ticket.remark ? <span title={ticket.remark}>{ticket.remark}</span> : null}
                       </div>
                     </Table.Td>
+                    <Table.Td>{validContactPlatformName(ticket.platform)}</Table.Td>
                     <Table.Td><Badge variant="light" color={ticketStatusColor(ticket.status)}>{ticket.status}</Badge></Table.Td>
                     <Table.Td>{ticket.ownerTeamName || ticket.ownerTeamId || '—'}</Table.Td>
                     <Table.Td>{formatDateTime(ticket.expiresAt, props.locale).replace('-', '—')}</Table.Td>
@@ -1972,7 +2110,7 @@ function TicketBindingPanel(props: {
       ) : !props.loading ? (
         <div className="duplicate-fan-empty-state">
           <strong>{duplicateFanText(props.locale, 'ticket.emptyTitle')}</strong>
-          <span>{duplicateFanText(props.locale, 'ticket.emptyLead')}</span>
+          <span>{duplicateFanText(props.locale, 'ticket.emptyLead', { platform: platformName })}</span>
         </div>
       ) : null}
     </Stack>
@@ -1995,6 +2133,7 @@ function TicketAccountSelectionModal(props: {
   onConfirm: () => void;
 }) {
   const selectableCount = props.candidates.items.filter((item) => isTicketCandidateSelectableForTicket(props.ticket, item)).length;
+  const platformName = props.ticket ? validContactPlatformName(props.ticket.platform) : validContactPlatformName('whatsapp');
   return (
     <ThemedModal
       opened={props.opened}
@@ -2016,7 +2155,7 @@ function TicketAccountSelectionModal(props: {
         <Group justify="space-between" align="flex-start" gap="sm">
           <div className="duplicate-fan-ticket-account">
             <Text size="sm" fw={600}>{props.ticket?.name || '—'}</Text>
-            <Text size="xs" c="dimmed">{duplicateFanText(props.locale, 'ticket.selectAccountLead')}</Text>
+            <Text size="xs" c="dimmed">{duplicateFanText(props.locale, 'ticket.selectAccountLead', { platform: platformName })}</Text>
           </div>
           <Button
             variant="subtle"
