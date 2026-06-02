@@ -98,6 +98,7 @@ import type {
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
+  ContactConversationListLookupV1,
   ContactProfileDetailV1,
   ContactProfileEffectiveSchemasV1,
   ContactProfileFieldSchemaV1,
@@ -183,6 +184,7 @@ import type {
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   RuntimeComposerTextInjectionResultV1,
+  RuntimeConversationListDecorationsResultV1,
   ReorderQuickPhrasesResponseV1,
   UpdateContactProfileResponseV1,
   UpdateQuickPhraseCategoryRequestV1,
@@ -326,7 +328,7 @@ interface DuplicateFanWindowContextPayload {
 type WhatsAppDuplicateFanBadgeState = {
   status: 'idle' | 'checking' | 'hit' | 'not_hit' | 'error';
   key: string;
-  matchedBy?: 'whatsapp_id' | 'phone';
+  matchedBy?: 'whatsapp_id' | 'telegram_id' | 'username' | 'phone';
   matchCount?: number;
   tooltip?: string;
   normalizedValue?: string;
@@ -343,6 +345,8 @@ interface WhatsAppDuplicateFanSelfContext {
   accountUid?: string | null;
   accountPhone?: string | null;
 }
+
+const NO_DUPLICATE_FAN_SELF_CONTEXT: WhatsAppDuplicateFanSelfContext = {};
 
 interface WhatsAppDuplicateFanDetailRecord {
   key: string;
@@ -391,6 +395,22 @@ function normalizeWhatsAppDuplicateFanExternalUidLookup(value: unknown) {
     return '';
   }
   return normalized;
+}
+
+function normalizeTelegramDuplicateFanLookupText(value: unknown) {
+  return typeof value === 'string'
+    ? value.trim().replace(/^telegram:/i, '').replace(/^tg:/i, '').trim()
+    : '';
+}
+
+function normalizeTelegramDuplicateFanExternalUidLookup(value: unknown) {
+  const normalized = normalizeTelegramDuplicateFanLookupText(value);
+  return /^\d{4,32}$/.test(normalized) ? normalized : '';
+}
+
+function normalizeTelegramDuplicateFanUsernameLookup(value: unknown) {
+  const normalized = normalizeTelegramDuplicateFanLookupText(value).replace(/^@+/, '').toLowerCase();
+  return /^[a-z0-9_]{3,64}$/.test(normalized) ? normalized : '';
 }
 
 function isDuplicateFanBatchResultHit(response: DesktopDuplicateFanBatchCheckResponseV1 | null | undefined) {
@@ -502,6 +522,8 @@ function isWhatsAppDuplicateFanSelfMatch(
     match.businessAccountDisplayName,
     target.accountId,
     target.instanceId,
+    target.externalUid,
+    target.username,
     target.phone,
     target.displayName
   ];
@@ -1020,6 +1042,17 @@ type DesktopBridgeApi = {
   }): Promise<void>;
   openWhatsAppDuplicateFanDetailWindow(args: WhatsAppDuplicateFanDetailWindowPayloadV1): Promise<void>;
   checkDuplicateFanBatch(args: DesktopDuplicateFanBatchCheckRequestV1): Promise<DesktopDuplicateFanBatchCheckResponseV1>;
+  requestConversationListDecorations?(args: {
+    platform: string;
+    accountId: string;
+    viewId?: string;
+    rows: ContactConversationListLookupV1[];
+    currentAccountDisplayName?: string;
+    currentAccountUid?: string;
+    currentAccountPhone?: string;
+    force?: boolean;
+    decorationMode?: 'all' | 'contact_only' | 'duplicate_only';
+  }): Promise<RuntimeConversationListDecorationsResultV1>;
   getDuplicateFanWorkbenchSnapshot(): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
   importDuplicateFanCurrentItems(
     args: DesktopDuplicateFanWorkbenchImportRequestV1
@@ -10796,8 +10829,11 @@ export function App() {
     useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
   const [whatsappCurrentConversationDuplicateFan, setWhatsappCurrentConversationDuplicateFan] =
     useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
+  const [telegramCurrentConversationDuplicateFan, setTelegramCurrentConversationDuplicateFan] =
+    useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
   const whatsappDirectChatLastOpenedPhoneRef = useRef<string | null>(null);
   const whatsappDuplicateFanLookupCacheRef = useRef(new Map<string, WhatsAppDuplicateFanBadgeState>());
+  const telegramDuplicateFanLookupCacheRef = useRef(new Map<string, WhatsAppDuplicateFanBadgeState>());
   const whatsappDuplicateFanLookupSeqRef = useRef(0);
   const supportUnreadRefreshSeqRef = useRef(0);
   const [engineeringModePreference, setEngineeringModePreference] = useState(false);
@@ -15589,6 +15625,28 @@ export function App() {
     whatsappDuplicateFanSelfContext.accountUid ?? '',
     whatsappDuplicateFanSelfContext.accountPhone ?? ''
   ]), [whatsappDuplicateFanSelfContext]);
+  const telegramDuplicateFanSelfContext = useMemo<WhatsAppDuplicateFanSelfContext>(() => ({
+    instanceId: selectedInstance?.instanceId ?? null,
+    accountDisplayName: selectedInstanceIdentityName,
+    accountUid: selectedPlatform === 'telegram'
+      ? selectedObservedIdentity?.uid ?? selectedObservedIdentity?.username ?? selectedInstanceIdentityUid
+      : null,
+    accountPhone: selectedPlatform === 'telegram' ? selectedObservedIdentity?.phone ?? null : null
+  }), [
+    selectedInstance?.instanceId,
+    selectedInstanceIdentityName,
+    selectedInstanceIdentityUid,
+    selectedObservedIdentity?.phone,
+    selectedObservedIdentity?.uid,
+    selectedObservedIdentity?.username,
+    selectedPlatform
+  ]);
+  const telegramDuplicateFanSelfFingerprint = useMemo(() => JSON.stringify([
+    telegramDuplicateFanSelfContext.instanceId ?? '',
+    telegramDuplicateFanSelfContext.accountDisplayName ?? '',
+    telegramDuplicateFanSelfContext.accountUid ?? '',
+    telegramDuplicateFanSelfContext.accountPhone ?? ''
+  ]), [telegramDuplicateFanSelfContext]);
   const shouldShowWhatsAppDirectChatEntry = Boolean(
     selectedSection === 'platform' &&
       selectedPlatform === 'whatsapp'
@@ -15913,14 +15971,259 @@ export function App() {
       whatsappDuplicateFanSelfContext
     ).length;
   }, [whatsappCurrentConversationDuplicateFan, whatsappDuplicateFanSelfContext]);
+  const telegramCurrentConversationDuplicateFanLookup = useMemo(() => {
+    if (
+      selectedSection !== 'platform' ||
+      selectedPlatform !== 'telegram' ||
+      !selectedInstance ||
+      selectedEffectiveInstanceStatus !== 'authenticated'
+    ) {
+      return null;
+    }
+    const observedConversation = (selectedObservedPlatformState?.currentConversation ?? null) as
+      | (Partial<DesktopContactProfileObservedConversation> & {
+          chatId?: string;
+          username?: string;
+          phone?: string;
+          titlePhone?: string;
+        })
+      | null;
+    const runtimeExtra = selectedObservedPlatformState?.runtimeState?.extra as
+      | {
+          runtimeSignals?: {
+            conversationId?: unknown;
+            chatId?: unknown;
+            conversationTitle?: unknown;
+          };
+          lastConversation?: {
+            conversationId?: unknown;
+            peerId?: unknown;
+            username?: unknown;
+            phone?: unknown;
+            titlePhone?: unknown;
+            title?: unknown;
+            kind?: unknown;
+            firstVisibleMessageDate?: unknown;
+          };
+        }
+      | undefined;
+    const runtimeSignals = runtimeExtra?.runtimeSignals;
+    const lastConversation = runtimeExtra?.lastConversation;
+    const firstNormalizedTelegramId = (...values: unknown[]) =>
+      values.map(normalizeTelegramDuplicateFanExternalUidLookup).find(Boolean) ?? '';
+    const firstNormalizedTelegramUsername = (...values: unknown[]) =>
+      values.map(normalizeTelegramDuplicateFanUsernameLookup).find(Boolean) ?? '';
+    const firstNormalizedPhone = (...values: unknown[]) =>
+      values.map(normalizeWhatsAppDuplicateFanPhoneLookup).find(Boolean) ?? '';
+    const firstNormalizedTitlePhone = (...values: unknown[]) =>
+      values.map(normalizeWhatsAppDuplicateFanTitlePhoneLookup).find(Boolean) ?? '';
+    const firstText = (...values: unknown[]) =>
+      values.map((value) => (typeof value === 'string' ? value.trim() : '')).find(Boolean) ?? '';
+    const topLevelConversationId = firstNormalizedTelegramId(
+      selectedObservedPlatformState?.activeConversationId,
+      selectedObservedPlatformState?.conversationId,
+      runtimeSignals?.conversationId,
+      runtimeSignals?.chatId
+    );
+    const conversationId =
+      firstNormalizedTelegramId(
+        observedConversation?.conversationId,
+        observedConversation?.peerId,
+        observedConversation?.chatId,
+        lastConversation?.conversationId,
+        lastConversation?.peerId,
+        topLevelConversationId
+      ) || topLevelConversationId;
+    const peerId =
+      firstNormalizedTelegramId(
+        observedConversation?.peerId,
+        observedConversation?.chatId,
+        lastConversation?.peerId,
+        lastConversation?.conversationId,
+        conversationId
+      ) || conversationId;
+    const title =
+      firstText(
+        observedConversation?.title,
+        lastConversation?.title,
+        runtimeSignals?.conversationTitle
+      ) || peerId || conversationId;
+    const kind = String(observedConversation?.kind ?? lastConversation?.kind ?? 'user').trim().toLowerCase() || 'user';
+    if (!conversationId || !title || kind !== 'user') {
+      return null;
+    }
+    const externalUid =
+      firstNormalizedTelegramId(peerId, conversationId);
+    const username =
+      firstNormalizedTelegramUsername(
+        observedConversation?.username,
+        lastConversation?.username,
+        peerId,
+        conversationId
+      );
+    const phone =
+      firstNormalizedPhone(observedConversation?.phone, lastConversation?.phone) ||
+      firstNormalizedTitlePhone(observedConversation?.titlePhone, lastConversation?.titlePhone, title);
+    if (!externalUid && !username && !phone) {
+      return null;
+    }
+    const normalizedValue = externalUid || username || phone;
+    const row: ContactConversationListLookupV1 = {
+      conversationId,
+      peerId: peerId || conversationId,
+      title,
+      username: username || undefined,
+      phone: phone || undefined,
+      titlePhone: phone || undefined,
+      kind,
+      active: true,
+      avatarUrl: typeof observedConversation?.avatarUrl === 'string' ? observedConversation.avatarUrl : undefined,
+      avatarInitials:
+        typeof observedConversation?.avatarInitials === 'string' ? observedConversation.avatarInitials : undefined,
+      avatarColor: typeof observedConversation?.avatarColor === 'string' ? observedConversation.avatarColor : undefined,
+      firstVisibleMessageDate:
+        typeof observedConversation?.firstVisibleMessageDate === 'string'
+          ? observedConversation.firstVisibleMessageDate
+          : typeof lastConversation?.firstVisibleMessageDate === 'string'
+          ? lastConversation.firstVisibleMessageDate
+          : undefined
+    };
+    return {
+      key: ['telegram:conversation', selectedInstance.instanceId, conversationId, externalUid, username, phone]
+        .filter(Boolean)
+        .join(':'),
+      normalizedValue,
+      row
+    };
+  }, [
+    selectedEffectiveInstanceStatus,
+    selectedInstance,
+    selectedObservedPlatformState?.activeConversationId,
+    selectedObservedPlatformState?.conversationId,
+    selectedObservedPlatformState?.currentConversation,
+    selectedObservedPlatformState?.runtimeState?.extra,
+    selectedPlatform,
+    selectedSection
+  ]);
+  const checkTelegramDuplicateFanBadge = useCallback(async (lookup: {
+    key: string;
+    normalizedValue: string;
+    row: ContactConversationListLookupV1;
+  }): Promise<WhatsAppDuplicateFanBadgeState> => {
+    const cacheKey = buildWhatsAppDuplicateFanLookupCacheKey(lookup.key, telegramDuplicateFanSelfFingerprint);
+    const cached = telegramDuplicateFanLookupCacheRef.current.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+    if (!bridge?.requestConversationListDecorations || !selectedInstance) {
+      return EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE;
+    }
+    try {
+      const response = await bridge.requestConversationListDecorations({
+        platform: selectedInstance.platform,
+        accountId: selectedInstance.instanceId,
+        viewId: `${selectedInstance.platform}-workspace-${selectedInstance.instanceId}`,
+        rows: [lookup.row],
+        currentAccountDisplayName: telegramDuplicateFanSelfContext.accountDisplayName ?? undefined,
+        currentAccountUid: telegramDuplicateFanSelfContext.accountUid ?? undefined,
+        currentAccountPhone: telegramDuplicateFanSelfContext.accountPhone ?? undefined,
+        force: true,
+        decorationMode: 'duplicate_only'
+      });
+      const decoration = Array.isArray(response.decorations)
+        ? response.decorations.find((item) => item.conversationId === lookup.row.conversationId) ?? response.decorations[0]
+        : null;
+      const duplicateFan = decoration?.duplicateFan;
+      const matches = Array.isArray(duplicateFan?.matches) ? duplicateFan.matches : [];
+      const telegramMatchCount = filterWhatsAppDuplicateFanMatches(matches, NO_DUPLICATE_FAN_SELF_CONTEXT).length;
+      const matchedBy = duplicateFan?.matchedBy ?? (lookup.row.phone ? 'phone' : lookup.row.username ? 'username' : 'telegram_id');
+      const nextState: WhatsAppDuplicateFanBadgeState =
+        duplicateFan?.duplicated === true && telegramMatchCount > 0
+          ? {
+              status: 'hit',
+              key: lookup.key,
+              matchedBy,
+              matchCount: telegramMatchCount,
+              normalizedValue: duplicateFan.normalizedValue || lookup.normalizedValue,
+              externalUid: lookup.row.peerId,
+              phone: lookup.row.phone,
+              matches,
+              tooltip: '查看重粉记录'
+            }
+          : {
+              status: 'not_hit',
+              key: lookup.key,
+              matchedBy,
+              normalizedValue: duplicateFan?.normalizedValue || lookup.normalizedValue,
+              externalUid: lookup.row.peerId,
+              phone: lookup.row.phone,
+              matches: []
+            };
+      telegramDuplicateFanLookupCacheRef.current.set(cacheKey, nextState);
+      return nextState;
+    } catch {
+      return {
+        status: 'error',
+        key: lookup.key,
+        matchedBy: lookup.row.phone ? 'phone' : lookup.row.username ? 'username' : 'telegram_id',
+        normalizedValue: lookup.normalizedValue,
+        externalUid: lookup.row.peerId,
+        phone: lookup.row.phone,
+        matches: [],
+        tooltip: '重粉记录加载失败'
+      };
+    }
+  }, [bridge, selectedInstance, telegramDuplicateFanSelfContext, telegramDuplicateFanSelfFingerprint]);
+  useEffect(() => {
+    if (!telegramCurrentConversationDuplicateFanLookup) {
+      setTelegramCurrentConversationDuplicateFan(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
+      return;
+    }
+    const cacheKey = buildWhatsAppDuplicateFanLookupCacheKey(
+      telegramCurrentConversationDuplicateFanLookup.key,
+      telegramDuplicateFanSelfFingerprint
+    );
+    const cached = telegramDuplicateFanLookupCacheRef.current.get(cacheKey);
+    if (cached) {
+      setTelegramCurrentConversationDuplicateFan(cached);
+      return;
+    }
+    let active = true;
+    setTelegramCurrentConversationDuplicateFan({
+      status: 'checking',
+      key: telegramCurrentConversationDuplicateFanLookup.key
+    });
+    void checkTelegramDuplicateFanBadge(telegramCurrentConversationDuplicateFanLookup).then((nextState) => {
+      if (active) {
+        setTelegramCurrentConversationDuplicateFan(nextState);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    checkTelegramDuplicateFanBadge,
+    telegramCurrentConversationDuplicateFanLookup,
+    telegramDuplicateFanSelfFingerprint
+  ]);
+  const telegramCurrentConversationDuplicateFanVisibleCount = useMemo(() => {
+    if (telegramCurrentConversationDuplicateFan.status !== 'hit') {
+      return 0;
+    }
+    return buildWhatsAppDuplicateFanDetailRecords(
+      telegramCurrentConversationDuplicateFan.matches,
+      NO_DUPLICATE_FAN_SELF_CONTEXT
+    ).length;
+  }, [telegramCurrentConversationDuplicateFan]);
   const openWhatsAppDuplicateFanDetailWindow = useCallback((
     state: WhatsAppDuplicateFanBadgeState,
-    fallbackPhone?: string
+    fallbackPhone?: string,
+    selfContext: WhatsAppDuplicateFanSelfContext = whatsappDuplicateFanSelfContext
   ) => {
     if (state.status !== 'hit') {
       return;
     }
-    const records = buildWhatsAppDuplicateFanDetailRecords(state.matches, whatsappDuplicateFanSelfContext);
+    const records = buildWhatsAppDuplicateFanDetailRecords(state.matches, selfContext);
     if (!records.length) {
       return;
     }
@@ -15939,6 +16242,18 @@ export function App() {
       records
     });
   }, [bridge, colorMode, locale, whatsappDuplicateFanSelfContext]);
+  const statusBarCurrentConversationDuplicateFan =
+    selectedPlatform === 'telegram' ? telegramCurrentConversationDuplicateFan : whatsappCurrentConversationDuplicateFan;
+  const statusBarCurrentConversationDuplicateFanVisibleCount =
+    selectedPlatform === 'telegram'
+      ? telegramCurrentConversationDuplicateFanVisibleCount
+      : whatsappCurrentConversationDuplicateFanVisibleCount;
+  const statusBarCurrentConversationDuplicateFanLookup =
+    selectedPlatform === 'telegram'
+      ? telegramCurrentConversationDuplicateFanLookup
+      : whatsappCurrentConversationDuplicateFanLookup;
+  const statusBarCurrentConversationDuplicateFanSelfContext =
+    selectedPlatform === 'telegram' ? NO_DUPLICATE_FAN_SELF_CONTEXT : whatsappDuplicateFanSelfContext;
   const contactProfileObservedConversationSignature = buildObservedConversationSignature(contactProfileObservedConversation);
   const contactProfileFocusedMatchedContactId =
     typeof effectiveContactProfileFocusRequest?.matchedContactId === 'string'
@@ -25706,11 +26021,11 @@ export function App() {
                       ) : null}
                     </button>
                   </Tooltip>
-                  {whatsappCurrentConversationDuplicateFanVisibleCount > 0 ? (
+                  {statusBarCurrentConversationDuplicateFanVisibleCount > 0 ? (
                     <>
                       <Text className="workspace-statusbar__separator" size="sm">|</Text>
                       <Tooltip
-                        label={`查看 ${whatsappCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
+                        label={`查看 ${statusBarCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
                         withArrow
                         openDelay={120}
                         disabled={suppressStatusBarNonNetworkTooltips}
@@ -25718,16 +26033,17 @@ export function App() {
                         <button
                           type="button"
                           className="workspace-statusbar__item workspace-statusbar__duplicate-fan"
-                          aria-label={`查看 ${whatsappCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
+                          aria-label={`查看 ${statusBarCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
                           onClick={() => openWhatsAppDuplicateFanDetailWindow(
-                            whatsappCurrentConversationDuplicateFan,
-                            whatsappCurrentConversationDuplicateFanLookup?.normalizedValue
+                            statusBarCurrentConversationDuplicateFan,
+                            statusBarCurrentConversationDuplicateFanLookup?.normalizedValue,
+                            statusBarCurrentConversationDuplicateFanSelfContext
                           )}
                         >
                           <span className="workspace-statusbar__meta-icon workspace-statusbar__duplicate-fan-icon" aria-hidden="true">
                             <WhatsAppDuplicateFanIcon size={16} />
                           </span>
-                          <Text span className="workspace-statusbar__value">重粉 {whatsappCurrentConversationDuplicateFanVisibleCount}</Text>
+                          <Text span className="workspace-statusbar__value">重粉 {statusBarCurrentConversationDuplicateFanVisibleCount}</Text>
                         </button>
                       </Tooltip>
                     </>

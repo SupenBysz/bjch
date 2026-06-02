@@ -987,6 +987,17 @@ export interface DesktopBridgeApi {
     platform?: string | null;
     instanceId?: string | null;
   }): Promise<void>;
+  requestConversationListDecorations(args: {
+    platform: string;
+    accountId: string;
+    viewId?: string;
+    rows: ContactConversationListLookupV1[];
+    currentAccountDisplayName?: string;
+    currentAccountUid?: string;
+    currentAccountPhone?: string;
+    force?: boolean;
+    decorationMode?: 'all' | 'contact_only' | 'duplicate_only';
+  }): Promise<RuntimeConversationListDecorationsResultV1>;
   getContactTagSchema(args?: { version?: string | null }): Promise<ContactTagSchemaV1>;
   upsertContactTagSchema(args: { payload: ContactTagSchemaV1 }): Promise<ContactTagSchemaV1>;
   getContactTags(args: { accountId: string; contactId: string }): Promise<ContactTagsResponseV1>;
@@ -1786,6 +1797,31 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async refreshContactProfileConversationDecorations(args) {
     await invokeDesktopChannel('contact-profile-refresh-conversation-decorations', args);
+  },
+  async requestConversationListDecorations(args) {
+    const platform = typeof args?.platform === 'string' ? args.platform.trim() : '';
+    const accountId = typeof args?.accountId === 'string' ? args.accountId.trim() : '';
+    const viewId =
+      typeof args?.viewId === 'string' && args.viewId.trim()
+        ? args.viewId.trim()
+        : platform && accountId
+          ? `${platform}-workspace-${accountId}`
+          : '';
+    return invokeDesktopChannel('runtime-request-conversation-list-decorations', {
+      platform,
+      accountId,
+      viewId,
+      occurredAt: new Date().toISOString(),
+      currentAccountDisplayName: typeof args?.currentAccountDisplayName === 'string' ? args.currentAccountDisplayName : undefined,
+      currentAccountUid: typeof args?.currentAccountUid === 'string' ? args.currentAccountUid : undefined,
+      currentAccountPhone: typeof args?.currentAccountPhone === 'string' ? args.currentAccountPhone : undefined,
+      rows: Array.isArray(args?.rows) ? args.rows : [],
+      force: args?.force === true,
+      decorationMode:
+        args?.decorationMode === 'contact_only' || args?.decorationMode === 'duplicate_only'
+          ? args.decorationMode
+          : 'all'
+    });
   },
   async getContactTagSchema(args) {
     return invokeDesktopChannel('contact-profile-get-tag-schema', args);

@@ -2328,6 +2328,8 @@ KT4Runtime.define({
     let accountUnreadCountProbeScheduled = false;
     let accountUnreadCountProbeInFlight = false;
     let domProbeScheduled = false;
+    let telegramLiveDomMutationScheduled = false;
+    let telegramAccountUnreadMutationScheduled = false;
     let persistentIdentityProbeInFlight = false;
     let conversationListDecorationScheduled = false;
     let conversationListDecorationInFlight = false;
@@ -6358,8 +6360,12 @@ ${contactProfileInjectedPanelRuntime}
         return decoration;
       }
       try {
+        const currentAccountIdentity = readTelegramCurrentAccountIdentitySnapshot();
         const response = await bridge.requestConversationListDecorations({
           rows: [lookupRow],
+          currentAccountDisplayName: currentAccountIdentity && currentAccountIdentity.displayName || undefined,
+          currentAccountUid: currentAccountIdentity && (currentAccountIdentity.uid || currentAccountIdentity.username) || undefined,
+          currentAccountPhone: currentAccountIdentity && currentAccountIdentity.phone || undefined,
           force: true,
           decorationMode: 'duplicate_only'
         });
@@ -8182,7 +8188,7 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
 
-      const fingerprint = authState + '::' + sourceRuleIds.join(',');
+      const fingerprint = authState;
       if (fingerprint === lastDerivedAuthFingerprint) {
         return;
       }
@@ -9700,7 +9706,7 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
 
-      const fingerprint = payload.authState + '::' + sourceRuleIds.join(',');
+      const fingerprint = payload.authState;
       if (fingerprint === lastDerivedAuthFingerprint) {
         return;
       }
@@ -20719,39 +20725,46 @@ ${contactProfileInjectedPanelRuntime}
           if (records.some(isTelegramAccountUnreadMutationRecord)) {
             scheduleTelegramAccountUnreadCountProbe('account_unread_mutation');
           }
-          const hasExternalMutation = records.some((record) => {
-            if (record.type === 'attributes' && isKt4InjectedNode(record.target)) {
-              return false;
-            }
-            if (record.type === 'attributes') {
-              return isLiveMessageMutationTarget(record.target);
-            }
-
-            for (const node of record.addedNodes) {
-              if (!isKt4InjectedNode(node)) {
-                return true;
-              }
-            }
-
-            let hasRemovedExternalNode = false;
-            for (const node of record.removedNodes) {
-              if (!isKt4InjectedNode(node)) {
-                scheduleRemovedLiveMessageDeletedObservations(node);
-                hasRemovedExternalNode = true;
-              }
-            }
-            if (hasRemovedExternalNode) {
-              return true;
-            }
-
-            return false;
-          });
-          if (!hasExternalMutation) {
+          if (telegramLiveDomMutationScheduled) {
             return;
           }
-          renderVisibleConversationDecorationsFromCache();
-          scheduleLiveDomProbe();
-          scheduleMessageDisplayTranslationOverlay(180, 'mutation');
+          telegramLiveDomMutationScheduled = true;
+          window.setTimeout(() => {
+            telegramLiveDomMutationScheduled = false;
+            const hasExternalMutation = records.some((record) => {
+              if (record.type === 'attributes' && isKt4InjectedNode(record.target)) {
+                return false;
+              }
+              if (record.type === 'attributes') {
+                return isLiveMessageMutationTarget(record.target);
+              }
+
+              for (const node of record.addedNodes) {
+                if (!isKt4InjectedNode(node)) {
+                  return true;
+                }
+              }
+
+              let hasRemovedExternalNode = false;
+              for (const node of record.removedNodes) {
+                if (!isKt4InjectedNode(node)) {
+                  scheduleRemovedLiveMessageDeletedObservations(node);
+                  hasRemovedExternalNode = true;
+                }
+              }
+              if (hasRemovedExternalNode) {
+                return true;
+              }
+
+              return false;
+            });
+            if (!hasExternalMutation) {
+              return;
+            }
+            renderVisibleConversationDecorationsFromCache();
+            scheduleLiveDomProbe();
+            scheduleMessageDisplayTranslationOverlay(180, 'mutation');
+          }, 120);
         });
         if (document.body) {
           liveObserver.observe(document.body, {
@@ -20771,9 +20784,16 @@ ${contactProfileInjectedPanelRuntime}
             characterData: false
           });
           const accountUnreadObserver = new MutationObserver((records) => {
-            if (records.some(isTelegramAccountUnreadMutationRecord)) {
-              scheduleTelegramAccountUnreadCountProbe('account_unread_mutation');
+            if (telegramAccountUnreadMutationScheduled) {
+              return;
             }
+            telegramAccountUnreadMutationScheduled = true;
+            window.setTimeout(() => {
+              telegramAccountUnreadMutationScheduled = false;
+              if (records.some(isTelegramAccountUnreadMutationRecord)) {
+                scheduleTelegramAccountUnreadCountProbe('account_unread_mutation');
+              }
+            }, 160);
           });
           accountUnreadObserver.observe(document.body, {
             childList: true,
@@ -20817,7 +20837,7 @@ ${contactProfileInjectedPanelRuntime}
         scheduleConversationEditButtonUpdate();
         window.setInterval(() => {
           scheduleTelegramAccountUnreadCountProbe('account_unread_interval');
-        }, 1000);
+        }, 2000);
         window.setTimeout(scheduleLiveDomProbe, 160);
         window.setTimeout(scheduleLiveDomProbe, 480);
         window.setTimeout(scheduleLiveDomProbe, 960);

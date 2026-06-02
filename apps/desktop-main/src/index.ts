@@ -7145,6 +7145,7 @@ function scheduleWorkspaceBrowserHardResync(
     const actualUrl = currentHandle.view.webContents.getURL();
     const allowHardRebuild =
       reason === 'webcontents_crashed' ||
+      reason === 'webcontents_unresponsive' ||
       currentHandle.view.webContents.isDestroyed() ||
       !actualUrl ||
       actualUrl === 'about:blank' ||
@@ -16283,6 +16284,27 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     scheduleWorkspaceBrowserHardResync(binding.instanceId, [160, 620, 1400], 'webcontents_crashed', {
       crashReason: details.reason,
       exitCode: details.exitCode
+    });
+  });
+  view.webContents.on('unresponsive', () => {
+    clearWorkspaceBrowserLoadWatch(binding.instanceId);
+    const actualUrl = view.webContents.isDestroyed() ? null : view.webContents.getURL();
+    console.warn('[workspace-browser] unresponsive', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      url: redactWorkspaceUrlForLog(actualUrl)
+    });
+    scheduleWorkspaceBrowserHardResync(binding.instanceId, [0, 620, 1400], 'webcontents_unresponsive', {
+      actualUrl: redactWorkspaceUrlForLog(actualUrl),
+      recoveryLevel: 'L3',
+      recoveryAction: 'hard_rebuild'
+    });
+  });
+  view.webContents.on('responsive', () => {
+    console.info('[workspace-browser] responsive', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      url: redactWorkspaceUrlForLog(view.webContents.isDestroyed() ? null : view.webContents.getURL())
     });
   });
   view.webContents.on('console-message', (_event, level, message) => {

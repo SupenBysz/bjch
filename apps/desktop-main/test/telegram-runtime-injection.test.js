@@ -2419,10 +2419,77 @@ test('local telegram conversation list sync carries current account identity', (
   assert.ok(source.includes('window.__kt4TelegramCurrentAccountIdentitySnapshot = telegramCurrentAccountIdentitySnapshot'));
   assert.ok(identitySnippet.includes("const uid = readNonEmptyString(String(snapshot.uid || ''))"));
   assert.ok(identitySnippet.includes("const username = readNonEmptyString(String(snapshot.username || ''))"));
+  const detailRefreshStart = source.indexOf('async function resolveLatestTelegramDuplicateFanDetailDecoration(decoration, rowNode)');
+  assert.notEqual(detailRefreshStart, -1);
+  const detailRefreshSnippet = source.slice(detailRefreshStart, detailRefreshStart + 1800);
+
   assert.ok(requestSnippet.includes('const currentAccountIdentity = readTelegramCurrentAccountIdentitySnapshot()'));
   assert.ok(requestSnippet.includes('currentAccountDisplayName: currentAccountIdentity && currentAccountIdentity.displayName || undefined'));
   assert.ok(requestSnippet.includes('currentAccountUid: currentAccountIdentity && (currentAccountIdentity.uid || currentAccountIdentity.username) || undefined'));
   assert.ok(requestSnippet.includes('currentAccountPhone: currentAccountIdentity && currentAccountIdentity.phone || undefined'));
+  assert.ok(detailRefreshSnippet.includes('const currentAccountIdentity = readTelegramCurrentAccountIdentitySnapshot()'));
+  assert.ok(detailRefreshSnippet.includes('currentAccountDisplayName: currentAccountIdentity && currentAccountIdentity.displayName || undefined'));
+  assert.ok(detailRefreshSnippet.includes('currentAccountUid: currentAccountIdentity && (currentAccountIdentity.uid || currentAccountIdentity.username) || undefined'));
+  assert.ok(detailRefreshSnippet.includes('currentAccountPhone: currentAccountIdentity && currentAccountIdentity.phone || undefined'));
+});
+
+test('renderer shows telegram duplicate fan entry in the current conversation status bar', () => {
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../../desktop-preload/src/index.ts'), 'utf8');
+  const lookupStart = rendererSource.indexOf('const telegramCurrentConversationDuplicateFanLookup = useMemo');
+  const checkStart = rendererSource.indexOf('const checkTelegramDuplicateFanBadge = useCallback');
+  const statusBarStart = rendererSource.indexOf('const statusBarCurrentConversationDuplicateFan =');
+  const desktopBridgeStart = preloadSource.indexOf('const bridgeApi: DesktopBridgeApi =');
+  const runtimeBridgeStart = preloadSource.indexOf('const runtimeBridgeApi: RuntimeBridgeApi =');
+  assert.notEqual(lookupStart, -1);
+  assert.notEqual(checkStart, -1);
+  assert.notEqual(statusBarStart, -1);
+  assert.notEqual(desktopBridgeStart, -1);
+  assert.notEqual(runtimeBridgeStart, -1);
+
+  const lookupSnippet = rendererSource.slice(lookupStart, lookupStart + 6200);
+  const checkSnippet = rendererSource.slice(checkStart, checkStart + 3600);
+  const statusBarSnippet = rendererSource.slice(statusBarStart, statusBarStart + 1400);
+  const desktopBridgeSnippet = preloadSource.slice(desktopBridgeStart, runtimeBridgeStart);
+
+  assert.ok(rendererSource.includes('requestConversationListDecorations?(args'));
+  assert.ok(preloadSource.includes('requestConversationListDecorations(args: {'));
+  assert.ok(desktopBridgeSnippet.includes('async requestConversationListDecorations(args)'));
+  assert.ok(desktopBridgeSnippet.includes("invokeDesktopChannel('runtime-request-conversation-list-decorations'"));
+  assert.ok(lookupSnippet.includes("selectedPlatform !== 'telegram'"));
+  assert.ok(lookupSnippet.includes("kind !== 'user'"));
+  assert.ok(lookupSnippet.includes('selectedObservedPlatformState?.activeConversationId'));
+  assert.ok(lookupSnippet.includes('runtimeSignals?.chatId'));
+  assert.ok(lookupSnippet.includes('runtimeExtra?.lastConversation'));
+  assert.ok(lookupSnippet.includes('firstNormalizedTelegramId(peerId, conversationId)'));
+  assert.ok(lookupSnippet.includes('observedConversation?.username'));
+  assert.ok(checkSnippet.includes('bridge.requestConversationListDecorations'));
+  assert.ok(checkSnippet.includes('platform: selectedInstance.platform'));
+  assert.ok(checkSnippet.includes('accountId: selectedInstance.instanceId'));
+  assert.ok(checkSnippet.includes('viewId: `${selectedInstance.platform}-workspace-${selectedInstance.instanceId}`'));
+  assert.ok(checkSnippet.includes("decorationMode: 'duplicate_only'"));
+  assert.ok(checkSnippet.includes('currentAccountDisplayName: telegramDuplicateFanSelfContext.accountDisplayName'));
+  assert.ok(checkSnippet.includes('currentAccountUid: telegramDuplicateFanSelfContext.accountUid'));
+  assert.ok(checkSnippet.includes('const matches = Array.isArray(duplicateFan?.matches) ? duplicateFan.matches : []'));
+  assert.ok(checkSnippet.includes('filterWhatsAppDuplicateFanMatches(matches, NO_DUPLICATE_FAN_SELF_CONTEXT).length'));
+  assert.ok(rendererSource.includes("selectedPlatform === 'telegram' ? NO_DUPLICATE_FAN_SELF_CONTEXT : whatsappDuplicateFanSelfContext"));
+  assert.ok(statusBarSnippet.includes("selectedPlatform === 'telegram' ? telegramCurrentConversationDuplicateFan"));
+  assert.ok(statusBarSnippet.includes("selectedPlatform === 'telegram'"));
+  assert.ok(rendererSource.includes('statusBarCurrentConversationDuplicateFanVisibleCount > 0'));
+  assert.ok(rendererSource.includes('statusBarCurrentConversationDuplicateFanSelfContext'));
+});
+
+test('workspace browser recovers telegram webview when renderer becomes unresponsive', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const localPluginArtifactsSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  assert.ok(mainSource.includes("view.webContents.on('unresponsive'"));
+  assert.ok(mainSource.includes("'webcontents_unresponsive'"));
+  assert.ok(mainSource.includes("reason === 'webcontents_unresponsive'"));
+  assert.ok(localPluginArtifactsSource.includes('telegramLiveDomMutationScheduled'));
+  assert.ok(localPluginArtifactsSource.includes('telegramAccountUnreadMutationScheduled'));
+  assert.ok(localPluginArtifactsSource.includes("scheduleTelegramAccountUnreadCountProbe('account_unread_interval');"));
+  assert.ok(localPluginArtifactsSource.includes('}, 2000);'));
+  assert.ok(!localPluginArtifactsSource.includes("payload.authState + '::' + sourceRuleIds.join(',')"));
 });
 
 test('desktop valid contact runtime sync preserves telegram platform', () => {
