@@ -12,7 +12,8 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type MutableRefObject
+  type MutableRefObject,
+  type ReactNode
 } from 'react';
 import {
   ActionIcon,
@@ -16642,7 +16643,7 @@ export function App() {
   type HomeOverviewRow = {
     id: string;
     label: string;
-    value: string;
+    value: ReactNode;
     iconSrc?: string;
     Icon?: ComponentType<{ size?: number; stroke?: number; className?: string }>;
   };

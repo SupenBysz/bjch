@@ -17284,6 +17284,44 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   color: var(--kt4-window-text);
 }
 
+.duplicate-fan-ticket-account-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.duplicate-fan-ticket-account-table th:nth-child(1),
+.duplicate-fan-ticket-account-table td:nth-child(1) {
+  width: 44px;
+  padding-right: 6px;
+}
+
+.duplicate-fan-ticket-account-table th:nth-child(3),
+.duplicate-fan-ticket-account-table td:nth-child(3) {
+  width: 92px;
+}
+
+.duplicate-fan-ticket-account-table th:nth-child(4),
+.duplicate-fan-ticket-account-table td:nth-child(4) {
+  width: 118px;
+}
+
+.duplicate-fan-ticket-account-table .duplicate-fan-cell-main strong,
+.duplicate-fan-ticket-account-table .duplicate-fan-cell-main span {
+  max-width: 100%;
+}
+
+.duplicate-fan-ticket-account-table td:nth-child(4) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.duplicate-fan-ticket-account-table td:nth-child(4) .mantine-Text-root {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .duplicate-fan-table th {
   border-bottom-color: var(--kt4-window-divider) !important;
   color: var(--kt4-window-text-muted) !important;

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Badge,
   Button,
+  Checkbox,
   Divider,
   Group,
   Select,
@@ -473,6 +474,7 @@ type DuplicateFanTextKey =
   | 'ticket.unavailable'
   | 'ticket.teamNotAllowed'
   | 'ticket.alreadyBound'
+  | 'ticket.receivingConflict'
   | 'delete'
   | 'empty.historyTitle'
   | 'empty.historyLead'
@@ -995,8 +997,11 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
   'ticket.teamNotAllowed': { 'zh-CN': '不在工单团队范围', 'en-US': 'Outside ticket team scope',
     'my': 'လက်မှတ်အဖွဲ့၏ နယ်ပယ်အတွင်းတွင် မရှိပါ။',
  },
-  'ticket.alreadyBound': { 'zh-CN': '已绑定其它工单', 'en-US': 'Already bound',
-    'my': 'အခြားအလုပ်အမိန့်စာများ ချည်နှောင်ထားသည်။',
+  'ticket.alreadyBound': { 'zh-CN': '已绑定当前工单', 'en-US': 'Already bound to this ticket',
+    'my': 'ဤအလုပ်အမိန့်နှင့် ချည်နှောင်ထားပြီးဖြစ်သည်။',
+ },
+  'ticket.receivingConflict': { 'zh-CN': '已用于其它进行中的工单', 'en-US': 'Used by another active ticket',
+    'my': 'အခြားလုပ်ဆောင်ဆဲ အလုပ်အမိန့်တွင် အသုံးပြုနေသည်။',
  },
   delete: { 'zh-CN': '删除', 'en-US': 'Delete', 'zh-TW': '刪除', 'ja-JP': '削除', 'ko-KR': '삭제', 'th-TH': 'ลบ', 'vi-VN': 'Xóa', 'id-ID': 'Hapus',   'my': 'ဖျက်ပါ။',
 'es-ES': 'Eliminar', 'pt-BR': 'Excluir' },
@@ -1207,7 +1212,7 @@ function ticketCandidateUnavailableLabel(
     return duplicateFanText(locale, 'ticket.alreadyBound');
   }
   if (candidate.unavailableReason === 'receiving_conflict') {
-    return duplicateFanText(locale, 'ticket.unavailable');
+    return duplicateFanText(locale, 'ticket.receivingConflict');
   }
   if (candidate.bindable === false || !candidate.addable) {
     return duplicateFanText(locale, 'ticket.unavailable');
@@ -1250,6 +1255,10 @@ function ticketCandidateSecondaryLabel(candidate: DesktopValidContactPlatformAcc
   return [displayCandidateHandle(candidate), candidate.platformAccountUid, candidate.teamName || candidate.teamId]
     .filter(Boolean)
     .join(' / ') || '—';
+}
+
+function ticketCandidateTeamLabel(candidate: DesktopValidContactPlatformAccountCandidateV1) {
+  return candidate.teamName?.trim() || candidate.teamId?.trim() || '—';
 }
 
 function ticketStatusColor(status: DesktopValidContactBindableTicketV1['status']) {
@@ -1534,10 +1543,27 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
         pageSize: 50
       });
       setTicketCandidates(list);
+      const currentBindingId = ticket?.currentAccountBindingId?.trim();
+      const alreadyBound = currentBindingId
+        ? list.items.find((item) => item.existingBindingId === currentBindingId)
+        : list.items.find((item) => item.unavailableReason === 'already_bound' && item.existingBindingId);
       const selectable = list.items.filter((item) => isTicketCandidateSelectableForTicket(ticket, item));
       setSelectedTicketAccountId((current) => {
-        if (current && selectable.some((item) => item.platformAccountId === current)) {
+        const currentCandidate = current
+          ? list.items.find((item) => item.platformAccountId === current)
+          : undefined;
+        if (
+          currentCandidate
+          && (
+            isTicketCandidateSelectableForTicket(ticket, currentCandidate)
+            || currentCandidate.existingBindingId === currentBindingId
+            || currentCandidate.unavailableReason === 'already_bound'
+          )
+        ) {
           return current;
+        }
+        if (alreadyBound) {
+          return alreadyBound.platformAccountId;
         }
         return selectable[0]?.platformAccountId ?? '';
       });
@@ -2133,6 +2159,10 @@ function TicketAccountSelectionModal(props: {
   onConfirm: () => void;
 }) {
   const selectableCount = props.candidates.items.filter((item) => isTicketCandidateSelectableForTicket(props.ticket, item)).length;
+  const selectedCandidate = props.candidates.items.find((item) => item.platformAccountId === props.selectedAccountId);
+  const selectedCandidateSelectable = selectedCandidate
+    ? isTicketCandidateSelectableForTicket(props.ticket, selectedCandidate)
+    : false;
   const platformName = props.ticket ? validContactPlatformName(props.ticket.platform) : validContactPlatformName('whatsapp');
   return (
     <ThemedModal
@@ -2169,13 +2199,13 @@ function TicketAccountSelectionModal(props: {
         {props.error ? <div className="duplicate-fan-status-line" data-tone="danger">{props.error}</div> : null}
         {props.candidates.items.length ? (
           <div className="duplicate-fan-table-shell" style={{ maxHeight: 360 }}>
-            <Table stickyHeader highlightOnHover className="duplicate-fan-table">
+            <Table stickyHeader highlightOnHover className="duplicate-fan-table duplicate-fan-ticket-account-table">
               <Table.Thead>
                 <Table.Tr>
+                  <Table.Th style={{ width: 48 }}>{duplicateFanText(props.locale, 'ticket.select')}</Table.Th>
                   <Table.Th>{duplicateFanText(props.locale, 'ticket.account')}</Table.Th>
                   <Table.Th>{duplicateFanText(props.locale, 'ticket.status')}</Table.Th>
                   <Table.Th>{duplicateFanText(props.locale, 'ticket.ownerTeam')}</Table.Th>
-                  <Table.Th>{duplicateFanText(props.locale, 'table.action')}</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -2183,7 +2213,24 @@ function TicketAccountSelectionModal(props: {
                   const canSelect = isTicketCandidateSelectableForTicket(props.ticket, candidate);
                   const selected = candidate.platformAccountId === props.selectedAccountId;
                   return (
-                    <Table.Tr key={candidate.platformAccountId} data-selected={selected ? 'true' : undefined}>
+                    <Table.Tr
+                      key={candidate.platformAccountId}
+                      data-selected={selected ? 'true' : undefined}
+                      onClick={() => {
+                        if (canSelect && !props.binding) {
+                          props.onSelect(candidate.platformAccountId);
+                        }
+                      }}
+                      style={{ cursor: canSelect && !props.binding ? 'pointer' : undefined }}
+                    >
+                      <Table.Td onClick={(event) => event.stopPropagation()}>
+                        <Checkbox
+                          aria-label={ticketCandidatePrimaryLabel(candidate)}
+                          checked={selected}
+                          disabled={!canSelect || props.binding}
+                          onChange={() => props.onSelect(candidate.platformAccountId)}
+                        />
+                      </Table.Td>
                       <Table.Td>
                         <div className="duplicate-fan-cell-main">
                           <strong title={ticketCandidatePrimaryLabel(candidate)}>{ticketCandidatePrimaryLabel(candidate)}</strong>
@@ -2195,16 +2242,11 @@ function TicketAccountSelectionModal(props: {
                           {ticketAccountStatusLabel(candidate.onlineStatus, props.locale)}
                         </Badge>
                       </Table.Td>
-                      <Table.Td>{candidate.teamName || candidate.teamId || '—'}</Table.Td>
-                      <Table.Td>
-                        <Button
-                          size="xs"
-                          variant={selected ? 'filled' : 'light'}
-                          disabled={!canSelect || props.binding}
-                          onClick={() => props.onSelect(candidate.platformAccountId)}
-                        >
-                          {canSelect ? duplicateFanText(props.locale, 'ticket.select') : ticketCandidateUnavailableLabel(props.ticket, candidate, props.locale)}
-                        </Button>
+                      <Table.Td title={candidate.teamName || candidate.teamId || undefined}>
+                        {ticketCandidateTeamLabel(candidate)}
+                        {!canSelect && candidate.unavailableReason !== 'already_bound' ? (
+                          <Text size="xs" c="dimmed">{ticketCandidateUnavailableLabel(props.ticket, candidate, props.locale)}</Text>
+                        ) : null}
                       </Table.Td>
                     </Table.Tr>
                   );
@@ -2222,7 +2264,7 @@ function TicketAccountSelectionModal(props: {
             {duplicateFanText(props.locale, 'cancel')}
           </Button>
           <Button
-            disabled={!props.selectedAccountId || selectableCount === 0}
+            disabled={!props.selectedAccountId || selectableCount === 0 || !selectedCandidateSelectable}
             loading={props.binding}
             onClick={props.onConfirm}
           >

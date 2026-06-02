@@ -54,10 +54,14 @@ function normalizePlatform(value: unknown): DesktopDuplicateFanPlatformV1 {
 }
 
 function normalizeValidContactRuntimePlatform(value: unknown): DesktopDuplicateFanPlatformV1 {
+  return normalizeValidContactPlatform(value);
+}
+
+function normalizeValidContactPlatform(value: unknown): DesktopDuplicateFanPlatformV1 {
   if (value === 'telegram' || value === 'whatsapp') {
     return value;
   }
-  throw new Error('valid_contact_runtime_platform_invalid');
+  throw new Error('valid_contact_platform_invalid');
 }
 
 function normalizeSourceMode(value: unknown): DesktopDuplicateFanSourceModeV1 {
@@ -266,8 +270,9 @@ function normalizeDecisionInput(input: DesktopDuplicateFanApplyDecisionRequestV1
 function normalizeBindableTicketListInput(
   input: DesktopValidContactBindableTicketListRequestV1
 ): DesktopValidContactBindableTicketListRequestV1 {
+  const platform = normalizeValidContactPlatform(input.platform);
   return {
-    platform: 'whatsapp',
+    platform,
     platformAccountId: trimString(input.platformAccountId) || undefined,
     page: Number.isFinite(input.page) ? Number(input.page) : 1,
     pageSize: Number.isFinite(input.pageSize) ? Number(input.pageSize) : 20
@@ -277,8 +282,9 @@ function normalizeBindableTicketListInput(
 function normalizePlatformAccountCandidateListInput(
   input: DesktopValidContactPlatformAccountCandidateListRequestV1
 ): DesktopValidContactPlatformAccountCandidateListRequestV1 {
+  const platform = normalizeValidContactPlatform(input.platform);
   return {
-    platform: 'whatsapp',
+    platform,
     ticketId: trimString(input.ticketId) || undefined,
     keyword: trimString(input.keyword) || undefined,
     onlineOnly: input.onlineOnly ?? true,
@@ -292,13 +298,14 @@ function normalizeTicketBindingInput(
   input: DesktopValidContactBindSelectedPlatformAccountRequestV1
 ): DesktopValidContactBindSelectedPlatformAccountRequestV1 {
   const ticketId = trimString(input.ticketId);
+  const platform = normalizeValidContactPlatform(input.platform);
   const platformAccountId = trimString(input.platformAccountId);
   if (!ticketId || !platformAccountId) {
     throw new Error('valid_contact_bind_target_required');
   }
   return {
     ticketId,
-    platform: 'whatsapp',
+    platform,
     platformAccountId
   };
 }
