@@ -1,9 +1,14 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import type { AuthRuntime } from './auth-runtime';
 import {
   DeviceRuntimeRequestError,
   type DeviceRuntimeClient,
   type DeviceRuntimeCommandStatusReport,
-  type DeviceRuntimeCommandView
+  type DeviceRuntimeCommandView,
+  type DeviceRuntimeDeviceInfo,
+  type DeviceRuntimeNetworkInfo,
+  type DeviceRuntimeResourceUsage
 } from '@kt4/communication';
 
 export interface RuntimeControlRuntimeSnapshot {
@@ -55,6 +60,77 @@ interface RuntimeControlRuntimeOptions {
   ) => Promise<void> | void;
 }
 
+interface CpuSnapshot {
+  idle: number;
+  total: number;
+  capturedAt: number;
+}
+
+interface ProcessCpuSnapshot {
+  usage: NodeJS.CpuUsage;
+  capturedAt: number;
+}
+
+interface RuntimeTelemetrySnapshot {
+  deviceInfo?: DeviceRuntimeDeviceInfo;
+  networkInfo?: DeviceRuntimeNetworkInfo;
+  resourceUsage?: DeviceRuntimeResourceUsage;
+}
+
+function readCpuSnapshot(): CpuSnapshot {
+  const cpus = os.cpus();
+  let idle = 0;
+  let total = 0;
+  for (const cpu of cpus) {
+    idle += cpu.times.idle;
+    total += cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.idle + cpu.times.irq;
+  }
+  return { idle, total, capturedAt: Date.now() };
+}
+
+function computeCpuPercent(previous: CpuSnapshot | undefined, current: CpuSnapshot) {
+  if (!previous) {
+    return undefined;
+  }
+  const idleDelta = current.idle - previous.idle;
+  const totalDelta = current.total - previous.total;
+  if (totalDelta <= 0) {
+    return undefined;
+  }
+  return Math.max(0, Math.min(100, (1 - idleDelta / totalDelta) * 100));
+}
+
+function computeProcessCpuPercent(previous: ProcessCpuSnapshot | undefined, current: ProcessCpuSnapshot) {
+  if (!previous) {
+    return undefined;
+  }
+  const elapsedMicros = (current.capturedAt - previous.capturedAt) * 1000;
+  if (elapsedMicros <= 0) {
+    return undefined;
+  }
+  const usageDelta =
+    current.usage.user + current.usage.system - previous.usage.user - previous.usage.system;
+  const coreCount = Math.max(1, os.cpus().length);
+  return Math.max(0, Math.min(100, (usageDelta / elapsedMicros / coreCount) * 100));
+}
+
+async function readDiskUsage() {
+  const stat = await fs.statfs(process.cwd());
+  return {
+    total: Number(stat.blocks) * Number(stat.bsize),
+    free: Number(stat.bavail) * Number(stat.bsize)
+  };
+}
+
+function buildFriendlySystemText(deviceInfo: DeviceRuntimeDeviceInfo) {
+  const parts = [
+    [deviceInfo.os_name, deviceInfo.os_version, deviceInfo.os_arch].filter(Boolean).join(' '),
+    deviceInfo.cpu_model ? `${deviceInfo.cpu_model}${deviceInfo.cpu_cores ? `，${deviceInfo.cpu_cores}核` : ''}` : '',
+    deviceInfo.memory_total ? `内存 ${Math.round(deviceInfo.memory_total / 1024 / 1024 / 1024)} GB` : ''
+  ].filter(Boolean);
+  return parts.join('；');
+}
+
 export function createRuntimeControlRuntime(
   options: RuntimeControlRuntimeOptions
 ): RuntimeControlRuntime {
@@ -70,6 +146,13 @@ export function createRuntimeControlRuntime(
   let forcingLogout = false;
   let running = false;
   let failureCount = 0;
+  let cachedDeviceInfo: DeviceRuntimeDeviceInfo | undefined;
+  let cachedDeviceInfoAt = 0;
+  let cachedDisk: { total: number; free: number } | undefined;
+  let cachedDiskAt = 0;
+  let previousCpuSnapshot: CpuSnapshot | undefined;
+  let previousProcessCpuSnapshot: ProcessCpuSnapshot | undefined;
+  let lastDeviceServiceLatencyMs = 0;
 
   function stopTimer() {
     if (timer) {
@@ -86,6 +169,107 @@ export function createRuntimeControlRuntime(
   function nextBackoffDelay() {
     const delay = Math.min(maxBackoffMs, syncIntervalMs * Math.max(1, 2 ** Math.min(failureCount, 4)));
     return withJitter(delay);
+  }
+
+  async function collectDeviceInfo(now: number): Promise<DeviceRuntimeDeviceInfo> {
+    if (cachedDeviceInfo && now - cachedDeviceInfoAt < 5 * 60_000) {
+      return cachedDeviceInfo;
+    }
+    const cpus = os.cpus();
+    let disk: { total: number; free: number } | undefined;
+    try {
+      disk = await readDiskUsage();
+      cachedDisk = disk;
+      cachedDiskAt = now;
+    } catch {
+      disk = cachedDisk;
+    }
+    const deviceInfo: DeviceRuntimeDeviceInfo = {
+      os_name: os.type(),
+      os_version: os.release(),
+      os_arch: os.arch(),
+      platform: process.platform,
+      hostname: os.hostname(),
+      cpu_model: cpus[0]?.model,
+      cpu_cores: cpus.length,
+      memory_total: os.totalmem(),
+      disk_total: disk?.total,
+      disk_free: disk?.free,
+      collected_at: new Date(now).toISOString()
+    };
+    deviceInfo.friendly_text = buildFriendlySystemText(deviceInfo);
+    cachedDeviceInfo = deviceInfo;
+    cachedDeviceInfoAt = now;
+    return deviceInfo;
+  }
+
+  async function collectTelemetrySnapshot(): Promise<RuntimeTelemetrySnapshot> {
+    const now = Date.now();
+    let deviceInfo: DeviceRuntimeDeviceInfo | undefined;
+    let disk = cachedDisk;
+    try {
+      deviceInfo = await collectDeviceInfo(now);
+      disk = {
+        total: deviceInfo.disk_total ?? cachedDisk?.total ?? 0,
+        free: deviceInfo.disk_free ?? cachedDisk?.free ?? 0
+      };
+    } catch (error) {
+      deviceInfo = {
+        platform: process.platform,
+        os_arch: os.arch(),
+        collected_at: new Date(now).toISOString(),
+        collection_error: error instanceof Error ? error.message : String(error)
+      };
+    }
+
+    if (!disk || now - cachedDiskAt > 2 * 60_000) {
+      try {
+        disk = await readDiskUsage();
+        cachedDisk = disk;
+        cachedDiskAt = now;
+      } catch {
+        disk = cachedDisk;
+      }
+    }
+
+    const currentCpuSnapshot = readCpuSnapshot();
+    const currentProcessCpuSnapshot = {
+      usage: process.cpuUsage(),
+      capturedAt: now
+    };
+    const cpuPercent = computeCpuPercent(previousCpuSnapshot, currentCpuSnapshot);
+    const processCpuPercent = computeProcessCpuPercent(previousProcessCpuSnapshot, currentProcessCpuSnapshot);
+    previousCpuSnapshot = currentCpuSnapshot;
+    previousProcessCpuSnapshot = currentProcessCpuSnapshot;
+
+    const memoryTotal = os.totalmem();
+    const memoryFree = os.freemem();
+    const memoryUsed = Math.max(0, memoryTotal - memoryFree);
+    const processMemory = process.memoryUsage().rss;
+    const diskTotal = disk?.total ?? 0;
+    const diskFree = disk?.free ?? 0;
+
+    return {
+      deviceInfo,
+      networkInfo: {
+        status: 'online',
+        device_latency_ms: lastDeviceServiceLatencyMs || undefined,
+        network_latency_ms: lastDeviceServiceLatencyMs || undefined,
+        collected_at: new Date(now).toISOString()
+      },
+      resourceUsage: {
+        cpu_percent: cpuPercent,
+        process_cpu_percent: processCpuPercent,
+        memory_used: memoryUsed,
+        memory_total: memoryTotal,
+        memory_percent: memoryTotal > 0 ? (memoryUsed / memoryTotal) * 100 : undefined,
+        process_memory: processMemory,
+        disk_free: diskFree || undefined,
+        disk_total: diskTotal || undefined,
+        disk_percent: diskTotal > 0 ? ((diskTotal - diskFree) / diskTotal) * 100 : undefined,
+        collected_at: new Date(now).toISOString()
+      }
+    };
   }
 
   function scheduleNext(delayMs = syncIntervalMs) {
@@ -251,6 +435,15 @@ export function createRuntimeControlRuntime(
       }
     }
 
+    const telemetry = await collectTelemetrySnapshot().catch((error): RuntimeTelemetrySnapshot => ({
+      deviceInfo: {
+        platform: process.platform,
+        os_arch: os.arch(),
+        collected_at: new Date().toISOString(),
+        collection_error: error instanceof Error ? error.message : String(error)
+      }
+    }));
+    const heartbeatStartedAt = Date.now();
     const heartbeat = await options.client.heartbeat(
       {
         sessionId: currentSessionId,
@@ -260,10 +453,14 @@ export function createRuntimeControlRuntime(
         clientType: 'desktop',
         deviceId: authSnapshot.deviceId,
         clientVersion: options.clientVersion,
-        platform: options.platform
+        platform: options.platform,
+        deviceInfo: telemetry.deviceInfo,
+        networkInfo: telemetry.networkInfo,
+        resourceUsage: telemetry.resourceUsage
       },
       correlationId
     );
+    lastDeviceServiceLatencyMs = Date.now() - heartbeatStartedAt;
 
     if (heartbeat.session.status === 'kicked') {
       const forcedLogoutReason = heartbeat.session.kick_reason || 'kt4_runtime_session_not_active';

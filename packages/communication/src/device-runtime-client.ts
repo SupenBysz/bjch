@@ -14,6 +14,9 @@ export interface DeviceRuntimeHeartbeatRequest {
   deviceId: string;
   clientVersion: string;
   platform: string;
+  deviceInfo?: DeviceRuntimeDeviceInfo;
+  networkInfo?: DeviceRuntimeNetworkInfo;
+  resourceUsage?: DeviceRuntimeResourceUsage;
 }
 
 export interface DeviceRuntimeSessionView {
@@ -31,6 +34,57 @@ export interface DeviceRuntimeSessionView {
   expires_at: string;
   kicked_at?: string;
   kick_reason?: string;
+  device_info?: DeviceRuntimeDeviceInfo;
+  network_info?: DeviceRuntimeNetworkInfo;
+  resource_usage?: DeviceRuntimeResourceUsage;
+  has_telemetry?: boolean;
+  resource_status?: string;
+  resource_summary?: string;
+}
+
+export interface DeviceRuntimeDeviceInfo {
+  os_name?: string;
+  os_version?: string;
+  os_arch?: string;
+  platform?: string;
+  hostname?: string;
+  cpu_model?: string;
+  cpu_cores?: number;
+  memory_total?: number;
+  disk_total?: number;
+  disk_free?: number;
+  friendly_text?: string;
+  collected_at?: string;
+  collection_error?: string;
+}
+
+export interface DeviceRuntimeNetworkInfo {
+  status?: string;
+  public_ip?: string;
+  ip_country?: string;
+  ip_region?: string;
+  ip_city?: string;
+  ip_region_text?: string;
+  isp?: string;
+  api_latency_ms?: number;
+  device_latency_ms?: number;
+  network_latency_ms?: number;
+  collected_at?: string;
+  collection_error?: string;
+}
+
+export interface DeviceRuntimeResourceUsage {
+  cpu_percent?: number;
+  process_cpu_percent?: number;
+  memory_used?: number;
+  memory_total?: number;
+  memory_percent?: number;
+  process_memory?: number;
+  disk_free?: number;
+  disk_total?: number;
+  disk_percent?: number;
+  collected_at?: string;
+  collection_error?: string;
 }
 
 export interface DeviceRuntimeHeartbeatResult {
@@ -226,6 +280,9 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
           device_id: string;
           client_version: string;
           platform: string;
+          device_info?: DeviceRuntimeDeviceInfo;
+          network_info?: DeviceRuntimeNetworkInfo;
+          resource_usage?: DeviceRuntimeResourceUsage;
         },
         DeviceRuntimeHeartbeatResult
       >({
@@ -241,7 +298,10 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
           client_type: request.clientType,
           device_id: request.deviceId,
           client_version: request.clientVersion,
-          platform: request.platform
+          platform: request.platform,
+          device_info: request.deviceInfo,
+          network_info: request.networkInfo,
+          resource_usage: request.resourceUsage
         },
         getDeviceToken: options.getDeviceToken,
         getDeviceId: options.getDeviceId,
