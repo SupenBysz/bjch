@@ -425,6 +425,8 @@ type DuplicateFanTextKey =
   | 'ticket.unsupported'
   | 'ticket.accountRequired'
   | 'ticket.accountAmbiguous'
+  | 'ticket.teamUnresolved'
+  | 'ticket.teamTreeUnavailable'
   | 'ticket.loadFailed'
   | 'ticket.bindFailed'
   | 'ticket.bindSuccess'
@@ -893,6 +895,12 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
   'ticket.accountAmbiguous': { 'zh-CN': '当前账号匹配到多条记录，请先完成账号同步。', 'en-US': 'Current account matches multiple records. Sync it first.',
     'my': 'လက်ရှိအကောင့်သည် မှတ်တမ်းများစွာနှင့် ကိုက်ညီပါသည်။ ကျေးဇူးပြု၍ အကောင့်စင့်ခ်လုပ်ခြင်းကို ဦးစွာ အပြီးသတ်ပါ။',
  },
+  'ticket.teamUnresolved': { 'zh-CN': '当前账号未加入可接粉团队，请联系管理员配置团队归属。', 'en-US': 'Current account is not assigned to a contact acquisition team.',
+    'my': 'လက်ရှိအကောင့်သည် အဆက်အသွယ်ရယူရေးအဖွဲ့ထဲတွင် မပါဝင်သေးပါ။',
+ },
+  'ticket.teamTreeUnavailable': { 'zh-CN': '组织团队信息暂不可用，请稍后重试或联系管理员。', 'en-US': 'Organization team information is temporarily unavailable.',
+    'my': 'အဖွဲ့အစည်းအဖွဲ့အချက်အလက်ကို ယာယီမရနိုင်ပါ။',
+ },
   'ticket.loadFailed': { 'zh-CN': '加粉工单加载失败，请稍后重试。', 'en-US': 'Failed to load contact tickets.',
     'my': 'အမှုန့်လုပ်ငန်းအမှာစာ တင်ခြင်း မအောင်မြင်ပါ၊ ကျေးဇူးပြု၍ နောက်မှ ထပ်ကြိုးစားပါ။',
  },
@@ -1104,6 +1112,12 @@ function resolveTicketErrorText(error: unknown, locale: Locale, fallbackKey: Dup
   }
   if (normalized.includes('valid_contact_account_ambiguous')) {
     return duplicateFanText(locale, 'ticket.accountAmbiguous');
+  }
+  if (normalized.includes('valid_contact_account_team_unresolved')) {
+    return duplicateFanText(locale, 'ticket.teamUnresolved');
+  }
+  if (normalized.includes('valid_contact_team_tree_unavailable')) {
+    return duplicateFanText(locale, 'ticket.teamTreeUnavailable');
   }
   if (normalized.includes('valid_contact_whatsapp_only')) {
     return duplicateFanText(locale, 'ticket.unsupported');
