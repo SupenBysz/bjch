@@ -38,6 +38,7 @@ export interface DeviceRuntimeHeartbeatResult {
   username: string;
   online_count: number;
   session: DeviceRuntimeSessionView;
+  pending_commands?: DeviceRuntimeCommandView[];
   as_of: string;
 }
 
@@ -49,9 +50,67 @@ export interface DeviceRuntimeUserClientsResult {
   as_of: string;
 }
 
+export interface DeviceRuntimeCommandView {
+  id: string;
+  type: string;
+  platform: 'telegram' | 'whatsapp' | 'all' | string;
+  user_id?: string;
+  device_id?: string;
+  session_id?: string;
+  account_id?: string;
+  sync_mode?: string;
+  reason?: string;
+  status: string;
+  requested_by?: string;
+  message?: string;
+  error_code?: string;
+  contact_count?: number;
+  uploaded_count?: number;
+  payload?: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+  delivered_at?: string;
+  received_at?: string;
+  started_at?: string;
+  finished_at?: string;
+}
+
+export interface DeviceRuntimeCommandsResult {
+  total: number;
+  items: DeviceRuntimeCommandView[];
+  as_of: string;
+}
+
+export interface DeviceRuntimePendingCommandsRequest {
+  userId?: string;
+  deviceId?: string;
+  sessionId?: string;
+}
+
+export interface DeviceRuntimeCommandStatusReport {
+  status: string;
+  userId?: string;
+  deviceId?: string;
+  sessionId?: string;
+  message?: string;
+  errorCode?: string;
+  contactCount?: number;
+  uploadedCount?: number;
+}
+
 export interface DeviceRuntimeClient extends ServiceClient {
   heartbeat(request: DeviceRuntimeHeartbeatRequest, correlationId: string): Promise<DeviceRuntimeHeartbeatResult>;
   listUserClients(userId: string, correlationId: string): Promise<DeviceRuntimeUserClientsResult>;
+  listPendingCommands(
+    request: DeviceRuntimePendingCommandsRequest,
+    correlationId: string
+  ): Promise<DeviceRuntimeCommandsResult>;
+  reportCommandStatus(
+    commandId: string,
+    request: DeviceRuntimeCommandStatusReport,
+    correlationId: string
+  ): Promise<DeviceRuntimeCommandView>;
 }
 
 export interface DeviceRuntimeClientOptions {
@@ -197,6 +256,61 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
         correlationId,
         getDeviceToken: options.getDeviceToken,
         getDeviceId: options.getDeviceId
+      });
+    },
+    async listPendingCommands(request, correlationId) {
+      const params = new URLSearchParams();
+      if (request.userId) {
+        params.set('user_id', request.userId);
+      }
+      if (request.deviceId) {
+        params.set('device_id', request.deviceId);
+      }
+      if (request.sessionId) {
+        params.set('session_id', request.sessionId);
+      }
+      const query = params.toString();
+      return sendDeviceRuntimeRequest<never, DeviceRuntimeCommandsResult>({
+        baseUrl: options.baseUrl,
+        endpoint: `/api/v1/device/runtime/commands/pending${query ? `?${query}` : ''}`,
+        method: 'GET',
+        correlationId,
+        getDeviceToken: options.getDeviceToken,
+        getDeviceId: options.getDeviceId,
+        deviceId: request.deviceId
+      });
+    },
+    async reportCommandStatus(commandId, request, correlationId) {
+      return sendDeviceRuntimeRequest<
+        {
+          status: string;
+          user_id?: string;
+          device_id?: string;
+          session_id?: string;
+          message?: string;
+          error_code?: string;
+          contact_count?: number;
+          uploaded_count?: number;
+        },
+        DeviceRuntimeCommandView
+      >({
+        baseUrl: options.baseUrl,
+        endpoint: `/api/v1/device/runtime/commands/${encodeURIComponent(commandId)}/status`,
+        method: 'POST',
+        correlationId,
+        payload: {
+          status: request.status,
+          user_id: request.userId,
+          device_id: request.deviceId,
+          session_id: request.sessionId,
+          message: request.message,
+          error_code: request.errorCode,
+          contact_count: request.contactCount,
+          uploaded_count: request.uploadedCount
+        },
+        getDeviceToken: options.getDeviceToken,
+        getDeviceId: options.getDeviceId,
+        deviceId: request.deviceId
       });
     }
   };

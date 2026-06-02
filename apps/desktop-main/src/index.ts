@@ -35,6 +35,7 @@ import {
   sanitizeHttpHeaders,
   setCommunicationNetworkLogObserver,
   type AssetServiceAuthContext,
+  type DeviceRuntimeCommandView,
   type PrivateServiceClient
 } from '@kt4/communication';
 import { createConversationPipelineSkeleton } from '@kt4/conversation-pipeline';
@@ -284,7 +285,8 @@ import {
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
 import {
   createRuntimeControlRuntime,
-  type RuntimeControlAuthSessionVerification
+  type RuntimeControlAuthSessionVerification,
+  type RuntimeControlCommandExecutionContext
 } from './runtime-control-runtime';
 import { createRuntimeIdentityRuntime } from './runtime-identity';
 import {
@@ -2725,7 +2727,8 @@ const runtimeControlRuntime = createRuntimeControlRuntime({
   verifyAuthSession: verifyAuthSessionStateForRuntimeControl,
   onForcedLogout: async (reason, sessionId) => {
     await handleForcedLogout(reason, 'runtime-control', sessionId);
-  }
+  },
+  onCommand: handleDeviceRuntimeCommand
 });
 
 const DEFAULT_WORKSPACE_ZOOM_FACTOR = 1;
@@ -13215,6 +13218,21 @@ function normalizeRuntimeWhatsAppContactFactAccountUid(request: RuntimeConversat
   return '';
 }
 
+function normalizeRuntimeContactFactTimestamp(value: unknown) {
+  const text = normalizeRuntimeContactProfilePanelText(value);
+  if (!text) {
+    return undefined;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return `${text}T00:00:00.000Z`;
+  }
+  const parsed = Date.parse(text);
+  if (!Number.isFinite(parsed)) {
+    return undefined;
+  }
+  return new Date(parsed).toISOString();
+}
+
 function buildRuntimeWhatsAppContactFactAccountSnapshot(
   request: RuntimeConversationListDecorationsRequestV1,
   capturedAt: string
@@ -13250,7 +13268,7 @@ function buildRuntimeWhatsAppContactFactSyncRows(
     const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(contactUid);
     const displayName = normalizeRuntimeContactProfilePanelText(row.title);
     const avatarUrl = normalizeRuntimeContactProfilePanelText(row.avatarUrl);
-    const firstSeenAt = normalizeRuntimeContactProfilePanelText(row.firstVisibleMessageDate) || undefined;
+    const firstSeenAt = normalizeRuntimeContactFactTimestamp(row.firstVisibleMessageDate);
     const contactPayload = {
       contactUid,
       phone: phone || undefined,
@@ -13369,7 +13387,7 @@ function buildRuntimeTelegramContactFactSyncRows(
       undefined;
     const displayName = normalizeRuntimeContactProfilePanelText(row.title);
     const avatarUrl = normalizeRuntimeContactProfilePanelText(row.avatarUrl);
-    const firstSeenAt = normalizeRuntimeContactProfilePanelText(row.firstVisibleMessageDate) || undefined;
+    const firstSeenAt = normalizeRuntimeContactFactTimestamp(row.firstVisibleMessageDate);
     const contactPayload = {
       contactUid,
       username,
@@ -13488,18 +13506,23 @@ function shouldQueueRuntimeWhatsAppContactFactSync(payload: RuntimeWhatsAppConta
   return true;
 }
 
-function scheduleRuntimeWhatsAppContactFactSync(request: RuntimeConversationListDecorationsRequestV1) {
+async function enqueueRuntimeContactFactSync(request: RuntimeConversationListDecorationsRequestV1) {
   const payload = buildRuntimeContactFactSyncPayload(request);
-  if (!payload || !shouldQueueRuntimeWhatsAppContactFactSync(payload)) {
-    return;
+  if (!payload || (request.force !== true && !shouldQueueRuntimeWhatsAppContactFactSync(payload))) {
+    return null;
   }
-  void validContactRuntimeContactSyncOutbox.enqueue({
+  await validContactRuntimeContactSyncOutbox.enqueue({
     eventId: payload.eventId,
     eventType: 'snapshot_contact_seen',
     platform: payload.accountSnapshot.platform,
     accountSnapshot: payload.accountSnapshot,
     contacts: payload.contacts
-  }).catch((error) => {
+  });
+  return payload;
+}
+
+function scheduleRuntimeWhatsAppContactFactSync(request: RuntimeConversationListDecorationsRequestV1) {
+  void enqueueRuntimeContactFactSync(request).catch((error) => {
     const message = error instanceof Error ? error.message : String(error);
     if (!/auth_required/i.test(message)) {
       console.warn('[runtime-bridge] contact fact sync enqueue failed', {
@@ -13510,6 +13533,430 @@ function scheduleRuntimeWhatsAppContactFactSync(request: RuntimeConversationList
       });
     }
   });
+}
+
+interface RuntimeContactSnapshotTarget {
+  platform: RuntimePlatform;
+  viewId: string;
+  accountId: string;
+  webContents: WebContents;
+}
+
+interface RuntimeContactSnapshotCollectResult {
+  ok?: boolean;
+  source?: string;
+  error?: string;
+  currentAccountDisplayName?: string;
+  currentAccountUid?: string;
+  currentAccountPhone?: string;
+  rows?: RuntimeConversationListDecorationsRequestV1['rows'];
+}
+
+const RUNTIME_CONTACT_SNAPSHOT_COMMAND_CHUNK_SIZE = 100;
+
+function matchesRuntimeContactSnapshotCommandAccount(accountId: string, platform: string, expected?: string) {
+  const normalizedAccountId = normalizeRuntimeContactProfilePanelText(accountId);
+  const normalizedExpected = normalizeRuntimeContactProfilePanelText(expected);
+  if (!normalizedExpected) {
+    return true;
+  }
+  if (normalizedAccountId === normalizedExpected) {
+    return true;
+  }
+  const scoped = buildContactProfileScopedAccountId(platform, normalizedAccountId);
+  if (scoped === normalizedExpected) {
+    return true;
+  }
+  const prefix = `${platform}:`;
+  return normalizedExpected.startsWith(prefix) && normalizedExpected.slice(prefix.length) === normalizedAccountId;
+}
+
+function resolveRuntimeContactSnapshotTargets(command: DeviceRuntimeCommandView): RuntimeContactSnapshotTarget[] {
+  const commandPlatform = normalizeRuntimeContactProfilePanelText(command.platform).toLowerCase();
+  const platforms: RuntimePlatform[] =
+    commandPlatform === 'all'
+      ? ['telegram', 'whatsapp']
+      : isRuntimePlatform(commandPlatform)
+        ? [commandPlatform]
+        : [];
+  const targets: RuntimeContactSnapshotTarget[] = [];
+  const seen = new Set<string>();
+  const addTarget = (target: RuntimeContactSnapshotTarget) => {
+    if (!platforms.includes(target.platform)) {
+      return;
+    }
+    if (!matchesRuntimeContactSnapshotCommandAccount(target.accountId, target.platform, command.account_id)) {
+      return;
+    }
+    if (!target.webContents || target.webContents.isDestroyed()) {
+      return;
+    }
+    const key = `${target.platform}:${target.accountId}:${target.webContents.id}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    targets.push(target);
+  };
+
+  for (const handle of workspaceBrowserViewHandles.values()) {
+    if (!isRuntimePlatform(handle.binding.platform)) {
+      continue;
+    }
+    addTarget({
+      platform: handle.binding.platform,
+      viewId: handle.binding.runtimeBinding?.viewId ?? `${handle.binding.platform}-workspace-${handle.binding.instanceId}`,
+      accountId: handle.binding.runtimeBinding?.accountId ?? handle.binding.instanceId,
+      webContents: handle.view.webContents
+    });
+  }
+  for (const handle of runtimeWindowHandles.values()) {
+    addTarget({
+      platform: handle.binding.platform,
+      viewId: handle.binding.viewId,
+      accountId: handle.binding.accountId,
+      webContents: handle.window.webContents
+    });
+  }
+
+  return targets;
+}
+
+function chunkRuntimeContactSnapshotRows(rows: RuntimeConversationListDecorationsRequestV1['rows']) {
+  const chunks: RuntimeConversationListDecorationsRequestV1['rows'][] = [];
+  for (let index = 0; index < rows.length; index += RUNTIME_CONTACT_SNAPSHOT_COMMAND_CHUNK_SIZE) {
+    chunks.push(rows.slice(index, index + RUNTIME_CONTACT_SNAPSHOT_COMMAND_CHUNK_SIZE));
+  }
+  return chunks;
+}
+
+function buildRuntimeTelegramContactSnapshotCollectorScript() {
+  return `(() => {
+    const normalizeText = (value) => typeof value === 'string' ? value.replace(/\\s+/g, ' ').trim() : '';
+    const normalizeId = (value) => {
+      const text = String(value || '').replace(/^telegram:/i, '').replace(/^tg:/i, '').trim();
+      return /^\\d{4,32}$/.test(text) ? text : '';
+    };
+    const readField = (target, keys) => {
+      if (!target || typeof target !== 'object') return '';
+      for (const key of keys) {
+        const value = target[key] ?? target['__x_' + key];
+        const text = normalizeText(value);
+        if (text) return text;
+      }
+      return '';
+    };
+    const getWebpackRequire = () => {
+      if (window.__kt4TelegramWebpackRequire) return window.__kt4TelegramWebpackRequire;
+      const chunks = ['webpackChunktelegram_t', 'webpackChunktelegram_web', 'webpackChunktelegram'];
+      for (const name of chunks) {
+        const chunk = window[name];
+        if (!Array.isArray(chunk) || typeof chunk.push !== 'function') continue;
+        let captured = null;
+        try {
+          chunk.push([[ 'kt4_contact_snapshot_' + Date.now() ], {}, (req) => { captured = req; }]);
+        } catch (_) {
+          captured = null;
+        }
+        if (captured) {
+          window.__kt4TelegramWebpackRequire = captured;
+          return captured;
+        }
+      }
+      return null;
+    };
+    const require = getWebpackRequire();
+    if (!require || !require.m) {
+      return { ok: false, source: 'telegram-store', error: 'telegram_webpack_runtime_unavailable', rows: [] };
+    }
+    let actions = null;
+    let global = null;
+    for (const moduleId of Object.keys(require.m)) {
+      const source = String(require.m[moduleId] || '');
+      if (!/\\bko\\s*:\\s*\\(\\)\\s*=>/.test(source) || !/\\bmS\\s*:\\s*\\(\\)\\s*=>/.test(source)) continue;
+      try {
+        const exported = require(moduleId);
+        if (exported && typeof exported.ko === 'function' && typeof exported.mS === 'function') {
+          actions = exported.ko();
+          global = exported.mS();
+          break;
+        }
+      } catch (_) {}
+    }
+    if (actions) {
+      try { actions.loadContactList && actions.loadContactList(); } catch (_) {}
+      try { actions.loadAllChats && actions.loadAllChats(); } catch (_) {}
+    }
+    if (!global || typeof global !== 'object') {
+      return { ok: false, source: 'telegram-store', error: 'telegram_global_state_unavailable', rows: [] };
+    }
+    const usersById = global.users && global.users.byId && typeof global.users.byId === 'object' ? global.users.byId : {};
+    const ids = new Set();
+    const contactList = global.contactList && typeof global.contactList === 'object' ? global.contactList : {};
+    [contactList.userIds, contactList.ids, contactList.list].forEach((candidate) => {
+      if (Array.isArray(candidate)) candidate.forEach((id) => ids.add(String(id)));
+    });
+    Object.keys(usersById).forEach((id) => ids.add(id));
+    const rows = [];
+    ids.forEach((rawId) => {
+      const id = normalizeId(rawId);
+      if (!id) return;
+      const user = usersById[rawId] || usersById[id] || {};
+      if (user && (user.isSelf || user.isDeleted || user.deleted)) return;
+      const firstName = readField(user, ['firstName', 'first_name']);
+      const lastName = readField(user, ['lastName', 'last_name']);
+      const username = normalizeText(readField(user, ['username'])).replace(/^@+/, '');
+      const phone = normalizeText(readField(user, ['phone', 'phoneNumber']));
+      const title = normalizeText([firstName, lastName].filter(Boolean).join(' ')) || readField(user, ['fullName', 'title', 'displayName']) || username || id;
+      rows.push({
+        conversationId: 'telegram:' + id,
+        peerId: id,
+        username,
+        phone,
+        title,
+        kind: 'user'
+      });
+    });
+    const currentUserId = normalizeId(global.currentUserId || global.authUserId || (global.auth && global.auth.userId));
+    const currentUser = currentUserId ? usersById[currentUserId] : null;
+    return {
+      ok: true,
+      source: 'telegram-store',
+      currentAccountUid: currentUserId || undefined,
+      currentAccountDisplayName: currentUser ? (readField(currentUser, ['fullName', 'title', 'displayName']) || normalizeText([readField(currentUser, ['firstName', 'first_name']), readField(currentUser, ['lastName', 'last_name'])].filter(Boolean).join(' '))) : undefined,
+      currentAccountPhone: currentUser ? readField(currentUser, ['phone', 'phoneNumber']) : undefined,
+      rows
+    };
+  })();`;
+}
+
+function buildRuntimeWhatsAppContactSnapshotCollectorScript() {
+  return `(() => {
+    const normalizeText = (value) => typeof value === 'string' ? value.replace(/\\s+/g, ' ').trim() : '';
+    const normalizeChatId = (value) => {
+      const text = normalizeText(value && typeof value === 'object' ? (value._serialized || value.user || value.server || value.toString && value.toString()) : value);
+      return text.replace(/^whatsapp:/i, '').trim();
+    };
+    const normalizePhone = (value) => {
+      const text = normalizeText(value);
+      const digits = text.replace(/\\D/g, '');
+      return digits.length >= 5 ? digits : '';
+    };
+    const readField = (target, keys) => {
+      if (!target || typeof target !== 'object') return '';
+      for (const key of keys) {
+        const value = target[key] ?? target['__x_' + key];
+        const text = normalizeText(value);
+        if (text) return text;
+      }
+      return '';
+    };
+    const requireModule = (name) => {
+      try {
+        return typeof window.require === 'function' ? window.require(name) : null;
+      } catch (_) {
+        return null;
+      }
+    };
+    const store = window.Store && typeof window.Store === 'object' ? window.Store : {};
+    const chatModule = requireModule('WAWebChatCollection') || requireModule('WAWebChatGetters') || {};
+    const chatCollection = store.Chat || chatModule.Chat || chatModule.default || window.WAWebChatCollection;
+    const collectItems = (collection) => {
+      if (!collection) return [];
+      if (Array.isArray(collection)) return collection;
+      if (Array.isArray(collection.models)) return collection.models;
+      if (Array.isArray(collection._models)) return collection._models;
+      if (typeof collection.getModelsArray === 'function') {
+        try {
+          const models = collection.getModelsArray();
+          if (Array.isArray(models)) return models;
+        } catch (_) {}
+      }
+      if (collection._index && typeof collection._index === 'object') return Object.values(collection._index);
+      if (collection.map && typeof collection.map === 'object') return Object.values(collection.map);
+      return [];
+    };
+    const buildRow = (chat) => {
+      if (!chat || typeof chat !== 'object') return null;
+      const id = normalizeChatId(chat.id || chat.__x_id || chat.wid || chat.__x_wid);
+      if (!id || /@g\\.us$/i.test(id) || /status@broadcast/i.test(id)) return null;
+      const contact = chat.contact || chat.__x_contact || {};
+      const title =
+        readField(chat, ['formattedTitle', 'name', 'pushname', 'displayName', 'title']) ||
+        readField(contact, ['formattedName', 'name', 'pushname', 'displayName']) ||
+        normalizePhone(id) ||
+        id;
+      return {
+        conversationId: 'whatsapp:' + id,
+        peerId: id,
+        phone: normalizePhone(id) || normalizePhone(readField(contact, ['phone', 'number'])),
+        title,
+        titlePhone: normalizePhone(title),
+        kind: 'user'
+      };
+    };
+    const rowsById = new Map();
+    collectItems(chatCollection).forEach((chat) => {
+      const row = buildRow(chat);
+      if (row) rowsById.set(row.conversationId, row);
+    });
+    if (rowsById.size === 0) {
+      document.querySelectorAll('[data-testid="cell-frame-container"], [role="listitem"]').forEach((node, index) => {
+        const title = normalizeText(node.getAttribute('title') || node.textContent || '');
+        const phone = normalizePhone(title);
+        if (!phone && !title) return;
+        const id = phone ? phone + '@c.us' : 'visible-' + index;
+        rowsById.set('whatsapp:' + id, {
+          conversationId: 'whatsapp:' + id,
+          peerId: id,
+          phone: phone || undefined,
+          title: title || id,
+          titlePhone: phone || undefined,
+          kind: 'user'
+        });
+      });
+    }
+    const conn = store.Conn || {};
+    const userModule = store.User || requireModule('WAWebUserPrefsMeUser') || {};
+    const me = (() => {
+      for (const getter of [store.getMe, userModule.getMe, userModule.getMaybeMeUser, userModule.getMaybeMePnUser]) {
+        if (typeof getter !== 'function') continue;
+        try {
+          const value = getter.call(userModule);
+          if (value) return value;
+        } catch (_) {}
+      }
+      return null;
+    })();
+    const accountUid = normalizeChatId((me && (me.id || me.wid)) || conn.wid || conn.me);
+    return {
+      ok: rowsById.size > 0,
+      source: rowsById.size > 0 ? (chatCollection ? 'whatsapp-store' : 'whatsapp-visible-dom') : 'whatsapp-empty',
+      currentAccountUid: accountUid || undefined,
+      currentAccountPhone: normalizePhone(accountUid) || undefined,
+      currentAccountDisplayName: readField(conn, ['pushname', 'businessName']) || readField(me, ['pushname', 'formattedName', 'name']) || undefined,
+      rows: Array.from(rowsById.values())
+    };
+  })();`;
+}
+
+async function collectRuntimeContactSnapshot(target: RuntimeContactSnapshotTarget): Promise<RuntimeContactSnapshotCollectResult> {
+  const script =
+    target.platform === 'telegram'
+      ? buildRuntimeTelegramContactSnapshotCollectorScript()
+      : buildRuntimeWhatsAppContactSnapshotCollectorScript();
+  const result = await target.webContents.executeJavaScript(script, true);
+  return result && typeof result === 'object'
+    ? (result as RuntimeContactSnapshotCollectResult)
+    : { ok: false, source: `${target.platform}-collector`, error: 'invalid_collector_result', rows: [] };
+}
+
+async function executeRuntimeContactSnapshotTarget(
+  command: DeviceRuntimeCommandView,
+  context: RuntimeControlCommandExecutionContext,
+  target: RuntimeContactSnapshotTarget
+) {
+  await context.reportStatus({
+    status: 'running',
+    message: `collecting:${target.platform}:${target.accountId}`
+  });
+
+  const collected = await collectRuntimeContactSnapshot(target);
+  const rows = Array.isArray(collected.rows) ? collected.rows : [];
+  if (!collected.ok && rows.length === 0) {
+    return {
+      contactCount: 0,
+      uploadedCount: 0,
+      error: collected.error || 'contact_snapshot_collect_failed'
+    };
+  }
+
+  let uploadedCount = 0;
+  for (const chunk of chunkRuntimeContactSnapshotRows(rows)) {
+    const payload = await enqueueRuntimeContactFactSync({
+      platform: target.platform,
+      viewId: target.viewId,
+      accountId: target.accountId,
+      occurredAt: new Date().toISOString(),
+      rows: chunk,
+      currentAccountDisplayName: collected.currentAccountDisplayName,
+      currentAccountUid: collected.currentAccountUid,
+      currentAccountPhone: collected.currentAccountPhone,
+      force: true,
+      decorationMode: 'contact_only'
+    });
+    uploadedCount += payload?.contacts.length ?? 0;
+  }
+
+  return {
+    contactCount: rows.length,
+    uploadedCount
+  };
+}
+
+async function executeRuntimeContactSnapshotSyncCommand(
+  command: DeviceRuntimeCommandView,
+  context: RuntimeControlCommandExecutionContext
+) {
+  const targets = resolveRuntimeContactSnapshotTargets(command);
+  if (!targets.length) {
+    await context.reportStatus({
+      status: 'platform_not_ready',
+      errorCode: 'runtime_contact_snapshot_target_not_found',
+      message: `platform=${command.platform || ''}, account_id=${command.account_id || ''}`
+    });
+    return;
+  }
+
+  await context.reportStatus({ status: 'running', message: `targets=${targets.length}` });
+  let contactCount = 0;
+  let uploadedCount = 0;
+  const errors: string[] = [];
+  for (const target of targets) {
+    try {
+      const result = await executeRuntimeContactSnapshotTarget(command, context, target);
+      contactCount += result.contactCount;
+      uploadedCount += result.uploadedCount;
+      if (result.error) {
+        errors.push(`${target.platform}:${target.accountId}:${result.error}`);
+      }
+    } catch (error) {
+      errors.push(`${target.platform}:${target.accountId}:${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  if (uploadedCount > 0) {
+    await context.reportStatus({
+      status: 'flushing',
+      contactCount,
+      uploadedCount,
+      message: `flushing=${uploadedCount}`
+    });
+    await validContactRuntimeContactSyncOutbox.flushNow();
+  }
+
+  await context.reportStatus({
+    status: errors.length > 0 && uploadedCount === 0 ? 'upload_failed' : 'uploaded',
+    contactCount,
+    uploadedCount,
+    errorCode: errors.length > 0 ? 'runtime_contact_snapshot_partial_failure' : undefined,
+    message: errors.length > 0 ? errors.slice(0, 3).join('; ') : `uploaded=${uploadedCount}`
+  });
+}
+
+async function handleDeviceRuntimeCommand(
+  command: DeviceRuntimeCommandView,
+  context: RuntimeControlCommandExecutionContext
+) {
+  if (command.type !== 'contact_snapshot_sync.requested') {
+    await context.reportStatus({
+      status: 'unsupported',
+      errorCode: 'unsupported_runtime_command',
+      message: command.type
+    });
+    return;
+  }
+  await executeRuntimeContactSnapshotSyncCommand(command, context);
 }
 
 type RuntimeConversationListDuplicateFanDecoration = NonNullable<

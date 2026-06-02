@@ -43,6 +43,7 @@ interface OutboxRow {
 export interface ValidContactRuntimeContactSyncOutboxRuntime {
   enqueue(input: ValidContactRuntimeContactSyncOutboxInput): Promise<void>;
   flushSoon(): void;
+  flushNow(): Promise<void>;
 }
 
 function normalizeSegment(value: string): string {
@@ -313,6 +314,7 @@ export function createValidContactRuntimeContactSyncOutbox(
       prune(db, userId);
       flushSoon();
     },
-    flushSoon
+    flushSoon,
+    flushNow: flush
   };
 }

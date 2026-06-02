@@ -1,5 +1,10 @@
 import type { AuthRuntime } from './auth-runtime';
-import { DeviceRuntimeRequestError, type DeviceRuntimeClient } from '@kt4/communication';
+import {
+  DeviceRuntimeRequestError,
+  type DeviceRuntimeClient,
+  type DeviceRuntimeCommandStatusReport,
+  type DeviceRuntimeCommandView
+} from '@kt4/communication';
 
 export interface RuntimeControlRuntimeSnapshot {
   status: 'idle' | 'ready' | 'degraded' | 'disabled' | 'failed';
@@ -16,6 +21,14 @@ export interface RuntimeControlAuthSessionVerification {
   reason?: string;
   message?: string;
   sessionId?: string;
+}
+
+export interface RuntimeControlCommandExecutionContext {
+  correlationId: string;
+  sessionId: string;
+  userId: string;
+  deviceId: string;
+  reportStatus(report: DeviceRuntimeCommandStatusReport): Promise<void>;
 }
 
 export interface RuntimeControlRuntime {
@@ -36,6 +49,10 @@ interface RuntimeControlRuntimeOptions {
   maxBackoffMs?: number;
   verifyAuthSession?: (correlationId: string) => Promise<RuntimeControlAuthSessionVerification>;
   onForcedLogout?: (reason: string, sessionId?: string) => Promise<void> | void;
+  onCommand?: (
+    command: DeviceRuntimeCommandView,
+    context: RuntimeControlCommandExecutionContext
+  ) => Promise<void> | void;
 }
 
 export function createRuntimeControlRuntime(
@@ -117,6 +134,58 @@ export function createRuntimeControlRuntime(
       return 'auth_session_replaced';
     }
     return 'auth_session_expired';
+  }
+
+  async function processRuntimeCommand(
+    command: DeviceRuntimeCommandView,
+    context: Omit<RuntimeControlCommandExecutionContext, 'reportStatus'>
+  ) {
+    if (!command || !command.id || !options.onCommand) {
+      return;
+    }
+    const reportStatus = async (report: DeviceRuntimeCommandStatusReport) => {
+      await options.client.reportCommandStatus(
+        command.id,
+        {
+          ...report,
+          userId: report.userId ?? context.userId,
+          deviceId: report.deviceId ?? context.deviceId,
+          sessionId: report.sessionId ?? context.sessionId
+        },
+        `${context.correlationId}-command-${command.id}-${report.status}`
+      );
+    };
+
+    try {
+      await reportStatus({ status: 'received' });
+      await options.onCommand(command, {
+        ...context,
+        reportStatus
+      });
+    } catch (error) {
+      await reportStatus({
+        status: 'failed',
+        errorCode: 'runtime_command_execution_failed',
+        message: error instanceof Error ? error.message : String(error)
+      }).catch(() => undefined);
+    }
+  }
+
+  async function processRuntimeCommands(
+    commands: DeviceRuntimeCommandView[] | undefined,
+    context: Omit<RuntimeControlCommandExecutionContext, 'reportStatus'>
+  ) {
+    if (!commands?.length || !options.onCommand) {
+      return;
+    }
+    const seen = new Set<string>();
+    for (const command of commands) {
+      if (!command?.id || seen.has(command.id)) {
+        continue;
+      }
+      seen.add(command.id);
+      await processRuntimeCommand(command, context);
+    }
   }
 
   async function triggerForcedLogout(reason: string, sessionId?: string) {
@@ -201,6 +270,13 @@ export function createRuntimeControlRuntime(
       await triggerForcedLogout(forcedLogoutReason, currentSessionId);
       return state;
     }
+
+    await processRuntimeCommands(heartbeat.pending_commands, {
+      correlationId,
+      sessionId: currentSessionId,
+      userId: authSnapshot.userId,
+      deviceId: authSnapshot.deviceId
+    });
 
     const clients = await options.client.listUserClients(authSnapshot.userId, correlationId);
     const currentSessionPresent = clients.clients.some((client) => client.id === currentSessionId);
