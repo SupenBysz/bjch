@@ -53,6 +53,13 @@ function normalizePlatform(value: unknown): DesktopDuplicateFanPlatformV1 {
   return value === 'telegram' ? 'telegram' : 'whatsapp';
 }
 
+function normalizeValidContactRuntimePlatform(value: unknown): DesktopDuplicateFanPlatformV1 {
+  if (value === 'telegram' || value === 'whatsapp') {
+    return value;
+  }
+  throw new Error('valid_contact_runtime_platform_invalid');
+}
+
 function normalizeSourceMode(value: unknown): DesktopDuplicateFanSourceModeV1 {
   return value === 'manual' ? 'manual' : 'current_conversation';
 }
@@ -302,19 +309,21 @@ function normalizeRuntimeContactEventType(value: unknown): DesktopValidContactRu
 function normalizePlatformAccountSnapshotInput(
   input: DesktopValidContactRuntimePlatformAccountSnapshotRequestV1
 ): DesktopValidContactRuntimePlatformAccountSnapshotRequestV1 {
+  const platform = normalizeValidContactRuntimePlatform(input.platform);
   const accountUid = trimString(input.accountUid);
+  const username = trimString(input.username);
   const phone = trimString(input.phone);
-  if (!accountUid && !phone) {
+  if (!accountUid && !username && !phone) {
     throw new Error('valid_contact_runtime_account_identity_required');
   }
   return {
     eventId: trimString(input.eventId) || undefined,
-    platform: 'whatsapp',
+    platform,
     instanceId: trimString(input.instanceId) || undefined,
     accountUid: accountUid || undefined,
     phone: phone || undefined,
     displayName: trimString(input.displayName) || undefined,
-    username: trimString(input.username) || undefined,
+    username: username || undefined,
     avatarUrl: trimString(input.avatarUrl) || undefined,
     onlineStatus: input.onlineStatus === 'offline' || input.onlineStatus === 'unknown' ? input.onlineStatus : 'online',
     capturedAt: trimString(input.capturedAt) || new Date().toISOString()
@@ -324,6 +333,7 @@ function normalizePlatformAccountSnapshotInput(
 function normalizeRuntimeContactSyncEventsInput(
   input: DesktopValidContactRuntimeContactSyncEventsRequestV1
 ): DesktopValidContactRuntimeContactSyncEventsRequestV1 {
+  const platform = normalizeValidContactRuntimePlatform(input.platform);
   const eventId = trimString(input.eventId);
   const platformAccountId = trimString(input.platformAccountId);
   const eventType = normalizeRuntimeContactEventType(input.eventType);
@@ -359,7 +369,7 @@ function normalizeRuntimeContactSyncEventsInput(
   return {
     eventId,
     eventType,
-    platform: 'whatsapp',
+    platform,
     platformAccountId,
     contacts
   };

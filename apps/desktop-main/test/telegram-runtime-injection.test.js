@@ -2406,6 +2406,61 @@ test('local telegram duplicate fan uses independent warning badge instead of tag
   assert.doesNotMatch(headerSnippet, /appendTelegramDuplicateFanChip|kt4-telegram-duplicate-fan-chip/);
 });
 
+test('local telegram conversation list sync carries current account identity', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const requestStart = source.indexOf('async function refreshConversationListDecorations()');
+  const identityStart = source.indexOf('function readTelegramCurrentAccountIdentitySnapshot()');
+  assert.notEqual(requestStart, -1);
+  assert.notEqual(identityStart, -1);
+
+  const requestSnippet = source.slice(requestStart, requestStart + 8200);
+  const identitySnippet = source.slice(identityStart, identityStart + 1400);
+
+  assert.ok(source.includes('window.__kt4TelegramCurrentAccountIdentitySnapshot = telegramCurrentAccountIdentitySnapshot'));
+  assert.ok(identitySnippet.includes("const uid = readNonEmptyString(String(snapshot.uid || ''))"));
+  assert.ok(identitySnippet.includes("const username = readNonEmptyString(String(snapshot.username || ''))"));
+  assert.ok(requestSnippet.includes('const currentAccountIdentity = readTelegramCurrentAccountIdentitySnapshot()'));
+  assert.ok(requestSnippet.includes('currentAccountDisplayName: currentAccountIdentity && currentAccountIdentity.displayName || undefined'));
+  assert.ok(requestSnippet.includes('currentAccountUid: currentAccountIdentity && (currentAccountIdentity.uid || currentAccountIdentity.username) || undefined'));
+  assert.ok(requestSnippet.includes('currentAccountPhone: currentAccountIdentity && currentAccountIdentity.phone || undefined'));
+});
+
+test('desktop valid contact runtime sync preserves telegram platform', () => {
+  const runtimeSource = fs.readFileSync(path.join(__dirname, '../src/duplicate-fan-runtime.ts'), 'utf8');
+  const indexSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const outboxSource = fs.readFileSync(path.join(__dirname, '../src/valid-contact-runtime-sync-outbox.ts'), 'utf8');
+
+  const accountNormalizeStart = runtimeSource.indexOf('function normalizePlatformAccountSnapshotInput');
+  const syncNormalizeStart = runtimeSource.indexOf('function normalizeRuntimeContactSyncEventsInput');
+  const telegramSnapshotStart = indexSource.indexOf('function buildRuntimeTelegramContactFactAccountSnapshot');
+  assert.notEqual(accountNormalizeStart, -1);
+  assert.notEqual(syncNormalizeStart, -1);
+  assert.notEqual(telegramSnapshotStart, -1);
+
+  const accountNormalizeSnippet = runtimeSource.slice(accountNormalizeStart, accountNormalizeStart + 1400);
+  const syncNormalizeSnippet = runtimeSource.slice(syncNormalizeStart, syncNormalizeStart + 2400);
+  const telegramSnapshotSnippet = indexSource.slice(telegramSnapshotStart, telegramSnapshotStart + 2200);
+
+  assert.ok(runtimeSource.includes('function normalizeValidContactRuntimePlatform(value: unknown)'));
+  assert.ok(accountNormalizeSnippet.includes('const platform = normalizeValidContactRuntimePlatform(input.platform)'));
+  assert.ok(accountNormalizeSnippet.includes('const username = trimString(input.username)'));
+  assert.ok(accountNormalizeSnippet.includes('platform,'));
+  assert.doesNotMatch(accountNormalizeSnippet, /platform:\s*'whatsapp'/);
+  assert.ok(syncNormalizeSnippet.includes('const platform = normalizeValidContactRuntimePlatform(input.platform)'));
+  assert.ok(syncNormalizeSnippet.includes('platform,'));
+  assert.doesNotMatch(syncNormalizeSnippet, /platform:\s*'whatsapp'/);
+
+  assert.ok(indexSource.includes('function resolveRuntimeContactFactObservedIdentity(request: RuntimeConversationListDecorationsRequestV1)'));
+  assert.ok(telegramSnapshotSnippet.includes('const observedIdentity = resolveRuntimeContactFactObservedIdentity(request)'));
+  assert.ok(telegramSnapshotSnippet.includes('const observedUsername = normalizeRuntimeTelegramUsername(observedIdentity?.username)'));
+  assert.ok(telegramSnapshotSnippet.includes('observedDisplayName'));
+  assert.ok(outboxSource.includes("CASE status WHEN 'pending' THEN 0 ELSE 1 END ASC"));
+  assert.ok(outboxSource.includes('platform ASC'));
+  assert.ok(outboxSource.includes('let flushAgain = false'));
+  assert.ok(outboxSource.includes('drainedFullBatch = rows.length >= MAX_DRAIN_BATCH_SIZE'));
+  assert.ok(outboxSource.includes('if (flushAgain || drainedFullBatch)'));
+});
+
 test('desktop main checks telegram duplicate fans by telegram id, username, and phone', () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
   const enrichStart = mainSource.indexOf('async function enrichRuntimeWhatsAppDuplicateFanDecorations');

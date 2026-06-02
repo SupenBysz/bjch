@@ -13272,6 +13272,11 @@ function buildRuntimeWhatsAppContactFactSyncRows(
     .slice(0, RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_BATCH_LIMIT);
 }
 
+function resolveRuntimeContactFactObservedIdentity(request: RuntimeConversationListDecorationsRequestV1) {
+  return pluginObservedPlatformStates.get(
+    buildObservedPlatformStateKey(request.platform, request.accountId)
+  )?.identity;
+}
 
 function normalizeRuntimeTelegramUsername(value: unknown) {
   const text = normalizeRuntimeContactProfilePanelText(value).replace(/^@+/, '').toLowerCase();
@@ -13301,14 +13306,19 @@ function buildRuntimeTelegramContactFactAccountSnapshot(
   request: RuntimeConversationListDecorationsRequestV1,
   capturedAt: string
 ): DesktopValidContactRuntimePlatformAccountSnapshotRequestV1 | null {
+  const observedIdentity = resolveRuntimeContactFactObservedIdentity(request);
+  const observedUid = normalizeRuntimeContactProfilePanelText(observedIdentity?.uid);
+  const observedUsername = normalizeRuntimeTelegramUsername(observedIdentity?.username);
+  const observedPhone = normalizeRuntimeWhatsAppDuplicateFanPhone(observedIdentity?.phone);
+  const observedDisplayName = normalizeRuntimeContactProfilePanelText(observedIdentity?.displayName);
   const accountUid =
     normalizeRuntimeTelegramContactUid(request.currentAccountUid) ||
-    normalizeRuntimeTelegramContactUid(request.accountId);
+    normalizeRuntimeTelegramContactUid(observedUid);
   const username =
     normalizeRuntimeTelegramUsername(request.currentAccountUid) ||
-    normalizeRuntimeTelegramUsername(request.accountId) ||
+    observedUsername ||
     undefined;
-  const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(request.currentAccountPhone) || undefined;
+  const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(request.currentAccountPhone) || observedPhone || undefined;
   if (!accountUid && !username && !phone) {
     return null;
   }
@@ -13319,7 +13329,13 @@ function buildRuntimeTelegramContactFactAccountSnapshot(
     accountUid: accountUid || undefined,
     username,
     phone,
-    displayName: normalizeRuntimeContactProfilePanelText(request.currentAccountDisplayName) || accountUid || username || phone || undefined,
+    displayName:
+      normalizeRuntimeContactProfilePanelText(request.currentAccountDisplayName) ||
+      observedDisplayName ||
+      accountUid ||
+      username ||
+      phone ||
+      undefined,
     onlineStatus: 'online',
     capturedAt
   };

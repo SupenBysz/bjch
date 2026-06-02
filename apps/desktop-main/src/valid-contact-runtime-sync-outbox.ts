@@ -33,6 +33,8 @@ interface ValidContactRuntimeContactSyncOutboxRuntimeOptions {
 interface OutboxRow {
   event_id: string;
   user_id: string;
+  platform: DesktopValidContactPlatformV1;
+  status: string;
   payload_json: string;
   payload_hash: string;
   attempt_count: number;
@@ -123,6 +125,7 @@ export function createValidContactRuntimeContactSyncOutbox(
   let databaseUserId: string | null = null;
   let flushTimer: NodeJS.Timeout | null = null;
   let flushing = false;
+  let flushAgain = false;
 
   function getActiveUserId() {
     const snapshot = options.authRuntime.snapshot();
@@ -208,22 +211,28 @@ export function createValidContactRuntimeContactSyncOutbox(
 
   async function flush() {
     if (flushing) {
+      flushAgain = true;
       return;
     }
     flushing = true;
+    let drainedFullBatch = false;
     try {
       const userId = getActiveUserId();
       const db = getDatabase(userId);
       const now = nowIso();
       const rows = db.prepare(`
-        SELECT event_id, user_id, payload_json, payload_hash, attempt_count
+        SELECT event_id, user_id, platform, status, payload_json, payload_hash, attempt_count
         FROM ${OUTBOX_TABLE}
         WHERE user_id = ?
           AND status IN ('pending', 'failed')
           AND next_retry_at <= ?
-        ORDER BY created_at ASC
+        ORDER BY
+          CASE status WHEN 'pending' THEN 0 ELSE 1 END ASC,
+          platform ASC,
+          created_at ASC
         LIMIT ?
       `).all(userId, now, MAX_DRAIN_BATCH_SIZE) as unknown as OutboxRow[];
+      drainedFullBatch = rows.length >= MAX_DRAIN_BATCH_SIZE;
       for (const row of rows) {
         db.prepare(`UPDATE ${OUTBOX_TABLE} SET status = 'syncing', updated_at = ? WHERE event_id = ?`).run(nowIso(), row.event_id);
         try {
@@ -247,10 +256,18 @@ export function createValidContactRuntimeContactSyncOutbox(
       }
     } finally {
       flushing = false;
+      if (flushAgain || drainedFullBatch) {
+        flushAgain = false;
+        flushSoon();
+      }
     }
   }
 
   function flushSoon() {
+    if (flushing) {
+      flushAgain = true;
+      return;
+    }
     if (flushTimer) {
       return;
     }

@@ -2313,6 +2313,11 @@ KT4Runtime.define({
     let transportFlushScheduled = false;
     let lastDerivedAuthFingerprint;
     let lastDerivedIdentityFingerprint;
+    let telegramCurrentAccountIdentitySnapshot =
+      window.__kt4TelegramCurrentAccountIdentitySnapshot &&
+      typeof window.__kt4TelegramCurrentAccountIdentitySnapshot === 'object'
+        ? window.__kt4TelegramCurrentAccountIdentitySnapshot
+        : null;
     let lastSessionSnapshotFingerprint;
     let lastInputReadyFingerprint;
     let sessionCandidateFingerprint;
@@ -7797,8 +7802,12 @@ ${contactProfileInjectedPanelRuntime}
       conversationListDecorationInFlight = true;
       try {
         const forceRefresh = conversationListDecorationForceRefresh;
+        const currentAccountIdentity = readTelegramCurrentAccountIdentitySnapshot();
         const response = await bridge.requestConversationListDecorations({
           rows: forceRefresh ? requestRows : rowsNeedingPrefetch,
+          currentAccountDisplayName: currentAccountIdentity && currentAccountIdentity.displayName || undefined,
+          currentAccountUid: currentAccountIdentity && (currentAccountIdentity.uid || currentAccountIdentity.username) || undefined,
+          currentAccountPhone: currentAccountIdentity && currentAccountIdentity.phone || undefined,
           force: forceRefresh,
           decorationMode: 'all'
         });
@@ -9718,8 +9727,43 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       lastDerivedIdentityFingerprint = fingerprint;
+      telegramCurrentAccountIdentitySnapshot = {
+        uid: payload.uid || undefined,
+        username: payload.username || undefined,
+        displayName: payload.displayName || undefined,
+        phone: payload.phone || undefined,
+        avatarUrl: payload.avatarUrl || undefined,
+        observedAt: new Date().toISOString(),
+        sourceSignals: Array.isArray(sourceRuleIds) ? sourceRuleIds.slice(0, 12) : []
+      };
+      window.__kt4TelegramCurrentAccountIdentitySnapshot = telegramCurrentAccountIdentitySnapshot;
 
       emitDerivedSignal('identity.signal', payload, sourceRuleIds, confidence);
+    }
+
+    function readTelegramCurrentAccountIdentitySnapshot() {
+      const snapshot =
+        telegramCurrentAccountIdentitySnapshot ||
+        (window.__kt4TelegramCurrentAccountIdentitySnapshot &&
+        typeof window.__kt4TelegramCurrentAccountIdentitySnapshot === 'object'
+          ? window.__kt4TelegramCurrentAccountIdentitySnapshot
+          : null);
+      if (!snapshot) {
+        return null;
+      }
+      const uid = readNonEmptyString(String(snapshot.uid || ''));
+      const username = readNonEmptyString(String(snapshot.username || ''));
+      const phone = readNonEmptyString(String(snapshot.phone || ''));
+      const displayName = readNonEmptyString(String(snapshot.displayName || ''));
+      if (!uid && !username && !phone && !displayName) {
+        return null;
+      }
+      return {
+        uid,
+        username,
+        phone,
+        displayName
+      };
     }
 
     function probeTelegramRuntimeState() {
