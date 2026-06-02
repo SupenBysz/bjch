@@ -5039,6 +5039,12 @@ select.workspace-contact-profile-inline-input {
   white-space: nowrap;
 }
 
+.workspace-statusbar__team {
+  min-width: 0;
+  max-width: 150px;
+  gap: 6px;
+}
+
 .workspace-statusbar__account[data-authenticated='false'] {
   opacity: 0.72;
 }
@@ -5064,6 +5070,13 @@ select.workspace-contact-profile-inline-input {
 }
 
 .workspace-statusbar__account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-statusbar__team-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -12018,6 +12031,59 @@ textarea.kt4-themed-field__input {
   outline: none;
 }
 
+.home-platform-matrix__item[data-supported='false'] {
+  cursor: not-allowed;
+  opacity: 0.46;
+  filter: saturate(0);
+}
+
+.home-platform-matrix__item[data-supported='false']:hover,
+.home-platform-matrix__item[data-supported='false']:focus-visible {
+  transform: none;
+  outline: none;
+}
+
+.home-platform-matrix__item[data-supported='false'] .home-platform-matrix__label,
+.home-platform-matrix__item[data-supported='false'] .home-platform-matrix__action-label {
+  color: color-mix(in srgb, var(--home-text-muted) 70%, #9ca3af);
+}
+
+.home-platform-matrix__item[data-supported='false'] .home-platform-matrix__badge {
+  border-color: color-mix(in srgb, #9ca3af 28%, transparent);
+  background: color-mix(in srgb, #9ca3af 16%, transparent);
+  color: #6b7280;
+  box-shadow: none;
+}
+
+.home-platform-matrix__item[data-supported='false'] .home-platform-matrix__primary,
+.home-platform-matrix__item[data-supported='false']:hover .home-platform-matrix__primary,
+.home-platform-matrix__item[data-supported='false']:focus-visible .home-platform-matrix__primary,
+.home-platform-matrix__item[data-supported='false']:focus-within .home-platform-matrix__primary {
+  opacity: 1;
+  filter: grayscale(1) saturate(0);
+  transform: none;
+}
+
+.home-platform-matrix__item[data-supported='false']:hover .home-platform-matrix__icon,
+.home-platform-matrix__item[data-supported='false']:focus-visible .home-platform-matrix__icon,
+.home-platform-matrix__item[data-supported='false']:focus-within .home-platform-matrix__icon {
+  transform: none;
+}
+
+.home-platform-matrix__item[data-supported='false'] .home-platform-matrix__actions,
+.home-platform-matrix__item[data-supported='false']:hover .home-platform-matrix__actions,
+.home-platform-matrix__item[data-supported='false']:focus-visible .home-platform-matrix__actions,
+.home-platform-matrix__item[data-supported='false']:focus-within .home-platform-matrix__actions {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.home-platform-matrix__action:disabled,
+.home-platform-matrix__action[disabled] {
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 .home-platform-matrix__action-shell {
   width: 54px;
   height: 54px;
@@ -12485,6 +12551,10 @@ textarea.kt4-themed-field__input {
   height: 18px;
   display: block;
   object-fit: contain;
+}
+
+.home-overview-row__icon--vector {
+  color: #8f6622;
 }
 
 .home-overview-row__label {

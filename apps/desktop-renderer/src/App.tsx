@@ -226,14 +226,13 @@ import loginLightSettingsIcon from './assets/login/login-light-settings-icon.svg
 import loginLightToolBg from './assets/login/login-light-tool-bg.svg';
 import loginPasswordIcon from './assets/login/login-password-icon.svg';
 import homeHeroIcon from './assets/home/home-hero-icon.png';
-import homeAnnouncementIcon from './assets/home/home-announcement-icon.png';
+import homeAnnouncementIconFlipped from './assets/home/home-announcement-icon-flipped.png';
 import homeNavActiveHomeIcon from './assets/home/home-nav-home-active.svg';
 import homeOverviewAvatar from './assets/home/home-overview-avatar.png';
 import homeOverviewIconAccount from './assets/home/home-overview-icon-account.svg';
 import homeOverviewIconEntitlement from './assets/home/home-overview-icon-entitlement.svg';
 import homeOverviewIconMode from './assets/home/home-overview-icon-mode.svg';
 import homeOverviewIconPlatforms from './assets/home/home-overview-icon-platforms.svg';
-import homeOverviewIconTeam from './assets/home/home-overview-icon-team.svg';
 import homeToolIconContacts from './assets/home/tool-icons/contacts.svg';
 import homeToolIconQuickPhrase from './assets/home/tool-icons/quick-phrase.svg';
 import homeToolIconSettings from './assets/home/tool-icons/settings.svg';
@@ -1573,6 +1572,7 @@ const HOME_SCENE_PLATFORM_COLUMNS = [
   ['telegram', 'instagram'],
   ['telegram-cn', 'skype']
 ] as const;
+const HOME_SCENE_SUPPORTED_PLATFORM_IDS = new Set<string>(['whatsapp', 'telegram']);
 type FloatingSecondaryNavState = {
   section: SecondaryNavSection;
   platformId?: string;
@@ -3715,17 +3715,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Conta atual'
   },
   'home.overview.team': {
-    'zh-CN': '当前团队',
-    'en-US': 'Current Team',
-    'zh-TW': '目前團隊',
-    'ja-JP': '現在のチーム',
-    'ko-KR': '현재 팀',
-    'th-TH': 'ทีมปัจจุบัน',
-    'vi-VN': 'Đội hiện tại',
-    'id-ID': 'Tim saat ini',
-        'my': 'လက်ရှိအသင်း',
-'es-ES': 'Equipo actual',
-    'pt-BR': 'Equipe atual'
+    'zh-CN': '所属团队',
+    'en-US': 'Team',
+    'zh-TW': '所屬團隊',
+    'ja-JP': '所属チーム',
+    'ko-KR': '소속 팀',
+    'th-TH': 'ทีมที่สังกัด',
+    'vi-VN': 'Đội trực thuộc',
+    'id-ID': 'Tim terkait',
+        'my': '所属 အသင်း',
+'es-ES': 'Equipo asignado',
+    'pt-BR': 'Equipe atribuída'
   },
   'home.overview.platforms': {
     'zh-CN': '已开通平台',
@@ -15490,6 +15490,13 @@ export function App() {
     isChineseDesktopUiLocale(locale)
       ? `当前登录用户：${currentStatusBarUsername}`
       : `Current user: ${currentStatusBarUsername}`;
+  const currentStatusBarTeamName = isAuthenticated
+    ? selectedMembershipTeam?.name ?? selectedTeam?.name ?? '-'
+    : '-';
+  const currentStatusBarTeamTooltip =
+    isChineseDesktopUiLocale(locale)
+      ? `所属团队：${currentStatusBarTeamName}`
+      : `Team: ${currentStatusBarTeamName}`;
   const currentAccountLastLoginText = formatAuthLastLoginAt(auth?.lastLoginAt ?? summary?.auth?.lastLoginAt, locale);
   const resolveInstanceStatusLabel = (status: DesktopPlatformInstanceV1['status']) => {
     if (isChineseDesktopUiLocale(locale)) {
@@ -16577,7 +16584,14 @@ export function App() {
       return platform ? [platform] : [];
     })
   ).filter((column) => column.length > 0);
-  const homeOverviewRows = [
+  type HomeOverviewRow = {
+    id: string;
+    label: string;
+    value: string;
+    iconSrc?: string;
+    Icon?: ComponentType<{ size?: number; stroke?: number; className?: string }>;
+  };
+  const homeOverviewRows: HomeOverviewRow[] = [
     {
       id: 'account',
       label: workspaceText(locale, 'home.overview.account'),
@@ -16588,7 +16602,7 @@ export function App() {
       id: 'team',
       label: workspaceText(locale, 'home.overview.team'),
       value: selectedMembershipTeam?.name ?? selectedTeam?.name ?? '-',
-      iconSrc: homeOverviewIconTeam
+      Icon: IconUsersGroup
     },
     {
       id: 'platforms',
@@ -16631,7 +16645,14 @@ export function App() {
               data-overview-row={row.id}
             >
               <Box className="home-overview-row__label-group">
-                <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                {(() => {
+                  const RowIcon = row.Icon;
+                  return RowIcon ? (
+                    <RowIcon className="home-overview-row__icon home-overview-row__icon--vector" size={16} stroke={2} />
+                  ) : row.iconSrc ? (
+                    <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                  ) : null;
+                })()}
                 <Text className="home-overview-row__label">{row.label}</Text>
               </Box>
               <Text className="home-overview-row__value">{row.value}</Text>
@@ -16651,7 +16672,14 @@ export function App() {
               data-overview-row={row.id}
             >
               <Box className="home-overview-row__label-group">
-                <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                {(() => {
+                  const RowIcon = row.Icon;
+                  return RowIcon ? (
+                    <RowIcon className="home-overview-row__icon home-overview-row__icon--vector" size={16} stroke={2} />
+                  ) : row.iconSrc ? (
+                    <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                  ) : null;
+                })()}
                 <Text className="home-overview-row__label">{row.label}</Text>
               </Box>
               <Text className="home-overview-row__value">{row.value}</Text>
@@ -23572,7 +23600,7 @@ export function App() {
                                 {homeAnnouncementDisplayText}
                               </Text>
                               <Box className="home-announcement-card__icon" aria-hidden="true">
-                                <img src={homeAnnouncementIcon} alt="" />
+                                <img src={homeAnnouncementIconFlipped} alt="" />
                               </Box>
                             </Box>
 
@@ -23592,19 +23620,32 @@ export function App() {
                                   >
                                     {column.map((platform, itemIndex) => {
                                       const badgeCount = platform.count;
+                                      const platformSupported = HOME_SCENE_SUPPORTED_PLATFORM_IDS.has(platform.id);
+                                      const disabledLabel = isChineseDesktopUiLocale(locale)
+                                        ? `${platform.label} 暂未适配`
+                                        : `${platform.label} is not supported yet`;
                                       return (
                                         <Box
                                           key={platform.id}
                                           role="button"
-                                          tabIndex={0}
+                                          tabIndex={platformSupported ? 0 : -1}
                                           className="home-platform-matrix__item"
                                           data-row={itemIndex === 0 ? 'top' : 'bottom'}
+                                          data-supported={platformSupported ? 'true' : 'false'}
+                                          aria-disabled={platformSupported ? undefined : 'true'}
+                                          title={platformSupported ? platform.label : disabledLabel}
                                           onClick={() => {
+                                            if (!platformSupported) {
+                                              return;
+                                            }
                                             openPlatformWorkspace(platform.id);
                                           }}
                                           onKeyDown={(event) => {
                                             if (event.key === 'Enter' || event.key === ' ') {
                                               event.preventDefault();
+                                              if (!platformSupported) {
+                                                return;
+                                              }
                                               openPlatformWorkspace(platform.id);
                                             }
                                           }}
@@ -23637,12 +23678,20 @@ export function App() {
                                                 type="button"
                                                 aria-label={
                                                   isChineseDesktopUiLocale(locale)
-                                                    ? `打开 ${platform.label} 平台主页`
-                                                    : `Open ${platform.label} platform home`
+                                                    ? platformSupported
+                                                      ? `打开 ${platform.label} 平台主页`
+                                                      : `${platform.label} 暂未适配`
+                                                    : platformSupported
+                                                      ? `Open ${platform.label} platform home`
+                                                      : `${platform.label} is not supported yet`
                                                 }
+                                                disabled={!platformSupported}
                                                 onClick={(event) => {
                                                   event.preventDefault();
                                                   event.stopPropagation();
+                                                  if (!platformSupported) {
+                                                    return;
+                                                  }
                                                   openPlatformWorkspace(platform.id);
                                                 }}
                                               >
@@ -23668,10 +23717,22 @@ export function App() {
                                               <button
                                                 className="home-platform-matrix__action home-platform-matrix__action--add"
                                                 type="button"
-                                                aria-label={isChineseDesktopUiLocale(locale) ? `新增 ${platform.label} 端口` : `Add ${platform.label} port`}
+                                                aria-label={
+                                                  isChineseDesktopUiLocale(locale)
+                                                    ? platformSupported
+                                                      ? `新增 ${platform.label} 端口`
+                                                      : `${platform.label} 暂未适配`
+                                                    : platformSupported
+                                                      ? `Add ${platform.label} port`
+                                                      : `${platform.label} is not supported yet`
+                                                }
+                                                disabled={!platformSupported}
                                                 onClick={(event) => {
                                                   event.preventDefault();
                                                   event.stopPropagation();
+                                                  if (!platformSupported) {
+                                                    return;
+                                                  }
                                                   openCreatePlatformPortDialog(platform.id);
                                                 }}
                                               >
@@ -25958,7 +26019,7 @@ export function App() {
 
           <Box className="workspace-bottom-shell">
             <Box className="workspace-bottom-scroll">
-              <Group className="workspace-statusbar" h="100%" wrap="nowrap" style={{ minWidth: 860 }}>
+              <Group className="workspace-statusbar" h="100%" wrap="nowrap" style={{ minWidth: 940 }}>
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
                   <Tooltip label={networkTooltipLabel} withArrow openDelay={120}>
                     <Box className="workspace-statusbar__network" style={{ color: visibleLatencyColor }}>
@@ -25987,6 +26048,20 @@ export function App() {
                       </span>
                       <Text span className="workspace-statusbar__value workspace-statusbar__account-name">
                         {currentStatusBarUsername}
+                      </Text>
+                    </Box>
+                  </Tooltip>
+                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                  <Tooltip label={currentStatusBarTeamTooltip} withArrow openDelay={120} disabled={suppressStatusBarNonNetworkTooltips}>
+                    <Box
+                      className="workspace-statusbar__item workspace-statusbar__team"
+                      aria-label={currentStatusBarTeamTooltip}
+                    >
+                      <span className="workspace-statusbar__meta-icon" aria-hidden="true">
+                        <IconUsersGroup size={16} stroke={1.85} />
+                      </span>
+                      <Text span className="workspace-statusbar__value workspace-statusbar__team-name">
+                        {currentStatusBarTeamName}
                       </Text>
                     </Box>
                   </Tooltip>
