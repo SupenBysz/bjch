@@ -268,6 +268,7 @@ function normalizeBindableTicketListInput(
 ): DesktopValidContactBindableTicketListRequestV1 {
   return {
     platform: 'whatsapp',
+    platformAccountId: trimString(input.platformAccountId) || undefined,
     page: Number.isFinite(input.page) ? Number(input.page) : 1,
     pageSize: Number.isFinite(input.pageSize) ? Number(input.pageSize) : 20
   };

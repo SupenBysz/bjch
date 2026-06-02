@@ -86,6 +86,7 @@ import {
   IconPlus,
   IconSunHigh,
   IconTag,
+  IconTicket,
   IconTrash,
   IconX,
   IconUserCircle,
@@ -723,6 +724,7 @@ type DesktopBridgeApi = {
   }): Promise<DesktopConsumptionModeSwitchResult>;
   listMyTeams(): Promise<DesktopTeamSummaryV1[]>;
   getMyTeamOverview(): Promise<DesktopTeamOverviewV1>;
+  getMyTeamMembershipOverview?(): Promise<DesktopTeamOverviewV1>;
   createMyTeam(args: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1>;
   getMyTeamDetail(args: { teamId: string }): Promise<DesktopTeamDetailV1>;
   listMyTeamMembers(args: { teamId: string }): Promise<DesktopTeamMemberV1[]>;
@@ -1143,6 +1145,7 @@ type DesktopConversationArchiveSnapshot = ConversationArchiveRuntimeSnapshotV1 &
 };
 type WorkbenchTool =
   | 'duplicate-fan'
+  | 'valid-contact-tickets'
   | 'lead-gen'
   | 'automation'
   | 'contacts'
@@ -2648,6 +2651,7 @@ const WORKBENCH_COPY: Record<
       teams: '团队管理',
       'tag-center': '客户属性',
       'duplicate-fan': '重粉检测',
+      'valid-contact-tickets': '加粉工单',
       'proxy-management': '代理管理',
       'quick-phrase': '快捷话术',
       settings: '设置'
@@ -2693,6 +2697,7 @@ const WORKBENCH_COPY: Record<
       teams: 'Team Management',
       'tag-center': 'Customer Attributes',
       'duplicate-fan': 'Duplicate Detection',
+      'valid-contact-tickets': 'Contact Tickets',
       'proxy-management': 'Proxy Management',
       'quick-phrase': 'Quick Phrases',
       settings: 'Settings'
@@ -2737,6 +2742,7 @@ const WORKBENCH_COPY: Record<
       'teams': 'အသင်းစီမံခန့်ခွဲမှု',
       'tag-center': 'ဖောက်သည်၏ဂုဏ်ရည်',
       'duplicate-fan': 'လေးလံသောအမှုန့်ကိုရှာဖွေတွေ့ရှိ',
+      'valid-contact-tickets': 'အဆက်အသွယ်အလုပ်စာ',
       'proxy-management': 'အေဂျင်စီစီမံခန့်ခွဲမှု',
       'quick-phrase': 'အမြန်စကား',
       'settings': 'တည်ဆောက်သည်'
@@ -3240,6 +3246,19 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
         'my': 'လေးလံသောအမှုန့်ကိုရှာဖွေတွေ့ရှိ',
 'es-ES': 'Detección duplicada',
     'pt-BR': 'Detecção duplicada'
+  },
+  'valid-contact-tickets': {
+    'zh-CN': '加粉工单',
+    'en-US': 'Contact Tickets',
+    'zh-TW': '加粉工單',
+    'ja-JP': '追加工单',
+    'ko-KR': '친구 추가 티켓',
+    'th-TH': 'งานเพิ่มผู้ติดต่อ',
+    'vi-VN': 'Phiếu thêm khách',
+    'id-ID': 'Tiket tambah kontak',
+        'my': 'အဆက်အသွယ်အလုပ်စာ',
+'es-ES': 'Tickets de contactos',
+    'pt-BR': 'Tickets de contatos'
   },
   'proxy-management': {
     'zh-CN': '代理管理',
@@ -10737,6 +10756,7 @@ export function App() {
   const [selectedSettingsSection, setSelectedSettingsSection] = useState<SettingsSection>('general');
   const [selectedTeamSection, setSelectedTeamSection] = useState<TeamSection>('joined');
   const [teamOverview, setTeamOverview] = useState<DesktopTeamOverviewV1>(() => createEmptyTeamOverview());
+  const [teamMembershipOverview, setTeamMembershipOverview] = useState<DesktopTeamOverviewV1>(() => createEmptyTeamOverview());
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
   const [teamMembers, setTeamMembers] = useState<DesktopTeamMemberV1[]>([]);
   const [teamLoading, setTeamLoading] = useState(false);
@@ -11273,6 +11293,11 @@ export function App() {
     openWorkbenchTool('duplicate-fan');
   };
 
+  const openValidContactTicketsEntry = () => {
+    setDuplicateFanWorkspaceContext(buildCurrentDuplicateFanContextPayload());
+    openWorkbenchTool('valid-contact-tickets');
+  };
+
   useEffect(() => {
     if (!isAuthenticated) {
       setSupportUnreadCount(0);
@@ -11776,6 +11801,7 @@ export function App() {
   useEffect(() => {
     if (!bridge || !isAuthenticated) {
       setTeamOverview(createEmptyTeamOverview());
+      setTeamMembershipOverview(createEmptyTeamOverview());
       setTeamMembers([]);
       setSelectedTeamId(null);
       setTeamError(null);
@@ -13267,6 +13293,7 @@ export function App() {
     }
 
     setTeamOverview(createEmptyTeamOverview());
+    setTeamMembershipOverview(createEmptyTeamOverview());
     setTeamMembers([]);
     setSelectedTeamId(null);
     setTeamError(null);
@@ -13293,9 +13320,18 @@ export function App() {
     setTeamError(null);
     try {
       const overview = normalizeTeamOverview(await bridge.getMyTeamOverview());
+      let membershipOverview = overview;
+      if (bridge.getMyTeamMembershipOverview) {
+        try {
+          membershipOverview = normalizeTeamOverview(await bridge.getMyTeamMembershipOverview());
+        } catch {
+          membershipOverview = overview;
+        }
+      }
       const section = preferredSection ?? selectedTeamSection;
       const items = resolveTeamSectionItems(overview, section);
       setTeamOverview(overview);
+      setTeamMembershipOverview(membershipOverview);
       setTeamReadOnly(false);
       if (preferredSection) {
         setSelectedTeamSection(preferredSection);
@@ -14932,8 +14968,11 @@ export function App() {
   const currentTeamLabel = resolveTeamNavLabel(locale, selectedTeamSection);
   const clientTeamManagementEnabled = teamOverview.capabilities?.clientTeamManagementEnabled !== false;
   const teamItems = clientTeamManagementEnabled ? resolveTeamSectionItems(teamOverview, selectedTeamSection) : [];
-  const teamOverviewTotalCount = resolveUniqueTeamCount(teamOverview);
+  const membershipTeamItems = resolveTeamSectionItems(teamMembershipOverview, selectedTeamSection);
+  const teamOverviewTotalCount = resolveUniqueTeamCount(teamMembershipOverview) || resolveUniqueTeamCount(teamOverview);
   const selectedTeam = teamItems.find((item) => item.id === selectedTeamId) ?? teamItems[0] ?? null;
+  const selectedMembershipTeam =
+    membershipTeamItems.find((item) => item.id === selectedTeamId) ?? membershipTeamItems[0] ?? null;
   const selectedTeamRole = selectedTeam?.myRole ?? 'member';
   const selectedTeamRoleLabel = resolveTeamRoleLabel(selectedTeamRole, locale);
   const selectedTeamIsWritableGroup = selectedTeam?.teamType === 'group';
@@ -16438,6 +16477,7 @@ export function App() {
     };
   });
   const duplicateFanNavLabel = workspaceCopy.tools['duplicate-fan'];
+  const validContactTicketsNavLabel = workspaceCopy.tools['valid-contact-tickets'];
   const quickPhraseNavLabel = workspaceCopy.tools['quick-phrase'];
   const teamsNavLabel = workspaceCopy.tools.teams;
   const proxyManagementNavLabel = workspaceCopy.tools['proxy-management'];
@@ -16456,6 +16496,16 @@ export function App() {
     'pt-BR': 'Configuração de proxy, verificações e vínculo de portas'
   });
   const primaryBottomNavItems = [
+    {
+      id: 'valid-contact-tickets',
+      label: validContactTicketsNavLabel,
+      title: validContactTicketsNavLabel,
+      Icon: IconTicket,
+      active: selectedSection === 'home' && selectedWorkbenchTool === 'valid-contact-tickets',
+      onClick: () => {
+        openValidContactTicketsEntry();
+      }
+    },
     {
       id: 'duplicate-fan',
       label: duplicateFanNavLabel,
@@ -16537,7 +16587,7 @@ export function App() {
     {
       id: 'team',
       label: workspaceText(locale, 'home.overview.team'),
-      value: selectedTeam?.name ?? '-',
+      value: selectedMembershipTeam?.name ?? selectedTeam?.name ?? '-',
       iconSrc: homeOverviewIconTeam
     },
     {
@@ -22871,14 +22921,17 @@ export function App() {
                                 ) : null}
                               </Stack>
                         </Box>
-                      ) : selectedWorkbenchTool === 'duplicate-fan' ? (
+                      ) : selectedWorkbenchTool === 'duplicate-fan' || selectedWorkbenchTool === 'valid-contact-tickets' ? (
                         <ThemedWindowShell className="home-duplicate-fan-workspace" kind="duplicate-fan-detection" theme={colorMode}>
                           <Suspense fallback={<LazyWorkspaceToolFallback />}>
                             <DuplicateFanDetectionPanel
+                              key={selectedWorkbenchTool}
                               bridge={bridge}
                               locale={locale}
                               theme={colorMode}
                               initialContext={duplicateFanWorkspaceContext}
+                              initialTab={selectedWorkbenchTool === 'valid-contact-tickets' ? 'tickets' : 'current'}
+                              entryMode={selectedWorkbenchTool === 'valid-contact-tickets' ? 'tickets' : 'duplicate'}
                               embedded
                             />
                           </Suspense>

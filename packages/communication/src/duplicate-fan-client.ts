@@ -720,12 +720,14 @@ export function createDuplicateFanClient(options: DuplicateFanClientOptions): Du
       );
     },
     async listBindableValidContactTickets(payload, auth, correlationId) {
+      const platformAccountId = normalizeOptionalString(payload.platformAccountId);
       const response = await send<undefined, DesktopValidContactBindableTicketListResponseV1>({
         method: 'GET',
         endpoint: `${VALID_CONTACT_API_PREFIX}/tickets`,
         query: {
-          scope: 'bindable-by-current-user',
+          scope: platformAccountId ? 'bindable-by-current-team' : 'bindable-by-current-user',
           platform: payload.platform,
+          platformAccountId,
           page: payload.page ?? 1,
           pageSize: payload.pageSize ?? 20
         },

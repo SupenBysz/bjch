@@ -2562,6 +2562,20 @@ async function getMyTeamOverview(): Promise<DesktopTeamOverviewV1> {
   }
 }
 
+async function getMyTeamMembershipOverview(): Promise<DesktopTeamOverviewV1> {
+  try {
+    return await sendTeamGatewayRequest<DesktopTeamOverviewV1>({
+      endpoint: '/api/v1/org/my/team-membership-overview'
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    if (!message.includes('org_service_route_not_found')) {
+      throw error;
+    }
+    return getMyTeamOverview();
+  }
+}
+
 async function createMyTeam(request: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1> {
   const payload: DesktopTeamCreateRequestV1 = {
     name: request.name
@@ -22865,6 +22879,10 @@ ipcMain.handle('kt4-desktop:list-my-teams', async (): Promise<DesktopTeamSummary
 
 ipcMain.handle('kt4-desktop:get-my-team-overview', async (): Promise<DesktopTeamOverviewV1> => {
   return getMyTeamOverview();
+});
+
+ipcMain.handle('kt4-desktop:get-my-team-membership-overview', async (): Promise<DesktopTeamOverviewV1> => {
+  return getMyTeamMembershipOverview();
 });
 
 ipcMain.handle(

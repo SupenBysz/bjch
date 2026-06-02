@@ -16741,6 +16741,13 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   box-shadow: none;
 }
 
+.duplicate-fan-window .mantine-Button-root.duplicate-fan-ticket-bind-button {
+  border-color: color-mix(in srgb, #4f8cff 36%, var(--kt4-window-border)) !important;
+  background: color-mix(in srgb, #4f8cff 12%, var(--kt4-window-surface)) !important;
+  color: color-mix(in srgb, #4f8cff 82%, var(--kt4-window-text)) !important;
+  box-shadow: none !important;
+}
+
 .duplicate-fan-window .mantine-Button-root:hover:not(:disabled) {
   transform: translateY(-1px);
   border-color: color-mix(in srgb, var(--kt4-window-accent) 88%, var(--kt4-window-border)) !important;

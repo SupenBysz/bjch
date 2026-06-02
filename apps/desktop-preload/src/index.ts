@@ -703,6 +703,7 @@ export interface DesktopBridgeApi {
   }): Promise<DesktopConsumptionModeSwitchResult>;
   listMyTeams(): Promise<DesktopTeamSummaryV1[]>;
   getMyTeamOverview(): Promise<DesktopTeamOverviewV1>;
+  getMyTeamMembershipOverview(): Promise<DesktopTeamOverviewV1>;
   createMyTeam(args: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1>;
   getMyTeamDetail(args: { teamId: string }): Promise<DesktopTeamDetailV1>;
   listMyTeamMembers(args: { teamId: string }): Promise<DesktopTeamMemberV1[]>;
@@ -1473,6 +1474,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getMyTeamOverview() {
     return invokeDesktopChannel('get-my-team-overview');
+  },
+  async getMyTeamMembershipOverview() {
+    return invokeDesktopChannel('get-my-team-membership-overview');
   },
   async createMyTeam(args) {
     return invokeDesktopChannel('create-my-team', args);

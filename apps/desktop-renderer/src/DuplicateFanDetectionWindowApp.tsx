@@ -112,6 +112,8 @@ export interface DuplicateFanDetectionPanelProps {
   locale: Locale;
   theme: DesktopWindowTheme;
   initialContext?: DuplicateFanContextPayload | null;
+  initialTab?: WorkbenchTab;
+  entryMode?: 'all' | 'duplicate' | 'tickets';
   embedded?: boolean;
   onClose?: () => void;
 }
@@ -895,7 +897,7 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
   'ticket.accountAmbiguous': { 'zh-CN': '当前账号匹配到多条记录，请先完成账号同步。', 'en-US': 'Current account matches multiple records. Sync it first.',
     'my': 'လက်ရှိအကောင့်သည် မှတ်တမ်းများစွာနှင့် ကိုက်ညီပါသည်။ ကျေးဇူးပြု၍ အကောင့်စင့်ခ်လုပ်ခြင်းကို ဦးစွာ အပြီးသတ်ပါ။',
  },
-  'ticket.teamUnresolved': { 'zh-CN': '当前账号未加入可接粉团队，请联系管理员配置团队归属。', 'en-US': 'Current account is not assigned to a contact acquisition team.',
+  'ticket.teamUnresolved': { 'zh-CN': '当前社交账号未同步团队归属，请刷新账号状态或联系管理员。', 'en-US': 'Current social account team ownership is not synced. Refresh the account status or contact an administrator.',
     'my': 'လက်ရှိအကောင့်သည် အဆက်အသွယ်ရယူရေးအဖွဲ့ထဲတွင် မပါဝင်သေးပါ။',
  },
   'ticket.teamTreeUnavailable': { 'zh-CN': '组织团队信息暂不可用，请稍后重试或联系管理员。', 'en-US': 'Organization team information is temporarily unavailable.',
@@ -1256,10 +1258,22 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     locale,
     theme,
     initialContext = null,
+    initialTab = 'current',
+    entryMode = 'all',
     embedded = false,
     onClose
   } = props;
-  const [activeTab, setActiveTab] = useState<WorkbenchTab>('current');
+  const visibleTabs = useMemo<WorkbenchTab[]>(() => {
+    if (entryMode === 'tickets') {
+      return ['tickets'];
+    }
+    if (entryMode === 'duplicate') {
+      return ['current', 'history'];
+    }
+    return ['current', 'history', 'tickets'];
+  }, [entryMode]);
+  const resolvedInitialTab = visibleTabs.includes(initialTab) ? initialTab : visibleTabs[0] ?? 'current';
+  const [activeTab, setActiveTab] = useState<WorkbenchTab>(resolvedInitialTab);
   const [snapshot, setSnapshot] = useState<DesktopDuplicateFanWorkbenchSnapshotV1>(EMPTY_SNAPSHOT);
   const [selectedBatch, setSelectedBatch] = useState<DesktopDuplicateFanWorkbenchBatchDetailV1 | null>(null);
   const [currentFilter, setCurrentFilter] = useState<CurrentFilter>('all');
@@ -1280,6 +1294,10 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   const [ticketCandidateError, setTicketCandidateError] = useState<string | null>(null);
   const [selectedTicketAccountId, setSelectedTicketAccountId] = useState('');
 
+  useEffect(() => {
+    setActiveTab(resolvedInitialTab);
+  }, [resolvedInitialTab]);
+
   const serviceReady = Boolean(
     bridge?.getDuplicateFanWorkbenchSnapshot &&
     bridge.importDuplicateFanCurrentItems &&
@@ -1290,6 +1308,11 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     bridge.listValidContactPlatformAccountCandidates &&
     bridge.bindSelectedValidContactPlatformAccountToTicket
   );
+  const showCurrentTab = visibleTabs.includes('current');
+  const showHistoryTab = visibleTabs.includes('history');
+  const showTicketsTab = visibleTabs.includes('tickets');
+  const ticketOnlyMode = showTicketsTab && !showCurrentTab && !showHistoryTab;
+  const hideWorkbenchTitle = embedded && ticketOnlyMode;
   const busy = actionState === 'loading' || snapshot.currentItems.some((item) => item.status === 'running');
   const statusCounts = useMemo(() => countByStatus(snapshot.currentItems), [snapshot.currentItems]);
   const filteredCurrentItems = useMemo(
@@ -1671,26 +1694,46 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
 
       <main className="duplicate-fan-window__body window-no-drag">
         <Stack gap="sm" className="duplicate-fan-window__content">
-          <div className="duplicate-fan-workbench-title">
-            <h2>{duplicateFanText(locale, 'title')}</h2>
-            <p>{duplicateFanText(locale, 'workbenchLead')}</p>
-          </div>
-          <Tabs
-            value={activeTab}
-            onChange={(value) => setActiveTab(value === 'history' || value === 'tickets' ? value : 'current')}
-            className="duplicate-fan-workbench-tabs"
-          >
-            <Tabs.List>
-              <Tabs.Tab value="current" leftSection={<IconSearch size={15} />}>
-                {duplicateFanText(locale, 'current')}
-              </Tabs.Tab>
-              <Tabs.Tab value="history" leftSection={<IconHistory size={15} />}>
-                {duplicateFanText(locale, 'history')}
-              </Tabs.Tab>
-              <Tabs.Tab value="tickets" leftSection={<IconTicket size={15} />}>
-                {duplicateFanText(locale, 'tickets')}
-              </Tabs.Tab>
-            </Tabs.List>
+          {hideWorkbenchTitle ? null : (
+            <div className="duplicate-fan-workbench-title">
+              <h2>{ticketOnlyMode ? duplicateFanText(locale, 'tickets') : duplicateFanText(locale, 'title')}</h2>
+              <p>{ticketOnlyMode ? duplicateFanText(locale, 'ticket.emptyLead') : duplicateFanText(locale, 'workbenchLead')}</p>
+            </div>
+          )}
+          {ticketOnlyMode ? (
+            <TicketBindingPanel
+              locale={locale}
+              list={ticketList}
+              loading={ticketState === 'loading'}
+              binding={ticketState === 'binding'}
+              error={ticketError}
+              hideHeading
+              onRefresh={() => void loadBindableTickets()}
+              onBind={(ticket) => openBindTicketModal(ticket)}
+            />
+          ) : (
+            <Tabs
+              value={activeTab}
+              onChange={(value) => setActiveTab(value === 'history' || value === 'tickets' ? value : 'current')}
+              className="duplicate-fan-workbench-tabs"
+            >
+              <Tabs.List>
+                {showCurrentTab ? (
+                  <Tabs.Tab value="current" leftSection={<IconSearch size={15} />}>
+                    {duplicateFanText(locale, 'current')}
+                  </Tabs.Tab>
+                ) : null}
+                {showHistoryTab ? (
+                  <Tabs.Tab value="history" leftSection={<IconHistory size={15} />}>
+                    {duplicateFanText(locale, 'history')}
+                  </Tabs.Tab>
+                ) : null}
+                {showTicketsTab ? (
+                  <Tabs.Tab value="tickets" leftSection={<IconTicket size={15} />}>
+                    {duplicateFanText(locale, 'tickets')}
+                  </Tabs.Tab>
+                ) : null}
+              </Tabs.List>
 
             <Tabs.Panel value="current" pt="sm">
               <Stack gap="sm">
@@ -1796,7 +1839,8 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
               />
             </Tabs.Panel>
 
-          </Tabs>
+            </Tabs>
+          )}
         </Stack>
       </main>
 
@@ -1846,16 +1890,19 @@ function TicketBindingPanel(props: {
   loading: boolean;
   binding: boolean;
   error: string | null;
+  hideHeading?: boolean;
   onRefresh: () => void;
   onBind: (ticket: DesktopValidContactBindableTicketV1) => void;
 }) {
   return (
     <Stack gap="sm">
       <Group justify="space-between" align="center" gap="sm" className="duplicate-fan-toolbar">
-        <div className="duplicate-fan-ticket-account">
-          <Text size="sm" fw={600}>{duplicateFanText(props.locale, 'tickets')}</Text>
-          <Text size="xs" c="dimmed">{duplicateFanText(props.locale, 'ticket.emptyLead')}</Text>
-        </div>
+        {props.hideHeading ? <div /> : (
+          <div className="duplicate-fan-ticket-account">
+            <Text size="sm" fw={600}>{duplicateFanText(props.locale, 'tickets')}</Text>
+            <Text size="xs" c="dimmed">{duplicateFanText(props.locale, 'ticket.emptyLead')}</Text>
+          </div>
+        )}
         <Button
           variant="subtle"
           leftSection={<IconRefresh size={15} />}
@@ -1906,7 +1953,8 @@ function TicketBindingPanel(props: {
                     <Table.Td>
                       <Button
                         size="xs"
-                        variant={isBound ? 'light' : 'filled'}
+                        variant="light"
+                        className="duplicate-fan-ticket-bind-button"
                         leftSection={<IconLink size={14} />}
                         loading={props.binding && !isBound}
                         disabled={disabled}
