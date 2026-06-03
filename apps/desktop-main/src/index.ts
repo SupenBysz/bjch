@@ -23911,6 +23911,10 @@ ipcMain.handle(
   }
 );
 
+ipcMain.handle('kt4-desktop:load-more-app-update-history', async (): Promise<DesktopAppUpdateStateV1> => {
+  return getAppUpdateRuntime().loadMoreUpdateHistory();
+});
+
 ipcMain.handle('kt4-desktop:download-app-update', async (): Promise<DesktopAppUpdateStateV1> => {
   return getAppUpdateRuntime().downloadUpdate();
 });

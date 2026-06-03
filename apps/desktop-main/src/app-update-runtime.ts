@@ -21,6 +21,7 @@ const APP_UPDATE_DOWNLOAD_DIR = 'updates';
 const DEFAULT_CHANNEL = 'stable';
 const BETA_CHANNEL = 'beta';
 const DEFAULT_AUTO_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const UPDATE_HISTORY_PAGE_SIZE = 10;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 
 type FetchLike = typeof fetch;
@@ -57,6 +58,7 @@ export interface DesktopAppUpdateRuntime {
   openDownloadedUpdate(): Promise<DesktopAppUpdateStateV1>;
   ignoreVersion(version?: string | null): Promise<DesktopAppUpdateStateV1>;
   setBetaUpdatesEnabled(request: DesktopAppUpdateBetaPreferenceRequestV1): Promise<DesktopAppUpdateStateV1>;
+  loadMoreUpdateHistory(): Promise<DesktopAppUpdateStateV1>;
 }
 
 export function compareDesktopAppVersions(left: string, right: string) {
@@ -150,7 +152,11 @@ export function normalizeDesktopAppUpdateHistoryManifest(input: unknown): Deskto
     schemaVersion: 1,
     channel,
     generatedAt,
-    versions: uniqueVersions
+    versions: uniqueVersions,
+    total: normalizeOptionalInteger(source.total),
+    limit: normalizeOptionalInteger(source.limit),
+    offset: normalizeOptionalInteger(source.offset),
+    hasMore: Boolean(source.hasMore)
   };
 }
 
@@ -172,6 +178,7 @@ export function createDesktopAppUpdateRuntime(
   let selectedPackage: DesktopAppUpdatePackageV1 | null = null;
   let downloadedFilePath: string | null = null;
   let abortController: AbortController | null = null;
+  let currentHistoryUrl: string | null = null;
   let state: DesktopAppUpdateStateV1 = createBaseState('idle');
   let persistedStateLoadPromise: Promise<void> | null = null;
 
@@ -191,6 +198,10 @@ export function createDesktopAppUpdateRuntime(
       updateHistory: [],
       updateHistoryLoadedAt: null,
       updateHistoryErrorMessage: null,
+      updateHistoryTotal: 0,
+      updateHistoryLimit: UPDATE_HISTORY_PAGE_SIZE,
+      updateHistoryOffset: 0,
+      updateHistoryHasMore: false,
       ignoredVersion: resolveIgnoredVersionForChannel(channel)
     };
   }
@@ -614,6 +625,10 @@ export function createDesktopAppUpdateRuntime(
       updateHistory: [],
       updateHistoryLoadedAt: null,
       updateHistoryErrorMessage: null,
+      updateHistoryTotal: 0,
+      updateHistoryLimit: UPDATE_HISTORY_PAGE_SIZE,
+      updateHistoryOffset: 0,
+      updateHistoryHasMore: false,
       minSupportedVersion: null,
       package: null,
       progress: null,
@@ -624,45 +639,94 @@ export function createDesktopAppUpdateRuntime(
 
   async function loadUpdateHistory(manifest: DesktopAppUpdateManifestV1, checkedAt: string, sourceManifestUrl?: string | null): Promise<Pick<
     DesktopAppUpdateStateV1,
-    'updateHistory' | 'updateHistoryLoadedAt' | 'updateHistoryErrorMessage'
+    'updateHistory' | 'updateHistoryLoadedAt' | 'updateHistoryErrorMessage' | 'updateHistoryTotal' | 'updateHistoryLimit' | 'updateHistoryOffset' | 'updateHistoryHasMore'
   >> {
     const historyUrl = resolveHistoryUrl(manifest, sourceManifestUrl);
+    currentHistoryUrl = historyUrl;
     if (!historyUrl) {
       return {
         updateHistory: [],
         updateHistoryLoadedAt: checkedAt,
-        updateHistoryErrorMessage: null
+        updateHistoryErrorMessage: null,
+        updateHistoryTotal: 0,
+        updateHistoryLimit: UPDATE_HISTORY_PAGE_SIZE,
+        updateHistoryOffset: 0,
+        updateHistoryHasMore: false
       };
     }
     if (!isHttpsUrl(historyUrl)) {
       return {
         updateHistory: [],
         updateHistoryLoadedAt: checkedAt,
-        updateHistoryErrorMessage: 'Update history URL must use HTTPS.'
+        updateHistoryErrorMessage: 'Update history URL must use HTTPS.',
+        updateHistoryTotal: 0,
+        updateHistoryLimit: UPDATE_HISTORY_PAGE_SIZE,
+        updateHistoryOffset: 0,
+        updateHistoryHasMore: false
       };
     }
 
     try {
-      const response = await fetchImpl(historyUrl, {
-        method: 'GET',
-        headers: { accept: 'application/json' }
-      });
-      if (!response.ok) {
-        throw createUpdateError('network_failed', `history request failed: ${response.status}`);
-      }
-      const history = normalizeDesktopAppUpdateHistoryManifest(await response.json());
+      const history = await fetchUpdateHistoryPage(historyUrl, UPDATE_HISTORY_PAGE_SIZE, 0);
       return {
         updateHistory: history.versions,
         updateHistoryLoadedAt: checkedAt,
-        updateHistoryErrorMessage: null
+        updateHistoryErrorMessage: null,
+        updateHistoryTotal: history.total ?? history.versions.length,
+        updateHistoryLimit: history.limit ?? UPDATE_HISTORY_PAGE_SIZE,
+        updateHistoryOffset: history.offset ?? 0,
+        updateHistoryHasMore: Boolean(history.hasMore)
       };
     } catch (error) {
       return {
         updateHistory: [],
         updateHistoryLoadedAt: checkedAt,
-        updateHistoryErrorMessage: normalizeUpdateErrorMessage(error)
+        updateHistoryErrorMessage: normalizeUpdateErrorMessage(error),
+        updateHistoryTotal: 0,
+        updateHistoryLimit: UPDATE_HISTORY_PAGE_SIZE,
+        updateHistoryOffset: 0,
+        updateHistoryHasMore: false
       };
     }
+  }
+
+  async function loadMoreUpdateHistory() {
+    if (!currentHistoryUrl || !state.updateHistoryHasMore) {
+      return state;
+    }
+    const currentItems = state.updateHistory ?? [];
+    const nextLimit = state.updateHistoryLimit && state.updateHistoryLimit > 0
+      ? state.updateHistoryLimit
+      : UPDATE_HISTORY_PAGE_SIZE;
+    const nextOffset = (state.updateHistoryOffset ?? 0) + currentItems.length;
+    try {
+      const history = await fetchUpdateHistoryPage(currentHistoryUrl, nextLimit, nextOffset);
+      return updateState({
+        updateHistory: mergeUpdateHistoryEntries(currentItems, history.versions),
+        updateHistoryLoadedAt: now().toISOString(),
+        updateHistoryErrorMessage: null,
+        updateHistoryTotal: history.total ?? state.updateHistoryTotal ?? currentItems.length,
+        updateHistoryLimit: history.limit ?? nextLimit,
+        updateHistoryOffset: history.offset ?? nextOffset,
+        updateHistoryHasMore: Boolean(history.hasMore)
+      });
+    } catch (error) {
+      return updateState({
+        updateHistoryErrorMessage: normalizeUpdateErrorMessage(error),
+        updateHistoryHasMore: false
+      });
+    }
+  }
+
+  async function fetchUpdateHistoryPage(historyUrl: string, limit: number, offset: number) {
+    const response = await fetchImpl(withHistoryPageParams(historyUrl, limit, offset), {
+      method: 'GET',
+      headers: { accept: 'application/json' }
+    });
+    if (!response.ok) {
+      throw createUpdateError('network_failed', `history request failed: ${response.status}`);
+    }
+    return normalizeDesktopAppUpdateHistoryManifest(await response.json());
   }
 
   function resolveHistoryUrl(manifest: DesktopAppUpdateManifestV1, sourceManifestUrl?: string | null) {
@@ -746,7 +810,8 @@ export function createDesktopAppUpdateRuntime(
     cancelDownload,
     openDownloadedUpdate,
     ignoreVersion,
-    setBetaUpdatesEnabled
+    setBetaUpdatesEnabled,
+    loadMoreUpdateHistory
   };
 }
 
@@ -768,6 +833,15 @@ function normalizeRequiredString(value: unknown, fieldName: string) {
 
 function normalizeOptionalString(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function normalizeOptionalInteger(value: unknown) {
+  const parsed = typeof value === 'number'
+    ? value
+    : typeof value === 'string'
+      ? Number.parseInt(value, 10)
+      : Number.NaN;
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : undefined;
 }
 
 function normalizeUpdateChannel(value: unknown) {
@@ -822,6 +896,29 @@ export function deriveDesktopAppUpdateManifestUrlForChannel(
 
 function deriveManifestUrlForChannel(baseManifestUrl: string | null, targetChannel: string, baseChannel: string) {
   return deriveDesktopAppUpdateManifestUrlForChannel(baseManifestUrl, targetChannel, baseChannel);
+}
+
+function withHistoryPageParams(historyUrl: string, limit: number, offset: number) {
+  const url = new URL(historyUrl);
+  url.searchParams.set('limit', String(Math.max(1, Math.min(100, Math.floor(limit)))));
+  url.searchParams.set('offset', String(Math.max(0, Math.floor(offset))));
+  return url.toString();
+}
+
+function mergeUpdateHistoryEntries(
+  currentItems: DesktopAppUpdateHistoryEntryV1[],
+  nextItems: DesktopAppUpdateHistoryEntryV1[]
+) {
+  const byVersion = new Map<string, DesktopAppUpdateHistoryEntryV1>();
+  for (const item of [...currentItems, ...nextItems]) {
+    const key = item.version.trim().toLowerCase();
+    if (!key || byVersion.has(key)) {
+      continue;
+    }
+    byVersion.set(key, item);
+  }
+  return Array.from(byVersion.values())
+    .sort((left, right) => compareDesktopAppVersions(right.version, left.version));
 }
 
 function normalizeReleaseNotes(value: unknown) {

@@ -58,6 +58,10 @@ export interface DesktopAppUpdateHistoryManifestV1 {
   channel: string;
   generatedAt: string;
   versions: DesktopAppUpdateHistoryEntryV1[];
+  total?: number;
+  limit?: number;
+  offset?: number;
+  hasMore?: boolean;
 }
 
 export interface DesktopAppUpdateProgressV1 {
@@ -82,6 +86,10 @@ export interface DesktopAppUpdateStateV1 {
   updateHistory?: DesktopAppUpdateHistoryEntryV1[];
   updateHistoryLoadedAt?: string | null;
   updateHistoryErrorMessage?: string | null;
+  updateHistoryTotal?: number;
+  updateHistoryLimit?: number;
+  updateHistoryOffset?: number;
+  updateHistoryHasMore?: boolean;
   minSupportedVersion?: string | null;
   package?: DesktopAppUpdatePackageV1 | null;
   progress?: DesktopAppUpdateProgressV1 | null;

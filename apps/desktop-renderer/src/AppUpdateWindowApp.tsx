@@ -13,13 +13,12 @@ import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 import { t } from './i18n/t';
 
 type Locale = import('./i18n/locales').DesktopUiLocale;
-const INITIAL_HISTORY_VISIBLE_COUNT = 10;
-const HISTORY_PAGE_SIZE = 10;
 
 interface AppUpdateBridgeApi {
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
   setBetaAppUpdateEnabled(args: { enabled: boolean }): Promise<DesktopAppUpdateStateV1>;
+  loadMoreAppUpdateHistory?(): Promise<DesktopAppUpdateStateV1>;
   downloadAppUpdate(): Promise<DesktopAppUpdateStateV1>;
   openAppUpdatePackageDownload(args: { package: DesktopAppUpdatePackageV1 }): Promise<void>;
   cancelAppUpdateDownload(): Promise<DesktopAppUpdateStateV1>;
@@ -84,7 +83,7 @@ export function AppUpdateWindowApp() {
   const [theme, setTheme] = useState<DesktopWindowTheme>(() => resolveWindowThemeFromLocation());
   const [state, setState] = useState<DesktopAppUpdateStateV1 | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [visibleHistoryCount, setVisibleHistoryCount] = useState(INITIAL_HISTORY_VISIBLE_COUNT);
+  const [historyPageLoading, setHistoryPageLoading] = useState(false);
   const [openingHistoryDownloadVersion, setOpeningHistoryDownloadVersion] = useState<string | null>(null);
   const [betaPreferenceSaving, setBetaPreferenceSaving] = useState(false);
   const [installStarting, setInstallStarting] = useState(false);
@@ -109,11 +108,8 @@ export function AppUpdateWindowApp() {
         return true;
       });
   }, [state?.latestVersion, state?.updateHistory]);
-  const visibleHistoryItems = useMemo(
-    () => historyItems.slice(0, visibleHistoryCount),
-    [historyItems, visibleHistoryCount]
-  );
-  const hasMoreHistory = visibleHistoryCount < historyItems.length;
+  const visibleHistoryItems = historyItems;
+  const hasMoreHistory = Boolean(state?.updateHistoryHasMore);
   const isHistoryLoading = !state ||
     (!state.updateHistoryLoadedAt &&
       !state.updateHistoryErrorMessage &&
@@ -152,19 +148,26 @@ export function AppUpdateWindowApp() {
     };
   }, [bridge]);
 
-  useEffect(() => {
-    setVisibleHistoryCount(INITIAL_HISTORY_VISIBLE_COUNT);
-  }, [state?.latestVersion, state?.updateHistory]);
-
   const handleHistoryScroll = useCallback(() => {
     const body = bodyRef.current;
-    if (!body || !hasMoreHistory) {
+    if (!body || !hasMoreHistory || historyPageLoading || !bridge?.loadMoreAppUpdateHistory) {
       return;
     }
     if (body.scrollTop + body.clientHeight >= body.scrollHeight - 24) {
-      setVisibleHistoryCount((count) => Math.min(count + HISTORY_PAGE_SIZE, historyItems.length));
+      setHistoryPageLoading(true);
+      bridge.loadMoreAppUpdateHistory()
+        .then((next) => {
+          setState(next);
+          setError(null);
+        })
+        .catch((loadError) => {
+          setError(normalizeDesktopBridgeError(loadError));
+        })
+        .finally(() => {
+          setHistoryPageLoading(false);
+        });
     }
-  }, [hasMoreHistory, historyItems.length]);
+  }, [bridge, hasMoreHistory, historyPageLoading]);
 
   const runAction = async (action: () => Promise<DesktopAppUpdateStateV1>) => {
     setError(null);
@@ -376,7 +379,7 @@ export function AppUpdateWindowApp() {
                   <Text size="sm" fw={800}>{t(locale, 'appUpdate.historyTitle')}</Text>
                   {historyItems.length ? (
                     <Badge color="gray" variant="light">
-                      {visibleHistoryItems.length}/{historyItems.length}
+                      {visibleHistoryItems.length}/{state.updateHistoryTotal ?? historyItems.length}
                     </Badge>
                   ) : null}
                 </Group>
@@ -446,7 +449,9 @@ export function AppUpdateWindowApp() {
                       );
                     })}
                     <Text className="app-update-window__history-end">
-                      {hasMoreHistory
+                      {historyPageLoading
+                        ? t(locale, 'appUpdate.historyLoading')
+                        : hasMoreHistory
                         ? t(locale, 'appUpdate.historyScrollForMore')
                         : t(locale, 'appUpdate.historyNoMore')}
                     </Text>
