@@ -88,11 +88,16 @@ import type {
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactAccountBindingV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
+  DesktopValidContactTicketStatsTreeResponseV1,
   DesktopValidContactPlatformAccountCandidateListRequestV1,
   DesktopValidContactPlatformAccountCandidateListResponseV1,
   DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactDeleteAccountBindingRequestV1,
+  DesktopValidContactDeleteAccountBindingResponseV1,
+  DesktopValidContactPatchAccountBindingRequestV1,
   DesktopValidContactRuntimeContactSyncRecordV1,
   DesktopValidContactRuntimePlatformAccountSnapshotRequestV1,
   DesktopConsumptionModePolicyV1,
@@ -22968,6 +22973,24 @@ ipcMain.handle('kt4-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSna
   return snapshot;
 });
 
+ipcMain.handle(
+  'kt4-desktop:switch-active-context',
+  async (_event, args: { contextId: string }): Promise<DesktopAuthSnapshotV1> => {
+    const snapshot = await authRuntime.switchActiveContext(args);
+    if (snapshot.status === 'authenticated' && snapshot.userId) {
+      runtimeIdentityRuntime.clear();
+      await runtimeIdentityRuntime.sync('desktop-auth-context-switch');
+      runtimeContext.identity = {
+        ...runtimeContext.identity,
+        deviceId: runtimeIdentityRuntime.deviceId()
+      };
+      entitlementRuntime.clear();
+      broadcastEntitlementStatusBarChanged('desktop-context-switch-entitlement-reset', entitlementRuntime.snapshot());
+    }
+    return snapshot;
+  }
+);
+
 ipcMain.handle('kt4-desktop:set-ui-locale', async (_event, args: { locale?: string } | string) => {
   const locale = normalizeDesktopBrandLocale(typeof args === 'string' ? args : args?.locale);
   if (locale && isDesktopBrandLocaleAvailable(locale)) {
@@ -23568,6 +23591,14 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:valid-contact-get-ticket-stats-tree',
+  async (
+    _event,
+    args: { ticketId: string }
+  ): Promise<DesktopValidContactTicketStatsTreeResponseV1> => duplicateFanRuntime.getValidContactTicketStatsTree(args)
+);
+
+ipcMain.handle(
   'kt4-desktop:valid-contact-list-platform-account-candidates',
   async (
     _event,
@@ -23581,6 +23612,22 @@ ipcMain.handle(
     _event,
     args: DesktopValidContactBindSelectedPlatformAccountRequestV1
   ): Promise<DesktopValidContactAccountBindingListResponseV1> => duplicateFanRuntime.bindSelectedPlatformAccountToTicket(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-patch-ticket-account-binding',
+  async (
+    _event,
+    args: DesktopValidContactPatchAccountBindingRequestV1
+  ): Promise<DesktopValidContactAccountBindingV1> => duplicateFanRuntime.patchTicketAccountBinding(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-delete-ticket-account-binding',
+  async (
+    _event,
+    args: DesktopValidContactDeleteAccountBindingRequestV1
+  ): Promise<DesktopValidContactDeleteAccountBindingResponseV1> => duplicateFanRuntime.deleteTicketAccountBinding(args)
 );
 
 ipcMain.handle(

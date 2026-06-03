@@ -5,6 +5,7 @@ import {
 } from './i18n/locales';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ActionIcon,
   Badge,
   Button,
   Checkbox,
@@ -18,9 +19,10 @@ import {
   Textarea
 } from '@mantine/core';
 import {
+  IconChevronDown,
+  IconChevronRight,
   IconCopy,
   IconHistory,
-  IconLink,
   IconPlayerPlay,
   IconRefresh,
   IconSearch,
@@ -44,11 +46,15 @@ import type {
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
   DesktopValidContactBindableTicketV1,
+  DesktopValidContactTicketStatsTreeResponseV1,
   DesktopValidContactPlatformV1,
   DesktopValidContactPlatformAccountCandidateListRequestV1,
   DesktopValidContactPlatformAccountCandidateListResponseV1,
   DesktopValidContactPlatformAccountCandidateV1,
-  DesktopValidContactBindSelectedPlatformAccountRequestV1
+  DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactDeleteAccountBindingRequestV1,
+  DesktopValidContactPatchAccountBindingRequestV1,
+  DesktopValidContactAccountBindingV1
 } from '@kt4/contracts';
 import {
   ThemedModal,
@@ -71,8 +77,19 @@ type Locale = import('./i18n/locales').DesktopUiLocale;
 type WorkbenchTab = 'current' | 'history' | 'tickets';
 type CurrentFilter = 'all' | DesktopDuplicateFanWorkbenchItemStatusV1;
 type TicketPlatformFilter = 'all' | DesktopValidContactPlatformV1;
+type TicketLifecycleFilter = 'realtime' | 'history';
 
 const VALID_CONTACT_PLATFORMS: DesktopValidContactPlatformV1[] = ['whatsapp', 'telegram'];
+const VALID_CONTACT_PLATFORM_ICONS: Record<DesktopValidContactPlatformV1, string> = {
+  whatsapp: new URL('./assets/platform-icons/figma/whatsapp.png', import.meta.url).href,
+  telegram: new URL('./assets/platform-icons/figma/telegram.png', import.meta.url).href
+};
+
+type TicketStatsTreeLoadState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ready'; data: DesktopValidContactTicketStatsTreeResponseV1 }
+  | { status: 'error'; message: string };
 
 export interface DuplicateFanDetectionBridgeApi {
   onDuplicateFanDetectionThemeChanged?(listener: (payload: { theme: DesktopWindowTheme }) => void): () => void;
@@ -94,9 +111,16 @@ export interface DuplicateFanDetectionBridgeApi {
   listValidContactPlatformAccountCandidates?(
     args: DesktopValidContactPlatformAccountCandidateListRequestV1
   ): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
+  getValidContactTicketStatsTree?(args: { ticketId: string }): Promise<DesktopValidContactTicketStatsTreeResponseV1>;
   bindSelectedValidContactPlatformAccountToTicket?(
     args: DesktopValidContactBindSelectedPlatformAccountRequestV1
   ): Promise<DesktopValidContactAccountBindingListResponseV1>;
+  patchValidContactTicketAccountBinding?(
+    args: DesktopValidContactPatchAccountBindingRequestV1
+  ): Promise<DesktopValidContactAccountBindingV1>;
+  deleteValidContactTicketAccountBinding?(
+    args: DesktopValidContactDeleteAccountBindingRequestV1
+  ): Promise<{ deleted: boolean }>;
 }
 
 export interface DuplicateFanContextPayload {
@@ -142,6 +166,15 @@ function isValidContactPlatform(value: unknown): value is DesktopValidContactPla
 
 function validContactPlatformName(platform: DesktopValidContactPlatformV1) {
   return platform === 'telegram' ? 'Telegram' : 'WhatsApp';
+}
+
+function renderValidContactPlatformIcon(platform: DesktopValidContactPlatformV1) {
+  const label = validContactPlatformName(platform);
+  return (
+    <span className="duplicate-fan-ticket-platform-icon" title={label} aria-label={label}>
+      <img src={VALID_CONTACT_PLATFORM_ICONS[platform]} alt={label} />
+    </span>
+  );
 }
 
 function ticketPlatformFilterName(platform: TicketPlatformFilter, locale: Locale) {
@@ -399,6 +432,8 @@ type DuplicateFanTextKey =
   | 'current'
   | 'history'
   | 'tickets'
+  | 'ticket.realtime'
+  | 'ticket.history'
   | 'contact'
   | 'platformId'
   | 'all'
@@ -440,6 +475,7 @@ type DuplicateFanTextKey =
   | 'table.checked'
   | 'table.action'
   | 'ticket.account'
+  | 'ticket.salesperson'
   | 'ticket.refresh'
   | 'ticket.bind'
   | 'ticket.bound'
@@ -455,13 +491,39 @@ type DuplicateFanTextKey =
   | 'ticket.bindSuccess'
   | 'ticket.emptyTitle'
   | 'ticket.emptyLead'
+  | 'ticket.historyEmptyTitle'
+  | 'ticket.historyEmptyLead'
   | 'ticket.no'
   | 'ticket.name'
   | 'ticket.status'
   | 'ticket.ownerTeam'
   | 'ticket.expiresAt'
   | 'ticket.validCount'
+  | 'ticket.addStats'
+  | 'ticket.expandStats'
+  | 'ticket.collapseStats'
+  | 'ticket.statsLoading'
+  | 'ticket.statsFailed'
+  | 'ticket.noAccounts'
+  | 'ticket.visit'
+  | 'ticket.click'
+  | 'ticket.added'
+  | 'ticket.valid'
+  | 'ticket.invalid'
   | 'ticket.bindingStatus'
+  | 'ticket.addStatus'
+  | 'ticket.addEnabled'
+  | 'ticket.addDisabled'
+  | 'ticket.enableAdd'
+  | 'ticket.disableAdd'
+  | 'ticket.enableAddSuccess'
+  | 'ticket.disableAddSuccess'
+  | 'ticket.patchBindingFailed'
+  | 'ticket.unbind'
+  | 'ticket.confirmUnbind'
+  | 'ticket.unbindSuccess'
+  | 'ticket.unbindFailed'
+  | 'ticket.unbindBlockedByAdded'
   | 'ticket.selectAccount'
   | 'ticket.selectAccountLead'
   | 'ticket.accountCandidateLoadFailed'
@@ -571,6 +633,12 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
   },
   tickets: { 'zh-CN': '加粉工单', 'en-US': 'Contact tickets',
     'my': 'ဖုံဖုံလုပ်ရတာ',
+ },
+  'ticket.realtime': { 'zh-CN': '实时工单', 'en-US': 'Live tickets',
+    'my': 'လက်ရှိအလုပ်အမိန့်',
+ },
+  'ticket.history': { 'zh-CN': '历史工单', 'en-US': 'History tickets',
+    'my': 'သမိုင်းအလုပ်အမိန့်',
  },
   contact: {
     'zh-CN': '联系方式',
@@ -898,6 +966,9 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
   'ticket.account': { 'zh-CN': '账号', 'en-US': 'Account',
     'my': 'အကောင့်',
  },
+  'ticket.salesperson': { 'zh-CN': '所属业务员', 'en-US': 'Salesperson',
+    'my': 'တာဝန်ခံဝန်ထမ်း',
+ },
   'ticket.refresh': { 'zh-CN': '刷新', 'en-US': 'Refresh',
     'my': 'ပြန်လည်ဆန်းသစ်ပါ။',
  },
@@ -943,6 +1014,12 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
   'ticket.emptyLead': { 'zh-CN': '默认展示所有平台可绑定、未过期的工单。', 'en-US': 'All unexpired bindable tickets are shown by default.',
     'my': 'မူလအားဖြင့် ပလက်ဖောင်းအားလုံး၏ ချည်နှောင်နိုင်သော သက်တမ်းမကုန်သေးသည့် အလုပ်အမှာစာများကို ပြသထားသည်။',
  },
+  'ticket.historyEmptyTitle': { 'zh-CN': '暂无历史工单', 'en-US': 'No history tickets',
+    'my': 'သမိုင်းအလုပ်အမိန့် မရှိပါ',
+ },
+  'ticket.historyEmptyLead': { 'zh-CN': '显示已结束、已取消或已过期的工单，仅用于查看历史统计。', 'en-US': 'Closed, cancelled, or expired tickets are shown for history stats only.',
+    'my': 'ပြီးဆုံး၊ ပယ်ဖျက် သို့မဟုတ် သက်တမ်းကုန်သော အလုပ်အမိန့်များကို သမိုင်းစာရင်းအတွက်သာ ပြသသည်။',
+ },
   'ticket.no': { 'zh-CN': '工单号', 'en-US': 'Ticket no.',
     'my': 'အလုပ်အမိန့်နံပါတ်',
  },
@@ -963,6 +1040,78 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
  },
   'ticket.bindingStatus': { 'zh-CN': '绑定状态', 'en-US': 'Binding',
     'my': 'စည်းနှောင်မှုအခြေအနေ',
+ },
+  'ticket.addStatus': { 'zh-CN': '加粉状态', 'en-US': 'Add status',
+    'my': 'ထည့်သွင်းမှု အခြေအနေ',
+ },
+  'ticket.addEnabled': { 'zh-CN': '启用中', 'en-US': 'Enabled',
+    'my': 'ဖွင့်ထားသည်',
+ },
+  'ticket.addDisabled': { 'zh-CN': '已暂停', 'en-US': 'Paused',
+    'my': 'ပိတ်ထားသည်',
+ },
+  'ticket.enableAdd': { 'zh-CN': '启用', 'en-US': 'Enable',
+    'my': 'ဖွင့်ရန်',
+ },
+  'ticket.disableAdd': { 'zh-CN': '暂停', 'en-US': 'Pause',
+    'my': 'ပိတ်ရန်',
+ },
+  'ticket.enableAddSuccess': { 'zh-CN': '已启用加粉', 'en-US': 'Add account enabled',
+    'my': 'ထည့်သွင်းမှု ဖွင့်ပြီး',
+ },
+  'ticket.disableAddSuccess': { 'zh-CN': '已暂停加粉', 'en-US': 'Add account paused',
+    'my': 'ထည့်သွင်းမှု ပိတ်ပြီး',
+ },
+  'ticket.patchBindingFailed': { 'zh-CN': '加粉状态更新失败', 'en-US': 'Failed to update add status',
+    'my': 'ထည့်သွင်းမှု အခြေအနေ ပြင်မရပါ',
+ },
+  'ticket.unbind': { 'zh-CN': '解绑', 'en-US': 'Unbind',
+    'my': 'ချိတ်ဆက်မှုဖြုတ်ရန်',
+ },
+  'ticket.confirmUnbind': { 'zh-CN': '确认解绑该账号？', 'en-US': 'Unbind this account?',
+    'my': 'ဤအကောင့်ချိတ်ဆက်မှုကို ဖြုတ်မည်လား။',
+ },
+  'ticket.unbindSuccess': { 'zh-CN': '已解绑账号', 'en-US': 'Account unbound',
+    'my': 'အကောင့်ချိတ်ဆက်မှု ဖြုတ်ပြီး',
+ },
+  'ticket.unbindFailed': { 'zh-CN': '解绑失败', 'en-US': 'Failed to unbind',
+    'my': 'ချိတ်ဆက်မှုဖြုတ်မရပါ',
+ },
+  'ticket.unbindBlockedByAdded': { 'zh-CN': '已有新增粉，不能解绑', 'en-US': 'Cannot unbind after new contacts were added',
+    'my': 'အသစ်ထည့်ထားသောအဆက်အသွယ်ရှိသဖြင့် ဖြုတ်၍မရပါ',
+ },
+  'ticket.addStats': { 'zh-CN': '加粉情况', 'en-US': 'Add stats',
+    'my': 'ထည့်သွင်းမှုအခြေအနေ',
+ },
+  'ticket.expandStats': { 'zh-CN': '展开', 'en-US': 'Expand',
+    'my': 'ဖြန့်ကြည့်ရန်',
+ },
+  'ticket.collapseStats': { 'zh-CN': '收起', 'en-US': 'Collapse',
+    'my': 'ခေါက်ရန်',
+ },
+  'ticket.statsLoading': { 'zh-CN': '正在加载加粉情况...', 'en-US': 'Loading add stats...',
+    'my': 'ထည့်သွင်းမှုအခြေအနေ တင်နေသည်...',
+ },
+  'ticket.statsFailed': { 'zh-CN': '加粉情况加载失败', 'en-US': 'Failed to load add stats',
+    'my': 'ထည့်သွင်းမှုအခြေအနေ တင်မရပါ',
+ },
+  'ticket.noAccounts': { 'zh-CN': '暂无绑定账号', 'en-US': 'No bound accounts',
+    'my': 'ချိတ်ထားသော အကောင့်မရှိပါ',
+ },
+  'ticket.visit': { 'zh-CN': '访问', 'en-US': 'Visits',
+    'my': 'ဝင်ရောက်မှု',
+ },
+  'ticket.click': { 'zh-CN': '点击', 'en-US': 'Clicks',
+    'my': 'နှိပ်ခြင်း',
+ },
+  'ticket.added': { 'zh-CN': '新增', 'en-US': 'Added',
+    'my': 'အသစ်ထည့်ခြင်း',
+ },
+  'ticket.valid': { 'zh-CN': '有效', 'en-US': 'Valid',
+    'my': 'မှန်ကန်သည်',
+ },
+  'ticket.invalid': { 'zh-CN': '无效', 'en-US': 'Invalid',
+    'my': 'မမှန်ကန်ပါ',
  },
   'ticket.selectAccount': { 'zh-CN': '选择在线账号', 'en-US': 'Select online account',
     'my': 'အွန်လိုင်းအကောင့်တစ်ခုရွေးချယ်ပါ။',
@@ -1149,6 +1298,12 @@ function resolveTicketErrorText(error: unknown, locale: Locale, fallbackKey: Dup
   if (normalized.includes('valid_contact_team_tree_unavailable')) {
     return duplicateFanText(locale, 'ticket.teamTreeUnavailable');
   }
+  if (normalized.includes('valid_contact_account_binding_occupied')) {
+    return duplicateFanText(locale, 'ticket.receivingConflict');
+  }
+  if (normalized.includes('valid_contact_account_binding_has_add_success')) {
+    return duplicateFanText(locale, 'ticket.unbindBlockedByAdded');
+  }
   if (normalized.includes('valid_contact_whatsapp_only')) {
     return duplicateFanText(locale, 'ticket.unsupported');
   }
@@ -1241,10 +1396,21 @@ function maskPhoneMiddleFour(value: string | undefined) {
 }
 
 function displayCandidateHandle(candidate: DesktopValidContactPlatformAccountCandidateV1) {
-  if (candidate.publicHandleType === 'phone') {
-    return maskPhoneMiddleFour(candidate.publicHandle);
+  return displaySocialHandle(candidate.publicHandle, candidate.publicHandleType);
+}
+
+function displaySocialHandle(handle: string | undefined, handleType: string | undefined) {
+  const normalized = handle?.trim();
+  if (!normalized) {
+    return '';
   }
-  return candidate.publicHandle;
+  if (handleType === 'phone') {
+    return maskPhoneMiddleFour(normalized);
+  }
+  if (handleType === 'username' && !normalized.startsWith('@')) {
+    return `@${normalized}`;
+  }
+  return normalized;
 }
 
 function ticketCandidatePrimaryLabel(candidate: DesktopValidContactPlatformAccountCandidateV1) {
@@ -1261,6 +1427,37 @@ function ticketCandidateTeamLabel(candidate: DesktopValidContactPlatformAccountC
   return candidate.teamName?.trim() || candidate.teamId?.trim() || '—';
 }
 
+type TicketStatsTreeAccount = NonNullable<DesktopValidContactTicketStatsTreeResponseV1['ticket']['accounts']>[number];
+
+function ticketAccountPrimaryLabel(account: TicketStatsTreeAccount, index: number) {
+  return account.displayName
+    || displaySocialHandle(account.publicHandle || account.username, account.publicHandleType)
+    || account.platformAccountId
+    || `${validContactPlatformName(account.platform)} ${index + 1}`;
+}
+
+function ticketAccountSecondaryLabel(account: TicketStatsTreeAccount) {
+  return [
+    displaySocialHandle(account.publicHandle || account.username, account.publicHandleType || (account.username ? 'username' : undefined)),
+    account.platformAccountId
+  ].filter(Boolean).join(' / ') || '—';
+}
+
+function ticketAccountOwnerLabel(account: TicketStatsTreeAccount) {
+  return account.employeeName?.trim() || account.employeeId?.trim() || '—';
+}
+
+function ticketAccountCanUnbind(account: TicketStatsTreeAccount) {
+  return account.canUnbind !== false && Number(account.stats?.addSuccessCount ?? 0) <= 0;
+}
+
+function ticketAccountUnbindReasonLabel(account: TicketStatsTreeAccount, locale: Locale) {
+  if (account.unbindReason === 'has_add_success' || Number(account.stats?.addSuccessCount ?? 0) > 0) {
+    return duplicateFanText(locale, 'ticket.unbindBlockedByAdded');
+  }
+  return account.unbindReason || duplicateFanText(locale, 'ticket.unbindFailed');
+}
+
 function ticketStatusColor(status: DesktopValidContactBindableTicketV1['status']) {
   if (status === 'receiving') {
     return 'green';
@@ -1269,6 +1466,52 @@ function ticketStatusColor(status: DesktopValidContactBindableTicketV1['status']
     return 'orange';
   }
   return 'gray';
+}
+
+function ticketStatusLabel(status: DesktopValidContactBindableTicketV1['status'], locale: Locale) {
+  const isChinese = locale.startsWith('zh');
+  const zhLabels: Record<string, string> = {
+    draft: '草稿',
+    receiving: '已启动',
+    paused: '已暂停',
+    stopped: '已停止',
+    closed: '已结束',
+    cancelled: '已取消'
+  };
+  const enLabels: Record<string, string> = {
+    draft: 'Draft',
+    receiving: 'Active',
+    paused: 'Paused',
+    stopped: 'Stopped',
+    closed: 'Closed',
+    cancelled: 'Cancelled'
+  };
+  return (isChinese ? zhLabels[status] : enLabels[status]) || status || '—';
+}
+
+function ticketBindingStatusLabel(ticket: DesktopValidContactBindableTicketV1, locale: Locale) {
+  const bindingCount = Math.max(0, Number(ticket.bindingCount ?? 0));
+  if (bindingCount > 0 || ticket.bindingStatus === 'bound' || ticket.bindingStatus === 'disabled') {
+    const label = duplicateFanText(locale, 'ticket.bound');
+    return bindingCount > 0 ? `${label} ${bindingCount}` : label;
+  }
+  if (ticket.disabledReason) {
+    return ticket.disabledReason;
+  }
+  if (ticket.bindingStatus === 'unbound') {
+    return locale.startsWith('zh') ? '待绑定' : 'Unbound';
+  }
+  return ticket.bindingStatus || '—';
+}
+
+function ticketAllowsBindingMaintenance(status: DesktopValidContactBindableTicketV1['status']) {
+  return status === 'receiving' || status === 'paused' || status === 'stopped';
+}
+
+function ticketAccountBindingStatusLabel(status: 'enabled' | 'disabled' | undefined, locale: Locale) {
+  return status === 'disabled'
+    ? duplicateFanText(locale, 'ticket.addDisabled')
+    : duplicateFanText(locale, 'ticket.addEnabled');
 }
 
 function resolveRunErrorText(error: string | null, locale: Locale) {
@@ -1326,6 +1569,10 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   const [ticketCandidateError, setTicketCandidateError] = useState<string | null>(null);
   const [selectedTicketAccountId, setSelectedTicketAccountId] = useState('');
   const [ticketPlatform, setTicketPlatform] = useState<TicketPlatformFilter>('all');
+  const [ticketLifecycle, setTicketLifecycle] = useState<TicketLifecycleFilter>('realtime');
+  const [expandedTicketIds, setExpandedTicketIds] = useState<string[]>([]);
+  const [ticketStatsTrees, setTicketStatsTrees] = useState<Record<string, TicketStatsTreeLoadState>>({});
+  const [ticketBindingPatchTarget, setTicketBindingPatchTarget] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveTab(resolvedInitialTab);
@@ -1339,7 +1586,10 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   const ticketServiceReady = Boolean(
     bridge?.listBindableValidContactTickets &&
     bridge.listValidContactPlatformAccountCandidates &&
-    bridge.bindSelectedValidContactPlatformAccountToTicket
+    bridge.bindSelectedValidContactPlatformAccountToTicket &&
+    bridge.getValidContactTicketStatsTree &&
+    bridge.patchValidContactTicketAccountBinding &&
+    bridge.deleteValidContactTicketAccountBinding
   );
   const showCurrentTab = visibleTabs.includes('current');
   const showHistoryTab = visibleTabs.includes('history');
@@ -1486,6 +1736,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
           VALID_CONTACT_PLATFORMS.map((platform) =>
             bridge!.listBindableValidContactTickets!({
               platform,
+              lifecycle: ticketLifecycle,
               page: 1,
               pageSize: 50
             })
@@ -1507,6 +1758,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       } else {
         const list = await bridge!.listBindableValidContactTickets!({
           platform: ticketPlatform,
+          lifecycle: ticketLifecycle,
           page: 1,
           pageSize: 50
         });
@@ -1525,7 +1777,45 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       return;
     }
     void loadBindableTickets();
-  }, [activeTab, ticketServiceReady, locale, ticketPlatform]);
+  }, [activeTab, ticketServiceReady, locale, ticketPlatform, ticketLifecycle]);
+
+  useEffect(() => {
+    setExpandedTicketIds([]);
+    setTicketStatsTrees({});
+  }, [ticketPlatform, ticketLifecycle]);
+
+  const loadTicketStatsTree = async (ticketId: string) => {
+    if (!bridge?.getValidContactTicketStatsTree || !ticketId) {
+      return;
+    }
+    setTicketStatsTrees((current) => ({ ...current, [ticketId]: { status: 'loading' } }));
+    try {
+      const data = await bridge.getValidContactTicketStatsTree({ ticketId });
+      setTicketStatsTrees((current) => ({ ...current, [ticketId]: { status: 'ready', data } }));
+    } catch (err) {
+      setTicketStatsTrees((current) => ({
+        ...current,
+        [ticketId]: { status: 'error', message: resolveTicketErrorText(err, locale) }
+      }));
+    }
+  };
+
+  const toggleTicketStatsTree = (ticket: DesktopValidContactBindableTicketV1) => {
+    const ticketId = ticket.id;
+    if (!ticketId) {
+      return;
+    }
+    setExpandedTicketIds((current) => {
+      if (current.includes(ticketId)) {
+        return current.filter((item) => item !== ticketId);
+      }
+      const state = ticketStatsTrees[ticketId];
+      if (!state || state.status === 'idle' || state.status === 'error') {
+        void loadTicketStatsTree(ticketId);
+      }
+      return [...current, ticketId];
+    });
+  };
 
   const loadTicketCandidates = async (ticket: DesktopValidContactBindableTicketV1 | null) => {
     if (!bridge?.listValidContactPlatformAccountCandidates) {
@@ -1614,6 +1904,72 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       setTicketCandidateError(resolveTicketErrorText(err, locale, 'ticket.bindFailed'));
     } finally {
       setTicketState('idle');
+    }
+  };
+
+  const handlePatchTicketAccountBinding = async (
+    ticket: DesktopValidContactBindableTicketV1,
+    account: NonNullable<DesktopValidContactTicketStatsTreeResponseV1['ticket']['accounts']>[number],
+    status: DesktopValidContactPatchAccountBindingRequestV1['status']
+  ) => {
+    const bindingId = account.bindingId?.trim();
+    if (!bindingId || !bridge?.patchValidContactTicketAccountBinding) {
+      setTicketError(duplicateFanText(locale, 'workbenchUnavailable'));
+      return;
+    }
+    setTicketBindingPatchTarget(bindingId);
+    setTicketError(null);
+    try {
+      await bridge.patchValidContactTicketAccountBinding({
+        ticketId: ticket.id,
+        bindingId,
+        status
+      });
+      setMessage(duplicateFanText(locale, status === 'enabled' ? 'ticket.enableAddSuccess' : 'ticket.disableAddSuccess'));
+      await Promise.all([
+        loadBindableTickets(),
+        loadTicketStatsTree(ticket.id)
+      ]);
+    } catch (err) {
+      setTicketError(resolveTicketErrorText(err, locale, 'ticket.patchBindingFailed'));
+    } finally {
+      setTicketBindingPatchTarget(null);
+    }
+  };
+
+  const handleDeleteTicketAccountBinding = async (
+    ticket: DesktopValidContactBindableTicketV1,
+    account: TicketStatsTreeAccount
+  ) => {
+    const bindingId = account.bindingId?.trim();
+    if (!bindingId || !bridge?.deleteValidContactTicketAccountBinding) {
+      setTicketError(duplicateFanText(locale, 'workbenchUnavailable'));
+      return;
+    }
+    if (!ticketAccountCanUnbind(account)) {
+      setTicketError(ticketAccountUnbindReasonLabel(account, locale));
+      return;
+    }
+    const confirmed = window.confirm(duplicateFanText(locale, 'ticket.confirmUnbind'));
+    if (!confirmed) {
+      return;
+    }
+    setTicketBindingPatchTarget(bindingId);
+    setTicketError(null);
+    try {
+      await bridge.deleteValidContactTicketAccountBinding({
+        ticketId: ticket.id,
+        bindingId
+      });
+      setMessage(duplicateFanText(locale, 'ticket.unbindSuccess'));
+      await Promise.all([
+        loadBindableTickets(),
+        loadTicketStatsTree(ticket.id)
+      ]);
+    } catch (err) {
+      setTicketError(resolveTicketErrorText(err, locale, 'ticket.unbindFailed'));
+    } finally {
+      setTicketBindingPatchTarget(null);
     }
   };
 
@@ -1796,7 +2152,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
             <div className="duplicate-fan-workbench-title">
               <div className="duplicate-fan-workbench-title__copy">
                 <h2>{ticketOnlyMode ? duplicateFanText(locale, 'tickets') : duplicateFanText(locale, 'title')}</h2>
-                <p>{ticketOnlyMode ? duplicateFanText(locale, 'ticket.emptyLead') : duplicateFanText(locale, 'workbenchLead')}</p>
+                <p>{ticketOnlyMode ? duplicateFanText(locale, ticketLifecycle === 'history' ? 'ticket.historyEmptyLead' : 'ticket.emptyLead') : duplicateFanText(locale, 'workbenchLead')}</p>
               </div>
               {ticketOnlyMode ? (
                 <TicketPlatformActions
@@ -1817,11 +2173,19 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
               loading={ticketState === 'loading'}
               binding={ticketState === 'binding'}
               error={ticketError}
+              statsTrees={ticketStatsTrees}
+              expandedTicketIds={expandedTicketIds}
+              patchingBindingId={ticketBindingPatchTarget}
               platform={ticketPlatform}
               platformOptions={ticketPlatformOptions}
+              lifecycle={ticketLifecycle}
               hideHeading
               hideActions
               onPlatformChange={handleTicketPlatformChange}
+              onLifecycleChange={(value) => setTicketLifecycle(value)}
+              onToggleStats={toggleTicketStatsTree}
+              onPatchBinding={(ticket, account, status) => void handlePatchTicketAccountBinding(ticket, account, status)}
+              onDeleteBinding={(ticket, account) => void handleDeleteTicketAccountBinding(ticket, account)}
               onRefresh={() => void loadBindableTickets()}
               onBind={(ticket) => openBindTicketModal(ticket)}
             />
@@ -1948,9 +2312,17 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                 loading={ticketState === 'loading'}
                 binding={ticketState === 'binding'}
                 error={ticketError}
+                statsTrees={ticketStatsTrees}
+                expandedTicketIds={expandedTicketIds}
+                patchingBindingId={ticketBindingPatchTarget}
                 platform={ticketPlatform}
                 platformOptions={ticketPlatformOptions}
+                lifecycle={ticketLifecycle}
                 onPlatformChange={handleTicketPlatformChange}
+                onLifecycleChange={(value) => setTicketLifecycle(value)}
+                onToggleStats={toggleTicketStatsTree}
+                onPatchBinding={(ticket, account, status) => void handlePatchTicketAccountBinding(ticket, account, status)}
+                onDeleteBinding={(ticket, account) => void handleDeleteTicketAccountBinding(ticket, account)}
                 onRefresh={() => void loadBindableTickets()}
                 onBind={(ticket) => openBindTicketModal(ticket)}
               />
@@ -2036,32 +2408,99 @@ function TicketPlatformActions(props: {
 }
 
 
+type TicketMetricStats = DesktopValidContactTicketStatsTreeResponseV1['ticket']['stats'] | DesktopValidContactBindableTicketV1['bindingStats'] | undefined;
+
+type TicketMetricKey = 'visitCount' | 'clickCount' | 'addSuccessCount' | 'validCount' | 'invalidCount';
+
+const TICKET_METRIC_KEYS: TicketMetricKey[] = ['visitCount', 'clickCount', 'addSuccessCount', 'validCount', 'invalidCount'];
+
+function ticketMetricValue(stats: TicketMetricStats, key: TicketMetricKey, empty = false) {
+  if (empty) {
+    return '—';
+  }
+  return stats?.[key] ?? 0;
+}
+
+function renderTicketMetricCells(stats: TicketMetricStats, empty = false) {
+  return TICKET_METRIC_KEYS.map((key) => (
+    <Table.Td key={key} className="duplicate-fan-ticket-metric-cell" data-stat={key}>
+      {ticketMetricValue(stats, key, empty)}
+    </Table.Td>
+  ));
+}
+
+function ticketOnlineStatusLabel(status: string | undefined, locale: Locale) {
+  const isChinese = locale.startsWith('zh');
+  const zhLabels: Record<string, string> = {
+    online: '在线',
+    offline: '离线',
+    unknown: '未知'
+  };
+  const enLabels: Record<string, string> = {
+    online: 'Online',
+    offline: 'Offline',
+    unknown: 'Unknown'
+  };
+  return status ? ((isChinese ? zhLabels[status] : enLabels[status]) || status) : '—';
+}
+
 function TicketBindingPanel(props: {
   locale: Locale;
   list: DesktopValidContactBindableTicketListResponseV1;
   loading: boolean;
   binding: boolean;
   error: string | null;
+  statsTrees: Record<string, TicketStatsTreeLoadState>;
+  expandedTicketIds: string[];
+  patchingBindingId: string | null;
   platform: TicketPlatformFilter;
   platformOptions: Array<{ value: TicketPlatformFilter; label: string }>;
+  lifecycle: TicketLifecycleFilter;
   hideHeading?: boolean;
   hideActions?: boolean;
   onPlatformChange: (value: string | null) => void;
+  onLifecycleChange: (value: TicketLifecycleFilter) => void;
+  onToggleStats: (ticket: DesktopValidContactBindableTicketV1) => void;
+  onPatchBinding: (
+    ticket: DesktopValidContactBindableTicketV1,
+    account: NonNullable<DesktopValidContactTicketStatsTreeResponseV1['ticket']['accounts']>[number],
+    status: DesktopValidContactPatchAccountBindingRequestV1['status']
+  ) => void;
+  onDeleteBinding: (
+    ticket: DesktopValidContactBindableTicketV1,
+    account: TicketStatsTreeAccount
+  ) => void;
   onRefresh: () => void;
   onBind: (ticket: DesktopValidContactBindableTicketV1) => void;
 }) {
   const platformName = ticketPlatformFilterName(props.platform, props.locale);
   const showToolbar = !props.hideHeading || !props.hideActions;
+  const isHistory = props.lifecycle === 'history';
+  const lifecycleTabs = (
+    <Tabs
+      value={props.lifecycle}
+      onChange={(value) => props.onLifecycleChange(value === 'history' ? 'history' : 'realtime')}
+      className="duplicate-fan-ticket-lifecycle-tabs"
+    >
+      <Tabs.List>
+        <Tabs.Tab value="realtime">{duplicateFanText(props.locale, 'ticket.realtime')}</Tabs.Tab>
+        <Tabs.Tab value="history">{duplicateFanText(props.locale, 'ticket.history')}</Tabs.Tab>
+      </Tabs.List>
+    </Tabs>
+  );
   return (
     <Stack gap="sm">
       {showToolbar ? (
         <Group justify="space-between" align="center" gap="sm" className="duplicate-fan-toolbar">
-          {props.hideHeading ? <div /> : (
-            <div className="duplicate-fan-ticket-account">
-              <Text size="sm" fw={600}>{duplicateFanText(props.locale, 'tickets')}</Text>
-              <Text size="xs" c="dimmed">{duplicateFanText(props.locale, 'ticket.emptyLead', { platform: platformName })}</Text>
-            </div>
-          )}
+          <Group gap="sm" align="center" className="duplicate-fan-ticket-toolbar-left">
+            {props.hideHeading ? null : (
+              <div className="duplicate-fan-ticket-account">
+                <Text size="sm" fw={600}>{duplicateFanText(props.locale, 'tickets')}</Text>
+                <Text size="xs" c="dimmed">{duplicateFanText(props.locale, isHistory ? 'ticket.historyEmptyLead' : 'ticket.emptyLead', { platform: platformName })}</Text>
+              </div>
+            )}
+            {lifecycleTabs}
+          </Group>
           {props.hideActions ? null : (
             <TicketPlatformActions
               locale={props.locale}
@@ -2073,70 +2512,203 @@ function TicketBindingPanel(props: {
             />
           )}
         </Group>
-      ) : null}
+      ) : (
+        <Group justify="space-between" align="center" gap="sm" className="duplicate-fan-toolbar">
+          {lifecycleTabs}
+        </Group>
+      )}
       {props.error ? <div className="duplicate-fan-status-line" data-tone="danger">{props.error}</div> : null}
       {props.list.items.length ? (
         <div className="duplicate-fan-table-shell">
-          <Table stickyHeader highlightOnHover className="duplicate-fan-table">
+          <Table stickyHeader highlightOnHover className="duplicate-fan-table duplicate-fan-ticket-table">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>{duplicateFanText(props.locale, 'ticket.no')}</Table.Th>
+                <Table.Th />
                 <Table.Th>{duplicateFanText(props.locale, 'ticket.name')}</Table.Th>
-                <Table.Th>{duplicateFanText(props.locale, 'table.platform')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.salesperson')}</Table.Th>
                 <Table.Th>{duplicateFanText(props.locale, 'ticket.status')}</Table.Th>
-                <Table.Th>{duplicateFanText(props.locale, 'ticket.ownerTeam')}</Table.Th>
-                <Table.Th>{duplicateFanText(props.locale, 'ticket.expiresAt')}</Table.Th>
-                <Table.Th>{duplicateFanText(props.locale, 'ticket.validCount')}</Table.Th>
                 <Table.Th>{duplicateFanText(props.locale, 'ticket.bindingStatus')}</Table.Th>
-                <Table.Th>{duplicateFanText(props.locale, 'table.action')}</Table.Th>
+                <Table.Th className="duplicate-fan-ticket-metric-head">{duplicateFanText(props.locale, 'ticket.visit')}</Table.Th>
+                <Table.Th className="duplicate-fan-ticket-metric-head">{duplicateFanText(props.locale, 'ticket.click')}</Table.Th>
+                <Table.Th className="duplicate-fan-ticket-metric-head">{duplicateFanText(props.locale, 'ticket.added')}</Table.Th>
+                <Table.Th className="duplicate-fan-ticket-metric-head">{duplicateFanText(props.locale, 'ticket.valid')}</Table.Th>
+                <Table.Th className="duplicate-fan-ticket-metric-head">{duplicateFanText(props.locale, 'ticket.invalid')}</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {props.list.items.map((ticket) => {
-                const isBound = ticket.bindingStatus === 'bound';
-                const disabled = props.loading || props.binding || isBound || !ticket.canBind;
-                return (
-                  <Table.Tr key={ticket.id}>
-                    <Table.Td>{ticket.ticketNo || '—'}</Table.Td>
+              {props.list.items.flatMap((ticket) => {
+                const bindingCount = Math.max(0, Number(ticket.bindingCount ?? 0));
+                const isBound = bindingCount > 0 || ticket.bindingStatus === 'bound' || ticket.bindingStatus === 'disabled';
+                const canOpenBinding = !isHistory && ticketAllowsBindingMaintenance(ticket.status) && (ticket.canBind || isBound);
+                const disabled = props.loading || props.binding || !canOpenBinding;
+                const treeState = props.statsTrees[ticket.id];
+                const expanded = props.expandedTicketIds.includes(ticket.id);
+                const rowStats = treeState?.status === 'ready' ? treeState.data.ticket.stats : ticket.bindingStats;
+                const rows = [
+                  <Table.Tr key={ticket.id} className="duplicate-fan-ticket-row" data-expanded={expanded ? 'true' : 'false'}>
+                    <Table.Td className="duplicate-fan-ticket-index-cell">
+                      <ActionIcon
+                        size="sm"
+                        variant="subtle"
+                        className="duplicate-fan-ticket-expand-action"
+                        aria-label={expanded ? duplicateFanText(props.locale, 'ticket.collapseStats') : duplicateFanText(props.locale, 'ticket.expandStats')}
+                        title={expanded ? duplicateFanText(props.locale, 'ticket.collapseStats') : duplicateFanText(props.locale, 'ticket.expandStats')}
+                        onClick={() => props.onToggleStats(ticket)}
+                      >
+                        {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
+                      </ActionIcon>
+                    </Table.Td>
                     <Table.Td>
-                      <div className="duplicate-fan-cell-main">
-                        <strong title={ticket.name}>{ticket.name || '—'}</strong>
-                        {ticket.remark ? <span title={ticket.remark}>{ticket.remark}</span> : null}
+                      <div className="duplicate-fan-ticket-title-wrap">
+                        {renderValidContactPlatformIcon(ticket.platform)}
+                        <div className="duplicate-fan-cell-main duplicate-fan-ticket-title-cell">
+                          <button
+                            type="button"
+                            className="duplicate-fan-ticket-title-button"
+                            disabled={disabled}
+                            title={duplicateFanText(props.locale, 'ticket.bind')}
+                            onClick={() => props.onBind(ticket)}
+                          >
+                            {ticket.name || '—'}
+                          </button>
+                          <span className="duplicate-fan-ticket-no-line">
+                            <span title={ticket.ticketNo || undefined}>{ticket.ticketNo || '—'}</span>
+                            {ticket.ticketNo ? (
+                              <ActionIcon
+                                size="xs"
+                                variant="subtle"
+                                className="duplicate-fan-ticket-copy-action"
+                                aria-label="复制工单号"
+                                title="复制工单号"
+                                onClick={() => void navigator.clipboard.writeText(ticket.ticketNo || '')}
+                              >
+                                <IconCopy size={12} />
+                              </ActionIcon>
+                            ) : null}
+                          </span>
+                        </div>
                       </div>
                     </Table.Td>
-                    <Table.Td>{validContactPlatformName(ticket.platform)}</Table.Td>
-                    <Table.Td><Badge variant="light" color={ticketStatusColor(ticket.status)}>{ticket.status}</Badge></Table.Td>
-                    <Table.Td>{ticket.ownerTeamName || ticket.ownerTeamId || '—'}</Table.Td>
-                    <Table.Td>{formatDateTime(ticket.expiresAt, props.locale).replace('-', '—')}</Table.Td>
-                    <Table.Td>{ticket.summary.valid}</Table.Td>
+                    <Table.Td>—</Table.Td>
+                    <Table.Td><Badge variant="light" color={ticketStatusColor(ticket.status)}>{ticketStatusLabel(ticket.status, props.locale)}</Badge></Table.Td>
                     <Table.Td>
-                      <Badge variant="light" color={isBound ? 'green' : ticket.canBind ? 'blue' : 'gray'}>
-                        {isBound ? duplicateFanText(props.locale, 'ticket.bound') : ticket.disabledReason || ticket.bindingStatus}
-                      </Badge>
+                      {canOpenBinding ? (
+                        <button
+                          type="button"
+                          className="duplicate-fan-ticket-status-tag-button"
+                          disabled={disabled}
+                          title={duplicateFanText(props.locale, 'ticket.bind')}
+                          onClick={() => props.onBind(ticket)}
+                        >
+                          <Badge variant="light" color={isBound ? 'green' : 'blue'}>
+                            {ticketBindingStatusLabel(ticket, props.locale)}
+                          </Badge>
+                        </button>
+                      ) : (
+                        <Badge variant="light" color={isBound ? 'green' : 'gray'}>
+                          {ticketBindingStatusLabel(ticket, props.locale)}
+                        </Badge>
+                      )}
                     </Table.Td>
-                    <Table.Td>
-                      <Button
-                        size="xs"
-                        variant="light"
-                        className="duplicate-fan-ticket-bind-button"
-                        leftSection={<IconLink size={14} />}
-                        loading={props.binding && !isBound}
-                        disabled={disabled}
-                        onClick={() => props.onBind(ticket)}
-                      >
-                        {isBound ? duplicateFanText(props.locale, 'ticket.bound') : duplicateFanText(props.locale, 'ticket.bind')}
-                      </Button>
-                    </Table.Td>
+                    {renderTicketMetricCells(rowStats, ticket.bindingStatus !== 'bound' && treeState?.status !== 'ready')}
                   </Table.Tr>
-                );
+                ];
+                if (expanded) {
+                  if (!treeState || treeState.status === 'idle' || treeState.status === 'loading') {
+                    rows.push(
+                      <Table.Tr key={`${ticket.id}:stats-loading`} className="duplicate-fan-ticket-child-row" data-level="status">
+                        <Table.Td colSpan={10} className="duplicate-fan-ticket-tree-status-cell">{duplicateFanText(props.locale, 'ticket.statsLoading')}</Table.Td>
+                      </Table.Tr>
+                    );
+                  } else if (treeState.status === 'error') {
+                    rows.push(
+                      <Table.Tr key={`${ticket.id}:stats-error`} className="duplicate-fan-ticket-child-row" data-level="status">
+                        <Table.Td colSpan={10} className="duplicate-fan-ticket-tree-status-cell" data-tone="danger">{treeState.message || duplicateFanText(props.locale, 'ticket.statsFailed')}</Table.Td>
+                      </Table.Tr>
+                    );
+                  } else if (!treeState.data.ticket.accounts.length) {
+                    rows.push(
+                      <Table.Tr key={`${ticket.id}:stats-empty`} className="duplicate-fan-ticket-child-row" data-level="status">
+                        <Table.Td colSpan={10} className="duplicate-fan-ticket-tree-status-cell">{duplicateFanText(props.locale, 'ticket.noAccounts')}</Table.Td>
+                      </Table.Tr>
+                    );
+                  } else {
+                    treeState.data.ticket.accounts.forEach((account, accountIndex) => {
+                      const accountKey = account.bindingId || account.platformAccountId || `${ticket.id}:account:${accountIndex}`;
+                      const accountStatus = account.status === 'disabled' ? 'disabled' : 'enabled';
+                      const nextAccountStatus = accountStatus === 'disabled' ? 'enabled' : 'disabled';
+                      const canPatchBinding = Boolean(account.bindingId) && ticketAllowsBindingMaintenance(ticket.status);
+                      const canUnbind = Boolean(account.bindingId) && ticketAllowsBindingMaintenance(ticket.status) && ticketAccountCanUnbind(account);
+                      const patching = Boolean(account.bindingId && props.patchingBindingId === account.bindingId);
+                      rows.push(
+                        <Table.Tr key={`${ticket.id}:account:${accountKey}`} className="duplicate-fan-ticket-child-row" data-level="account">
+                          <Table.Td />
+                          <Table.Td className="duplicate-fan-ticket-tree-main-cell">
+                            <div className="duplicate-fan-cell-main duplicate-fan-ticket-tree-main" data-level="account">
+                              <strong title={ticketAccountPrimaryLabel(account, accountIndex)}>{ticketAccountPrimaryLabel(account, accountIndex)}</strong>
+                              <span title={ticketAccountSecondaryLabel(account)}>{ticketAccountSecondaryLabel(account)}</span>
+                            </div>
+                          </Table.Td>
+                          <Table.Td>{ticketAccountOwnerLabel(account)}</Table.Td>
+                          <Table.Td>{ticketOnlineStatusLabel(account.onlineStatus, props.locale)}</Table.Td>
+                          <Table.Td>
+                            <Group gap={4} wrap="nowrap">
+                              <button
+                                type="button"
+                                className="duplicate-fan-ticket-status-tag-button"
+                                disabled={!canPatchBinding || props.loading || props.binding || patching}
+                                title={duplicateFanText(props.locale, accountStatus === 'disabled' ? 'ticket.enableAdd' : 'ticket.disableAdd')}
+                                onClick={() => props.onPatchBinding(ticket, account, nextAccountStatus)}
+                              >
+                                <Badge variant="light" color={accountStatus === 'disabled' ? 'gray' : 'green'}>
+                                  {ticketAccountBindingStatusLabel(accountStatus, props.locale)}
+                                </Badge>
+                              </button>
+                              <ActionIcon
+                                size="sm"
+                                variant="subtle"
+                                color="red"
+                                loading={patching}
+                                disabled={!canUnbind || props.loading || props.binding || patching}
+                                aria-label={duplicateFanText(props.locale, 'ticket.unbind')}
+                                title={canUnbind ? duplicateFanText(props.locale, 'ticket.unbind') : ticketAccountUnbindReasonLabel(account, props.locale)}
+                                onClick={() => props.onDeleteBinding(ticket, account)}
+                              >
+                                <IconTrash size={14} />
+                              </ActionIcon>
+                            </Group>
+                          </Table.Td>
+                          {renderTicketMetricCells(account.stats)}
+                        </Table.Tr>
+                      );
+                      (account.dailyStats || []).forEach((daily) => {
+                        rows.push(
+                          <Table.Tr key={`${ticket.id}:account:${accountKey}:day:${daily.date}`} className="duplicate-fan-ticket-child-row" data-level="day">
+                            <Table.Td />
+                            <Table.Td className="duplicate-fan-ticket-tree-main-cell">
+                              <div className="duplicate-fan-cell-main duplicate-fan-ticket-tree-main" data-level="day">
+                                <strong>{daily.date}</strong>
+                              </div>
+                            </Table.Td>
+                            <Table.Td />
+                            <Table.Td />
+                            <Table.Td />
+                            {renderTicketMetricCells(daily.stats)}
+                          </Table.Tr>
+                        );
+                      });
+                    });
+                  }
+                }
+                return rows;
               })}
             </Table.Tbody>
           </Table>
         </div>
       ) : !props.loading ? (
         <div className="duplicate-fan-empty-state">
-          <strong>{duplicateFanText(props.locale, 'ticket.emptyTitle')}</strong>
-          <span>{duplicateFanText(props.locale, 'ticket.emptyLead', { platform: platformName })}</span>
+          <strong>{duplicateFanText(props.locale, isHistory ? 'ticket.historyEmptyTitle' : 'ticket.emptyTitle')}</strong>
+          <span>{duplicateFanText(props.locale, isHistory ? 'ticket.historyEmptyLead' : 'ticket.emptyLead', { platform: platformName })}</span>
         </div>
       ) : null}
     </Stack>

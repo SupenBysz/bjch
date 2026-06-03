@@ -48,11 +48,16 @@ import type {
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactAccountBindingV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
+  DesktopValidContactTicketStatsTreeResponseV1,
   DesktopValidContactPlatformAccountCandidateListRequestV1,
   DesktopValidContactPlatformAccountCandidateListResponseV1,
   DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactDeleteAccountBindingRequestV1,
+  DesktopValidContactDeleteAccountBindingResponseV1,
+  DesktopValidContactPatchAccountBindingRequestV1,
   DesktopSupportAttachmentPreviewV1,
   Kt4InvitationAcceptRequestV1,
   Kt4InvitationAcceptResultV1,
@@ -689,6 +694,7 @@ export interface DesktopBridgeApi {
   getUiLanguageMessages(args: { locale: DesktopUiLocale }): Promise<DesktopUiLanguageMessagesSnapshot>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
+  switchActiveContext(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   verifyRegisterInvitation(args: Kt4InvitationVerifyRequestV1): Promise<Kt4InvitationVerifyResultV1>;
   registerAccount(args: Kt4InvitationAcceptRequestV1): Promise<Kt4InvitationAcceptResultV1>;
   changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
@@ -842,9 +848,16 @@ export interface DesktopBridgeApi {
   listValidContactPlatformAccountCandidates(
     args: DesktopValidContactPlatformAccountCandidateListRequestV1
   ): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
+  getValidContactTicketStatsTree(args: { ticketId: string }): Promise<DesktopValidContactTicketStatsTreeResponseV1>;
   bindSelectedValidContactPlatformAccountToTicket(
     args: DesktopValidContactBindSelectedPlatformAccountRequestV1
   ): Promise<DesktopValidContactAccountBindingListResponseV1>;
+  patchValidContactTicketAccountBinding(
+    args: DesktopValidContactPatchAccountBindingRequestV1
+  ): Promise<DesktopValidContactAccountBindingV1>;
+  deleteValidContactTicketAccountBinding(
+    args: DesktopValidContactDeleteAccountBindingRequestV1
+  ): Promise<DesktopValidContactDeleteAccountBindingResponseV1>;
   getDuplicateFanWorkbenchSnapshot(): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
   importDuplicateFanCurrentItems(
     args: DesktopDuplicateFanWorkbenchImportRequestV1
@@ -1451,6 +1464,9 @@ const bridgeApi: DesktopBridgeApi = {
   async login(args) {
     return invokeDesktopChannel('auth-login', args);
   },
+  async switchActiveContext(args) {
+    return invokeDesktopChannel('switch-active-context', args);
+  },
   async changePassword(args) {
     return invokeDesktopChannel('auth-change-password', args);
   },
@@ -1652,8 +1668,17 @@ const bridgeApi: DesktopBridgeApi = {
   async listValidContactPlatformAccountCandidates(args) {
     return invokeDesktopChannel('valid-contact-list-platform-account-candidates', args);
   },
+  async getValidContactTicketStatsTree(args) {
+    return invokeDesktopChannel('valid-contact-get-ticket-stats-tree', args);
+  },
   async bindSelectedValidContactPlatformAccountToTicket(args) {
     return invokeDesktopChannel('valid-contact-bind-selected-platform-account-to-ticket', args);
+  },
+  async patchValidContactTicketAccountBinding(args) {
+    return invokeDesktopChannel('valid-contact-patch-ticket-account-binding', args);
+  },
+  async deleteValidContactTicketAccountBinding(args) {
+    return invokeDesktopChannel('valid-contact-delete-ticket-account-binding', args);
   },
   async getDuplicateFanWorkbenchSnapshot() {
     return invokeDesktopChannel('duplicate-fan-workbench-snapshot');

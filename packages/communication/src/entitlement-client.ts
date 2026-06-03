@@ -45,6 +45,9 @@ interface Kt4ResourceAvailability {
   display_scope?: string;
   effective_mode?: string;
   available_amount?: number;
+  display_amount?: number;
+  display_unit?: string;
+  remaining_days?: number;
   valid_until?: string;
 }
 
@@ -188,6 +191,15 @@ function mapKt4ProfileToResourceTruth(summary: Kt4Summary, eligibility: Kt4Eligi
             availableAmount:
               typeof resource.available_amount === 'number' && Number.isFinite(resource.available_amount)
                 ? Math.max(0, Math.floor(resource.available_amount))
+                : undefined,
+            displayAmount:
+              typeof resource.display_amount === 'number' && Number.isFinite(resource.display_amount)
+                ? Math.max(0, Math.floor(resource.display_amount))
+                : undefined,
+            displayUnit: resource.display_unit,
+            remainingDays:
+              typeof resource.remaining_days === 'number' && Number.isFinite(resource.remaining_days)
+                ? Math.max(0, Math.floor(resource.remaining_days))
                 : undefined,
             validUntil: resource.valid_until
           }))

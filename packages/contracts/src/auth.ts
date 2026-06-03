@@ -48,6 +48,29 @@ export interface Kt4PrivateRuntimeContextV1 {
   expiresAt?: string;
 }
 
+export interface DesktopLoginContextTenantV1 {
+  id: string;
+  name?: string;
+  scopeType?: string;
+  code?: string;
+  roleKeys?: string[];
+}
+
+export interface DesktopLoginContextSummaryV1 {
+  id: string;
+  clientType: 'desktop-client' | 'admin-web' | string;
+  scopeType: string;
+  scopeId: string;
+  institutionId?: string;
+  teamId?: string;
+  roleKey?: string;
+  name: string;
+  description?: string;
+  sortOrder?: number;
+  isDefault?: boolean;
+  tenant?: DesktopLoginContextTenantV1;
+}
+
 export type Kt4BrandScopeTypeV1 = 'platform' | 'private_institution' | string;
 
 export interface Kt4LocalizedTextV1 {
@@ -264,6 +287,8 @@ export interface DesktopAuthSnapshotV1 {
   privateRuntime?: Kt4PrivateRuntimeContextV1;
   brand?: Kt4BrandProfileV1;
   clientConfig?: Kt4ClientEffectiveConfigV1;
+  activeContext?: DesktopLoginContextSummaryV1;
+  availableContexts?: DesktopLoginContextSummaryV1[];
   lastError?: string;
   lastLoginAt?: string;
   lastRefreshAt?: string;

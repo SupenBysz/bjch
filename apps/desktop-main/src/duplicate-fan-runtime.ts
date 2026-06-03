@@ -13,16 +13,21 @@ import type {
   DesktopDuplicateFanSourceModeV1,
   DesktopDuplicateFanTargetRefV1,
   DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactAccountBindingV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
   DesktopValidContactPlatformAccountCandidateListRequestV1,
   DesktopValidContactPlatformAccountCandidateListResponseV1,
   DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactDeleteAccountBindingRequestV1,
+  DesktopValidContactDeleteAccountBindingResponseV1,
+  DesktopValidContactPatchAccountBindingRequestV1,
   DesktopValidContactResolveCurrentPlatformAccountResponseV1,
   DesktopValidContactRuntimeContactEventTypeV1,
   DesktopValidContactRuntimeContactSyncEventsRequestV1,
   DesktopValidContactRuntimeContactSyncEventsResponseV1,
-  DesktopValidContactRuntimePlatformAccountSnapshotRequestV1
+  DesktopValidContactRuntimePlatformAccountSnapshotRequestV1,
+  DesktopValidContactTicketStatsTreeResponseV1
 } from '@kt4/contracts';
 import type { DuplicateFanAuthContext, DuplicateFanClient } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
@@ -32,8 +37,11 @@ export interface DuplicateFanRuntime {
   checkBatch(input: DesktopDuplicateFanBatchCheckRequestV1): Promise<DesktopDuplicateFanBatchCheckResponseV1>;
   applyDecision(input: DesktopDuplicateFanApplyDecisionRequestV1): Promise<DesktopDuplicateFanApplyDecisionResponseV1>;
   listBindableValidContactTickets(input: DesktopValidContactBindableTicketListRequestV1): Promise<DesktopValidContactBindableTicketListResponseV1>;
+  getValidContactTicketStatsTree(input: { ticketId: string }): Promise<DesktopValidContactTicketStatsTreeResponseV1>;
   listValidContactPlatformAccountCandidates(input: DesktopValidContactPlatformAccountCandidateListRequestV1): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
   bindSelectedPlatformAccountToTicket(input: DesktopValidContactBindSelectedPlatformAccountRequestV1): Promise<DesktopValidContactAccountBindingListResponseV1>;
+  patchTicketAccountBinding(input: DesktopValidContactPatchAccountBindingRequestV1): Promise<DesktopValidContactAccountBindingV1>;
+  deleteTicketAccountBinding(input: DesktopValidContactDeleteAccountBindingRequestV1): Promise<DesktopValidContactDeleteAccountBindingResponseV1>;
   upsertCurrentPlatformAccount(input: DesktopValidContactRuntimePlatformAccountSnapshotRequestV1): Promise<DesktopValidContactResolveCurrentPlatformAccountResponseV1>;
   syncValidContactRuntimeContactEvents(input: DesktopValidContactRuntimeContactSyncEventsRequestV1): Promise<DesktopValidContactRuntimeContactSyncEventsResponseV1>;
 }
@@ -274,9 +282,18 @@ function normalizeBindableTicketListInput(
   return {
     platform,
     platformAccountId: trimString(input.platformAccountId) || undefined,
+    lifecycle: input.lifecycle === 'history' ? 'history' : 'realtime',
     page: Number.isFinite(input.page) ? Number(input.page) : 1,
     pageSize: Number.isFinite(input.pageSize) ? Number(input.pageSize) : 20
   };
+}
+
+function normalizeTicketStatsTreeInput(input: { ticketId: string }): { ticketId: string } {
+  const ticketId = trimString(input.ticketId);
+  if (!ticketId) {
+    throw new Error('valid_contact_ticket_required');
+  }
+  return { ticketId };
 }
 
 function normalizePlatformAccountCandidateListInput(
@@ -307,6 +324,36 @@ function normalizeTicketBindingInput(
     ticketId,
     platform,
     platformAccountId
+  };
+}
+
+function normalizeTicketBindingPatchInput(
+  input: DesktopValidContactPatchAccountBindingRequestV1
+): DesktopValidContactPatchAccountBindingRequestV1 {
+  const ticketId = trimString(input.ticketId);
+  const bindingId = trimString(input.bindingId);
+  const status = input.status === 'enabled' || input.status === 'disabled' ? input.status : '';
+  if (!ticketId || !bindingId || !status) {
+    throw new Error('valid_contact_binding_patch_required');
+  }
+  return {
+    ticketId,
+    bindingId,
+    status
+  };
+}
+
+function normalizeTicketBindingDeleteInput(
+  input: DesktopValidContactDeleteAccountBindingRequestV1
+): DesktopValidContactDeleteAccountBindingRequestV1 {
+  const ticketId = trimString(input.ticketId);
+  const bindingId = trimString(input.bindingId);
+  if (!ticketId || !bindingId) {
+    throw new Error('valid_contact_binding_delete_required');
+  }
+  return {
+    ticketId,
+    bindingId
   };
 }
 
@@ -421,6 +468,15 @@ export function createDuplicateFanRuntime(options: DuplicateFanRuntimeOptions): 
         options.correlationIdFactory('valid-contact-bindable-tickets')
       );
     },
+    async getValidContactTicketStatsTree(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeTicketStatsTreeInput(input);
+      return options.client.getValidContactTicketStatsTree(
+        normalized.ticketId,
+        auth,
+        options.correlationIdFactory('valid-contact-ticket-stats-tree')
+      );
+    },
     async listValidContactPlatformAccountCandidates(input) {
       const auth = buildAuthContext(options);
       const normalized = normalizePlatformAccountCandidateListInput(input);
@@ -437,6 +493,24 @@ export function createDuplicateFanRuntime(options: DuplicateFanRuntimeOptions): 
         normalized,
         auth,
         options.correlationIdFactory('valid-contact-bind-ticket-account')
+      );
+    },
+    async patchTicketAccountBinding(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeTicketBindingPatchInput(input);
+      return options.client.patchTicketAccountBinding(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-patch-ticket-account')
+      );
+    },
+    async deleteTicketAccountBinding(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeTicketBindingDeleteInput(input);
+      return options.client.deleteTicketAccountBinding(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-delete-ticket-account')
       );
     },
     async upsertCurrentPlatformAccount(input) {

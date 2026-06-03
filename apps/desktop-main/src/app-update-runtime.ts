@@ -173,8 +173,9 @@ export function createDesktopAppUpdateRuntime(
   let downloadedFilePath: string | null = null;
   let abortController: AbortController | null = null;
   let state: DesktopAppUpdateStateV1 = createBaseState('idle');
+  let persistedStateLoadPromise: Promise<void> | null = null;
 
-  void loadPersistedState().catch(() => undefined);
+  void ensurePersistedStateLoaded().catch(() => undefined);
 
   function createBaseState(status: DesktopAppUpdateStateV1['status']): DesktopAppUpdateStateV1 {
     const channel = resolvePreferredUpdateChannel();
@@ -207,6 +208,13 @@ export function createDesktopAppUpdateRuntime(
     };
     options.onStateChanged?.(state);
     return state;
+  }
+
+  function ensurePersistedStateLoaded() {
+    if (!persistedStateLoadPromise) {
+      persistedStateLoadPromise = loadPersistedState();
+    }
+    return persistedStateLoadPromise;
   }
 
   async function loadPersistedState() {
@@ -330,7 +338,7 @@ export function createDesktopAppUpdateRuntime(
 
   async function checkForUpdates(request: DesktopAppUpdateCheckRequestV1 = {}) {
     const manual = Boolean(request.manual);
-    await loadPersistedState();
+    await ensurePersistedStateLoaded();
     const preferredChannel = resolvePreferredUpdateChannel();
     if (!manual && shouldSkipAutoCheck(preferredChannel)) {
       return state;
@@ -591,7 +599,7 @@ export function createDesktopAppUpdateRuntime(
   }
 
   async function setBetaUpdatesEnabled(request: DesktopAppUpdateBetaPreferenceRequestV1) {
-    await loadPersistedState();
+    await ensurePersistedStateLoaded();
     persisted.betaUpdatesEnabled = Boolean(request.enabled);
     selectedPackage = null;
     downloadedFilePath = null;

@@ -10,6 +10,12 @@ interface OrgMemberContext {
     id: string;
   };
   permissions: string[];
+  activeContext?: {
+    id: string;
+    teamId?: string;
+    institutionId?: string;
+    name?: string;
+  };
   source?: string;
 }
 
@@ -75,9 +81,15 @@ export function createRuntimeIdentityRuntime(
         return state;
       }
 
+      const query = new URLSearchParams();
+      query.set('clientType', 'desktop-client');
+      if (authSnapshot.activeContext?.id) {
+        query.set('activeContextId', authSnapshot.activeContext.id);
+      }
+
       const response = await gateway.send<never, OrgMemberContext>({
         method: 'GET',
-        endpoint: `/api/v1/org/members/${encodeURIComponent(authSnapshot.userId)}/context`,
+        endpoint: `/api/v1/org/members/${encodeURIComponent(authSnapshot.userId)}/context?${query.toString()}`,
         correlationId,
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -104,7 +116,7 @@ export function createRuntimeIdentityRuntime(
           username: response.data.member.username || authSnapshot.username || response.data.member.userId,
           memberId: response.data.member.userId,
           tenantId: response.data.activeTenant.id,
-          customerId: undefined,
+          customerId: response.data.activeContext?.teamId,
           permissions: Array.isArray(response.data.permissions) ? response.data.permissions : [],
           source: response.data.source
         }

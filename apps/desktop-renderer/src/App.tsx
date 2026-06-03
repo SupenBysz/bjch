@@ -140,6 +140,7 @@ import type {
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
+  DesktopLoginContextSummaryV1,
   DesktopLoginDiagnosticsV1,
   DesktopNetworkEgressProbeV1,
   DesktopQuickPhraseCustomerSendStateListRequestV1,
@@ -712,6 +713,7 @@ type DesktopBridgeApi = {
   ): Promise<ConversationArchiveQueryConversationContextResultV1>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
+  switchActiveContext?(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   forceLogout?(args?: { reason?: string }): Promise<DesktopAuthSnapshotV1>;
@@ -10203,7 +10205,34 @@ function normalizeQuotaAvailabilityResourceType(
   }
 }
 
+function resolveQuotaDayRemainingFromValidUntil(validUntil: string | undefined) {
+  if (!validUntil) {
+    return null;
+  }
+  const expiresAt = new Date(validUntil);
+  if (Number.isNaN(expiresAt.getTime())) {
+    return null;
+  }
+  const remainingMs = expiresAt.getTime() - Date.now();
+  if (remainingMs <= 0) {
+    return 0;
+  }
+  return Math.ceil(remainingMs / (24 * 60 * 60 * 1000));
+}
+
 function resolveQuotaAvailabilityAmount(resource: EntitlementResourceAvailabilityForQuotaDisplay | undefined) {
+  const resourceType = normalizeQuotaAvailabilityResourceType(resource?.resourceType);
+  if (resourceType === 'day') {
+    const displayAmount = parseQuotaDisplayNumber(resource?.displayAmount);
+    if (displayAmount !== null) {
+      return Math.max(0, Math.floor(displayAmount));
+    }
+    const remainingDays = parseQuotaDisplayNumber(resource?.remainingDays);
+    if (remainingDays !== null) {
+      return Math.max(0, Math.floor(remainingDays));
+    }
+    return resolveQuotaDayRemainingFromValidUntil(resource?.validUntil);
+  }
   const amount = parseQuotaDisplayNumber(resource?.availableAmount);
   return amount === null ? null : Math.max(0, Math.floor(amount));
 }
@@ -10495,11 +10524,18 @@ function formatNetworkGeoLabel(value: string | null | undefined, locale: Locale)
 
 const PLATFORM_INSTANCE_REFRESH_SETTLE_MS = 2600;
 
+function formatDesktopLoginContextLabel(context: DesktopLoginContextSummaryV1) {
+  return [context.name || context.id, context.description].filter(Boolean).join(' · ');
+}
+
 export function App() {
   const bridge = window.kt4Desktop;
   const windowBridge = window.kt4Window;
   const [auth, setAuth] = useState<DesktopAuthSnapshotV1 | null>(null);
   const [summary, setSummary] = useState<RuntimeSummary | null>(null);
+  const [contextSelectionOpen, setContextSelectionOpen] = useState(false);
+  const [contextSelectionValue, setContextSelectionValue] = useState('');
+  const [contextSelectionState, setContextSelectionState] = useState<'idle' | 'switching'>('idle');
   const [consumptionModePolicy, setConsumptionModePolicy] = useState<DesktopConsumptionModePolicyV1 | null>(null);
   const [consumptionModeActionState, setConsumptionModeActionState] = useState<'idle' | 'switching'>('idle');
   const [pendingConsumptionMode, setPendingConsumptionMode] = useState<Kt4ConsumptionModeCodeV1 | null>(null);
@@ -12443,6 +12479,15 @@ export function App() {
         showAppError(formatLoginRequestError(snapshot.lastError ?? '登录失败'));
         return;
       }
+      if ((snapshot.availableContexts?.length ?? 0) > 1) {
+        setContextSelectionValue(
+          snapshot.activeContext?.id ||
+            snapshot.availableContexts?.find((item) => item.isDefault)?.id ||
+            snapshot.availableContexts?.[0]?.id ||
+            ''
+        );
+        setContextSelectionOpen(true);
+      }
       const [runtimeSummary, pluginResolution] = await Promise.all([
         bridge.getRuntimeSummary(),
         bridge.getPluginResolutionSnapshot().catch(() => null)
@@ -12455,6 +12500,33 @@ export function App() {
     } finally {
       setSubmitting(false);
       setQuickLoginKey(null);
+    }
+  }
+
+  async function handleDesktopContextConfirm() {
+    if (!bridge?.switchActiveContext || !contextSelectionValue || contextSelectionState === 'switching') {
+      return;
+    }
+    setContextSelectionState('switching');
+    clearAppError();
+    try {
+      const snapshot = await bridge.switchActiveContext({ contextId: contextSelectionValue });
+      commitAuth(snapshot);
+      if (snapshot.status !== 'authenticated') {
+        showAppError(formatLoginRequestError(snapshot.lastError ?? '组织切换失败'));
+        return;
+      }
+      const [runtimeSummary, pluginResolution] = await Promise.all([
+        bridge.getRuntimeSummary(),
+        bridge.getPluginResolutionSnapshot().catch(() => null)
+      ]);
+      commitSummary(runtimeSummary);
+      commitPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
+      setContextSelectionOpen(false);
+    } catch (error) {
+      showAppError(formatLoginRequestError(error));
+    } finally {
+      setContextSelectionState('idle');
     }
   }
 
@@ -26931,6 +27003,41 @@ export function App() {
             </Button>
             <Button loading={changePasswordSubmitting} onClick={() => void handleChangePasswordSubmit()}>
               {isChineseDesktopUiLocale(locale) ? '保存新密码' : 'Save password'}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+      <Modal
+        opened={contextSelectionOpen && Boolean(auth?.availableContexts?.length)}
+        onClose={() => setContextSelectionOpen(false)}
+        title={isChineseDesktopUiLocale(locale) ? '选择登录组织' : 'Select organization'}
+        centered
+        closeOnClickOutside={false}
+        closeOnEscape={false}
+      >
+        <Stack gap="md">
+          <Text size="sm" c="dimmed">
+            {isChineseDesktopUiLocale(locale)
+              ? '当前账号属于多个组织，请选择本次客户端使用的组织范围。'
+              : 'This account belongs to multiple organizations. Select the organization context for this client session.'}
+          </Text>
+          <Select
+            value={contextSelectionValue || null}
+            onChange={(value) => setContextSelectionValue(value || '')}
+            data={(auth?.availableContexts || []).map((item) => ({
+              value: item.id,
+              label: formatDesktopLoginContextLabel(item)
+            }))}
+            searchable
+            allowDeselect={false}
+          />
+          <Group justify="flex-end" gap="sm">
+            <Button
+              loading={contextSelectionState === 'switching'}
+              disabled={!contextSelectionValue}
+              onClick={() => void handleDesktopContextConfirm()}
+            >
+              {isChineseDesktopUiLocale(locale) ? '进入' : 'Enter'}
             </Button>
           </Group>
         </Stack>

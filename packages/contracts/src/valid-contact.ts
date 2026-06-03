@@ -30,6 +30,56 @@ export interface DesktopValidContactTicketSummaryV1 {
   error: number;
 }
 
+export interface DesktopValidContactAccountStatsV1 {
+  visitCount: number;
+  clickCount: number;
+  addSuccessCount: number;
+  validCount: number;
+  invalidCount: number;
+}
+
+export interface DesktopValidContactTicketStatsTreeDailyItemV1 {
+  date: string;
+  stats: DesktopValidContactAccountStatsV1;
+}
+
+export interface DesktopValidContactTicketStatsTreeAccountV1 {
+  bindingId?: string;
+  platform: DesktopValidContactPlatformV1;
+  platformAccountId?: string;
+  displayName?: string;
+  username?: string;
+  publicHandle?: string;
+  publicHandleType?: 'phone' | 'username' | 'deeplink' | 'unknown';
+  employeeId?: string;
+  employeeName?: string;
+  teamId?: string;
+  teamName?: string;
+  status?: 'enabled' | 'disabled';
+  onlineStatus?: 'online' | 'offline' | 'unknown';
+  lastOnlineAt?: string;
+  canUnbind?: boolean;
+  unbindReason?: string;
+  stats: DesktopValidContactAccountStatsV1;
+  dailyStats: DesktopValidContactTicketStatsTreeDailyItemV1[];
+}
+
+export interface DesktopValidContactTicketStatsTreeResponseV1 {
+  ticket: {
+    id: string;
+    ticketNo: string;
+    name: string;
+    platform: DesktopValidContactPlatformV1;
+    status: DesktopValidContactTicketStatusV1;
+    stats: DesktopValidContactAccountStatsV1;
+    accounts: DesktopValidContactTicketStatsTreeAccountV1[];
+    updatedAt?: string;
+  };
+  fromDate?: string;
+  toDate?: string;
+  timeZone: string;
+}
+
 export interface DesktopValidContactResolveCurrentPlatformAccountRequestV1 {
   platform: DesktopValidContactPlatformV1;
   instanceId?: string;
@@ -120,6 +170,8 @@ export interface DesktopValidContactBindableTicketV1 {
   updatedAt: string;
   bindingStatus: DesktopValidContactBindingStatusV1;
   currentAccountBindingId?: string;
+  bindingCount?: number;
+  bindingStats?: DesktopValidContactAccountStatsV1;
   canBind: boolean;
   disabledReason?: string;
 }
@@ -127,6 +179,7 @@ export interface DesktopValidContactBindableTicketV1 {
 export interface DesktopValidContactBindableTicketListRequestV1 {
   platform: DesktopValidContactPlatformV1;
   platformAccountId?: string;
+  lifecycle?: 'realtime' | 'history';
   page?: number;
   pageSize?: number;
 }
@@ -184,15 +237,39 @@ export interface DesktopValidContactBindSelectedPlatformAccountRequestV1 {
 
 export type DesktopValidContactBindCurrentPlatformAccountRequestV1 = DesktopValidContactBindSelectedPlatformAccountRequestV1;
 
+export interface DesktopValidContactPatchAccountBindingRequestV1 {
+  ticketId: string;
+  bindingId: string;
+  status: 'enabled' | 'disabled';
+}
+
+export interface DesktopValidContactDeleteAccountBindingRequestV1 {
+  ticketId: string;
+  bindingId: string;
+}
+
+export interface DesktopValidContactDeleteAccountBindingResponseV1 {
+  deleted: boolean;
+}
+
 export interface DesktopValidContactAccountBindingV1 {
   id?: string;
   platform: DesktopValidContactPlatformV1;
   platformAccountId: string;
+  displayName?: string;
+  username?: string;
+  publicHandle?: string;
+  publicHandleType?: 'phone' | 'username' | 'deeplink' | 'unknown';
   employeeId?: string;
+  employeeName?: string;
   teamId?: string;
+  teamName?: string;
   status?: 'enabled' | 'disabled';
   onlineStatus?: 'online' | 'offline' | 'unknown';
   lastOnlineAt?: string;
+  canUnbind?: boolean;
+  unbindReason?: string;
+  stats?: DesktopValidContactAccountStatsV1;
 }
 
 export interface DesktopValidContactAccountBindingListResponseV1 {
