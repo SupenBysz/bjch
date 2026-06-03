@@ -306,6 +306,7 @@ function normalizePlatformAccountCandidateListInput(
     keyword: trimString(input.keyword) || undefined,
     onlineOnly: input.onlineOnly ?? true,
     addableOnly: input.addableOnly ?? false,
+    currentUserOnly: input.currentUserOnly ?? false,
     page: Number.isFinite(input.page) ? Number(input.page) : 1,
     pageSize: Number.isFinite(input.pageSize) ? Number(input.pageSize) : 50
   };
@@ -333,13 +334,18 @@ function normalizeTicketBindingPatchInput(
   const ticketId = trimString(input.ticketId);
   const bindingId = trimString(input.bindingId);
   const status = input.status === 'enabled' || input.status === 'disabled' ? input.status : '';
-  if (!ticketId || !bindingId || !status) {
+  const hasTargetCount = typeof input.targetCount === 'number' && Number.isFinite(input.targetCount);
+  if (!ticketId || !bindingId || (!status && !hasTargetCount)) {
     throw new Error('valid_contact_binding_patch_required');
   }
+  const targetCount = hasTargetCount
+    ? Math.max(0, Math.min(1_000_000_000, Math.trunc(Number(input.targetCount))))
+    : undefined;
   return {
     ticketId,
     bindingId,
-    status
+    status: status || undefined,
+    targetCount
   };
 }
 

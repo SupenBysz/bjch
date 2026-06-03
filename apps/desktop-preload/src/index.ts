@@ -49,6 +49,7 @@ import type {
   DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopValidContactAccountBindingListResponseV1,
   DesktopValidContactAccountBindingV1,
+  DesktopValidContactPlatformV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
   DesktopValidContactTicketStatsTreeResponseV1,
@@ -845,6 +846,26 @@ export interface DesktopBridgeApi {
   listBindableValidContactTickets(
     args: DesktopValidContactBindableTicketListRequestV1
   ): Promise<DesktopValidContactBindableTicketListResponseV1>;
+  syncValidContactRuntimeContacts(args?: {
+    platform?: DesktopValidContactPlatformV1 | 'all';
+    accountId?: string;
+  }): Promise<{
+    ok: boolean;
+    status: string;
+    contactCount: number;
+    uploadedCount: number;
+    accounts: Array<{
+      platform: DesktopValidContactPlatformV1;
+      accountId: string;
+      currentAccountDisplayName?: string;
+      currentAccountUid?: string;
+      currentAccountPhone?: string;
+      contactCount: number;
+      uploadedCount: number;
+    }>;
+    errorCode?: string;
+    message?: string;
+  }>;
   listValidContactPlatformAccountCandidates(
     args: DesktopValidContactPlatformAccountCandidateListRequestV1
   ): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
@@ -1665,6 +1686,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async listBindableValidContactTickets(args) {
     return invokeDesktopChannel('valid-contact-list-bindable-tickets', args);
+  },
+  async syncValidContactRuntimeContacts(args) {
+    return invokeDesktopChannel('valid-contact-sync-runtime-contacts', args);
   },
   async listValidContactPlatformAccountCandidates(args) {
     return invokeDesktopChannel('valid-contact-list-platform-account-candidates', args);

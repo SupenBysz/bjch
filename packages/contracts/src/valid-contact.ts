@@ -58,6 +58,10 @@ export interface DesktopValidContactTicketStatsTreeAccountV1 {
   status?: 'enabled' | 'disabled';
   onlineStatus?: 'online' | 'offline' | 'unknown';
   lastOnlineAt?: string;
+  targetCount?: number;
+  targetProgress?: number;
+  targetReached?: boolean;
+  targetReachedAt?: string;
   canUnbind?: boolean;
   unbindReason?: string;
   stats: DesktopValidContactAccountStatsV1;
@@ -204,6 +208,11 @@ export interface DesktopValidContactPlatformAccountCandidateV1 {
   bindable: boolean;
   unavailableReason?: string;
   existingBindingId?: string;
+  conflictTicketId?: string;
+  conflictTicketNo?: string;
+  conflictTicketName?: string;
+  conflictEmployeeId?: string;
+  conflictEmployeeName?: string;
   onlineStatus: 'online' | 'offline' | 'unknown';
   lastOnlineAt?: string;
   teamId?: string;
@@ -218,6 +227,7 @@ export interface DesktopValidContactPlatformAccountCandidateListRequestV1 {
   keyword?: string;
   onlineOnly?: boolean;
   addableOnly?: boolean;
+  currentUserOnly?: boolean;
   page?: number;
   pageSize?: number;
 }
@@ -240,7 +250,8 @@ export type DesktopValidContactBindCurrentPlatformAccountRequestV1 = DesktopVali
 export interface DesktopValidContactPatchAccountBindingRequestV1 {
   ticketId: string;
   bindingId: string;
-  status: 'enabled' | 'disabled';
+  status?: 'enabled' | 'disabled';
+  targetCount?: number;
 }
 
 export interface DesktopValidContactDeleteAccountBindingRequestV1 {
@@ -267,6 +278,10 @@ export interface DesktopValidContactAccountBindingV1 {
   status?: 'enabled' | 'disabled';
   onlineStatus?: 'online' | 'offline' | 'unknown';
   lastOnlineAt?: string;
+  targetCount?: number;
+  targetProgress?: number;
+  targetReached?: boolean;
+  targetReachedAt?: string;
   canUnbind?: boolean;
   unbindReason?: string;
   stats?: DesktopValidContactAccountStatsV1;

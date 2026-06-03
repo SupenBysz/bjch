@@ -106,6 +106,8 @@ const WINDOWS_SYSTEM_FILES = [
 ];
 
 const WINDOWS_BLOCKING_SYSTEM_FILES = new Set(['ntdll.dll', 'kernel32.dll', 'crypt32.dll', 'wintrust.dll']);
+const STARTUP_SECURITY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const STARTUP_SECURITY_CACHE_VERSION = 1;
 
 const WARNING_HOSTS_MARKERS = [
   'api.bjch.cc',
@@ -113,6 +115,19 @@ const WARNING_HOSTS_MARKERS = [
   'console.bjch.cc',
   'device.bjch.cc'
 ];
+
+type WindowsSignatureStatus = 'valid' | 'unsigned' | 'invalid' | 'unknown';
+
+interface StartupSecurityCacheEntry {
+  key: string;
+  createdAt: string;
+  check: StartupSecurityCheckSnapshot;
+}
+
+interface StartupSecurityCacheFile {
+  version: 1;
+  entries: Record<string, StartupSecurityCacheEntry>;
+}
 
 function nowMs() {
   return Date.now();
@@ -352,19 +367,34 @@ function formatExecError(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+function normalizeWindowsSignatureStatus(raw: string): WindowsSignatureStatus {
+  const value = raw.trim().toLowerCase();
+  if (value === 'valid') {
+    return 'valid';
+  }
+  if (value === 'unsigned' || value === 'notsigned') {
+    return 'unsigned';
+  }
+  if (value === 'invalid' || value === 'hashmismatch') {
+    return 'invalid';
+  }
+  return 'unknown';
+}
+
 async function verifyWindowsSignature(
   execFileImpl: typeof execFile,
   filePath: string,
-  timeoutMs = 1200
-): Promise<'valid' | 'invalid' | 'unknown'> {
+  timeoutMs = 4000
+): Promise<WindowsSignatureStatus> {
   if (!existsSync(filePath)) {
     return 'unknown';
   }
   const script = [
     '$sig = Get-AuthenticodeSignature -LiteralPath $args[0]',
-    'if ($sig.Status -eq "Valid" -and $sig.SignerCertificate.Subject -match "Microsoft") { "valid" }',
-    'elseif ($sig.Status -eq "Valid") { "valid" }',
-    'else { "invalid" }'
+    'if ($sig.Status -eq "Valid") { "valid" }',
+    'elseif ($sig.Status -eq "NotSigned") { "unsigned" }',
+    'elseif ($sig.Status -eq "HashMismatch") { "invalid" }',
+    'else { "unknown" }'
   ].join('; ');
   try {
     const output = await withTimeout(
@@ -372,8 +402,7 @@ async function verifyWindowsSignature(
       timeoutMs,
       { stdout: 'unknown', stderr: '' }
     );
-    const value = output.stdout.trim().toLowerCase();
-    return value === 'valid' ? 'valid' : value === 'invalid' ? 'invalid' : 'unknown';
+    return normalizeWindowsSignatureStatus(output.stdout);
   } catch {
     return 'unknown';
   }
@@ -382,9 +411,9 @@ async function verifyWindowsSignature(
 async function verifyWindowsSignatures(
   execFileImpl: typeof execFile,
   filePaths: string[],
-  timeoutMs = 4200
-): Promise<Map<string, 'valid' | 'invalid' | 'unknown'>> {
-  const result = new Map<string, 'valid' | 'invalid' | 'unknown'>();
+  timeoutMs = 9000
+): Promise<Map<string, WindowsSignatureStatus>> {
+  const result = new Map<string, WindowsSignatureStatus>();
   const existingFilePaths = filePaths.filter((filePath) => {
     const exists = existsSync(filePath);
     if (!exists) {
@@ -402,7 +431,8 @@ async function verifyWindowsSignatures(
     'try {',
     '$sig = Get-AuthenticodeSignature -LiteralPath $file',
     'if ($sig.Status -eq "Valid") { Write-Output "$file`tvalid" }',
-    'elseif ($sig.Status -eq "NotSigned" -or $sig.Status -eq "HashMismatch") { Write-Output "$file`tinvalid" }',
+    'elseif ($sig.Status -eq "NotSigned") { Write-Output "$file`tunsigned" }',
+    'elseif ($sig.Status -eq "HashMismatch") { Write-Output "$file`tinvalid" }',
     'else { Write-Output "$file`tunknown" }',
     '} catch { Write-Output "$file`tunknown" }',
     '}'
@@ -425,21 +455,212 @@ async function verifyWindowsSignatures(
     const lines = output.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     for (const line of lines) {
       const [filePath, status] = line.split('\t');
-      result.set(
-        filePath,
-        status === 'valid' ? 'valid' : status === 'invalid' ? 'invalid' : 'unknown'
-      );
+      result.set(filePath, normalizeWindowsSignatureStatus(status || 'unknown'));
     }
   } catch {
     // Fall through and mark unresolved files as unknown.
   }
 
   for (const filePath of existingFilePaths) {
-    if (!result.has(filePath)) {
-      result.set(filePath, 'unknown');
+    if (result.get(filePath) === 'unknown' || !result.has(filePath)) {
+      result.set(filePath, await verifyWindowsSignature(execFileImpl, filePath, 3000));
     }
   }
   return result;
+}
+
+async function checkWindowsDefenderStatus(execFileImpl: typeof execFile): Promise<'enabled' | 'disabled' | 'unknown'> {
+  const script = [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    'try {',
+    '$s = Get-MpComputerStatus',
+    'if ($null -ne $s) {',
+    'if ($s.AMServiceEnabled -eq $true -and $s.RealTimeProtectionEnabled -eq $true) { "enabled"; exit }',
+    'if ($s.AMServiceEnabled -eq $false -or $s.RealTimeProtectionEnabled -eq $false) { "disabled"; exit }',
+    '}',
+    '} catch {}',
+    'try {',
+    '$svc = Get-Service -Name WinDefend',
+    'if ($svc.Status -eq "Running") { "enabled" }',
+    'elseif ($null -ne $svc.Status) { "disabled" }',
+    'else { "unknown" }',
+    '} catch { "unknown" }'
+  ].join('; ');
+  try {
+    const output = await withTimeout(
+      execFileImpl('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script]),
+      5000,
+      { stdout: 'unknown', stderr: '' }
+    );
+    const value = output.stdout.trim().toLowerCase();
+    return value === 'enabled' ? 'enabled' : value === 'disabled' ? 'disabled' : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+function startupSecurityCachePath(userDataPath: string) {
+  return path.join(userDataPath, 'security-checks', 'startup-security-cache.json');
+}
+
+async function readStartupSecurityCache(userDataPath: string): Promise<StartupSecurityCacheFile> {
+  try {
+    const parsed = readJSON<StartupSecurityCacheFile>(await readFile(startupSecurityCachePath(userDataPath), 'utf8'));
+    if (parsed?.version === STARTUP_SECURITY_CACHE_VERSION && parsed.entries && typeof parsed.entries === 'object') {
+      return parsed;
+    }
+  } catch {
+    // Missing or unreadable cache should not affect startup.
+  }
+  return { version: STARTUP_SECURITY_CACHE_VERSION, entries: {} };
+}
+
+async function readCachedSecurityCheck(userDataPath: string, cacheId: string, key: string): Promise<StartupSecurityCheckSnapshot | null> {
+  const cache = await readStartupSecurityCache(userDataPath);
+  const entry = cache.entries[cacheId];
+  if (!entry || entry.key !== key) {
+    return null;
+  }
+  const createdAt = Date.parse(entry.createdAt);
+  if (!Number.isFinite(createdAt) || Date.now() - createdAt > STARTUP_SECURITY_CACHE_TTL_MS) {
+    return null;
+  }
+  return entry.check;
+}
+
+async function writeCachedSecurityCheck(userDataPath: string, cacheId: string, key: string, check: StartupSecurityCheckSnapshot) {
+  if (check.status === 'unknown' || (check.detail || '').includes('暂未确认') || (check.detail || '').includes('无法确认')) {
+    return;
+  }
+  try {
+    const cache = await readStartupSecurityCache(userDataPath);
+    cache.entries[cacheId] = {
+      key,
+      createdAt: new Date().toISOString(),
+      check: {
+        ...check,
+        durationMs: undefined
+      }
+    };
+    const cachePath = startupSecurityCachePath(userDataPath);
+    await mkdir(path.dirname(cachePath), { recursive: true });
+    await writeFile(cachePath, `${JSON.stringify(cache, null, 2)}\n`);
+  } catch {
+    // Cache writes are best-effort.
+  }
+}
+
+async function buildFileStateCacheKey(prefix: string, files: string[]) {
+  const parts: string[] = [prefix, os.release()];
+  for (const filePath of files) {
+    try {
+      const item = await stat(filePath);
+      parts.push(`${filePath}:${item.size}:${Math.trunc(item.mtimeMs)}`);
+    } catch {
+      parts.push(`${filePath}:missing`);
+    }
+  }
+  return createHash('sha256').update(parts.join('|')).digest('hex');
+}
+
+function resolveHostsPath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv) {
+  if (platform === 'win32') {
+    return path.join(windowsSystemRoot(env), 'System32', 'drivers', 'etc', 'hosts');
+  }
+  if (platform === 'darwin') {
+    return '/etc/hosts';
+  }
+  return null;
+}
+
+function extractHostname(value: string | undefined) {
+  const normalized = `${value ?? ''}`.trim();
+  if (!normalized) {
+    return null;
+  }
+  try {
+    return new URL(normalized).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function collectProtectedHosts(env: NodeJS.ProcessEnv) {
+  const hosts = new Set(WARNING_HOSTS_MARKERS.map((item) => item.toLowerCase()));
+  for (const [key, value] of Object.entries(env)) {
+    if (!key.startsWith('KT4_') || !/(URL|HOST|DOMAIN|BASE)$/i.test(key)) {
+      continue;
+    }
+    const hostname = extractHostname(value);
+    if (hostname) {
+      hosts.add(hostname);
+    }
+  }
+  return [...hosts].sort();
+}
+
+function normalizeHostsDomain(value: string) {
+  return value.trim().replace(/\.$/, '').toLowerCase();
+}
+
+function isProtectedHost(domain: string, protectedHosts: string[]) {
+  const normalizedDomain = normalizeHostsDomain(domain);
+  return protectedHosts.some((host) => normalizedDomain === host || normalizedDomain.endsWith(`.${host}`));
+}
+
+function classifyHostsIp(ip: string) {
+  const value = ip.trim().toLowerCase();
+  if (value === '127.0.0.1' || value === '0.0.0.0' || value === '::1') {
+    return '本机或空地址映射';
+  }
+  if (
+    /^10\./.test(value) ||
+    /^192\.168\./.test(value) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(value) ||
+    /^169\.254\./.test(value) ||
+    /^fc[0-9a-f]{2}:/i.test(value) ||
+    /^fd[0-9a-f]{2}:/i.test(value)
+  ) {
+    return '内网或保留地址映射';
+  }
+  return '公网地址映射';
+}
+
+function detectHostsMappings(rawHosts: string, protectedHosts: string[]) {
+  const findings: string[] = [];
+  for (const rawLine of rawHosts.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, '').trim();
+    if (!line) {
+      continue;
+    }
+    const parts = line.split(/\s+/).filter(Boolean);
+    if (parts.length < 2) {
+      continue;
+    }
+    const [ip, ...domains] = parts;
+    for (const domain of domains) {
+      if (!isProtectedHost(domain, protectedHosts)) {
+        continue;
+      }
+      findings.push(`${normalizeHostsDomain(domain)} -> ${ip}（${classifyHostsIp(ip)}）`);
+    }
+  }
+  return findings;
+}
+
+function startupCheckTimeoutMs(id: StartupSecurityCheckID) {
+  switch (id) {
+    case 'runtime-environment':
+      return 7000;
+    case 'system-trust':
+      return 18000;
+    case 'program-integrity':
+      return 5000;
+    case 'network-configuration':
+      return 4000;
+    default:
+      return 2500;
+  }
 }
 
 async function verifyMacAppSignature(execFileImpl: typeof execFile, execPath: string): Promise<'valid' | 'invalid' | 'unknown'> {
@@ -555,8 +776,11 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
       if (signature === 'invalid') {
         return failedBlockingCheck('runtime-environment', '客户端可执行文件签名无效');
       }
+      if (signature === 'unsigned') {
+        findings.push('当前客户端未完成发布签名');
+      }
       if (signature === 'unknown') {
-        findings.push('客户端签名状态无法确认');
+        findings.push('客户端签名状态暂未确认');
       }
     }
     if (platform === 'darwin' && app.isPackaged) {
@@ -583,12 +807,20 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
     }
     const system32 = path.join(windowsSystemRoot(env), 'System32');
     const systemFilePaths = WINDOWS_SYSTEM_FILES.map((fileName) => path.join(system32, fileName));
+    const cacheKey = await buildFileStateCacheKey('windows-system-trust', systemFilePaths);
+    const cached = await readCachedSecurityCheck(app.getPath('userData'), 'windows-system-trust', cacheKey);
+    if (cached) {
+      return {
+        ...cached,
+        message: cached.message ? `${cached.message}（最近检测）` : cached.message
+      };
+    }
     const signatures = await verifyWindowsSignatures(execFileImpl, systemFilePaths);
     const invalidFiles: string[] = [];
     const unknownFiles: string[] = [];
     for (const fileName of WINDOWS_SYSTEM_FILES) {
       const signature = signatures.get(path.join(system32, fileName)) || 'unknown';
-      if (signature === 'invalid') {
+      if (signature === 'invalid' || signature === 'unsigned') {
         invalidFiles.push(fileName);
       } else if (signature === 'unknown') {
         unknownFiles.push(fileName);
@@ -603,38 +835,35 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
     }
 
     const warnings: string[] = [];
+    const uncertainWarnings: string[] = [];
     if (invalidFiles.length > 0) {
       warnings.push(`系统文件签名异常：${invalidFiles.join(', ')}`);
     }
     if (unknownFiles.length > 0) {
-      warnings.push(`部分系统文件无法确认：${unknownFiles.slice(0, 3).join(', ')}`);
+      uncertainWarnings.push(`部分系统文件暂未确认：${unknownFiles.slice(0, 3).join(', ')}`);
     }
 
-    try {
-      const defender = await withTimeout(
-        execFileImpl('powershell.exe', [
-          '-NoProfile',
-          '-NonInteractive',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-Command',
-          'try { $s = Get-MpComputerStatus; "AM=$($s.AMServiceEnabled);RT=$($s.RealTimeProtectionEnabled)" } catch { "UNKNOWN" }'
-        ]),
-        1200,
-        { stdout: 'UNKNOWN', stderr: '' }
+    const defender = await checkWindowsDefenderStatus(execFileImpl);
+    if (defender === 'disabled') {
+      warnings.push('Windows Defender 或实时防护未开启');
+    } else if (defender === 'unknown') {
+      uncertainWarnings.push('Defender 状态暂未确认');
+    }
+
+    let result: StartupSecurityCheckSnapshot;
+    if (warnings.length > 0) {
+      result = highRiskCheck(
+        'system-trust',
+        'Windows 系统可信性存在风险',
+        [...warnings, ...uncertainWarnings].join('；')
       );
-      if (/AM=False|RT=False/i.test(defender.stdout)) {
-        warnings.push('Windows Defender 或实时防护未开启');
-      } else if (/UNKNOWN/i.test(defender.stdout)) {
-        warnings.push('Defender 状态无法确认');
-      }
-    } catch {
-      warnings.push('Defender 状态无法确认');
+    } else if (uncertainWarnings.length > 0) {
+      result = warningCheck('system-trust', 'Windows 系统可信性暂未完全确认', uncertainWarnings.join('；'));
+    } else {
+      result = passedCheck('system-trust', 'Windows 系统可信性正常');
     }
-
-    return warnings.length > 0
-      ? highRiskCheck('system-trust', 'Windows 系统可信性存在风险', warnings.join('；'))
-      : passedCheck('system-trust', 'Windows 系统可信性正常');
+    await writeCachedSecurityCheck(app.getPath('userData'), 'windows-system-trust', cacheKey, result);
+    return result;
   }
 
   async function checkNetworkConfiguration(): Promise<StartupSecurityCheckSnapshot> {
@@ -645,19 +874,29 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
       warnings.push(`检测到系统代理变量：${proxyVars.join(', ')}`);
     }
 
-    if (platform === 'win32') {
-      const hostsPath = path.join(windowsSystemRoot(env), 'System32', 'drivers', 'etc', 'hosts');
+    const hostsPath = resolveHostsPath(platform, env);
+    if (hostsPath) {
       try {
-        const hosts = await readFile(hostsPath, 'utf8');
-        const suspiciousHosts = WARNING_HOSTS_MARKERS.filter((marker) => {
-          const pattern = new RegExp(`^[^#\\r\\n]+\\s+${marker.replace(/\./g, '\\.')}(?:\\s|$)`, 'im');
-          return pattern.test(hosts);
-        });
-        if (suspiciousHosts.length > 0) {
-          warnings.push(`Hosts 存在业务域名映射：${suspiciousHosts.join(', ')}`);
+        const protectedHosts = collectProtectedHosts(env);
+        const cacheKey = await buildFileStateCacheKey(`hosts:${platform}:${protectedHosts.join(',')}`, [hostsPath]);
+        const cached = await readCachedSecurityCheck(app.getPath('userData'), 'hosts-configuration', cacheKey);
+        if (cached) {
+          if (cached.status === 'warning' && cached.detail) {
+            warnings.push(cached.detail);
+          }
+        } else {
+          const hosts = await readFile(hostsPath, 'utf8');
+          const suspiciousHosts = detectHostsMappings(hosts, protectedHosts);
+          if (suspiciousHosts.length > 0) {
+            warnings.push(`Hosts 存在业务域名映射：${suspiciousHosts.slice(0, 5).join('；')}`);
+          }
+          const hostsCheck = suspiciousHosts.length > 0
+            ? warningCheck('network-configuration', '网络配置存在需要关注的项目', `Hosts 存在业务域名映射：${suspiciousHosts.slice(0, 5).join('；')}`)
+            : passedCheck('network-configuration', 'Hosts 文件未发现业务域名异常映射');
+          await writeCachedSecurityCheck(app.getPath('userData'), 'hosts-configuration', cacheKey, hostsCheck);
         }
       } catch {
-        warnings.push('Hosts 文件无法确认');
+        warnings.push('Hosts 文件暂未确认');
       }
     }
 
@@ -728,7 +967,7 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
       const checkStartedAt = nowMs();
       const result = await withTimeout(
         runners[check.id](),
-        check.id === 'system-trust' ? 6500 : 1600,
+        startupCheckTimeoutMs(check.id),
         unknownCheck(check.id, `${CHECK_LABELS[check.id]}超时，无法确认`)
       );
       checks = replaceCheck(checks, {

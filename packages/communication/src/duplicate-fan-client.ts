@@ -591,6 +591,10 @@ function normalizeValidContactTicketStatsTree(value: unknown): DesktopValidConta
               status: normalizeOptionalString(accountRecord.status) as 'enabled' | 'disabled' | undefined,
               onlineStatus: normalizeOptionalString(accountRecord.onlineStatus ?? accountRecord.online_status) as 'online' | 'offline' | 'unknown' | undefined,
               lastOnlineAt: normalizeOptionalString(accountRecord.lastOnlineAt ?? accountRecord.last_online_at),
+              targetCount: Number(accountRecord.targetCount ?? accountRecord.target_count ?? 0),
+              targetProgress: Number(accountRecord.targetProgress ?? accountRecord.target_progress ?? 0),
+              targetReached: Boolean(accountRecord.targetReached ?? accountRecord.target_reached),
+              targetReachedAt: normalizeOptionalString(accountRecord.targetReachedAt ?? accountRecord.target_reached_at),
               canUnbind: normalizeOptionalBoolean(accountRecord.canUnbind ?? accountRecord.can_unbind, true),
               unbindReason: normalizeOptionalString(accountRecord.unbindReason ?? accountRecord.unbind_reason),
               stats: normalizeValidContactAccountStats(accountRecord.stats),
@@ -629,6 +633,11 @@ function normalizeValidContactPlatformAccountCandidate(value: unknown): DesktopV
     bindable: record.bindable === undefined ? Boolean(record.addable) : Boolean(record.bindable),
     unavailableReason: normalizeOptionalString(record.unavailableReason ?? record.unavailable_reason),
     existingBindingId: normalizeOptionalString(record.existingBindingId ?? record.existing_binding_id),
+    conflictTicketId: normalizeOptionalString(record.conflictTicketId ?? record.conflict_ticket_id),
+    conflictTicketNo: normalizeOptionalString(record.conflictTicketNo ?? record.conflict_ticket_no),
+    conflictTicketName: normalizeOptionalString(record.conflictTicketName ?? record.conflict_ticket_name),
+    conflictEmployeeId: normalizeOptionalString(record.conflictEmployeeId ?? record.conflict_employee_id),
+    conflictEmployeeName: normalizeOptionalString(record.conflictEmployeeName ?? record.conflict_employee_name),
     onlineStatus: normalizeString(record.onlineStatus ?? record.online_status ?? 'unknown') as DesktopValidContactPlatformAccountCandidateV1['onlineStatus'],
     lastOnlineAt: normalizeOptionalString(record.lastOnlineAt ?? record.last_online_at),
     teamId: normalizeOptionalString(record.teamId ?? record.team_id),
@@ -678,6 +687,10 @@ function normalizeValidContactAccountBinding(value: unknown): DesktopValidContac
     status: normalizeOptionalString(record.status) as 'enabled' | 'disabled' | undefined,
     onlineStatus: normalizeOptionalString(record.onlineStatus ?? record.online_status) as 'online' | 'offline' | 'unknown' | undefined,
     lastOnlineAt: normalizeOptionalString(record.lastOnlineAt ?? record.last_online_at),
+    targetCount: Number(record.targetCount ?? record.target_count ?? 0),
+    targetProgress: Number(record.targetProgress ?? record.target_progress ?? 0),
+    targetReached: Boolean(record.targetReached ?? record.target_reached),
+    targetReachedAt: normalizeOptionalString(record.targetReachedAt ?? record.target_reached_at),
     canUnbind: normalizeOptionalBoolean(record.canUnbind ?? record.can_unbind, true),
     unbindReason: normalizeOptionalString(record.unbindReason ?? record.unbind_reason),
     stats: normalizeValidContactAccountStats(record.stats)
@@ -864,6 +877,7 @@ export function createDuplicateFanClient(options: DuplicateFanClientOptions): Du
           keyword: payload.keyword,
           onlineOnly: payload.onlineOnly ?? true,
           addableOnly: payload.addableOnly ?? false,
+          currentUserOnly: payload.currentUserOnly ?? false,
           page: payload.page ?? 1,
           pageSize: payload.pageSize ?? 50
         },
@@ -896,13 +910,14 @@ export function createDuplicateFanClient(options: DuplicateFanClientOptions): Du
     },
     async patchTicketAccountBinding(payload, auth, correlationId) {
       const response = await send<
-        { status: DesktopValidContactPatchAccountBindingRequestV1['status'] },
+        { status?: DesktopValidContactPatchAccountBindingRequestV1['status']; targetCount?: number },
         DesktopValidContactAccountBindingV1
       >({
         method: 'PATCH',
         endpoint: `${VALID_CONTACT_API_PREFIX}/tickets/${encodeURIComponent(payload.ticketId)}/accounts/${encodeURIComponent(payload.bindingId)}`,
         payload: {
-          status: payload.status
+          status: payload.status,
+          targetCount: payload.targetCount
         },
         auth,
         correlationId,

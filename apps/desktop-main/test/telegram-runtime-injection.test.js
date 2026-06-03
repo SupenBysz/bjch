@@ -2505,12 +2505,14 @@ test('desktop valid contact runtime sync preserves telegram platform', () => {
   const bindableTicketNormalizeStart = runtimeSource.indexOf('function normalizeBindableTicketListInput');
   const accountCandidateNormalizeStart = runtimeSource.indexOf('function normalizePlatformAccountCandidateListInput');
   const ticketBindingNormalizeStart = runtimeSource.indexOf('function normalizeTicketBindingInput');
+  const ticketBindingPatchNormalizeStart = runtimeSource.indexOf('function normalizeTicketBindingPatchInput');
   const telegramSnapshotStart = indexSource.indexOf('function buildRuntimeTelegramContactFactAccountSnapshot');
   assert.notEqual(accountNormalizeStart, -1);
   assert.notEqual(syncNormalizeStart, -1);
   assert.notEqual(bindableTicketNormalizeStart, -1);
   assert.notEqual(accountCandidateNormalizeStart, -1);
   assert.notEqual(ticketBindingNormalizeStart, -1);
+  assert.notEqual(ticketBindingPatchNormalizeStart, -1);
   assert.notEqual(telegramSnapshotStart, -1);
 
   const accountNormalizeSnippet = runtimeSource.slice(accountNormalizeStart, accountNormalizeStart + 1400);
@@ -2518,6 +2520,7 @@ test('desktop valid contact runtime sync preserves telegram platform', () => {
   const bindableTicketNormalizeSnippet = runtimeSource.slice(bindableTicketNormalizeStart, bindableTicketNormalizeStart + 700);
   const accountCandidateNormalizeSnippet = runtimeSource.slice(accountCandidateNormalizeStart, accountCandidateNormalizeStart + 800);
   const ticketBindingNormalizeSnippet = runtimeSource.slice(ticketBindingNormalizeStart, ticketBindingNormalizeStart + 800);
+  const ticketBindingPatchNormalizeSnippet = runtimeSource.slice(ticketBindingPatchNormalizeStart, ticketBindingPatchNormalizeStart + 1000);
   const telegramSnapshotSnippet = indexSource.slice(telegramSnapshotStart, telegramSnapshotStart + 2200);
 
   assert.ok(runtimeSource.includes('function normalizeValidContactPlatform(value: unknown)'));
@@ -2534,10 +2537,14 @@ test('desktop valid contact runtime sync preserves telegram platform', () => {
   assert.doesNotMatch(bindableTicketNormalizeSnippet, /platform:\s*'whatsapp'/);
   assert.ok(accountCandidateNormalizeSnippet.includes('const platform = normalizeValidContactPlatform(input.platform)'));
   assert.ok(accountCandidateNormalizeSnippet.includes('platform,'));
+  assert.ok(accountCandidateNormalizeSnippet.includes('currentUserOnly: input.currentUserOnly ?? false'));
   assert.doesNotMatch(accountCandidateNormalizeSnippet, /platform:\s*'whatsapp'/);
   assert.ok(ticketBindingNormalizeSnippet.includes('const platform = normalizeValidContactPlatform(input.platform)'));
   assert.ok(ticketBindingNormalizeSnippet.includes('platform,'));
   assert.doesNotMatch(ticketBindingNormalizeSnippet, /platform:\s*'whatsapp'/);
+  assert.ok(ticketBindingPatchNormalizeSnippet.includes('const hasTargetCount = typeof input.targetCount'));
+  assert.ok(ticketBindingPatchNormalizeSnippet.includes('(!status && !hasTargetCount)'));
+  assert.ok(ticketBindingPatchNormalizeSnippet.includes('targetCount'));
 
   assert.ok(indexSource.includes('function resolveRuntimeContactFactObservedIdentity(request: RuntimeConversationListDecorationsRequestV1)'));
   assert.ok(telegramSnapshotSnippet.includes('const observedIdentity = resolveRuntimeContactFactObservedIdentity(request)'));

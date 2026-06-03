@@ -35,6 +35,7 @@ import {
   sanitizeHttpHeaders,
   setCommunicationNetworkLogObserver,
   type AssetServiceAuthContext,
+  type DeviceRuntimeCommandStatusReport,
   type DeviceRuntimeCommandView,
   type PrivateServiceClient
 } from '@kt4/communication';
@@ -13844,6 +13845,41 @@ interface RuntimeContactSnapshotCollectResult {
   rows?: RuntimeConversationListDecorationsRequestV1['rows'];
 }
 
+interface RuntimeContactSnapshotSyncedAccount {
+  platform: RuntimePlatform;
+  accountId: string;
+  currentAccountDisplayName?: string;
+  currentAccountUid?: string;
+  currentAccountPhone?: string;
+  contactCount: number;
+  uploadedCount: number;
+}
+
+interface RuntimeContactSnapshotSyncResult {
+  ok: boolean;
+  status: string;
+  contactCount: number;
+  uploadedCount: number;
+  accounts: RuntimeContactSnapshotSyncedAccount[];
+  reports: DeviceRuntimeCommandStatusReport[];
+  errorCode?: string;
+  message?: string;
+}
+
+interface RuntimeContactSnapshotSyncExecution {
+  contactCount: number;
+  uploadedCount: number;
+  accounts: RuntimeContactSnapshotSyncedAccount[];
+  errors: string[];
+}
+
+interface RuntimeContactSnapshotTargetResult {
+  contactCount: number;
+  uploadedCount: number;
+  error?: string;
+  account?: RuntimeContactSnapshotSyncedAccount;
+}
+
 const RUNTIME_CONTACT_SNAPSHOT_COMMAND_CHUNK_SIZE = 100;
 
 function matchesRuntimeContactSnapshotCommandAccount(accountId: string, platform: string, expected?: string) {
@@ -14120,12 +14156,34 @@ function buildRuntimeWhatsAppContactSnapshotCollectorScript() {
       }
       return null;
     })();
-    const accountUid = normalizeChatId((me && (me.id || me.wid)) || conn.wid || conn.me);
+    const accountPhoneCandidates = [
+      me && me.user,
+      me && me.phone,
+      me && me.phoneNumber,
+      me && me._serialized,
+      me && me.id,
+      me && me.wid,
+      conn.wid && conn.wid.user,
+      conn.wid && conn.wid._serialized,
+      conn.me && conn.me.user,
+      conn.me && conn.me._serialized,
+      conn.wid,
+      conn.me
+    ];
+    let accountPhone = '';
+    for (const candidate of accountPhoneCandidates) {
+      accountPhone = normalizePhone(candidate);
+      if (accountPhone.length >= 7 && accountPhone.length <= 15) {
+        break;
+      }
+      accountPhone = '';
+    }
+    const accountUid = accountPhone || normalizeChatId((me && (me.id || me.wid || me._serialized || me.user)) || conn.wid || conn.me);
     return {
       ok: rowsById.size > 0,
       source: rowsById.size > 0 ? (chatCollection ? 'whatsapp-store' : 'whatsapp-visible-dom') : 'whatsapp-empty',
       currentAccountUid: accountUid || undefined,
-      currentAccountPhone: normalizePhone(accountUid) || undefined,
+      currentAccountPhone: accountPhone || undefined,
       currentAccountDisplayName: readField(conn, ['pushname', 'businessName']) || readField(me, ['pushname', 'formattedName', 'name']) || undefined,
       rows: Array.from(rowsById.values())
     };
@@ -14147,7 +14205,7 @@ async function executeRuntimeContactSnapshotTarget(
   command: DeviceRuntimeCommandView,
   context: RuntimeControlCommandExecutionContext,
   target: RuntimeContactSnapshotTarget
-) {
+): Promise<RuntimeContactSnapshotTargetResult> {
   await context.reportStatus({
     status: 'running',
     message: `collecting:${target.platform}:${target.accountId}`
@@ -14180,38 +14238,51 @@ async function executeRuntimeContactSnapshotTarget(
     uploadedCount += payload?.contacts.length ?? 0;
   }
 
-  return {
-    contactCount: rows.length,
-    uploadedCount
-  };
+	return {
+		contactCount: rows.length,
+		uploadedCount,
+		account: {
+			platform: target.platform,
+			accountId: target.accountId,
+			currentAccountDisplayName: collected.currentAccountDisplayName,
+			currentAccountUid: collected.currentAccountUid,
+			currentAccountPhone: collected.currentAccountPhone,
+			contactCount: rows.length,
+			uploadedCount
+		}
+	};
 }
 
 async function executeRuntimeContactSnapshotSyncCommand(
-  command: DeviceRuntimeCommandView,
-  context: RuntimeControlCommandExecutionContext
-) {
-  const targets = resolveRuntimeContactSnapshotTargets(command);
-  if (!targets.length) {
-    await context.reportStatus({
-      status: 'platform_not_ready',
-      errorCode: 'runtime_contact_snapshot_target_not_found',
-      message: `platform=${command.platform || ''}, account_id=${command.account_id || ''}`
-    });
-    return;
-  }
+	command: DeviceRuntimeCommandView,
+	context: RuntimeControlCommandExecutionContext
+): Promise<RuntimeContactSnapshotSyncExecution> {
+	const targets = resolveRuntimeContactSnapshotTargets(command);
+	if (!targets.length) {
+		await context.reportStatus({
+			status: 'platform_not_ready',
+			errorCode: 'runtime_contact_snapshot_target_not_found',
+			message: `platform=${command.platform || ''}, account_id=${command.account_id || ''}`
+		});
+		return { contactCount: 0, uploadedCount: 0, accounts: [], errors: ['runtime_contact_snapshot_target_not_found'] };
+	}
 
   await context.reportStatus({ status: 'running', message: `targets=${targets.length}` });
-  let contactCount = 0;
-  let uploadedCount = 0;
-  const errors: string[] = [];
-  for (const target of targets) {
-    try {
-      const result = await executeRuntimeContactSnapshotTarget(command, context, target);
-      contactCount += result.contactCount;
-      uploadedCount += result.uploadedCount;
-      if (result.error) {
-        errors.push(`${target.platform}:${target.accountId}:${result.error}`);
-      }
+	let contactCount = 0;
+	let uploadedCount = 0;
+	const accounts: RuntimeContactSnapshotSyncedAccount[] = [];
+	const errors: string[] = [];
+	for (const target of targets) {
+		try {
+			const result = await executeRuntimeContactSnapshotTarget(command, context, target);
+			contactCount += result.contactCount;
+			uploadedCount += result.uploadedCount;
+			if (result.account) {
+				accounts.push(result.account);
+			}
+			if (result.error) {
+				errors.push(`${target.platform}:${target.accountId}:${result.error}`);
+			}
     } catch (error) {
       errors.push(`${target.platform}:${target.accountId}:${error instanceof Error ? error.message : String(error)}`);
     }
@@ -14227,13 +14298,56 @@ async function executeRuntimeContactSnapshotSyncCommand(
     await validContactRuntimeContactSyncOutbox.flushNow();
   }
 
-  await context.reportStatus({
-    status: errors.length > 0 && uploadedCount === 0 ? 'upload_failed' : 'uploaded',
-    contactCount,
-    uploadedCount,
-    errorCode: errors.length > 0 ? 'runtime_contact_snapshot_partial_failure' : undefined,
-    message: errors.length > 0 ? errors.slice(0, 3).join('; ') : `uploaded=${uploadedCount}`
-  });
+	await context.reportStatus({
+		status: errors.length > 0 && uploadedCount === 0 ? 'upload_failed' : 'uploaded',
+		contactCount,
+		uploadedCount,
+		errorCode: errors.length > 0 ? 'runtime_contact_snapshot_partial_failure' : undefined,
+		message: errors.length > 0 ? errors.slice(0, 3).join('; ') : `uploaded=${uploadedCount}`
+	});
+	return { contactCount, uploadedCount, accounts, errors };
+}
+
+async function syncRuntimeContactSnapshotsForValidContact(args?: {
+	platform?: RuntimePlatform | 'all' | string;
+	accountId?: string;
+}): Promise<RuntimeContactSnapshotSyncResult> {
+	const reports: DeviceRuntimeCommandStatusReport[] = [];
+	const authSnapshot = authRuntime.snapshot();
+	const now = new Date().toISOString();
+	const platform = normalizeRuntimeContactProfilePanelText(args?.platform).toLowerCase();
+	const commandPlatform: RuntimePlatform | 'all' =
+		platform === 'telegram' || platform === 'whatsapp' ? platform : 'all';
+	const command: DeviceRuntimeCommandView = {
+		id: `local-valid-contact-snapshot-sync:${Date.now()}`,
+		type: 'contact_snapshot_sync.requested',
+		platform: commandPlatform,
+		account_id: normalizeRuntimeContactProfilePanelText(args?.accountId) || undefined,
+		status: 'local',
+		created_at: now,
+		updated_at: now,
+		expires_at: new Date(Date.now() + 5 * 60_000).toISOString()
+	};
+	const execution = await executeRuntimeContactSnapshotSyncCommand(command, {
+		correlationId: buildCorrelationId('valid-contact-contact-snapshot-sync'),
+		sessionId: authSnapshot.session?.sessionId || 'local',
+		userId: authSnapshot.userId || '',
+		deviceId: authSnapshot.deviceId || runtimeIdentityRuntime.deviceId(),
+		reportStatus: async (report) => {
+			reports.push(report);
+		}
+	});
+	const last = reports[reports.length - 1];
+	return {
+		ok: last?.status === 'uploaded',
+		status: last?.status || 'unknown',
+		contactCount: execution.contactCount,
+		uploadedCount: execution.uploadedCount,
+		accounts: execution.accounts,
+		reports,
+		errorCode: last?.errorCode,
+		message: last?.message
+	};
 }
 
 async function handleDeviceRuntimeCommand(
@@ -23596,6 +23710,14 @@ ipcMain.handle(
     _event,
     args: { ticketId: string }
   ): Promise<DesktopValidContactTicketStatsTreeResponseV1> => duplicateFanRuntime.getValidContactTicketStatsTree(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-sync-runtime-contacts',
+  async (
+    _event,
+    args?: { platform?: RuntimePlatform | 'all' | string; accountId?: string }
+  ): Promise<RuntimeContactSnapshotSyncResult> => syncRuntimeContactSnapshotsForValidContact(args)
 );
 
 ipcMain.handle(

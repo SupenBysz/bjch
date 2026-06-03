@@ -61,7 +61,6 @@ function payloadHash(payloadJson: string) {
 function serializePayload(input: ValidContactRuntimeContactSyncOutboxInput) {
   const contacts = input.contacts
     .filter((contact) => contact && typeof contact.contactUid === 'string' && contact.contactUid.trim())
-    .slice(0, 100)
     .map((contact) => ({
       eventType: contact.eventType ?? input.eventType,
       contactUid: contact.contactUid.trim(),
