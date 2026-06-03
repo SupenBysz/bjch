@@ -1188,7 +1188,7 @@ test('local telegram live runtime captures internal send intents and resumes ori
   assert.match(source, /function resolveTelegramPreparedOutgoingTranslation\(input\)/);
   assert.match(source, /preparedTranslation/);
   assert.match(source, /rememberTelegramPreparedOutgoingTranslation\(\{/);
-  assert.match(liveSnippet, /!preparedTranslation \|\| !preparedTranslation\.translatedText/);
+  assert.match(liveSnippet, /!preparedTranslation \|\| !hasContentText\(preparedTranslation\.translatedText\)/);
   assert.match(source, /const outgoingSendQueue = Array\.isArray\(window\.__kt4TelegramOutgoingSendQueue\)/);
   assert.match(source, /async function processTelegramOutgoingSendQueue\(\)/);
   assert.match(source, /function enqueueTelegramOutgoingSend\(input\)/);
@@ -1341,7 +1341,8 @@ test('local telegram native composer mode disables proxy input by default', () =
   assert.match(interceptSnippet, /const nativeText = getTelegramNativeComposerText\(inputNode\)\.trim\(\)/);
   assert.match(interceptSnippet, /const sourceText = readTelegramManagedComposerText\(\)\.trim\(\) \|\| nativeText/);
   assert.doesNotMatch(interceptSnippet, /clearTelegramNativeComposerIfUnauthorized\(inputNode, 'native_send_intercept_before_prepare'\)/);
-  assert.match(prepareSnippet, /typeof \(input && input\.sourceText\) === 'string' \? input\.sourceText\.trim\(\) : ''/);
+  assert.match(prepareSnippet, /normalizeContentText\(input && input\.sourceText\)/);
+  assert.match(prepareSnippet, /if \(!hasContentText\(sourceText\)\)/);
   assert.match(diagnosticsSnippet, /sourceTextOrigin: managedInput \? 'managed-composer' : 'native-fallback'/);
   assert.match(diagnosticsSnippet, /composerTargetKind:/);
   assert.match(diagnosticsSnippet, /lastInjectedSource:/);
@@ -1830,6 +1831,7 @@ test('local telegram live observer recognizes current Telegram Web message bubbl
   const likelySnippet = source.slice(source.indexOf('function isLikelyLiveMessageNode(node) {'), source.indexOf('function isLiveMessageMutationTarget(targetNode) {'));
 
   assert.match(source, /function stripTrailingTelegramMessageMetaText\(value\) \{/);
+  assert.match(source, /function stripTrailingTelegramMessageMetaContentText\(value\) \{/);
   assert.match(nativeIdSnippet, /\^message-group\[-_:\]/);
   assert.match(nativeIdSnippet, /\^\(\?:message\|msg\|mid\)\[-_:\]\?/);
   assert.match(nativeIdSnippet, /message\|bubble\|msg\/i\.test\(classSource\)/);
@@ -1838,7 +1840,8 @@ test('local telegram live observer recognizes current Telegram Web message bubbl
   assert.match(collectTextContentSnippet, /candidate\.closest\('\.content-inner'\)/);
   assert.match(textSnippet, /collectLiveMessageTextContentNodes\(node\)/);
   assert.match(textSnippet, /readLiveMessageTextContentValue\(textContentNode\)/);
-  assert.match(source, /stripTrailingTelegramMessageMetaText\(clone\.textContent \|\| ''\)/);
+  assert.match(source, /stripTrailingTelegramMessageMetaContentText\(clone\.innerText \|\| clone\.textContent \|\| ''\)/);
+  assert.match(textSnippet, /normalizeContentText\(/);
   assert.doesNotMatch(textSnippet, /\[class\*="meta" i\]/);
   assert.match(likelySnippet, /closestMessageItem/);
   assert.match(likelySnippet, /nestedMessageItem/);

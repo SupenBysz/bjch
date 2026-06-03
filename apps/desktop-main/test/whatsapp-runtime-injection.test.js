@@ -658,7 +658,8 @@ test('local whatsapp native composer mode disables proxy input by default', () =
   assert.match(interceptSnippet, /const sourceText = nativeText \|\| readWhatsAppOutgoingSourceText\(inputNode\)/);
   assert.match(interceptSnippet, /nativeText && whatsAppManagedComposerInputEnabled/);
   assert.match(interceptSnippet, /sendButton,\s*trigger,\s*sourceText/);
-  assert.match(prepareSnippet, /normalizeText\(input && input\.sourceText\) \|\| readWhatsAppOutgoingSourceText\(input\.inputNode\)/);
+  assert.match(prepareSnippet, /normalizeContentText\(input && input\.sourceText\) \|\| readWhatsAppOutgoingSourceText\(input\.inputNode\)/);
+  assert.match(prepareSnippet, /if \(!hasContentText\(sourceText\)\)/);
   assert.match(source, /function buildWhatsAppManagedComposerInjectedText\(currentText, insertedText, replaceExisting\) \{/);
   assert.match(source, /window\.__kt4ApplyWhatsAppManagedComposerText = applyWhatsAppManagedComposerText;/);
   assert.match(source, /function getWhatsAppManagedComposerNativeInput\(preferredNode\)/);
