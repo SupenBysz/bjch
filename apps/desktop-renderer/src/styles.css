@@ -16632,6 +16632,40 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   font-weight: 820;
 }
 
+.duplicate-fan-ticket-actions__dropdown {
+  min-width: 132px !important;
+  padding: 6px !important;
+  border-radius: 12px !important;
+  box-shadow: var(--kt4-window-shadow, 0 16px 34px rgba(0, 0, 0, 0.2)) !important;
+  z-index: 10000 !important;
+}
+
+.duplicate-fan-ticket-actions__dropdown--dark {
+  border: 1px solid rgba(255, 212, 125, 0.14) !important;
+  background: #171717 !important;
+  color: #ffffff !important;
+}
+
+.duplicate-fan-ticket-actions__dropdown--light {
+  border: 1px solid rgba(201, 153, 47, 0.2) !important;
+  background: rgba(255, 249, 236, 0.98) !important;
+  color: #24170b !important;
+}
+
+.duplicate-fan-ticket-actions__dropdown--dark .kt4-themed-select__option {
+  color: #ffffff !important;
+}
+
+.duplicate-fan-ticket-actions__dropdown--light .kt4-themed-select__option {
+  color: #24170b !important;
+}
+
+.duplicate-fan-ticket-actions__dropdown .kt4-themed-select__option:hover,
+.duplicate-fan-ticket-actions__dropdown .kt4-themed-select__option[data-combobox-active='true'] {
+  color: #8f6200 !important;
+  background: rgba(212, 154, 61, 0.14) !important;
+}
+
 .duplicate-fan-window__workspace {
   min-width: 0;
   display: grid;
@@ -17272,6 +17306,12 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   background: color-mix(in srgb, #c14646 9%, var(--kt4-window-surface));
 }
 
+.duplicate-fan-status-line[data-tone='warning'] {
+  color: color-mix(in srgb, #b76b00 82%, var(--kt4-window-text));
+  border-color: color-mix(in srgb, #d7891a 34%, var(--kt4-window-border));
+  background: color-mix(in srgb, #d7891a 10%, var(--kt4-window-surface));
+}
+
 .duplicate-fan-empty-state {
   min-height: 120px;
   display: flex;
@@ -17339,7 +17379,7 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 
 .duplicate-fan-ticket-account-table th:nth-child(3),
 .duplicate-fan-ticket-account-table td:nth-child(3) {
-  width: 92px;
+  width: 168px;
 }
 
 .duplicate-fan-ticket-account-table th:nth-child(4),
@@ -17358,6 +17398,23 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 }
 
 .duplicate-fan-ticket-account-table td:nth-child(4) .mantine-Text-root {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duplicate-fan-ticket-account-table tr[data-disabled='true'] {
+  color: var(--kt4-window-text-muted);
+}
+
+.duplicate-fan-ticket-account-unavailable {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.duplicate-fan-ticket-account-unavailable .mantine-Text-root {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -18604,7 +18661,7 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 
 /* 加粉工单列表：工单列内合并平台图标、工单名和工单号后的 9 列布局。 */
 .duplicate-fan-ticket-table {
-  min-width: 800px;
+  min-width: 988px;
   table-layout: fixed;
 }
 
@@ -18633,8 +18690,6 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   width: 108px;
 }
 
-.duplicate-fan-ticket-table th:nth-child(5),
-.duplicate-fan-ticket-table td:nth-child(5),
 .duplicate-fan-ticket-table th:nth-child(6),
 .duplicate-fan-ticket-table td:nth-child(6),
 .duplicate-fan-ticket-table th:nth-child(7),
@@ -18642,8 +18697,15 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 .duplicate-fan-ticket-table th:nth-child(8),
 .duplicate-fan-ticket-table td:nth-child(8),
 .duplicate-fan-ticket-table th:nth-child(9),
-.duplicate-fan-ticket-table td:nth-child(9) {
+.duplicate-fan-ticket-table td:nth-child(9),
+.duplicate-fan-ticket-table th:nth-child(10),
+.duplicate-fan-ticket-table td:nth-child(10) {
   width: 52px;
+}
+
+.duplicate-fan-ticket-table th:nth-child(5),
+.duplicate-fan-ticket-table td:nth-child(5) {
+  width: 160px;
 }
 
 .duplicate-fan-ticket-title-wrap {
@@ -18758,6 +18820,23 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 
 .duplicate-fan-ticket-status-tag-button:disabled {
   cursor: default;
+}
+
+.duplicate-fan-ticket-target-control {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.duplicate-fan-ticket-target-control .mantine-NumberInput-root {
+  min-width: 0;
+}
+
+.duplicate-fan-ticket-target-summary {
+  overflow: hidden;
+  max-width: 144px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .duplicate-fan-ticket-platform-icon {
