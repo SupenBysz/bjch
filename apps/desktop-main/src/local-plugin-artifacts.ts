@@ -40606,6 +40606,123 @@ ${contactProfileInjectedPanelRuntime}
       }) || null;
     }
 
+    function findWhatsAppMessageModelInCurrentChat(messageId, snapshot) {
+      const normalizedMessageId = normalizeText(messageId);
+      if (!normalizedMessageId) {
+        return null;
+      }
+      const store = resolveWhatsAppInternalSendStore();
+      const collections = [];
+      const chatId = normalizeWhatsAppInternalSendChatId(snapshot && snapshot.conversationId);
+      const chatStore = store && store.Chat;
+      const chatModels = [];
+      if (chatStore) {
+        if (Array.isArray(chatStore.models)) {
+          chatModels.push(...chatStore.models);
+        }
+        if (Array.isArray(chatStore._models)) {
+          chatModels.push(...chatStore._models);
+        }
+        if (Array.isArray(chatStore.__x_models)) {
+          chatModels.push(...chatStore.__x_models);
+        }
+      }
+      for (const chat of chatModels) {
+        const candidateChatId = normalizeWhatsAppInternalSendChatId(
+          getWhatsAppSerializedWid(chat && (chat.id || chat.__x_id || chat.wid || chat.__x_wid)) ||
+          chat && (chat.id || chat.__x_id)
+        );
+        if (chatId && candidateChatId && candidateChatId !== chatId) {
+          continue;
+        }
+        if (chat && chat.msgs) {
+          collections.push(chat.msgs);
+        }
+      }
+      if (store && store.Msg) {
+        collections.push(store.Msg);
+      }
+      for (const collection of collections) {
+        const match = findWhatsAppMessageModelInCollection(collection, normalizedMessageId);
+        if (match) {
+          return match;
+        }
+      }
+      return null;
+    }
+
+    function resolveWhatsAppMessageModelQuotedMetadata(model, root) {
+      const quotedMessageId = normalizeText(
+        model && (
+          model.quotedStanzaID ||
+          model.__x_quotedStanzaID ||
+          model.quotedStanzaId ||
+          model.__x_quotedStanzaId ||
+          model.quotedMsgId ||
+          model.__x_quotedMsgId
+        )
+      );
+      const quotedMessage = model && (
+        model.quotedMsg ||
+        model.__x_quotedMsg ||
+        model.quotedMessage ||
+        model.__x_quotedMessage ||
+        model.quotedObj ||
+        model.__x_quotedObj
+      );
+      const quotedType = normalizeText(
+        quotedMessage && (
+          quotedMessage.type ||
+          quotedMessage.__x_type ||
+          quotedMessage.mediaType ||
+          quotedMessage.__x_mediaType ||
+          quotedMessage.mediaData && quotedMessage.mediaData.type ||
+          quotedMessage.__x_mediaData && quotedMessage.__x_mediaData.type
+        )
+      ).toLowerCase();
+      const quotedElement = root instanceof HTMLElement
+        ? root.querySelector('[data-testid="quoted-message"], [aria-label="引用的消息"], [aria-label*="quoted" i]')
+        : null;
+      const domLooksAudio = Boolean(
+        quotedElement instanceof HTMLElement &&
+        (
+          quotedElement.querySelector('[data-testid="ic-headphones"], [data-icon="ic-headphones"], [data-testid*="audio" i], [data-icon*="audio" i], [data-testid*="ptt" i], [data-icon*="ptt" i]') ||
+          /音频|語音|语音|audio|voice/i.test(quotedElement.innerText || quotedElement.textContent || '')
+        )
+      );
+      const modelLooksAudio = quotedType === 'audio' || quotedType === 'ptt' || Boolean(
+        quotedMessage &&
+        (
+          quotedMessage.isPtt ||
+          quotedMessage.__x_isPtt ||
+          quotedMessage.mediaData && quotedMessage.mediaData.isPtt ||
+          quotedMessage.__x_mediaData && quotedMessage.__x_mediaData.isPtt
+        )
+      );
+      return {
+        quotedMessageId,
+        quotedMessageType: quotedType || (domLooksAudio ? 'audio' : ''),
+        quotedVoiceMessageId: quotedMessageId && (modelLooksAudio || domLooksAudio) ? quotedMessageId : ''
+      };
+    }
+
+    function readWhatsAppQuotedMessageMetadata(root, snapshot) {
+      if (!(root instanceof HTMLElement)) {
+        return null;
+      }
+      const quotedElement = root.querySelector('[data-testid="quoted-message"], [aria-label="引用的消息"], [aria-label*="quoted" i]');
+      if (!(quotedElement instanceof HTMLElement)) {
+        return null;
+      }
+      const messageId = readWhatsAppMessageRawId(root);
+      const model = findWhatsAppMessageModelInCurrentChat(messageId, snapshot);
+      const metadata = resolveWhatsAppMessageModelQuotedMetadata(model, root);
+      if (!metadata.quotedMessageId && !metadata.quotedMessageType && !metadata.quotedVoiceMessageId) {
+        return null;
+      }
+      return metadata;
+    }
+
     async function findWhatsAppMessageModelForVoiceAttachment(snapshot, messageId) {
       const normalizedMessageId = normalizeText(messageId);
       if (!normalizedMessageId) {
@@ -42273,6 +42390,7 @@ ${contactProfileInjectedPanelRuntime}
         }
         const direction = readMessageDirection(root);
         const rawMessageId = readWhatsAppMessageRawId(root);
+        const quotedMetadata = readWhatsAppQuotedMessageMetadata(root, sessionSnapshot);
         const messageId =
           rawMessageId ||
           [
@@ -42286,6 +42404,9 @@ ${contactProfileInjectedPanelRuntime}
           messageId,
           direction,
           text,
+          quotedMessageId: quotedMetadata && quotedMetadata.quotedMessageId || undefined,
+          quotedMessageType: quotedMetadata && quotedMetadata.quotedMessageType || undefined,
+          quotedVoiceMessageId: quotedMetadata && quotedMetadata.quotedVoiceMessageId || undefined,
           sentAt: readWhatsAppMessageSentAt(root) || now()
         };
         applyPersistedOutgoingSentEchoDatasetToPayload(payload, root);
@@ -42333,11 +42454,12 @@ ${contactProfileInjectedPanelRuntime}
         ) {
           continue;
         }
+        const hasQuotedVoiceMessage = Boolean(payload.quotedVoiceMessageId);
         const nonLinguisticSkipReason = resolveWhatsAppMessageDisplayNonLinguisticSkipReason(text);
         if (nonLinguisticSkipReason) {
-          if (nonLinguisticSkipReason === 'pure_media_message' && isVoiceMessageRoot) {
-            // Voice-only WhatsApp messages intentionally enter the resolver so it can
-            // consume the archived audio attachment and render transcript translation.
+          if ((nonLinguisticSkipReason === 'pure_media_message' && isVoiceMessageRoot) || hasQuotedVoiceMessage) {
+            // Voice-only messages and quoted voice references enter the resolver so it
+            // can consume the archived audio attachment and render transcript translation.
           } else {
           renderWhatsAppMessageDisplayTranslationSlot(root, 'skipped', '', {
             fingerprint,
@@ -42359,7 +42481,7 @@ ${contactProfileInjectedPanelRuntime}
           continue;
           }
         }
-        if (shouldSkipWhatsAppMessageDisplayTranslationForText(text, targetLang, payload.detectedSourceLang || payload.sourceLang)) {
+        if (!hasQuotedVoiceMessage && shouldSkipWhatsAppMessageDisplayTranslationForText(text, targetLang, payload.detectedSourceLang || payload.sourceLang)) {
           renderWhatsAppMessageDisplayTranslationSlot(root, 'skipped', '', {
             fingerprint,
             requestedAt: nowMs,
@@ -42403,6 +42525,9 @@ ${contactProfileInjectedPanelRuntime}
             translationId: payload.translationId,
             translationStatus: payload.translationStatus,
             deliveryStatus: payload.deliveryStatus,
+            quotedMessageId: payload.quotedMessageId,
+            quotedMessageType: payload.quotedMessageType,
+            quotedVoiceMessageId: payload.quotedVoiceMessageId,
             sentAt: payload.sentAt
           }
         };

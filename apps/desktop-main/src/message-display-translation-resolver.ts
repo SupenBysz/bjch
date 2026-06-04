@@ -1192,6 +1192,44 @@ export function createMessageDisplayTranslationResolver(
     };
   }
 
+  async function resolveQuotedVoiceItem(
+    request: RuntimeMessageDisplayTranslationResolveRequestV1,
+    item: RuntimeMessageDisplayTranslationRequestItemV1,
+    targetLang: string,
+    awaitQueued: boolean
+  ): Promise<RuntimeMessageDisplayTranslationResultItemV1 | null> {
+    const quotedVoiceMessageId = normalizeText(item.quotedVoiceMessageId);
+    if (!quotedVoiceMessageId) {
+      return null;
+    }
+    const displayMessageId = normalizeText(item.messageId);
+    const displayClientMessageId = normalizeText(item.clientMessageId) || undefined;
+    const voiceLookupItem: RuntimeMessageDisplayTranslationRequestItemV1 = {
+      ...item,
+      messageId: quotedVoiceMessageId,
+      clientMessageId: undefined,
+      observedText: 'voice message',
+      sourceText: undefined,
+      translatedText: undefined,
+      deliveredText: undefined,
+      translationStatus: undefined,
+      deliveryStatus: undefined
+    };
+    const voice = await resolveVoiceAttachment(request, voiceLookupItem, null);
+    if (!voice) {
+      return null;
+    }
+    const result = await resolveVoiceItem(request, voiceLookupItem, voice, targetLang, awaitQueued);
+    return {
+      ...result,
+      messageId: displayMessageId || result.messageId,
+      clientMessageId: displayClientMessageId,
+      reasonCode: result.reasonCode
+        ? `quoted_${result.reasonCode}`
+        : 'quoted_voice_translation'
+    };
+  }
+
   async function resolveItem(
     request: RuntimeMessageDisplayTranslationResolveRequestV1,
     item: RuntimeMessageDisplayTranslationRequestItemV1,
@@ -1229,6 +1267,11 @@ export function createMessageDisplayTranslationResolver(
       });
       return null;
     });
+
+    const quotedVoiceResult = await resolveQuotedVoiceItem(request, item, targetLang, awaitQueued);
+    if (quotedVoiceResult) {
+      return quotedVoiceResult;
+    }
 
     const source = resolveDisplaySource({ item, archivedMessage });
     if (!source) {

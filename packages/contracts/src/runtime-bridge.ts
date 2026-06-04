@@ -398,6 +398,9 @@ export interface RuntimeMessageDisplayTranslationRequestItemV1 {
   deliveryStatus?: string;
   sentAt?: string;
   forceRefresh?: boolean;
+  quotedMessageId?: string;
+  quotedMessageType?: string;
+  quotedVoiceMessageId?: string;
 }
 
 export interface RuntimeMessageDisplayTranslationResolveRequestV1 extends RuntimeBridgeTargetMetaV1 {
