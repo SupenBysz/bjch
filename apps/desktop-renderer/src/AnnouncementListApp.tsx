@@ -284,12 +284,15 @@ export function AnnouncementListApp() {
                     data-unread={unread ? 'true' : 'false'}
                     onClick={() => setSelectedId(item.id)}
                   >
-                    <span className="announcement-center-item__meta">
+                    <span className="announcement-center-item__main">
+                      <span className="announcement-center-item__unread-dot" aria-hidden="true" />
+                      <span className="announcement-center-item__title">{item.title}</span>
                       <span className="announcement-center-item__severity">{announcementSeverityLabel(item, uiLocale)}</span>
-                      <span>{formatAnnouncementDate(item.publishedAt, uiLocale)}</span>
                     </span>
-                    <span className="announcement-center-item__title">{item.title}</span>
-                    <span className="announcement-center-item__summary">{content}</span>
+                    <span className="announcement-center-item__meta">
+                      <span className="announcement-center-item__date">{formatAnnouncementDate(item.publishedAt, uiLocale)}</span>
+                      <span className="announcement-center-item__summary">{content}</span>
+                    </span>
                   </button>
                 );
               })
