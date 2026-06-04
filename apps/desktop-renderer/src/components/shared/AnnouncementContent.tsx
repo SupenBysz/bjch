@@ -19,6 +19,15 @@ interface AnnouncementContentProps {
   onAction?: (item: ClientAnnouncementV1) => void;
 }
 
+interface AnnouncementTextWithActionProps {
+  as?: 'p' | 'span';
+  text: string;
+  item: ClientAnnouncementV1 | null;
+  locale: DesktopUiLocale | AnnouncementLocaleV1;
+  onAction?: (item: ClientAnnouncementV1) => void;
+  actionClassName?: string;
+}
+
 export function formatAnnouncementDate(value: string | undefined, locale: DesktopUiLocale | AnnouncementLocaleV1) {
   if (!value) {
     return '';
@@ -84,6 +93,41 @@ function resolveActionLabel(item: ClientAnnouncementV1, locale: DesktopUiLocale 
 function resolveDismissLabel(locale: DesktopUiLocale | AnnouncementLocaleV1, dismissLabel?: string) {
   const uiLocale = normalizeDesktopUiLocale(locale) ?? DEFAULT_DESKTOP_UI_LOCALE;
   return dismissLabel || t(uiLocale, 'announcement.dismiss');
+}
+
+export function AnnouncementTextWithAction({
+  as = 'p',
+  text,
+  item,
+  locale,
+  onAction,
+  actionClassName
+}: AnnouncementTextWithActionProps) {
+  const Tag = as;
+  const actionLabel = item && onAction && item.action && item.action.type !== 'none'
+    ? resolveActionLabel(item, locale).trim()
+    : '';
+  const firstMatchIndex = actionLabel ? text.indexOf(actionLabel) : -1;
+
+  if (!item || !onAction || !actionLabel || firstMatchIndex < 0) {
+    return <Tag>{text}</Tag>;
+  }
+
+  const before = text.slice(0, firstMatchIndex);
+  const after = text.slice(firstMatchIndex + actionLabel.length);
+  return (
+    <Tag>
+      {before}
+      <button
+        type="button"
+        className={actionClassName ?? 'announcement-content__inline-action'}
+        onClick={() => onAction(item)}
+      >
+        {actionLabel}
+      </button>
+      {after}
+    </Tag>
+  );
 }
 
 export function AnnouncementContent({
@@ -155,13 +199,23 @@ export function AnnouncementContent({
       {displaySummary ? (
         <section className="announcement-content__summary" aria-label={summaryLabel}>
           <span className="announcement-content__section-label">{summaryLabel}</span>
-          <p>{displaySummary}</p>
+          <AnnouncementTextWithAction
+            text={displaySummary}
+            item={item}
+            locale={locale}
+            onAction={onAction}
+          />
         </section>
       ) : null}
 
       <article className="announcement-content__body" aria-label={bodyLabel}>
         {displaySummary ? <span className="announcement-content__section-label">{bodyLabel}</span> : null}
-        <p>{displayBody}</p>
+        <AnnouncementTextWithAction
+          text={displayBody}
+          item={item}
+          locale={locale}
+          onAction={onAction}
+        />
       </article>
 
       {onDismiss || hasAction ? (

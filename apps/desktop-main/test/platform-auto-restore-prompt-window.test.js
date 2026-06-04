@@ -22,7 +22,7 @@ function sourceSection(source, startMarker, endMarker) {
 test('platform auto restore prompt uses selectable platform tree and in-window restore states', () => {
   const promptSource = readSource('apps/desktop-renderer/src/PlatformAutoRestorePromptWindowApp.tsx');
 
-  assert.match(promptSource, /PlatformAutoRestoreAccountStatus = 'pending' \| 'restoring' \| 'restored' \| 'failed' \| 'skipped'/);
+  assert.match(promptSource, /type PlatformAutoRestoreAccountStatus =/);
   assert.match(promptSource, /keepAliveRecommendationCount\?: number \| null/);
   assert.match(promptSource, /performanceAssessmentAvailable\?: boolean/);
   assert.match(promptSource, /avatarUrl\?: string \| null/);
@@ -39,16 +39,23 @@ test('platform auto restore prompt uses selectable platform tree and in-window r
   assert.match(promptSource, /\^blob:/);
   assert.match(promptSource, /onError=\{\(\) => setFailedAvatarUrl\(avatarUrl\)\}/);
   assert.match(promptSource, /completedInPrompt\?: boolean/);
+  assert.match(promptSource, /unconfirmedCount\?: number/);
   assert.match(promptSource, /selectedInstanceIds\?: string\[\]/);
   assert.match(promptSource, /warmPlatformInstance\(args: \{ platform: string; instanceId: string \}\)/);
+  assert.match(promptSource, /getRuntimeSummary\?\(\): Promise<HostRuntimeSnapshot>/);
   assert.match(promptSource, /const RESTORE_CONCURRENCY = 2/);
+  assert.match(promptSource, /const RESTORE_AUTH_CONFIRM_TIMEOUT_MS = 8_000/);
+  assert.match(promptSource, /waitForRestoreAccountLoginConfirmation/);
+  assert.match(promptSource, /platformState\.authState === 'logged_in'/);
   assert.match(promptSource, /const groups = useMemo<PlatformAutoRestoreGroup\[\]>/);
   assert.match(promptSource, /setSelectedInstanceIds\(new Set\(nextAccounts\.map\(\(account\) => account\.instanceId\)\)\)/);
   assert.match(promptSource, /indeterminate=\{indeterminate\}/);
   assert.match(promptSource, /togglePlatformSelection\(group, event\.currentTarget\.checked\)/);
   assert.match(promptSource, /toggleAccount\(account\.instanceId, event\.currentTarget\.checked\)/);
   assert.match(promptSource, /status: 'restoring'/);
+  assert.match(promptSource, /status: 'checking'/);
   assert.match(promptSource, /status: 'restored'/);
+  assert.match(promptSource, /status: 'unconfirmed'/);
   assert.match(promptSource, /status: 'failed'/);
   assert.match(promptSource, /status: 'skipped'/);
   assert.match(promptSource, /根据系统性能评估，为保障流畅体验/);
@@ -78,7 +85,9 @@ test('platform auto restore prompt window is larger and returns selected complet
   assert.match(mainSource, /avatarColor\?: string \| null/);
   assert.match(mainSource, /selectedInstanceIds\?: string\[\]/);
   assert.match(mainSource, /completedInPrompt\?: boolean/);
+  assert.match(mainSource, /unconfirmedCount\?: number/);
   assert.match(mainSource, /function normalizePlatformAutoRestorePromptResult/);
+  assert.match(mainSource, /unconfirmedCount: normalizeCount\(result\.unconfirmedCount\)/);
   assert.match(mainSource, /submit-platform-auto-restore-prompt-window/);
 
   assert.match(preloadSource, /keepAliveRecommendationCount\?: number \| null/);
@@ -88,9 +97,14 @@ test('platform auto restore prompt window is larger and returns selected complet
   assert.match(preloadSource, /avatarColor\?: string \| null/);
   assert.match(preloadSource, /selectedInstanceIds\?: string\[\]/);
   assert.match(preloadSource, /completedInPrompt\?: boolean/);
+  assert.match(preloadSource, /unconfirmedCount\?: number/);
 
   assert.match(rendererSource, /PlatformAutoRestorePromptWindowResult/);
   assert.match(rendererSource, /result\.completedInPrompt/);
+  assert.match(rendererSource, /result\.unconfirmedCount/);
+  assert.match(rendererSource, /PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_TIMEOUT_MS = 8_000/);
+  assert.match(rendererSource, /waitForLoginConfirmation/);
+  assert.match(rendererSource, /PLATFORM_OBSERVED_LOGGED_OUT_GRACE_MS = 30_000/);
   assert.match(rendererSource, /function normalizeIdentityAvatarUrl/);
   assert.match(rendererSource, /const normalizeCrossWindowAvatarUrl/);
   assert.match(rendererSource, /const resolvePlatformAutoRestorePromptAvatarUrl/);

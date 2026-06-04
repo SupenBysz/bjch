@@ -1049,6 +1049,7 @@ interface PlatformAutoRestorePromptWindowResult {
   successCount?: number;
   failedCount?: number;
   skippedCount?: number;
+  unconfirmedCount?: number;
 }
 
 interface PlatformAutoRestorePromptWindowHandle {
@@ -20705,7 +20706,8 @@ function normalizePlatformAutoRestorePromptResult(
     completedInPrompt: Boolean(result.completedInPrompt),
     successCount: normalizeCount(result.successCount),
     failedCount: normalizeCount(result.failedCount),
-    skippedCount: normalizeCount(result.skippedCount)
+    skippedCount: normalizeCount(result.skippedCount),
+    unconfirmedCount: normalizeCount(result.unconfirmedCount)
   };
 }
 
@@ -21184,6 +21186,13 @@ async function openAppUpdateWindow(
     }
     console.error('[app-update] failed to load update window', error);
   });
+}
+
+async function openAppUpdateWindowAndCheck(
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme }
+): Promise<DesktopAppUpdateStateV1> {
+  await openAppUpdateWindow(args, primaryWindow);
+  return getAppUpdateRuntime().checkForUpdates({ manual: true });
 }
 
 async function openDuplicateFanDetectionWindow(
@@ -24898,6 +24907,19 @@ ipcMain.handle(
   }
 );
 
+ipcMain.handle(
+  'kt4-desktop:open-app-update-window-and-check',
+  async (
+    _event,
+    args: {
+      locale: DesktopBrandLocale;
+      theme?: DesktopWindowTheme;
+    }
+  ): Promise<DesktopAppUpdateStateV1> => {
+    return openAppUpdateWindowAndCheck(args);
+  }
+);
+
 function normalizeAppUpdatePackageDownloadTarget(value: unknown): DesktopAppUpdatePackageV1 {
   if (!value || typeof value !== 'object') {
     throw new Error('package is required');
@@ -25092,7 +25114,8 @@ ipcMain.handle(
       completedInPrompt: Boolean(args?.completedInPrompt),
       successCount: args?.successCount,
       failedCount: args?.failedCount,
-      skippedCount: args?.skippedCount
+      skippedCount: args?.skippedCount,
+      unconfirmedCount: args?.unconfirmedCount
     });
   }
 );

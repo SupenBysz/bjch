@@ -1042,6 +1042,7 @@ type DesktopBridgeApi = {
   }>;
   openSupportFeedbackWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAppUpdateWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openAppUpdateWindowAndCheck?(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<DesktopAppUpdateStateV1>;
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
   setBetaAppUpdateEnabled(args: { enabled: boolean }): Promise<DesktopAppUpdateStateV1>;
@@ -6295,7 +6296,15 @@ type AppMessageState = {
   text: string;
 };
 
-type PlatformAutoRestoreStatus = 'waiting' | 'creating' | 'loading' | 'checking' | 'ready' | 'failed' | 'skipped';
+type PlatformAutoRestoreStatus =
+  | 'waiting'
+  | 'creating'
+  | 'loading'
+  | 'checking'
+  | 'ready'
+  | 'unconfirmed'
+  | 'failed'
+  | 'skipped';
 
 type PlatformAutoRestoreProgressState = {
   status: PlatformAutoRestoreStatus;
@@ -6322,6 +6331,7 @@ type PlatformAutoRestorePromptWindowResult = {
   successCount?: number;
   failedCount?: number;
   skippedCount?: number;
+  unconfirmedCount?: number;
 };
 
 type DesktopPlatformInstanceWarmResult = {
@@ -10591,6 +10601,9 @@ function buildHomeWorkspaceToolTabId(tool: WorkbenchTool): HomeWorkspaceTabID {
 const PLATFORM_AUTO_RESTORE_CONCURRENCY = 2;
 const PLATFORM_AUTO_RESTORE_READY_CLEAR_MS = 1800;
 const PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS = 9000;
+const PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_TIMEOUT_MS = 8_000;
+const PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_POLL_MS = 500;
+const PLATFORM_OBSERVED_LOGGED_OUT_GRACE_MS = 30_000;
 
 function clampPlatformAutoRestoreProgress(value: number) {
   if (!Number.isFinite(value)) {
@@ -10623,6 +10636,8 @@ function resolvePlatformAutoRestoreStatusLabel(status: PlatformAutoRestoreStatus
       return zh ? '确认状态' : 'Checking';
     case 'ready':
       return zh ? '已恢复' : 'Ready';
+    case 'unconfirmed':
+      return zh ? '待确认' : 'Needs confirmation';
     case 'skipped':
       return zh ? '已跳过' : 'Skipped';
     default:
@@ -11408,6 +11423,11 @@ export function App() {
       return;
     }
     try {
+      if (options?.checkForUpdates && typeof bridge.openAppUpdateWindowAndCheck === 'function') {
+        const nextState = await bridge.openAppUpdateWindowAndCheck({ locale, theme: colorMode });
+        setAppUpdateState(nextState);
+        return;
+      }
       await bridge.openAppUpdateWindow({ locale, theme: colorMode });
       if (options?.checkForUpdates) {
         await runManualAppUpdateCheck();
@@ -13543,6 +13563,49 @@ export function App() {
       });
     };
 
+    const isRuntimeSummaryAccountLoggedIn = (runtimeSummary: RuntimeSummary | null | undefined) =>
+      Boolean(
+        runtimeSummary?.pluginObserved?.platforms.some(
+          (platformState) =>
+            platformState.targetPlatform === instance.platform &&
+            platformState.accountId === instance.instanceId &&
+            platformState.authState === 'logged_in'
+        )
+      );
+
+    const refreshRuntimeSummaryForAutoRestore = async () => {
+      if (!bridge?.getRuntimeSummary) {
+        return null;
+      }
+      try {
+        const runtimeSummary = await bridge.getRuntimeSummary();
+        commitSummary(runtimeSummary);
+        return runtimeSummary;
+      } catch {
+        return null;
+      }
+    };
+
+    const waitForLoginConfirmation = async () => {
+      if (isRuntimeSummaryAccountLoggedIn(summary)) {
+        return true;
+      }
+      const deadline = Date.now() + PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_TIMEOUT_MS;
+      while (Date.now() < deadline && autoRestoreRunIdRef.current === runId) {
+        const elapsed = PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_TIMEOUT_MS - Math.max(0, deadline - Date.now());
+        const progress = 88 + Math.min(10, Math.floor((elapsed / PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_TIMEOUT_MS) * 10));
+        applyProgress('checking', progress);
+        const runtimeSummary = await refreshRuntimeSummaryForAutoRestore();
+        if (isRuntimeSummaryAccountLoggedIn(runtimeSummary)) {
+          return true;
+        }
+        await waitForPlatformAutoRestoreStage(
+          Math.min(PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_POLL_MS, Math.max(0, deadline - Date.now()))
+        );
+      }
+      return false;
+    };
+
     applyProgress('creating', 18);
     await waitForPlatformAutoRestoreStage(120);
     applyProgress('loading', 48);
@@ -13559,12 +13622,23 @@ export function App() {
       if (result.status === 'skipped') {
         applyProgress('skipped', 100, result.message);
         schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
-        return;
+        return 'skipped' as const;
       }
       applyProgress('checking', 88);
       await waitForPlatformAutoRestoreStage(120);
+      const confirmed = await waitForLoginConfirmation();
+      if (!confirmed) {
+        applyProgress(
+          'unconfirmed',
+          100,
+          isChineseDesktopUiLocale(locale) ? '登录态待确认，请稍后点开账号确认。' : 'Sign-in state needs confirmation.'
+        );
+        schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS);
+        return 'unconfirmed' as const;
+      }
       applyProgress('ready', 100);
       schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
+      return 'ready' as const;
     } catch (error) {
       window.clearTimeout(stagedTimer);
       applyProgress('failed', 100, normalizeDesktopBridgeError(error));
@@ -13608,6 +13682,8 @@ export function App() {
 
     let successCount = 0;
     let failedCount = 0;
+    let skippedCount = 0;
+    let unconfirmedCount = 0;
     const queue = [...candidates];
     const workerCount = Math.min(PLATFORM_AUTO_RESTORE_CONCURRENCY, queue.length);
 
@@ -13618,8 +13694,14 @@ export function App() {
           return;
         }
         try {
-          await warmOnePlatformInstanceForAutoRestore(instance, runId);
-          successCount += 1;
+          const outcome = await warmOnePlatformInstanceForAutoRestore(instance, runId);
+          if (outcome === 'skipped') {
+            skippedCount += 1;
+          } else if (outcome === 'unconfirmed') {
+            unconfirmedCount += 1;
+          } else {
+            successCount += 1;
+          }
         } catch {
           failedCount += 1;
         }
@@ -13632,19 +13714,19 @@ export function App() {
     }
 
     setAutoRestoreRunning(false);
-    if (failedCount > 0) {
+    if (failedCount > 0 || unconfirmedCount > 0) {
       showAppMessage(
         isChineseDesktopUiLocale(locale)
-          ? `已恢复 ${successCount} 个账号，${failedCount} 个账号需要手动打开。`
-          : `${successCount} account(s) restored; ${failedCount} need manual opening.`,
+          ? `已恢复 ${successCount} 个账号，${unconfirmedCount} 个待确认，${failedCount} 个需要手动打开。`
+          : `${successCount} account(s) restored; ${unconfirmedCount} need confirmation; ${failedCount} need manual opening.`,
         'error'
       );
       return;
     }
     showAppMessage(
       isChineseDesktopUiLocale(locale)
-        ? `已恢复 ${successCount} 个社交账号。`
-        : `${successCount} social account(s) restored.`,
+        ? `已恢复 ${successCount} 个社交账号${skippedCount > 0 ? `，跳过 ${skippedCount} 个` : ''}。`
+        : `${successCount} social account(s) restored${skippedCount > 0 ? `; ${skippedCount} skipped` : ''}.`,
       'success'
     );
   }
@@ -16035,10 +16117,28 @@ export function App() {
         return null;
     }
   };
-  const resolvePlatformInstanceEffectiveStatus = (instance: DesktopPlatformInstanceV1) =>
-    mapObservedAuthStateToInstanceStatus(
-      resolveObservedPlatformInstanceState(instance.platform, instance.instanceId)?.authState
-    ) ?? instance.status;
+  const shouldKeepAuthenticatedForTransientObservedLoggedOut = (
+    instance: DesktopPlatformInstanceV1,
+    observedState: ObservedPluginPlatformState | null
+  ) => {
+    if (instance.status !== 'authenticated' || observedState?.authState !== 'logged_out') {
+      return false;
+    }
+    const observedAt = observedState.authObservation?.observedAt ?? observedState.updatedAt ?? '';
+    const observedAtMs = observedAt ? new Date(observedAt).getTime() : Number.NaN;
+    if (!Number.isFinite(observedAtMs)) {
+      return true;
+    }
+    return Date.now() - observedAtMs <= PLATFORM_OBSERVED_LOGGED_OUT_GRACE_MS;
+  };
+  const resolvePlatformInstanceEffectiveStatus = (instance: DesktopPlatformInstanceV1) => {
+    const observedState = resolveObservedPlatformInstanceState(instance.platform, instance.instanceId);
+    const observedStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState);
+    if (observedStatus === 'initialized' && shouldKeepAuthenticatedForTransientObservedLoggedOut(instance, observedState)) {
+      return 'authenticated';
+    }
+    return observedStatus ?? instance.status;
+  };
   const withEffectivePlatformInstanceStatus = (instance: DesktopPlatformInstanceV1): DesktopPlatformInstanceV1 => ({
     ...instance,
     status: resolvePlatformInstanceEffectiveStatus(instance)
@@ -16108,16 +16208,24 @@ export function App() {
             const successCount = typeof result.successCount === 'number' ? result.successCount : 0;
             const failedCount = typeof result.failedCount === 'number' ? result.failedCount : 0;
             const skippedCount = typeof result.skippedCount === 'number' ? result.skippedCount : 0;
+            const unconfirmedCount = typeof result.unconfirmedCount === 'number' ? result.unconfirmedCount : 0;
             setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+            if (bridge?.getRuntimeSummary) {
+              void bridge.getRuntimeSummary()
+                .then((runtimeSummary) => {
+                  commitSummary(runtimeSummary);
+                })
+                .catch(() => undefined);
+            }
             showAppMessage(
-              failedCount > 0
+              failedCount > 0 || unconfirmedCount > 0
                 ? isChineseDesktopUiLocale(locale)
-                  ? `已恢复 ${successCount} 个账号，${failedCount} 个账号需要手动打开。`
-                  : `${successCount} account(s) restored; ${failedCount} need manual opening.`
+                  ? `已恢复 ${successCount} 个账号，${unconfirmedCount} 个待确认，${failedCount} 个需要手动打开。`
+                  : `${successCount} account(s) restored; ${unconfirmedCount} need confirmation; ${failedCount} need manual opening.`
                 : isChineseDesktopUiLocale(locale)
                   ? `已恢复 ${successCount} 个社交账号${skippedCount > 0 ? `，跳过 ${skippedCount} 个` : ''}。`
                   : `${successCount} social account(s) restored${skippedCount > 0 ? `; ${skippedCount} skipped` : ''}.`,
-              failedCount > 0 ? 'error' : 'success'
+              failedCount > 0 || unconfirmedCount > 0 ? 'error' : 'success'
             );
             return;
           }

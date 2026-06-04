@@ -203,6 +203,7 @@ export interface PlatformAutoRestorePromptWindowResult {
   successCount?: number;
   failedCount?: number;
   skippedCount?: number;
+  unconfirmedCount?: number;
 }
 
 export interface DesktopAuthSessionExpiredPayload {
@@ -1224,6 +1225,7 @@ export interface DesktopBridgeApi {
   }): Promise<DesktopWorkspaceRuntimeReinjectResult>;
   openSupportFeedbackWindow(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
   openAppUpdateWindow(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
+  openAppUpdateWindowAndCheck(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<DesktopAppUpdateStateV1>;
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
   setBetaAppUpdateEnabled(args: { enabled: boolean }): Promise<DesktopAppUpdateStateV1>;
@@ -2207,6 +2209,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async openAppUpdateWindow(args) {
     return invokeDesktopChannel('open-app-update-window', args);
+  },
+  async openAppUpdateWindowAndCheck(args) {
+    return invokeDesktopChannel('open-app-update-window-and-check', args);
   },
   async getAppUpdateState() {
     return invokeDesktopChannel('get-app-update-state');

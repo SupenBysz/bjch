@@ -23,6 +23,7 @@ interface AnnouncementListBridgeApi {
   dismissAnnouncement(args: AnnouncementMutationArgs): Promise<ClientAnnouncementSnapshotV1>;
   setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<unknown>;
   openAppUpdateWindow?(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
+  openAppUpdateWindowAndCheck?(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<unknown>;
   checkForAppUpdate?(args?: { manual?: boolean }): Promise<unknown>;
   getUiLanguageMessages?(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; messages?: Record<string, string> }>;
   onAnnouncementSnapshotChanged?(listener: (snapshot: ClientAnnouncementSnapshotV1) => void): () => void;
@@ -173,8 +174,12 @@ export function AnnouncementListApp() {
       return;
     }
     if (item.action.type === 'internal_route' && item.action.route === 'app-update') {
-      void bridge?.openAppUpdateWindow?.({ locale: uiLocale, theme })
-        .then(() => bridge?.checkForAppUpdate?.({ manual: true }));
+      if (typeof bridge?.openAppUpdateWindowAndCheck === 'function') {
+        void bridge.openAppUpdateWindowAndCheck({ locale: uiLocale, theme });
+      } else {
+        void bridge?.openAppUpdateWindow?.({ locale: uiLocale, theme })
+          .then(() => bridge?.checkForAppUpdate?.({ manual: true }));
+      }
       window.close();
     }
   }

@@ -13685,6 +13685,33 @@ textarea.kt4-themed-field__input {
   font-weight: 500;
 }
 
+.announcement-detail-window__inline-action,
+.announcement-content__inline-action {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline;
+  margin: 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--kt4-window-accent);
+  font: inherit;
+  font-weight: 850;
+  line-height: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.announcement-detail-window__inline-action:hover,
+.announcement-detail-window__inline-action:focus-visible,
+.announcement-content__inline-action:hover,
+.announcement-content__inline-action:focus-visible {
+  color: color-mix(in srgb, var(--kt4-window-accent) 84%, #ffffff);
+  outline: none;
+}
+
 .announcement-detail-window__footer {
   display: flex;
   justify-content: flex-end;
