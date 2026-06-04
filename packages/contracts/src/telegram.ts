@@ -7,6 +7,11 @@ export interface TelegramAccountSnapshotV1 {
   username?: string;
   displayName?: string;
   phone?: string;
+  avatarUrl?: string;
+  avatarSource?: string;
+  avatarTrusted?: boolean;
+  avatarInitials?: string;
+  avatarColor?: string;
 }
 
 export interface TelegramConversationSnapshotV1 {

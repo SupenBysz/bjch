@@ -9446,13 +9446,39 @@ ${contactProfileInjectedPanelRuntime}
         readNonEmptyString(input.avatarURL) ||
         readNonEmptyString(input.avatarUrl) ||
         readNonEmptyString(input.photoUrl) ||
-        readNonEmptyString(input.photo_url);
+        readNonEmptyString(input.photo_url) ||
+        readNonEmptyString(input.profilePhotoUrl) ||
+        readNonEmptyString(input.profile_photo_url) ||
+        readNonEmptyString(input.profilePictureUrl) ||
+        readNonEmptyString(input.profile_picture_url);
 
       if (
         nextAvatarUrl &&
         /https:\/\/web\.telegram\.org\/a\/blank\.[^/?#]+\.(png|webp|jpg|jpeg)$/i.test(nextAvatarUrl)
       ) {
         return undefined;
+      }
+
+      if (nextAvatarUrl) {
+        return nextAvatarUrl;
+      }
+
+      const nestedCandidates = [
+        input.avatar,
+        input.photo,
+        input.profilePhoto,
+        input.profile_photo,
+        input.profilePicture,
+        input.profile_picture
+      ];
+      for (const nested of nestedCandidates) {
+        if (!isObjectLike(nested) || nested === input) {
+          continue;
+        }
+        const nestedAvatarUrl = pickTelegramAvatarUrl(nested);
+        if (nestedAvatarUrl) {
+          return nestedAvatarUrl;
+        }
       }
 
       return nextAvatarUrl;
@@ -9772,6 +9798,7 @@ ${contactProfileInjectedPanelRuntime}
       const username = readNonEmptyString(String(snapshot.username || ''));
       const phone = readNonEmptyString(String(snapshot.phone || ''));
       const displayName = readNonEmptyString(String(snapshot.displayName || ''));
+      const avatarUrl = pickTelegramAvatarUrl(snapshot);
       if (!uid && !username && !phone && !displayName) {
         return null;
       }
@@ -9779,7 +9806,8 @@ ${contactProfileInjectedPanelRuntime}
         uid,
         username,
         phone,
-        displayName
+        displayName,
+        avatarUrl
       };
     }
 
@@ -9839,6 +9867,7 @@ ${contactProfileInjectedPanelRuntime}
       const phone =
         readNonEmptyString(user && user.phoneNumber)
         || readNonEmptyString(user && user.phone);
+      const avatarUrl = pickTelegramAvatarUrl(user);
       const sourceSignals = ['runtime:user-id', 'runtime:user-entity'];
       if (displayName) {
         pushUniqueSignal(sourceSignals, 'runtime:user-display-name');
@@ -9849,6 +9878,9 @@ ${contactProfileInjectedPanelRuntime}
       if (phone) {
         pushUniqueSignal(sourceSignals, 'runtime:user-phone');
       }
+      if (avatarUrl) {
+        pushUniqueSignal(sourceSignals, 'runtime:user-avatar');
+      }
 
       emitRuntimeDerivedIdentitySignal(
         {
@@ -9857,7 +9889,7 @@ ${contactProfileInjectedPanelRuntime}
           username,
           displayName,
           phone,
-          avatarUrl: undefined
+          avatarUrl
         },
         sourceSignals,
         displayName || username ? 0.93 : 0.86
@@ -23790,7 +23822,7 @@ KT4Runtime.define({
     const WHATSAPP_ACCOUNT_PROFILE_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
     const WHATSAPP_ACCOUNT_PROFILE_MISSING_RETRY_LIMIT = 2;
     const WHATSAPP_ACCOUNT_PROFILE_PROBE_MIN_INTERVAL_MS = 8000;
-    const WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = true;
+    const WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = false;
     const WHATSAPP_ACCOUNT_SNAPSHOT_TTL_MS = 5000;
     const WHATSAPP_MUTATION_PROBE_MIN_INTERVAL_MS = 750;
     const WHATSAPP_ACCOUNT_AVATAR_BLOB_MAX_BYTES = 2 * 1024 * 1024;
@@ -26891,6 +26923,24 @@ ${contactProfileInjectedPanelRuntime}
       return isWhatsAppAccountProfileComplete(account) || (hasName && (hasPhone || hasAvatar));
     }
 
+    function isWhatsAppAccountProfileProbeUnsafeNow() {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement)) {
+        return false;
+      }
+      if (
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active.isContentEditable ||
+        active.getAttribute('role') === 'textbox'
+      ) {
+        return true;
+      }
+      return !!active.closest(
+        '#main footer, footer [contenteditable="true"], [data-testid="conversation-compose-box-input"], [aria-label="Type a message"], [aria-label="Message"]'
+      );
+    }
+
     function scheduleWhatsAppAccountProfileProbe(account) {
       if (WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY) {
         return;
@@ -26909,6 +26959,9 @@ ${contactProfileInjectedPanelRuntime}
       const openedProfileRoots = collectWhatsAppProfilePanelRoots();
       if (openedProfileRoots.length > 0) {
         accountProfileProbeLastCompletedAt = Date.now();
+        return;
+      }
+      if (isWhatsAppAccountProfileProbeUnsafeNow()) {
         return;
       }
       const nowMs = Date.now();

@@ -1,4 +1,5 @@
 import { app, type Session } from 'electron';
+import { Buffer } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -264,7 +265,37 @@ export function createAvatarCacheRuntime(options: AvatarCacheRuntimeOptions): Av
     return normalizedUserId ? hashValue(normalizedUserId).slice(0, 16) : '';
   }
 
+  function decodeDataImageAvatar(sourceUrl: string): DownloadedAvatar | null {
+    const match = sourceUrl.match(/^data:(image\/[a-z0-9.+-]+)(;base64)?,(.*)$/i);
+    if (!match) {
+      return null;
+    }
+
+    const contentType = match[1];
+    const encoded = match[3] ?? '';
+    const buffer = match[2]
+      ? Buffer.from(encoded, 'base64')
+      : Buffer.from(decodeURIComponent(encoded), 'utf8');
+    if (buffer.byteLength === 0) {
+      throw new Error('avatar_empty');
+    }
+    if (buffer.byteLength > AVATAR_MAX_BYTES) {
+      throw new Error('avatar_too_large');
+    }
+
+    return {
+      body: new Uint8Array(buffer),
+      contentType,
+      sourceUrl
+    };
+  }
+
   async function fetchAvatarBinary(sourceUrl: string): Promise<DownloadedAvatar> {
+    const dataAvatar = decodeDataImageAvatar(sourceUrl);
+    if (dataAvatar) {
+      return dataAvatar;
+    }
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), AVATAR_FETCH_TIMEOUT_MS);
 

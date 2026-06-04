@@ -737,10 +737,12 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /function readWhatsAppAvatarCandidateFromElement/);
   assert.match(runtimeSnippet, /function scheduleWhatsAppAvatarBlobResolution/);
   assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_REFRESH_INTERVAL_MS/);
-  assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = true/);
+  assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = false/);
   assert.match(runtimeSnippet, /isWhatsAppPlausibleStoredDisplayName/);
   assert.match(runtimeSnippet, /scheduleWhatsAppAccountProfileProbe\(account\)/);
   assert.match(runtimeSnippet, /if \(WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY\) \{\s*return;\s*\}/);
+  assert.match(runtimeSnippet, /function isWhatsAppAccountProfileProbeUnsafeNow/);
+  assert.match(runtimeSnippet, /if \(isWhatsAppAccountProfileProbeUnsafeNow\(\)\) \{\s*return;\s*\}/);
   assert.match(runtimeSnippet, /account_profile_probe_opened/);
   assert.match(runtimeSnippet, /account_profile_home_opened/);
   assert.match(runtimeSnippet, /account_profile_probe_late_content/);

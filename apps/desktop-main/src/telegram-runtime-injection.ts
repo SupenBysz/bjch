@@ -12,6 +12,7 @@ import type {
   RuntimeOutgoingPrepareResultV1,
   RuntimeSendGateRequestV1,
   RuntimeSendGateResultV1,
+  TelegramAccountSnapshotV1,
   TelegramConversationSnapshotV1,
   TelegramMessageSnapshotV1,
   TranslationRequestV1
@@ -948,6 +949,54 @@ export function createTelegramRuntimeInjectionController(
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
   }
 
+  function readTelegramAccountIdentityHints(fallbackAccountId: string, account?: TelegramAccountSnapshotV1) {
+    const record = account && typeof account === 'object' ? (account as unknown as Record<string, unknown>) : undefined;
+    return {
+      accountId: readStringRecordField(record, 'accountId') ?? fallbackAccountId,
+      accountUid: readStringRecordField(record, 'phone') ?? readStringRecordField(record, 'uid'),
+      accountUsername: readStringRecordField(record, 'username'),
+      accountDisplayName: readStringRecordField(record, 'displayName') ?? readStringRecordField(record, 'username'),
+      accountLabel: readStringRecordField(record, 'displayName') ?? readStringRecordField(record, 'username'),
+      avatarUrl: readStringRecordField(record, 'avatarUrl'),
+      avatarSource: readStringRecordField(record, 'avatarSource'),
+      avatarTrusted: record?.avatarTrusted === true
+    };
+  }
+
+  async function upsertTelegramAccountIdentity(
+    hostApi: PluginHostApiV1,
+    fallbackAccountId: string,
+    account?: TelegramAccountSnapshotV1
+  ) {
+    if (!account || typeof account !== 'object') {
+      return;
+    }
+    const { accountId, accountUid, accountUsername, accountDisplayName, avatarUrl, avatarSource, avatarTrusted } =
+      readTelegramAccountIdentityHints(fallbackAccountId, account);
+    if (!accountUid && !accountUsername && !accountDisplayName && !avatarUrl) {
+      return;
+    }
+
+    const raw: Record<string, unknown> = {
+      source: 'telegram-auth-state',
+      username: accountUsername,
+      phone: accountUid,
+      avatarSource,
+      avatarTrusted,
+      accountId
+    };
+
+    await hostApi.identity.upsert({
+      platform: 'telegram',
+      accountId,
+      uid: accountUid,
+      displayName: accountDisplayName,
+      avatarUrl,
+      fetchedAt: new Date().toISOString(),
+      raw
+    });
+  }
+
   return {
     platform: 'telegram',
     additionalArguments: [
@@ -1066,6 +1115,10 @@ export function createTelegramRuntimeInjectionController(
           runtimeSignalSummary.authState = readStringRecordField(signal.payload as Record<string, unknown>, 'authState');
           runtimeSignalSummary.lastSignalType = signal.type;
           runtimeSignalSummary.lastOccurredAt = signal.occurredAt;
+          lastAccountIdentityHints = readTelegramAccountIdentityHints(options.accountId, signal.payload.account);
+          if (signal.payload.authState === 'logged_in') {
+            await upsertTelegramAccountIdentity(options.hostApi, options.accountId, signal.payload.account);
+          }
           await publishRuntimeSignalSummary();
           break;
         case 'session_snapshot':

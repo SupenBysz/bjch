@@ -6250,8 +6250,35 @@ async function probeTelegramWorkspaceIdentity(handle: WorkspaceBrowserViewHandle
             readNonEmptyString(input.avatarURL) ||
             readNonEmptyString(input.avatarUrl) ||
             readNonEmptyString(input.photoUrl) ||
-            readNonEmptyString(input.photo_url);
-          return isPlaceholderAvatarUrl(nextAvatarUrl) ? undefined : nextAvatarUrl;
+            readNonEmptyString(input.photo_url) ||
+            readNonEmptyString(input.profilePhotoUrl) ||
+            readNonEmptyString(input.profile_photo_url) ||
+            readNonEmptyString(input.profilePictureUrl) ||
+            readNonEmptyString(input.profile_picture_url);
+          if (isPlaceholderAvatarUrl(nextAvatarUrl)) {
+            return undefined;
+          }
+          if (nextAvatarUrl) {
+            return nextAvatarUrl;
+          }
+          const nestedCandidates = [
+            input.avatar,
+            input.photo,
+            input.profilePhoto,
+            input.profile_photo,
+            input.profilePicture,
+            input.profile_picture
+          ];
+          for (const nested of nestedCandidates) {
+            if (!nested || typeof nested !== 'object' || nested === input) {
+              continue;
+            }
+            const nestedAvatarUrl = pickAvatarUrl(nested);
+            if (nestedAvatarUrl) {
+              return nestedAvatarUrl;
+            }
+          }
+          return undefined;
         };
         const openDb = (name) =>
           new Promise((resolve, reject) => {
@@ -9836,7 +9863,7 @@ async function resolvePlatformIdentityAvatarUrl(platform: string, avatarUrl?: st
     return normalizedAvatarUrl;
   }
 
-  if (platform === 'telegram' && isTelegramPlaceholderAvatarUrl(normalizedAvatarUrl)) {
+  if ((platform === 'telegram' || platform === 'telegram-cn') && isTelegramPlaceholderAvatarUrl(normalizedAvatarUrl)) {
     return undefined;
   }
 
@@ -9964,7 +9991,7 @@ function isObservedIdentityAvatarTrusted(platform: string, raw: Record<string, u
 
   const source = readObservedIdentityRawString(raw, 'source');
   if (platform === 'telegram' || platform === 'telegram-cn') {
-    return source === 'workspace-identity-probe' || source === 'transport-signal';
+    return source === 'workspace-identity-probe' || source === 'transport-signal' || source === 'telegram-auth-state';
   }
 
   if (platform === 'whatsapp') {

@@ -8676,6 +8676,34 @@ function normalizePersistableObservedAvatarUrl(input?: string | null) {
   return normalized;
 }
 
+function ResilientAvatarImage(props: {
+  src: string;
+  alt: string;
+  className: string;
+  fallback: ReactNode;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (failedSrc && failedSrc !== props.src) {
+      setFailedSrc(null);
+    }
+  }, [failedSrc, props.src]);
+
+  if (!props.src || failedSrc === props.src) {
+    return <>{props.fallback}</>;
+  }
+
+  return (
+    <img
+      src={props.src}
+      alt={props.alt}
+      className={props.className}
+      onError={() => setFailedSrc(props.src)}
+    />
+  );
+}
+
 function clampSecondaryNavWidth(value: number) {
   return Math.max(MIN_SECONDARY_NAV_WIDTH, Math.min(MAX_SECONDARY_NAV_WIDTH, Math.round(value)));
 }
@@ -19672,6 +19700,27 @@ export function App() {
     const avatarLetters = args.loggedIn ? buildUserAvatarLetters(args.title) : null;
     const avatarSeed = args.identitySeed ?? args.accountId ?? args.title;
     const userAvatarBackground = resolveUserAvatarBackground(avatarSeed);
+    const identityAvatarFallback = args.loggedIn && avatarLetters ? (
+      <Box
+        className="platform-identity-avatar__fallback"
+        style={{ background: userAvatarBackground, color: '#ffffff' }}
+      >
+        <span className="platform-identity-avatar__text">{avatarLetters}</span>
+      </Box>
+    ) : identityPlatform ? (
+      <PlatformGlyph
+        label={identityPlatform.label}
+        asset={identityPlatform.brandAsset}
+        assetFit={identityPlatform.brandAssetFit}
+        Icon={identityPlatform.icon}
+        size={32}
+        active
+        accentColor={navAccentColor}
+        scale={1.04}
+      />
+    ) : (
+      <IconSparkles size={24} stroke={1.8} />
+    );
     const identityContent = (
       <>
         <Box
@@ -19701,27 +19750,14 @@ export function App() {
               scale={1.04}
             />
           ) : normalizedAvatarUrl ? (
-            <img src={normalizedAvatarUrl} alt={args.title} className="platform-identity-avatar__image" />
-          ) : args.loggedIn && avatarLetters ? (
-            <Box
-              className="platform-identity-avatar__fallback"
-              style={{ background: userAvatarBackground, color: '#ffffff' }}
-            >
-              <span className="platform-identity-avatar__text">{avatarLetters}</span>
-            </Box>
-          ) : identityPlatform ? (
-            <PlatformGlyph
-              label={identityPlatform.label}
-              asset={identityPlatform.brandAsset}
-              assetFit={identityPlatform.brandAssetFit}
-              Icon={identityPlatform.icon}
-              size={32}
-              active
-              accentColor={navAccentColor}
-              scale={1.04}
+            <ResilientAvatarImage
+              src={normalizedAvatarUrl}
+              alt={args.title}
+              className="platform-identity-avatar__image"
+              fallback={identityAvatarFallback}
             />
           ) : (
-            <IconSparkles size={24} stroke={1.8} />
+            identityAvatarFallback
           )}
         </Box>
         <Box className="workspace-secondary-nav__identity-copy">
@@ -19764,42 +19800,22 @@ export function App() {
     size: number;
   }) => {
     const normalizedAvatarUrl = normalizeIdentityAvatarUrl(args.avatarUrl);
-    if (normalizedAvatarUrl) {
-      return <img src={normalizedAvatarUrl} alt={args.platformLabel} className="platform-identity-avatar__image" />;
-    }
-
     const platformConfig = supportedPlatformMap.get(args.platformId);
     const avatarLetters =
       normalizeAvatarFallbackLetters(args.fallbackLetters) || (args.loggedIn ? buildUserAvatarLetters(args.identityName) : null);
-    if (args.preferPlatformGlyphFallback && !avatarLetters) {
-      return (
-        <PlatformGlyph
-          label={args.platformLabel}
-          asset={platformConfig?.brandAsset}
-          assetFit={platformConfig?.brandAssetFit}
-          Icon={platformConfig?.icon}
-          size={args.size}
-        />
-      );
-    }
-
-    if (avatarLetters) {
-      return (
-        <Box
-          className="platform-identity-avatar__fallback"
-          style={{
-            background:
-              args.fallbackColor?.trim() ||
-              resolveUserAvatarBackground(args.identityUid ?? args.accountId ?? args.identityName),
-            color: '#ffffff'
-          }}
-        >
-          <span className="platform-identity-avatar__text">{avatarLetters}</span>
-        </Box>
-      );
-    }
-
-    return (
+    const fallbackContent = avatarLetters ? (
+      <Box
+        className="platform-identity-avatar__fallback"
+        style={{
+          background:
+            args.fallbackColor?.trim() ||
+            resolveUserAvatarBackground(args.identityUid ?? args.accountId ?? args.identityName),
+          color: '#ffffff'
+        }}
+      >
+        <span className="platform-identity-avatar__text">{avatarLetters}</span>
+      </Box>
+    ) : (
       <PlatformGlyph
         label={args.platformLabel}
         asset={platformConfig?.brandAsset}
@@ -19808,6 +19824,23 @@ export function App() {
         size={args.size}
       />
     );
+
+    if (normalizedAvatarUrl) {
+      return (
+        <ResilientAvatarImage
+          src={normalizedAvatarUrl}
+          alt={args.platformLabel}
+          className="platform-identity-avatar__image"
+          fallback={fallbackContent}
+        />
+      );
+    }
+
+    if (args.preferPlatformGlyphFallback && !avatarLetters) {
+      return fallbackContent;
+    }
+
+    return fallbackContent;
   };
 
   const renderRefreshablePlatformInstanceAvatar = (args: {
