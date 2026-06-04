@@ -1691,7 +1691,7 @@ select {
   width: calc(100% - 4px);
   margin: 0 2px;
   display: block;
-  padding: 10px 10px;
+  padding: 10px 10px 10px 2px;
   border-radius: 3px;
   border: 1px solid transparent;
   background: transparent;
@@ -14342,7 +14342,7 @@ textarea.kt4-themed-field__input {
   width: 100%;
   min-height: 100px;
   margin: 0;
-  padding: 14px 18px 14px 21px;
+  padding: 14px 18px 14px 16px;
   border-radius: 999px;
   background: var(--inner-panel-bg);
   border-color: transparent;
@@ -14822,9 +14822,9 @@ textarea.kt4-themed-field__input {
 .workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-children {
   display: grid;
   gap: 4px;
-  width: calc(100% - 8px);
-  margin: 0 0 2px 8px;
-  padding-left: 7px;
+  width: 100%;
+  margin: 0 0 2px;
+  padding-left: 0;
   border-left: 0;
   box-sizing: border-box;
 }
