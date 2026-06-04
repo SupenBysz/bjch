@@ -38,6 +38,7 @@ export interface DesktopAppUpdateRuntimeOptions {
   autoCheckIntervalMs?: number;
   fetchImpl?: FetchLike;
   now?: () => Date;
+  getAccessToken?: () => string | null | undefined;
   openPath: (filePath: string) => Promise<string>;
   onStateChanged?: (state: DesktopAppUpdateStateV1) => void;
 }
@@ -426,7 +427,7 @@ export function createDesktopAppUpdateRuntime(
 
     const response = await fetchImpl(channelManifestUrl, {
       method: 'GET',
-      headers: { accept: 'application/json' }
+      headers: buildUpdateRequestHeaders()
     });
     if (!response.ok) {
       throw createUpdateError('network_failed', `manifest request failed: ${response.status}`);
@@ -724,7 +725,7 @@ export function createDesktopAppUpdateRuntime(
   async function fetchUpdateHistoryPage(historyUrl: string, limit: number, offset: number) {
     const response = await fetchImpl(withHistoryPageParams(historyUrl, limit, offset), {
       method: 'GET',
-      headers: { accept: 'application/json' }
+      headers: buildUpdateRequestHeaders()
     });
     if (!response.ok) {
       throw createUpdateError('network_failed', `history request failed: ${response.status}`);
@@ -754,6 +755,16 @@ export function createDesktopAppUpdateRuntime(
     } catch {
       return null;
     }
+  }
+
+  function buildUpdateRequestHeaders() {
+    const headers: Record<string, string> = { accept: 'application/json' };
+    const accessToken = options.getAccessToken?.()?.trim();
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+      headers['Cache-Control'] = 'no-cache';
+    }
+    return headers;
   }
 
   function fail(

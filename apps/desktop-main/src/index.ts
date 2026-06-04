@@ -505,6 +505,7 @@ function getAppUpdateRuntime() {
     channel: process.env.KT4_DESKTOP_UPDATE_CHANNEL || 'stable',
     manifestUrl: process.env.KT4_DESKTOP_UPDATE_MANIFEST_URL || null,
     betaManifestUrl: process.env.KT4_DESKTOP_BETA_UPDATE_MANIFEST_URL || null,
+    getAccessToken: () => authRuntime.getAccessToken(),
     openPath: (filePath) => shell.openPath(filePath),
     onStateChanged: broadcastAppUpdateState
   });
