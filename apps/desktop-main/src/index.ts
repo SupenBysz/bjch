@@ -1026,23 +1026,37 @@ interface PlatformAutoRestorePromptAccountPayload {
   instanceId: string;
   title: string;
   subtitle?: string | null;
+  avatarUrl?: string | null;
+  avatarLetters?: string | null;
+  avatarColor?: string | null;
 }
 
 interface PlatformAutoRestorePromptWindowPayload {
   locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
   accounts: PlatformAutoRestorePromptAccountPayload[];
+  keepAliveRecommendationCount?: number | null;
+  performanceAssessmentAvailable?: boolean;
   nonce: number;
 }
 
 type PlatformAutoRestorePromptAction = 'restore' | 'later' | 'closed';
+
+interface PlatformAutoRestorePromptWindowResult {
+  action: PlatformAutoRestorePromptAction;
+  selectedInstanceIds?: string[];
+  completedInPrompt?: boolean;
+  successCount?: number;
+  failedCount?: number;
+  skippedCount?: number;
+}
 
 interface PlatformAutoRestorePromptWindowHandle {
   window: BrowserWindow;
   locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
   payload: PlatformAutoRestorePromptWindowPayload;
-  resolve: (value: { action: PlatformAutoRestorePromptAction }) => void;
+  resolve: (value: PlatformAutoRestorePromptWindowResult) => void;
   settled: boolean;
 }
 
@@ -20672,15 +20686,39 @@ function closeQuickPhraseEditWindow() {
   }
 }
 
-function settlePlatformAutoRestorePromptWindow(action: PlatformAutoRestorePromptAction) {
+function normalizePlatformAutoRestorePromptResult(
+  result: PlatformAutoRestorePromptWindowResult | PlatformAutoRestorePromptAction
+): PlatformAutoRestorePromptWindowResult {
+  if (typeof result === 'string') {
+    return { action: result };
+  }
+  const action: PlatformAutoRestorePromptAction =
+    result.action === 'restore' || result.action === 'closed' ? result.action : 'later';
+  const selectedInstanceIds = Array.isArray(result.selectedInstanceIds)
+    ? Array.from(new Set(result.selectedInstanceIds.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim())))
+    : undefined;
+  const normalizeCount = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : undefined;
+  return {
+    action,
+    selectedInstanceIds,
+    completedInPrompt: Boolean(result.completedInPrompt),
+    successCount: normalizeCount(result.successCount),
+    failedCount: normalizeCount(result.failedCount),
+    skippedCount: normalizeCount(result.skippedCount)
+  };
+}
+
+function settlePlatformAutoRestorePromptWindow(result: PlatformAutoRestorePromptWindowResult | PlatformAutoRestorePromptAction) {
   const currentHandle = platformAutoRestorePromptWindowHandle;
   if (!currentHandle) {
     return;
   }
+  const normalizedResult = normalizePlatformAutoRestorePromptResult(result);
 
   if (!currentHandle.settled) {
     currentHandle.settled = true;
-    currentHandle.resolve({ action });
+    currentHandle.resolve(normalizedResult);
   }
 
   if (!currentHandle.window.isDestroyed()) {
@@ -21599,12 +21637,24 @@ function normalizePlatformAutoRestorePromptAccounts(
     const subtitle = typeof raw.subtitle === 'string' && raw.subtitle.trim()
       ? raw.subtitle.trim()
       : null;
+    const avatarUrl = typeof raw.avatarUrl === 'string' && raw.avatarUrl.trim()
+      ? raw.avatarUrl.trim()
+      : null;
+    const avatarLetters = typeof raw.avatarLetters === 'string' && raw.avatarLetters.trim()
+      ? raw.avatarLetters.trim()
+      : null;
+    const avatarColor = typeof raw.avatarColor === 'string' && raw.avatarColor.trim()
+      ? raw.avatarColor.trim()
+      : null;
     normalized.push({
       platform,
       platformLabel,
       instanceId,
       title,
-      subtitle
+      subtitle,
+      avatarUrl,
+      avatarLetters,
+      avatarColor
     });
   }
   return normalized;
@@ -21617,7 +21667,7 @@ async function openPlatformAutoRestorePromptWindow(
     accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
   },
   parentWindow?: BrowserWindow | null
-): Promise<{ action: PlatformAutoRestorePromptAction }> {
+): Promise<PlatformAutoRestorePromptWindowResult> {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
   if (!resolvedParent || resolvedParent.isDestroyed()) {
     throw new Error('main_window_unavailable');
@@ -21634,13 +21684,15 @@ async function openPlatformAutoRestorePromptWindow(
     locale,
     theme,
     accounts,
+    keepAliveRecommendationCount: getWorkspaceBrowserKeepaliveLimit(),
+    performanceAssessmentAvailable: true,
     nonce: Date.now()
   };
 
   const title = isChineseDesktopUiLocale(locale) ? '恢复社交账号' : 'Restore social accounts';
   const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
 
-  return new Promise<{ action: PlatformAutoRestorePromptAction }>((resolve) => {
+  return new Promise<PlatformAutoRestorePromptWindowResult>((resolve) => {
     const promptWindow = createThemedChildWindow({
       parent: resolvedParent,
       modal: true,
@@ -21652,10 +21704,10 @@ async function openPlatformAutoRestorePromptWindow(
       movable: true,
       skipTaskbar: true,
       alwaysOnTop: false,
-      width: 480,
-      height: 380,
-      minWidth: 480,
-      minHeight: 380,
+      width: 700,
+      height: 640,
+      minWidth: 620,
+      minHeight: 540,
       backgroundColor: windowBackgroundColor,
       maximizable: false,
       minimizable: false,
@@ -25019,7 +25071,7 @@ ipcMain.handle(
       theme?: DesktopWindowTheme | string | null;
       accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
     }
-  ): Promise<{ action: PlatformAutoRestorePromptAction }> => {
+  ): Promise<PlatformAutoRestorePromptWindowResult> => {
     return openPlatformAutoRestorePromptWindow(args, BrowserWindow.fromWebContents(event.sender));
   }
 );
@@ -25033,8 +25085,15 @@ ipcMain.handle(
 
 ipcMain.handle(
   'kt4-desktop:submit-platform-auto-restore-prompt-window',
-  async (_event, args?: { action?: PlatformAutoRestorePromptAction | null }): Promise<void> => {
-    settlePlatformAutoRestorePromptWindow(args?.action === 'restore' ? 'restore' : 'later');
+  async (_event, args?: Partial<PlatformAutoRestorePromptWindowResult> | null): Promise<void> => {
+    settlePlatformAutoRestorePromptWindow({
+      action: args?.action === 'restore' ? 'restore' : 'later',
+      selectedInstanceIds: args?.selectedInstanceIds,
+      completedInPrompt: Boolean(args?.completedInPrompt),
+      successCount: args?.successCount,
+      failedCount: args?.failedCount,
+      skippedCount: args?.skippedCount
+    });
   }
 );
 

@@ -180,12 +180,17 @@ export interface PlatformAutoRestorePromptAccountPayload {
   instanceId: string;
   title: string;
   subtitle?: string | null;
+  avatarUrl?: string | null;
+  avatarLetters?: string | null;
+  avatarColor?: string | null;
 }
 
 export interface PlatformAutoRestorePromptWindowPayload {
   locale: DesktopUiLocale;
   theme?: DesktopWindowTheme;
   accounts: PlatformAutoRestorePromptAccountPayload[];
+  keepAliveRecommendationCount?: number | null;
+  performanceAssessmentAvailable?: boolean;
   nonce?: number;
 }
 
@@ -193,6 +198,11 @@ export type PlatformAutoRestorePromptAction = 'restore' | 'later' | 'closed';
 
 export interface PlatformAutoRestorePromptWindowResult {
   action: PlatformAutoRestorePromptAction;
+  selectedInstanceIds?: string[];
+  completedInPrompt?: boolean;
+  successCount?: number;
+  failedCount?: number;
+  skippedCount?: number;
 }
 
 export interface DesktopAuthSessionExpiredPayload {
@@ -1177,7 +1187,7 @@ export interface DesktopBridgeApi {
     args: PlatformAutoRestorePromptWindowPayload
   ): Promise<PlatformAutoRestorePromptWindowResult>;
   getPlatformAutoRestorePromptWindowPayload(): Promise<PlatformAutoRestorePromptWindowPayload | null>;
-  submitPlatformAutoRestorePromptWindow(args: { action: PlatformAutoRestorePromptAction }): Promise<void>;
+  submitPlatformAutoRestorePromptWindow(args: PlatformAutoRestorePromptWindowResult): Promise<void>;
   closePlatformAutoRestorePromptWindow(): Promise<void>;
   onQuickPhraseCapabilityChanged(
     listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void

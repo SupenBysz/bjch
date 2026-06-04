@@ -2759,31 +2759,209 @@ select {
 .platform-auto-restore-prompt-window__body {
   min-height: 0;
   flex: 1 1 auto;
-  padding: 16px 18px 10px;
+  padding: 16px 18px 8px;
 }
 
 .platform-auto-restore-prompt-window__list {
-  height: 168px;
-  padding-right: 4px;
+  min-height: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  border: 1px solid var(--kt4-window-divider);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--kt4-window-surface) 88%, transparent);
+  overflow: hidden;
+}
+
+.platform-auto-restore-prompt-window__tree {
+  min-width: 0;
+}
+
+.platform-auto-restore-prompt-window-shell .mantine-Checkbox-input {
+  cursor: pointer;
+  border-color: color-mix(in srgb, var(--kt4-window-accent) 38%, var(--kt4-window-border)) !important;
+  background: color-mix(in srgb, var(--kt4-window-surface) 92%, transparent) !important;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+
+.platform-auto-restore-prompt-window-shell .mantine-Checkbox-input:hover:not(:disabled) {
+  border-color: var(--kt4-window-accent) !important;
+  box-shadow: 0 0 0 3px var(--kt4-window-accent-soft);
+}
+
+.platform-auto-restore-prompt-window-shell .mantine-Checkbox-input:checked,
+.platform-auto-restore-prompt-window-shell .mantine-Checkbox-input[data-indeterminate='true'] {
+  border-color: var(--kt4-window-accent) !important;
+  background: var(--kt4-window-accent) !important;
+}
+
+.platform-auto-restore-prompt-window-shell .mantine-Checkbox-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.56;
+  border-color: color-mix(in srgb, var(--kt4-window-text-muted) 34%, var(--kt4-window-border)) !important;
+  background: color-mix(in srgb, var(--kt4-window-surface-soft) 82%, transparent) !important;
+}
+
+.platform-auto-restore-prompt-window-shell .mantine-Checkbox-input:disabled:checked,
+.platform-auto-restore-prompt-window-shell .mantine-Checkbox-input[data-indeterminate='true']:disabled {
+  opacity: 0.78;
+  border-color: color-mix(in srgb, var(--kt4-window-accent) 64%, var(--kt4-window-border)) !important;
+  background: color-mix(in srgb, var(--kt4-window-accent) 72%, var(--kt4-window-surface-soft)) !important;
+}
+
+.platform-auto-restore-prompt-window-shell .mantine-Checkbox-icon {
+  color: #ffffff !important;
+}
+
+.platform-auto-restore-prompt-window__platform-group + .platform-auto-restore-prompt-window__platform-group {
+  border-top: 1px solid var(--kt4-window-divider);
+}
+
+.platform-auto-restore-prompt-window__platform {
+  min-height: 42px;
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--kt4-window-divider);
+  background: color-mix(in srgb, var(--kt4-window-surface-soft) 58%, transparent);
+}
+
+.platform-auto-restore-prompt-window__platform-title,
+.platform-auto-restore-prompt-window__platform-count {
+  min-width: 0;
+}
+
+.platform-auto-restore-prompt-window__platform-logo {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--kt4-window-surface) 84%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kt4-window-divider) 80%, transparent);
+}
+
+.platform-auto-restore-prompt-window__platform-logo img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.platform-auto-restore-prompt-window__platform-logo.is-fallback {
+  color: var(--kt4-window-text-muted);
+  filter: grayscale(1) saturate(0);
+}
+
+.platform-auto-restore-prompt-window__platform-count {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.platform-auto-restore-prompt-window__accounts {
+  display: block;
 }
 
 .platform-auto-restore-prompt-window__account {
-  min-height: 34px;
-  padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--kt4-window-divider) 70%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--kt4-window-surface-soft) 72%, transparent);
+  min-height: 50px;
+  padding: 7px 11px 7px 42px;
+  border-bottom: 1px solid color-mix(in srgb, var(--kt4-window-divider) 78%, transparent);
+  background: transparent;
 }
 
-.platform-auto-restore-prompt-window__account .mantine-Badge-root {
+.platform-auto-restore-prompt-window__account:last-child {
+  border-bottom: 0;
+}
+
+.platform-auto-restore-prompt-window__avatar {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kt4-window-accent-soft) 76%, transparent);
+  color: var(--kt4-window-accent);
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  overflow: hidden;
+}
+
+.platform-auto-restore-prompt-window__avatar img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.platform-auto-restore-prompt-window__avatar span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.platform-auto-restore-prompt-window__account-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.platform-auto-restore-prompt-window__status {
   flex: 0 0 auto;
 }
 
 .platform-auto-restore-prompt-window__footer {
   flex: 0 0 auto;
-  padding: 12px 18px 16px;
+  padding: 10px 18px 16px;
   border-top: 1px solid var(--kt4-window-border);
   background: color-mix(in srgb, var(--kt4-window-surface) 90%, transparent);
+}
+
+.platform-auto-restore-prompt-window__keepalive-hint {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, #f59f00 26%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, #f59f00 10%, transparent);
+  color: color-mix(in srgb, var(--kt4-window-text) 82%, #f59f00);
+}
+
+.platform-auto-restore-prompt-window__keepalive-hint .mantine-Text-root {
+  color: inherit !important;
+  line-height: 1.45;
+}
+
+.platform-auto-restore-prompt-window__action {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.platform-auto-restore-prompt-window__action--primary {
+  --button-bg: var(--kt4-window-accent) !important;
+  --button-hover: color-mix(in srgb, var(--kt4-window-accent) 88%, #000000) !important;
+  --button-color: #ffffff !important;
+  border-color: color-mix(in srgb, var(--kt4-window-accent) 86%, transparent) !important;
+}
+
+.platform-auto-restore-prompt-window__action--primary:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+.platform-auto-restore-prompt-window__action--secondary {
+  color: var(--kt4-window-text) !important;
+  background: color-mix(in srgb, var(--kt4-window-surface-soft) 86%, transparent) !important;
+  border-color: var(--kt4-window-border) !important;
+}
+
+.platform-auto-restore-prompt-window__action--secondary:not(:disabled):hover {
+  color: var(--kt4-window-accent) !important;
+  background: var(--kt4-window-accent-soft) !important;
+  border-color: color-mix(in srgb, var(--kt4-window-accent) 34%, var(--kt4-window-border)) !important;
 }
 
 .quick-phrase-hero,

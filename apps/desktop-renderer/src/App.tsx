@@ -846,7 +846,7 @@ type DesktopBridgeApi = {
     theme?: DesktopWindowTheme;
     accounts: PlatformAutoRestorePromptAccountPayload[];
     nonce?: number;
-  }): Promise<{ action: 'restore' | 'later' | 'closed' }>;
+  }): Promise<PlatformAutoRestorePromptWindowResult>;
   resolvePluginRegistry(args?: {
     correlationId?: string;
     overrides?: Record<string, unknown>;
@@ -6310,6 +6310,18 @@ type PlatformAutoRestorePromptAccountPayload = {
   instanceId: string;
   title: string;
   subtitle?: string | null;
+  avatarUrl?: string | null;
+  avatarLetters?: string | null;
+  avatarColor?: string | null;
+};
+
+type PlatformAutoRestorePromptWindowResult = {
+  action: 'restore' | 'later' | 'closed';
+  selectedInstanceIds?: string[];
+  completedInPrompt?: boolean;
+  successCount?: number;
+  failedCount?: number;
+  skippedCount?: number;
 };
 
 type DesktopPlatformInstanceWarmResult = {
@@ -15263,6 +15275,27 @@ export function App() {
     }
     return observedState.identity?.avatarUrl ?? instance.cachedAvatarUrl ?? undefined;
   };
+  const normalizeCrossWindowAvatarUrl = (input?: string | null) => {
+    const normalized = normalizeIdentityAvatarUrl(input);
+    if (!normalized || /^blob:/i.test(normalized)) {
+      return null;
+    }
+    return normalized;
+  };
+  const isLocalAvatarMediaUrl = (input?: string | null) => Boolean(input?.trim().startsWith('kt4-media://avatar/'));
+  const resolvePlatformAutoRestorePromptAvatarUrl = (
+    instance: DesktopPlatformInstanceV1,
+    observedState?: ObservedPluginPlatformState | null
+  ) => {
+    const cachedAvatarUrl = normalizeCrossWindowAvatarUrl(instance.cachedAvatarUrl);
+    if (isLocalAvatarMediaUrl(cachedAvatarUrl)) {
+      return cachedAvatarUrl;
+    }
+    if (cachedAvatarUrl) {
+      return cachedAvatarUrl;
+    }
+    return normalizeCrossWindowAvatarUrl(observedState?.identity?.avatarUrl);
+  };
   const resolvePlatformInstanceUnreadCount = (platformId: string, instanceId: string) =>
     normalizeUnreadCount(resolveObservedPlatformInstanceState(platformId, instanceId)?.unreadCount);
   const platformUnreadCountMap = new Map<string, number>();
@@ -16030,7 +16063,10 @@ export function App() {
         platformLabel: resolvePlatformLabel(instance.platform),
         instanceId: instance.instanceId,
         title: identityDisplay.title,
-        subtitle: identityDisplay.subtitle
+        subtitle: identityDisplay.subtitle,
+        avatarUrl: resolvePlatformAutoRestorePromptAvatarUrl(instance, observedState) ?? null,
+        avatarLetters: identityDisplay.avatarLetters,
+        avatarColor: resolveUserAvatarBackground(identityDisplay.avatarUid)
       };
     });
 
@@ -16068,7 +16104,34 @@ export function App() {
       .then((result) => {
         closePlatformAutoRestorePrompt();
         if (result.action === 'restore') {
-          void startPlatformAutoRestore(promptInstances);
+          if (result.completedInPrompt) {
+            const successCount = typeof result.successCount === 'number' ? result.successCount : 0;
+            const failedCount = typeof result.failedCount === 'number' ? result.failedCount : 0;
+            const skippedCount = typeof result.skippedCount === 'number' ? result.skippedCount : 0;
+            setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+            showAppMessage(
+              failedCount > 0
+                ? isChineseDesktopUiLocale(locale)
+                  ? `已恢复 ${successCount} 个账号，${failedCount} 个账号需要手动打开。`
+                  : `${successCount} account(s) restored; ${failedCount} need manual opening.`
+                : isChineseDesktopUiLocale(locale)
+                  ? `已恢复 ${successCount} 个社交账号${skippedCount > 0 ? `，跳过 ${skippedCount} 个` : ''}。`
+                  : `${successCount} social account(s) restored${skippedCount > 0 ? `; ${skippedCount} skipped` : ''}.`,
+              failedCount > 0 ? 'error' : 'success'
+            );
+            return;
+          }
+          const selectedInstanceIds = Array.isArray(result.selectedInstanceIds)
+            ? new Set(result.selectedInstanceIds.filter((item) => typeof item === 'string' && item))
+            : null;
+          const selectedPromptInstances = selectedInstanceIds
+            ? promptInstances.filter((instance) => selectedInstanceIds.has(instance.instanceId))
+            : promptInstances;
+          if (selectedPromptInstances.length === 0) {
+            setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+            return;
+          }
+          void startPlatformAutoRestore(selectedPromptInstances);
           return;
         }
         setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
