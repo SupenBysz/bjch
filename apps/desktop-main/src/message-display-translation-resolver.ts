@@ -916,7 +916,7 @@ export function createMessageDisplayTranslationResolver(
       return null;
     }
     const direction = normalizeDirection(item, archivedMessage);
-    if (direction !== 'incoming') {
+    if (direction && direction !== 'incoming' && direction !== 'outgoing') {
       return null;
     }
     const messageId = normalizeText(archivedMessage?.messageId || item.messageId);
