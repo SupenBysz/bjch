@@ -37,6 +37,7 @@ import {
   type AssetServiceAuthContext,
   type DeviceRuntimeCommandStatusReport,
   type DeviceRuntimeCommandView,
+  type DeviceRuntimeEffectiveKeepAliveConfig,
   type PrivateServiceClient
 } from '@kt4/communication';
 import { createConversationPipelineSkeleton } from '@kt4/conversation-pipeline';
@@ -2866,6 +2867,9 @@ const runtimeControlRuntime = createRuntimeControlRuntime({
   onForcedLogout: async (reason, sessionId) => {
     await handleForcedLogout(reason, 'runtime-control', sessionId);
   },
+  onRuntimeConfig: async (config) => {
+    applyWorkspaceBrowserKeepaliveConfig(config);
+  },
   onCommand: handleDeviceRuntimeCommand
 });
 
@@ -4131,8 +4135,9 @@ async function measureLoginDiagnostics() {
 
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
 const DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
+const MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 128;
 
-function resolveWorkspaceBrowserKeepaliveLimit() {
+function resolveWorkspaceBrowserKeepaliveLimitFallback() {
   const configured = process.env.KT4_WORKSPACE_BROWSER_KEEPALIVE_LIMIT?.trim();
   if (!configured) {
     return DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT;
@@ -4141,10 +4146,39 @@ function resolveWorkspaceBrowserKeepaliveLimit() {
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT;
   }
-  return Math.min(Math.max(parsed, 1), 32);
+  return Math.min(Math.max(parsed, 1), MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT);
 }
 
-const WORKSPACE_BROWSER_KEEPALIVE_LIMIT = resolveWorkspaceBrowserKeepaliveLimit();
+let workspaceBrowserKeepaliveLimit = resolveWorkspaceBrowserKeepaliveLimitFallback();
+
+function getWorkspaceBrowserKeepaliveLimit() {
+  return Math.min(Math.max(workspaceBrowserKeepaliveLimit, 1), MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT);
+}
+
+function applyWorkspaceBrowserKeepaliveConfig(config?: DeviceRuntimeEffectiveKeepAliveConfig) {
+  const previousLimit = getWorkspaceBrowserKeepaliveLimit();
+  const nextLimit = config
+    ? config.enabled === false
+      ? 1
+      : Math.min(
+          Math.max(Number.isFinite(config.keep_alive_count) ? Math.trunc(config.keep_alive_count) : previousLimit, 1),
+          Math.max(1, Math.min(config.max_keep_alive_count || MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT, MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT))
+        )
+    : resolveWorkspaceBrowserKeepaliveLimitFallback();
+  workspaceBrowserKeepaliveLimit = nextLimit;
+  if (nextLimit !== previousLimit) {
+    console.info('[workspace-browser] keepalive limit updated', {
+      previousLimit,
+      nextLimit,
+      source: config?.config_source ?? 'local_fallback',
+      sourceLabel: config?.config_source_label ?? null,
+      matchedRule: config?.matched_rule_label ?? null,
+      memoryTotal: config?.memory_total ?? null
+    });
+  }
+  enforceWorkspaceBrowserPoolLimit(activeWorkspaceBrowserInstanceId ?? '');
+}
+
 const GOOGLE_LOCAL_TRANSLATION_PARTITION = 'persist:kt4-google-local-translation';
 const LOCAL_TRANSLATION_PREVIEW_CACHE_TTL_MS = 5 * 60_000;
 const googleLocalTranslationFetch = ((
@@ -7155,7 +7189,7 @@ function buildWorkspaceBrowserLifecycleSnapshot(
     reason,
     generation: handle.generation,
     poolSize: workspaceBrowserViewHandles.size,
-    keepaliveLimit: WORKSPACE_BROWSER_KEEPALIVE_LIMIT,
+    keepaliveLimit: getWorkspaceBrowserKeepaliveLimit(),
     attached: handle.attached,
     actuallyAttached: isWorkspaceBrowserViewActuallyAttached(handle),
     actualUrl: webContentsDestroyed ? null : redactWorkspaceUrlForLog(handle.view.webContents.getURL()),
@@ -16160,7 +16194,7 @@ function scheduleWorkspaceTakeoverRecoveryProbe(handle: WorkspaceBrowserViewHand
 }
 
 function enforceWorkspaceBrowserPoolLimit(targetInstanceId: string) {
-  while (workspaceBrowserViewHandles.size >= WORKSPACE_BROWSER_KEEPALIVE_LIMIT) {
+  while (workspaceBrowserViewHandles.size >= getWorkspaceBrowserKeepaliveLimit()) {
     const evictionCandidate = Array.from(workspaceBrowserViewHandles.values())
       .filter((handle) => handle.binding.instanceId !== targetInstanceId)
       .sort((left, right) => left.lastActivatedAt - right.lastActivatedAt)[0];
@@ -16782,7 +16816,7 @@ async function syncWorkspaceBrowserView(args: {
       instanceId: args.instanceId,
       bounds: bounds ?? null,
       poolSize: workspaceBrowserViewHandles.size,
-      keepaliveLimit: WORKSPACE_BROWSER_KEEPALIVE_LIMIT,
+      keepaliveLimit: getWorkspaceBrowserKeepaliveLimit(),
       activeWorkspaceBrowserInstanceId,
       availableMemoryMb: resolveWorkspaceBrowserAvailableMemoryMb()
     });

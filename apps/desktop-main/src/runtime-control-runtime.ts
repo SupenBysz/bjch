@@ -7,6 +7,7 @@ import {
   type DeviceRuntimeCommandStatusReport,
   type DeviceRuntimeCommandView,
   type DeviceRuntimeDeviceInfo,
+  type DeviceRuntimeEffectiveKeepAliveConfig,
   type DeviceRuntimeNetworkInfo,
   type DeviceRuntimeResourceUsage
 } from '@kt4/communication';
@@ -16,6 +17,7 @@ export interface RuntimeControlRuntimeSnapshot {
   onlineCount?: number;
   currentSessionId?: string;
   currentSessionPresent?: boolean;
+  socialKeepAlive?: DeviceRuntimeEffectiveKeepAliveConfig;
   lastSyncAt?: string;
   lastError?: string;
   lastForcedLogoutReason?: string;
@@ -58,6 +60,7 @@ interface RuntimeControlRuntimeOptions {
     command: DeviceRuntimeCommandView,
     context: RuntimeControlCommandExecutionContext
   ) => Promise<void> | void;
+  onRuntimeConfig?: (config: DeviceRuntimeEffectiveKeepAliveConfig | undefined) => Promise<void> | void;
 }
 
 interface CpuSnapshot {
@@ -461,6 +464,7 @@ export function createRuntimeControlRuntime(
       correlationId
     );
     lastDeviceServiceLatencyMs = Date.now() - heartbeatStartedAt;
+    await options.onRuntimeConfig?.(heartbeat.social_keep_alive);
 
     if (heartbeat.session.status === 'kicked') {
       const forcedLogoutReason = heartbeat.session.kick_reason || 'kt4_runtime_session_not_active';
@@ -488,6 +492,7 @@ export function createRuntimeControlRuntime(
       onlineCount: clients.online_count,
       currentSessionId,
       currentSessionPresent,
+      socialKeepAlive: heartbeat.social_keep_alive,
       lastSyncAt: new Date().toISOString(),
       lastError: undefined,
       lastForcedLogoutReason: undefined

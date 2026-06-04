@@ -87,12 +87,27 @@ export interface DeviceRuntimeResourceUsage {
   collection_error?: string;
 }
 
+export interface DeviceRuntimeEffectiveKeepAliveConfig {
+  enabled: boolean;
+  keep_alive_count: number;
+  config_source: string;
+  config_source_label?: string;
+  max_keep_alive_count?: number;
+  memory_pressure_release?: boolean;
+  memory_pressure_threshold?: number;
+  low_memory_fallback_count?: number;
+  matched_rule_label?: string;
+  memory_total?: number;
+  updated_at?: string;
+}
+
 export interface DeviceRuntimeHeartbeatResult {
   user_id: string;
   username: string;
   online_count: number;
   session: DeviceRuntimeSessionView;
   pending_commands?: DeviceRuntimeCommandView[];
+  social_keep_alive?: DeviceRuntimeEffectiveKeepAliveConfig;
   as_of: string;
 }
 
