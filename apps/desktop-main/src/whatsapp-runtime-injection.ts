@@ -191,6 +191,9 @@ function readWhatsAppAccountIdentityHints(fallbackAccountId: string, account?: W
     accountLabel: readStringRecordField(record, 'displayName') ?? readStringRecordField(record, 'businessName'),
     businessName: readStringRecordField(record, 'businessName'),
     avatarUrl: readStringRecordField(record, 'avatarUrl'),
+    avatarAssetId: readStringRecordField(record, 'avatarAssetId'),
+    avatarSha256: readStringRecordField(record, 'avatarSha256'),
+    avatarUploadedAt: readStringRecordField(record, 'avatarUploadedAt'),
     avatarSource: readStringRecordField(record, 'avatarSource'),
     avatarTrusted: record?.avatarTrusted === true
   };
@@ -204,9 +207,9 @@ async function upsertWhatsAppAccountIdentity(
   if (!account || typeof account !== 'object') {
     return;
   }
-  const { accountId, accountUid: phone, accountDisplayName: displayName, businessName, avatarUrl, avatarSource, avatarTrusted } =
+  const { accountId, accountUid: phone, accountDisplayName: displayName, businessName, avatarUrl, avatarAssetId, avatarSha256, avatarUploadedAt, avatarSource, avatarTrusted } =
     readWhatsAppAccountIdentityHints(fallbackAccountId, account);
-  if (!phone && !displayName && !businessName && !avatarUrl) {
+  if (!phone && !displayName && !businessName && !avatarUrl && !avatarAssetId) {
     return;
   }
 
@@ -217,6 +220,15 @@ async function upsertWhatsAppAccountIdentity(
     avatarUrl,
     accountId
   };
+  if (avatarAssetId) {
+    raw.avatarAssetId = avatarAssetId;
+  }
+  if (avatarSha256) {
+    raw.avatarSha256 = avatarSha256;
+  }
+  if (avatarUploadedAt) {
+    raw.avatarUploadedAt = avatarUploadedAt;
+  }
   if (avatarSource) {
     raw.avatarSource = avatarSource;
   }
@@ -224,7 +236,7 @@ async function upsertWhatsAppAccountIdentity(
     raw.avatarTrusted = true;
   }
 
-  await hostApi.identity.upsert({
+  const identitySnapshot = {
     platform: 'whatsapp',
     accountId,
     uid: phone,
@@ -232,7 +244,21 @@ async function upsertWhatsAppAccountIdentity(
     avatarUrl,
     fetchedAt: new Date().toISOString(),
     raw
-  });
+  } as Parameters<PluginHostApiV1['identity']['upsert']>[0] & {
+    avatarAssetId?: string;
+    avatarSha256?: string;
+    avatarUploadedAt?: string;
+  };
+  if (avatarAssetId) {
+    identitySnapshot.avatarAssetId = avatarAssetId;
+  }
+  if (avatarSha256) {
+    identitySnapshot.avatarSha256 = avatarSha256;
+  }
+  if (avatarUploadedAt) {
+    identitySnapshot.avatarUploadedAt = avatarUploadedAt;
+  }
+  await hostApi.identity.upsert(identitySnapshot);
 }
 
 function createBaseSnapshot(): PlatformRuntimeInjectionSnapshotV1 {

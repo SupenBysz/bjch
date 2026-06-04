@@ -735,6 +735,8 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /characterData: true/);
   assert.match(runtimeSnippet, /unread_interval/);
   assert.match(runtimeSnippet, /function readWhatsAppAvatarCandidateFromElement/);
+  assert.match(runtimeSnippet, /\[data-testid="navbar-item-me-tab-photo"\]/);
+  assert.match(runtimeSnippet, /account-navbar-photo/);
   assert.match(runtimeSnippet, /function scheduleWhatsAppAvatarBlobResolution/);
   assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_REFRESH_INTERVAL_MS/);
   assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = false/);

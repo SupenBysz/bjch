@@ -54,6 +54,9 @@ export interface IdentitySnapshotV1 {
   uid?: string;
   displayName?: string;
   avatarUrl?: string;
+  avatarAssetId?: string;
+  avatarSha256?: string;
+  avatarUploadedAt?: string;
   remark?: string;
   fetchedAt?: string;
   raw?: Record<string, unknown>;

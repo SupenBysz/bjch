@@ -281,6 +281,9 @@ export interface HostPluginObservedIdentitySnapshot {
   uid?: string;
   displayName?: string;
   avatarUrl?: string;
+  avatarAssetId?: string;
+  avatarSha256?: string;
+  avatarUploadedAt?: string;
   fetchedAt?: string;
   username?: string;
   phone?: string;

@@ -1,4 +1,5 @@
 import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type Session, type WebContents } from 'electron';
+import { Buffer } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Resolver, lookup } from 'node:dns/promises';
@@ -9845,6 +9846,24 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
 }
 
 const persistedPlatformIdentityFingerprints = new Map<string, string>();
+const PLATFORM_IDENTITY_AVATAR_UPLOAD_TIMEOUT_MS = 15_000;
+const PLATFORM_IDENTITY_AVATAR_MAX_BYTES = 5 * 1024 * 1024;
+const platformIdentityAvatarAssetCache = new Map<string, PlatformIdentityAvatarUploadResult>();
+const platformIdentityAvatarUploadInflight = new Map<string, Promise<PlatformIdentityAvatarUploadResult | null>>();
+
+interface PlatformIdentityAvatarUploadMaterial {
+  content: Buffer;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+  fileName: string;
+}
+
+interface PlatformIdentityAvatarUploadResult {
+  avatarAssetId: string;
+  avatarSha256: string;
+  avatarUploadedAt: string;
+}
 
 function isLocalAvatarMediaUrl(input?: string | null) {
   const normalized = input?.trim();
@@ -9854,9 +9873,10 @@ function isLocalAvatarMediaUrl(input?: string | null) {
   );
 }
 
-async function resolvePlatformIdentityAvatarUrl(platform: string, avatarUrl?: string | null) {
+async function resolvePlatformIdentityAvatarUrl(platform: string, avatarUrl?: string | null, avatarAssetId?: string | null) {
   const normalizedAvatarUrl = avatarUrl?.trim() || '';
-  if (!normalizedAvatarUrl) {
+  const normalizedAvatarAssetId = avatarAssetId?.trim() || '';
+  if (!normalizedAvatarUrl && !normalizedAvatarAssetId) {
     return undefined;
   }
 
@@ -9864,13 +9884,278 @@ async function resolvePlatformIdentityAvatarUrl(platform: string, avatarUrl?: st
     return normalizedAvatarUrl;
   }
 
-  if ((platform === 'telegram' || platform === 'telegram-cn') && isTelegramPlaceholderAvatarUrl(normalizedAvatarUrl)) {
+  if (
+    !normalizedAvatarAssetId &&
+    (platform === 'telegram' || platform === 'telegram-cn') &&
+    isTelegramPlaceholderAvatarUrl(normalizedAvatarUrl)
+  ) {
     return undefined;
   }
 
   return avatarCacheRuntime.resolveAvatarUrl({
+    avatarAssetId: normalizedAvatarAssetId || undefined,
     avatarUrl: normalizedAvatarUrl
   });
+}
+
+function buildPlatformIdentityAssetServiceAuthContext(): AssetServiceAuthContext | null {
+  const authSnapshot = authRuntime.snapshot();
+  const accessToken = authRuntime.getAccessToken();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !accessToken) {
+    return null;
+  }
+
+  const identity = runtimeIdentityRuntime.snapshot().identity;
+  const institutionId =
+    identity?.tenantId ??
+    authSnapshot.privateRuntime?.tenantId ??
+    authSnapshot.userId;
+  const teamId = identity?.customerId ?? authSnapshot.privateRuntime?.customerId;
+
+  return {
+    accessToken,
+    deviceId: authSnapshot.deviceId,
+    userId: authSnapshot.userId,
+    username: authSnapshot.username,
+    tenantId: institutionId,
+    institutionId,
+    teamId,
+    scopeType: authSnapshot.privateRuntime?.enabled ? 'private_institution' : 'member'
+  };
+}
+
+function inferPlatformIdentityAvatarExtension(contentType: string) {
+  switch (contentType.toLowerCase()) {
+    case 'image/jpeg':
+      return 'jpg';
+    case 'image/png':
+      return 'png';
+    case 'image/webp':
+      return 'webp';
+    case 'image/gif':
+      return 'gif';
+    default:
+      return 'bin';
+  }
+}
+
+function normalizePlatformIdentityAvatarContentType(contentType: string | null | undefined, sourceUrl: string) {
+  const normalized = `${contentType ?? ''}`.split(';')[0].trim().toLowerCase();
+  if (normalized.startsWith('image/')) {
+    return normalized;
+  }
+  const pathname = (() => {
+    try {
+      return new URL(sourceUrl).pathname.toLowerCase();
+    } catch {
+      return sourceUrl.toLowerCase();
+    }
+  })();
+  if (/\.(jpg|jpeg)(?:$|[?#])/.test(pathname)) {
+    return 'image/jpeg';
+  }
+  if (/\.png(?:$|[?#])/.test(pathname)) {
+    return 'image/png';
+  }
+  if (/\.webp(?:$|[?#])/.test(pathname)) {
+    return 'image/webp';
+  }
+  if (/\.gif(?:$|[?#])/.test(pathname)) {
+    return 'image/gif';
+  }
+  return '';
+}
+
+function decodePlatformIdentityAvatarDataUrl(sourceUrl: string): PlatformIdentityAvatarUploadMaterial | null {
+  const match = sourceUrl.match(/^data:(image\/[a-z0-9.+-]+)(;base64)?,(.*)$/i);
+  if (!match) {
+    return null;
+  }
+
+  const contentType = normalizePlatformIdentityAvatarContentType(match[1], sourceUrl);
+  if (!contentType) {
+    return null;
+  }
+
+  const encoded = match[3] ?? '';
+  const content = match[2]
+    ? Buffer.from(encoded, 'base64')
+    : Buffer.from(decodeURIComponent(encoded), 'utf8');
+  if (content.byteLength <= 0 || content.byteLength > PLATFORM_IDENTITY_AVATAR_MAX_BYTES) {
+    return null;
+  }
+
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  return {
+    content,
+    contentType,
+    sizeBytes: content.byteLength,
+    sha256,
+    fileName: `platform-account-avatar.${inferPlatformIdentityAvatarExtension(contentType)}`
+  };
+}
+
+async function downloadPlatformIdentityAvatarForUpload(avatarUrl: string): Promise<PlatformIdentityAvatarUploadMaterial | null> {
+  const normalizedAvatarUrl = avatarUrl.trim();
+  if (!normalizedAvatarUrl || isLocalAvatarMediaUrl(normalizedAvatarUrl)) {
+    return null;
+  }
+
+  if (/^data:image\//i.test(normalizedAvatarUrl)) {
+    return decodePlatformIdentityAvatarDataUrl(normalizedAvatarUrl);
+  }
+
+  if (!/^https?:\/\//i.test(normalizedAvatarUrl)) {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), PLATFORM_IDENTITY_AVATAR_UPLOAD_TIMEOUT_MS);
+  try {
+    const response = await fetch(normalizedAvatarUrl, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
+      }
+    });
+    if (!response.ok) {
+      throw new Error(`avatar_download_http_${response.status}`);
+    }
+    const contentType = normalizePlatformIdentityAvatarContentType(response.headers.get('content-type'), normalizedAvatarUrl);
+    if (!contentType) {
+      throw new Error('avatar_content_type_invalid');
+    }
+    const content = Buffer.from(await response.arrayBuffer());
+    if (content.byteLength <= 0 || content.byteLength > PLATFORM_IDENTITY_AVATAR_MAX_BYTES) {
+      throw new Error('avatar_size_invalid');
+    }
+    const sha256 = createHash('sha256').update(content).digest('hex');
+    return {
+      content,
+      contentType,
+      sizeBytes: content.byteLength,
+      sha256,
+      fileName: `platform-account-avatar.${inferPlatformIdentityAvatarExtension(contentType)}`
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function uploadPlatformIdentityAvatarAsset(
+  binding: PilotHostBinding,
+  avatarUrl?: string | null
+): Promise<PlatformIdentityAvatarUploadResult | null> {
+  const normalizedAvatarUrl = avatarUrl?.trim() || '';
+  if (!normalizedAvatarUrl || isLocalAvatarMediaUrl(normalizedAvatarUrl)) {
+    return null;
+  }
+
+  const auth = buildPlatformIdentityAssetServiceAuthContext();
+  if (!auth) {
+    return null;
+  }
+
+  let material: PlatformIdentityAvatarUploadMaterial | null = null;
+  try {
+    material = await downloadPlatformIdentityAvatarForUpload(normalizedAvatarUrl);
+  } catch (error) {
+    console.warn('[platform-identity-avatar] download failed', {
+      platform: binding.platform,
+      accountId: binding.accountId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return null;
+  }
+  if (!material) {
+    return null;
+  }
+  const avatarMaterial = material;
+
+  const accountId = binding.accountId?.trim() || binding.instanceId?.trim() || 'platform-account';
+  const cacheKey = [
+    auth.userId ?? 'anonymous',
+    binding.platform,
+    accountId,
+    avatarMaterial.sha256
+  ].join(':');
+  const cached = platformIdentityAvatarAssetCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const inFlight = platformIdentityAvatarUploadInflight.get(cacheKey);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const uploadTask = (async (): Promise<PlatformIdentityAvatarUploadResult | null> => {
+    try {
+      const uploadSession = await assetClient.createUploadSession(
+        {
+          platform: binding.platform,
+          instanceId: binding.instanceId?.trim() || accountId,
+          accountId,
+          conversationId: 'platform-account-avatar',
+          kind: 'avatar',
+          purpose: 'platform_account_avatar',
+          preferredUploadMode: 'auto',
+          businessRefType: 'platform_account_avatar',
+          businessRefId: `${binding.platform}:${accountId}`,
+          mimeType: avatarMaterial.contentType,
+          fileName: avatarMaterial.fileName,
+          sizeBytes: avatarMaterial.sizeBytes,
+          sha256: avatarMaterial.sha256
+        },
+        auth,
+        buildCorrelationId('platform-avatar-session')
+      );
+      const uploadMode = uploadSession.uploadMode === 'direct' ? 'direct' : 'proxy';
+      await assetClient.uploadObject(
+        uploadSession.uploadSessionId,
+        {
+          uploadMode,
+          uploadUrl: uploadSession.uploadUrl,
+          uploadHeaders: uploadSession.uploadHeaders,
+          content: avatarMaterial.content as unknown as BodyInit,
+          contentType: avatarMaterial.contentType,
+          contentLength: avatarMaterial.sizeBytes,
+          sha256: avatarMaterial.sha256
+        },
+        auth,
+        buildCorrelationId('platform-avatar-upload')
+      );
+      const completion = await assetClient.completeUploadSession(
+        uploadSession.uploadSessionId,
+        {
+          objectKey: uploadSession.objectKey ?? '',
+          sizeBytes: avatarMaterial.sizeBytes,
+          sha256: avatarMaterial.sha256
+        },
+        auth,
+        buildCorrelationId('platform-avatar-complete')
+      );
+      const result: PlatformIdentityAvatarUploadResult = {
+        avatarAssetId: completion.assetId,
+        avatarSha256: avatarMaterial.sha256,
+        avatarUploadedAt: new Date().toISOString()
+      };
+      platformIdentityAvatarAssetCache.set(cacheKey, result);
+      return result;
+    } catch (error) {
+      console.warn('[platform-identity-avatar] asset upload failed', {
+        platform: binding.platform,
+        accountId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    } finally {
+      platformIdentityAvatarUploadInflight.delete(cacheKey);
+    }
+  })();
+
+  platformIdentityAvatarUploadInflight.set(cacheKey, uploadTask);
+  return uploadTask;
 }
 
 async function reconcilePersistedPlatformAvatarCache(userId: string) {
@@ -10002,6 +10287,7 @@ function isObservedIdentityAvatarTrusted(platform: string, raw: Record<string, u
     const avatarSource = readObservedIdentityRawString(raw, 'avatarSource');
     return (
       avatarSource === 'whatsapp-store' ||
+      avatarSource === 'account-navbar-photo' ||
       avatarSource === 'profile-pushname' ||
       avatarSource === 'profile-home' ||
       avatarSource === 'profile-panel'
@@ -10576,11 +10862,29 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       async upsert(input) {
         const raw = input.raw && typeof input.raw === 'object' ? input.raw : undefined;
         const isAvatarTrusted = isObservedIdentityAvatarTrusted(binding.platform, raw);
+        const inputRecord = input as typeof input & {
+          avatarAssetId?: string;
+          avatarSha256?: string;
+          avatarUploadedAt?: string;
+        };
+        const providedAvatarAssetId = typeof inputRecord.avatarAssetId === 'string' ? inputRecord.avatarAssetId.trim() : '';
+        const uploadedAvatar = isAvatarTrusted && !providedAvatarAssetId
+          ? await uploadPlatformIdentityAvatarAsset(binding, input.avatarUrl)
+          : null;
+        const avatarAssetId = uploadedAvatar?.avatarAssetId ?? providedAvatarAssetId;
         const localizedAvatarUrl = isAvatarTrusted
-          ? await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl)
+          ? await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl, avatarAssetId)
           : undefined;
         const displayName = normalizeObservedPlatformDisplayName(binding.platform, input.displayName);
-        const identityPatch: HostPluginObservedIdentitySnapshot = {
+        const avatarSha256 = uploadedAvatar?.avatarSha256 ?? (typeof inputRecord.avatarSha256 === 'string' ? inputRecord.avatarSha256.trim() : '');
+        const avatarUploadedAt =
+          uploadedAvatar?.avatarUploadedAt ??
+          (typeof inputRecord.avatarUploadedAt === 'string' ? inputRecord.avatarUploadedAt.trim() : '');
+        const identityPatch: HostPluginObservedIdentitySnapshot & {
+          avatarAssetId?: string;
+          avatarSha256?: string;
+          avatarUploadedAt?: string;
+        } = {
           accountId: input.accountId,
           uid: input.uid,
           displayName,
@@ -10590,6 +10894,15 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         };
         if (localizedAvatarUrl) {
           identityPatch.avatarUrl = localizedAvatarUrl;
+        }
+        if (avatarAssetId) {
+          identityPatch.avatarAssetId = avatarAssetId;
+        }
+        if (avatarSha256) {
+          identityPatch.avatarSha256 = avatarSha256;
+        }
+        if (avatarUploadedAt) {
+          identityPatch.avatarUploadedAt = avatarUploadedAt;
         }
         mergeObservedPlatformState(binding.platform, {
           accountId: input.accountId,
@@ -10607,10 +10920,37 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
           uid: input.uid,
           displayName,
           avatarUrl: localizedAvatarUrl,
-          raw
+          raw: raw
+            ? {
+                ...raw,
+                avatarAssetId: avatarAssetId || undefined,
+                avatarSha256: avatarSha256 || undefined,
+                avatarUploadedAt: avatarUploadedAt || undefined
+              }
+            : raw
         });
+        if (binding.platform === 'whatsapp' || binding.platform === 'telegram') {
+          const scopedAccountId = buildContactProfileScopedAccountId(binding.platform, binding.accountId);
+          void contactProfileRuntime.upsertAccountSnapshot(
+            scopedAccountId,
+            buildRuntimeContactProfileAccountSnapshot({
+              platform: binding.platform,
+              viewId: binding.viewId ?? binding.accountId,
+              accountId: binding.accountId
+            })
+          ).catch((error) => {
+            console.warn('[platform-identity] contact profile account snapshot sync failed', {
+              platform: binding.platform,
+              accountId: binding.accountId,
+              error: error instanceof Error ? error.message : String(error)
+            });
+          });
+        }
         await log('debug', 'identity updated', {
           ...input,
+          avatarAssetId: avatarAssetId || undefined,
+          avatarSha256: avatarSha256 || undefined,
+          avatarUploadedAt: avatarUploadedAt || undefined,
           raw: input.raw ? { present: true } : undefined
         });
       }
@@ -12428,6 +12768,11 @@ function buildRuntimeContactProfileAccountSnapshot(target: RuntimeBridgeTargetMe
     .instances.find((instance) => instance.platform === platform && instance.instanceId === instanceId);
   const observed = pluginObservedPlatformStates.get(buildObservedPlatformStateKey(platform, instanceId));
   const identity = observed?.identity;
+  const identityRecord = identity as (HostPluginObservedIdentitySnapshot & {
+    avatarAssetId?: string;
+    avatarSha256?: string;
+    avatarUploadedAt?: string;
+  }) | undefined;
   const externalAccountUid =
     normalizeRuntimeContactProfilePanelText(identity?.uid) ||
     normalizeRuntimeContactProfilePanelText(persistenceInstance?.cachedUid) ||
@@ -12443,6 +12788,9 @@ function buildRuntimeContactProfileAccountSnapshot(target: RuntimeBridgeTargetMe
     normalizeRuntimeContactProfilePanelText(identity?.avatarUrl) ||
     normalizeRuntimeContactProfilePanelText(persistenceInstance?.cachedAvatarUrl) ||
     undefined;
+  const avatarAssetId =
+    normalizeRuntimeContactProfilePanelText(identityRecord?.avatarAssetId) ||
+    undefined;
 
   return {
     platform,
@@ -12451,6 +12799,7 @@ function buildRuntimeContactProfileAccountSnapshot(target: RuntimeBridgeTargetMe
     externalAccountUid,
     displayName,
     avatarUrl,
+    avatarAssetId,
     authState:
       normalizeRuntimeContactProfilePanelText(observed?.authState) ||
       normalizeRuntimeContactProfilePanelText(persistenceInstance?.status) ||

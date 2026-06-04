@@ -26544,6 +26544,11 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function readWhatsAppVisibleAccountAvatarCandidate() {
+      const navbarPhoto = document.querySelector('[data-testid="navbar-item-me-tab-photo"]');
+      const navbarAvatar = readWhatsAppAvatarCandidateFromElement(navbarPhoto, 'account-navbar-photo');
+      if (navbarAvatar && navbarAvatar.avatarUrl) {
+        return navbarAvatar;
+      }
       const trigger = findWhatsAppAccountProfileTrigger();
       if (!trigger) {
         return null;
@@ -27059,7 +27064,8 @@ ${contactProfileInjectedPanelRuntime}
       const trustedProfileIdentity = accountProfileProbeInFlight ? profileIdentity : null;
       const avatarIdentity =
         (storeIdentity && storeIdentity.avatarUrl ? storeIdentity : null) ||
-        (trustedProfileIdentity && trustedProfileIdentity.avatarUrl ? trustedProfileIdentity : null);
+        (trustedProfileIdentity && trustedProfileIdentity.avatarUrl ? trustedProfileIdentity : null) ||
+        (visibleAvatarIdentity && visibleAvatarIdentity.avatarUrl ? visibleAvatarIdentity : null);
       const phone =
         (trustedProfileIdentity && trustedProfileIdentity.phone) ||
         (storeIdentity && storeIdentity.phone) ||
