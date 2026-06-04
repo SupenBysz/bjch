@@ -18561,6 +18561,23 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   font-variant-numeric: tabular-nums;
 }
 
+.duplicate-fan-ticket-metric-link {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+}
+
+.duplicate-fan-ticket-metric-link:hover {
+  background: color-mix(in srgb, var(--kt4-window-accent) 13%, transparent);
+  color: var(--kt4-window-accent);
+}
+
 .duplicate-fan-ticket-table .duplicate-fan-ticket-metric-cell[data-stat='addSuccessCount'],
 .duplicate-fan-ticket-table .duplicate-fan-ticket-metric-cell[data-stat='validCount'] {
   color: color-mix(in srgb, #16a34a 78%, var(--kt4-window-text));
@@ -18568,6 +18585,10 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 
 .duplicate-fan-ticket-table .duplicate-fan-ticket-metric-cell[data-stat='invalidCount'] {
   color: color-mix(in srgb, #dc2626 72%, var(--kt4-window-text));
+}
+
+.duplicate-fan-added-contact-shell {
+  max-height: 420px;
 }
 
 .duplicate-fan-ticket-table tbody tr.duplicate-fan-ticket-row td {

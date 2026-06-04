@@ -11877,23 +11877,122 @@ ${contactProfileInjectedPanelRuntime}
       return false;
     }
 
-    function scheduleTelegramNativeComposerCleanup(inputNode, expectedText) {
+    function normalizeTelegramSentSourceClearText(value) {
+      return normalizeContentText(value).replace(/\u00a0/g, ' ').trim();
+    }
+
+    function doesTelegramComposerTextMatchSentSource(value, sourceText) {
+      const normalizedValue = normalizeTelegramSentSourceClearText(value);
+      const normalizedSource = normalizeTelegramSentSourceClearText(sourceText);
+      return !!normalizedValue && !!normalizedSource && normalizedValue === normalizedSource;
+    }
+
+    function clearTelegramInternalDraftIfMatchesSentSource(input, sourceText, reason) {
+      const expectedText = normalizeTelegramSentSourceClearText(sourceText);
+      if (!expectedText) {
+        return false;
+      }
+      const bridge = getTelegramInternalRuntimeAccessors();
+      if (!bridge || typeof bridge.getGlobal !== 'function') {
+        return false;
+      }
+      const target = input && input.internalSendTarget
+        ? input.internalSendTarget
+        : resolveTelegramInternalCurrentSendTarget(bridge);
+      const messageList = cloneTelegramInternalMessageList(target && target.messageList);
+      if (!messageList) {
+        return false;
+      }
+      const draft = readTelegramInternalDraftSnapshot(bridge, target);
+      const draftText = normalizeTelegramSentSourceClearText(getTelegramInternalDraftPlainText(draft));
+      if (!draftText || draftText !== expectedText) {
+        updateTelegramManagedComposerDiagnostics(reason || 'sent_source_internal_draft_preserved', {
+          internalDraftCleanupSkipped: !!draftText,
+          lastInternalDraftTextCharCount: draftText.length,
+          lastProtectiveBlockReason: draftText ? 'internal_draft_changed_after_send' : 'internal_draft_empty'
+        });
+        return false;
+      }
+      const cleared = writeTelegramInternalDraftSnapshot(bridge, target, undefined);
+      const actions = safeInvoke(bridge.getActions);
+      if (actions && typeof actions.saveDraft === 'function') {
+        try {
+          actions.saveDraft({
+            chatId: messageList.chatId,
+            threadId: messageList.threadId,
+            text: ''
+          });
+        } catch (_error) {
+          // Local-state deletion is enough for the active UI; remote draft clear is best-effort.
+        }
+      }
+      updateTelegramManagedComposerDiagnostics(reason || 'sent_source_internal_draft_cleared', {
+        internalDraftCleanupCount: (telegramManagedComposerDiagnostics.internalDraftCleanupCount || 0) + 1,
+        internalDraftCleanupSkipped: false,
+        lastInternalDraftTextCharCount: draftText.length
+      });
+      return cleared;
+    }
+
+    function clearTelegramNativeComposerIfMatchesSentSource(inputNode, sourceText, reason) {
       const nativeInput = getTelegramManagedComposerNativeInput(inputNode);
       if (!(nativeInput instanceof HTMLElement)) {
+        return false;
+      }
+      const currentText = getTelegramNativeComposerText(nativeInput);
+      if (!doesTelegramComposerTextMatchSentSource(currentText, sourceText)) {
+        const normalizedCurrentText = normalizeTelegramSentSourceClearText(currentText);
+        updateTelegramManagedComposerDiagnostics(reason || 'sent_source_native_preserved', {
+          nativeCleanupCount: telegramManagedComposerDiagnostics.nativeCleanupCount || 0,
+          nativeCleanupSkipped: !!normalizedCurrentText,
+          lastNativeComposerTextCharCount: normalizedCurrentText.length,
+          lastProtectiveBlockReason: normalizedCurrentText ? 'native_composer_changed_after_send' : 'native_composer_empty'
+        });
+        return false;
+      }
+      const cleared = setTelegramComposerInputText(nativeInput, '', { preserveFocus: true });
+      const remainingText = normalizeTelegramSentSourceClearText(getTelegramNativeComposerText(nativeInput));
+      updateTelegramManagedComposerDiagnostics(
+        cleared && !remainingText ? (reason || 'sent_source_native_cleared') : 'sent_source_native_clear_pending',
+        {
+          nativeCleanupCount: (telegramManagedComposerDiagnostics.nativeCleanupCount || 0) + 1,
+          nativeCleanupSkipped: false,
+          lastNativeComposerTextCharCount: normalizeTelegramSentSourceClearText(currentText).length,
+          lastNativeComposerRemainingCharCount: remainingText.length
+        }
+      );
+      clearTelegramPreparedOutgoingTranslation();
+      translationPreviewInFlightToken += 1;
+      scheduleTranslationPreviewRender(0);
+      return cleared && !remainingText;
+    }
+
+    function scheduleTelegramNativeComposerCleanup(inputNode, expectedText, input) {
+      const sourceText = normalizeTelegramSentSourceClearText(expectedText);
+      if (!sourceText) {
         return;
       }
-      window.setTimeout(() => {
-        const currentText = getTelegramNativeComposerText(nativeInput).trim();
-        if (!currentText) {
-          return;
-        }
-        updateTelegramManagedComposerDiagnostics('post_send_native_residue_skipped', {
-          nativeCleanupCount: telegramManagedComposerDiagnostics.nativeCleanupCount || 0,
-          nativeCleanupSkipped: true,
-          lastNativeComposerTextCharCount: currentText.length,
-          lastProtectiveBlockReason: 'post_send_native_residue'
-        });
-      }, 1200);
+      [80, 240, 520, 900, 1400].forEach((delay, index) => {
+        window.setTimeout(() => {
+          const nativeCleared = clearTelegramNativeComposerIfMatchesSentSource(
+            inputNode,
+            sourceText,
+            'post_send_native_residue_cleanup'
+          );
+          const draftCleared = clearTelegramInternalDraftIfMatchesSentSource(
+            input,
+            sourceText,
+            'post_send_internal_draft_cleanup'
+          );
+          updateTelegramManagedComposerDiagnostics(
+            nativeCleared || draftCleared ? 'post_send_sent_source_cleanup_verified' : 'post_send_sent_source_cleanup_checked',
+            {
+              lastQueuedClearAttempt: index + 1,
+              lastQueuedClearExpectedCharCount: sourceText.length
+            }
+          );
+        }, delay);
+      });
     }
 
     function findTelegramManagedComposerHost(inputNode) {
@@ -14169,15 +14268,15 @@ ${contactProfileInjectedPanelRuntime}
       };
     }
 
-    function clearTelegramComposerAfterQueuedSend(inputNode, sourceText) {
-      const normalizedSourceText = normalizeText(sourceText);
+    function clearTelegramComposerAfterQueuedSend(inputNode, sourceText, input) {
+      const normalizedSourceText = normalizeTelegramSentSourceClearText(sourceText);
       if (!normalizedSourceText) {
         return false;
       }
       if (
         telegramManagedComposerInput instanceof HTMLTextAreaElement &&
         document.contains(telegramManagedComposerInput) &&
-        normalizeText(telegramManagedComposerInput.value || '') === normalizedSourceText
+        normalizeTelegramSentSourceClearText(telegramManagedComposerInput.value || '') === normalizedSourceText
       ) {
         telegramManagedComposerInput.value = '';
         telegramManagedComposerDraftVersion += 1;
@@ -14194,17 +14293,18 @@ ${contactProfileInjectedPanelRuntime}
         focusTelegramManagedComposerCaretAtEnd(telegramManagedComposerInput);
         return true;
       }
-      if (inputNode instanceof HTMLElement && normalizeText(getTelegramNativeComposerText(inputNode)) === normalizedSourceText) {
-        updateTelegramManagedComposerDiagnostics('queued_send_native_source_preserved', {
-          nativeCleanupCount: telegramManagedComposerDiagnostics.nativeCleanupCount || 0,
-          nativeCleanupSkipped: true,
-          lastNativeComposerTextCharCount: normalizedSourceText.length,
-          lastProtectiveBlockReason: 'queued_send_native_source_preserved'
-        });
-        clearTelegramPreparedOutgoingTranslation();
-        translationPreviewInFlightToken += 1;
-        scheduleTranslationPreviewRender(0);
-        return false;
+      if (inputNode instanceof HTMLElement) {
+        const nativeCleared = clearTelegramNativeComposerIfMatchesSentSource(
+          inputNode,
+          normalizedSourceText,
+          'queued_send_native_source_cleared'
+        );
+        const draftCleared = clearTelegramInternalDraftIfMatchesSentSource(
+          input,
+          normalizedSourceText,
+          'queued_send_internal_draft_cleared'
+        );
+        return nativeCleared || draftCleared;
       }
       return false;
     }
@@ -14220,7 +14320,8 @@ ${contactProfileInjectedPanelRuntime}
       }
       outgoingSendQueue.push(queuedInput);
       queuedInput.status = 'queued';
-      clearTelegramComposerAfterQueuedSend(input && input.inputNode, queuedInput.sourceText);
+      clearTelegramComposerAfterQueuedSend(input && input.inputNode, queuedInput.sourceText, queuedInput);
+      scheduleTelegramNativeComposerCleanup(input && input.inputNode, queuedInput.sourceText, queuedInput);
       updateOutgoingSendDiagnostics('queued_send_enqueued', {
         queuedSendCount: outgoingSendQueue.length,
         queuedSendProcessing: !!outgoingSendQueueProcessing,
@@ -14623,6 +14724,8 @@ ${contactProfileInjectedPanelRuntime}
           return false;
         } else {
           clearTelegramManagedComposerDraft(prepareRequest.conversationId);
+          clearTelegramComposerAfterQueuedSend(input.inputNode, sourceText, input);
+          scheduleTelegramNativeComposerCleanup(input.inputNode, sourceText, input);
           input.status = 'waiting_echo';
           updateTelegramOutgoingSendQueueControls('queued_send_waiting_echo');
           scheduleTelegramPostSendScrollToBottom('telegram_internal_sent');
@@ -22880,7 +22983,7 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   gap: 4px !important;
   min-height: 16px !important;
   min-width: 0 !important;
-  overflow: hidden !important;
+  overflow: visible !important;
   flex-wrap: nowrap !important;
   width: 100% !important;
   flex: 0 0 auto !important;
@@ -22900,7 +23003,7 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   align-items: center !important;
   gap: 4px !important;
   min-width: 0 !important;
-  overflow: hidden !important;
+  overflow: visible !important;
   flex-wrap: nowrap !important;
   width: 100% !important;
 }
@@ -22916,7 +23019,7 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   z-index: 9 !important;
   display: block !important;
   min-width: 0 !important;
-  overflow: hidden !important;
+  overflow: visible !important;
   pointer-events: none !important;
   box-sizing: border-box !important;
 }
@@ -22929,7 +23032,7 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   bottom: auto !important;
   height: calc(100% - var(--kt4-contact-list-tags-top, 28px) - 4px) !important;
   max-height: calc(100% - var(--kt4-contact-list-tags-top, 28px) - 4px) !important;
-  overflow: hidden !important;
+  overflow: visible !important;
 }
 
 .kt4-telegram-conversation-tag-layer > .kt4-telegram-conversation-tags {
@@ -22995,8 +23098,8 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   width: auto;
   min-width: 0;
   max-width: none;
-  max-height: 100%;
-  overflow: hidden;
+  max-height: none;
+  overflow: visible;
   white-space: normal;
   pointer-events: none;
   flex: none;
@@ -23046,14 +23149,14 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
 .kt4-telegram-native-chat-tag {
   display: inline-flex !important;
   align-items: center !important;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
-  max-width: 84px;
+  max-width: none;
   height: 18px !important;
   padding: 0 6px !important;
   border-radius: 4px !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
+  text-overflow: clip;
   white-space: nowrap;
   font-size: 12px !important;
   font-weight: 600 !important;
@@ -23100,8 +23203,8 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
 .kt4-telegram-conversation-tag-chip {
   display: inline-flex;
   align-items: center;
-  flex: 0 1 auto;
-  max-width: 84px;
+  flex: 0 0 auto;
+  max-width: none;
   min-width: 0;
   height: 18px;
   padding: 0 6px;
@@ -23112,8 +23215,8 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   font-weight: 600;
   line-height: 18px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
+  text-overflow: clip;
   box-shadow: none;
   pointer-events: none;
 }
@@ -23132,13 +23235,14 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   left: 8px;
   right: 8px;
   bottom: -28px;
-  height: 24px;
+  min-height: 24px;
+  height: auto;
   box-sizing: border-box;
   padding: 0 8px;
   margin: 0;
   min-width: 0;
   max-width: none;
-  overflow: hidden;
+  overflow: visible;
   pointer-events: auto;
   position: absolute;
   z-index: 3;
@@ -23148,7 +23252,7 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
 
 .kt4-telegram-header-tags .kt4-telegram-conversation-tag-chip {
   flex: 0 0 auto;
-  max-width: 168px;
+  max-width: none;
   height: 20px;
   font-size: 11px;
   cursor: help;
@@ -34557,8 +34661,7 @@ ${contactProfileInjectedPanelRuntime}
 
       const fragment = document.createDocumentFragment();
       const chipsToRender = decoration.chips
-        .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
-        .slice(0, 4);
+        .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim());
 
       for (const chip of chipsToRender) {
         const chipEl = document.createElement('span');
@@ -34573,19 +34676,6 @@ ${contactProfileInjectedPanelRuntime}
           chipEl.style.color = '#ffffff';
         }
         fragment.appendChild(chipEl);
-      }
-
-      const overflowCount =
-        typeof decoration.overflowCount === 'number' && Number.isFinite(decoration.overflowCount)
-          ? decoration.overflowCount
-          : Math.max(0, (Array.isArray(decoration.chips) ? decoration.chips.length : 0) - chipsToRender.length);
-      if (overflowCount > 0) {
-        const overflowEl = document.createElement('span');
-        overflowEl.className =
-          'kt4-whatsapp-conversation-tag-chip kt4-whatsapp-conversation-tag-chip--overflow '
-          + 'kt4-whatsapp-header-tag-chip kt4-telegram-conversation-tag-chip kt4-telegram-conversation-tag-chip--overflow';
-        overflowEl.textContent = '+' + overflowCount;
-        fragment.appendChild(overflowEl);
       }
 
       strip.replaceChildren(fragment);
@@ -42597,8 +42687,8 @@ const whatsappAdapterStyles = String.raw`
   top: var(--kt4-contact-list-tags-top, 28px);
   bottom: auto;
   height: calc(100% - var(--kt4-contact-list-tags-top, 28px) - 4px);
-  max-height: calc(100% - var(--kt4-contact-list-tags-top, 28px) - 4px);
-  overflow: hidden;
+  max-height: none;
+  overflow: visible;
 }
 
 .kt4-conversation-row-decoration-duplicate,
@@ -42745,9 +42835,9 @@ const whatsappAdapterStyles = String.raw`
   bottom: auto;
   z-index: 4;
   display: block;
-  max-height: 100%;
+  max-height: none;
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
   pointer-events: none;
   box-sizing: border-box;
 }
@@ -42910,16 +43000,16 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
   flex-wrap: wrap;
   gap: 3px 4px;
   min-width: 0;
-  max-width: 100%;
-  max-height: 100%;
-  overflow: hidden;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
   white-space: normal;
   pointer-events: none;
 }
 
 .kt4-whatsapp-conversation-tag-chip {
-  flex: 0 1 auto;
-  max-width: 84px;
+  flex: 0 0 auto;
+  max-width: none;
   min-width: 0;
   height: 18px;
   padding: 0 6px;
@@ -42931,8 +43021,8 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
   line-height: 18px;
   box-shadow: none;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
+  text-overflow: clip;
   pointer-events: none;
 }
 
@@ -42957,10 +43047,11 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
   justify-content: center;
   gap: 4px;
   min-width: 0;
-  height: 24px;
+  min-height: 24px;
+  height: auto;
   padding: 0;
   margin: 0;
-  overflow: hidden;
+  overflow: visible;
   white-space: nowrap;
   pointer-events: auto;
   text-align: center;
@@ -42968,7 +43059,7 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
 
 .kt4-whatsapp-header-tag-chip {
   flex: 0 0 auto;
-  max-width: 168px;
+  max-width: none;
   height: 20px;
   font-size: 11px;
   line-height: 20px;

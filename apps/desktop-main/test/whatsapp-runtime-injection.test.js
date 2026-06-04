@@ -1037,6 +1037,15 @@ test('local whatsapp runtime requests conversation decorations and paints all ch
   assert.match(source, /left:\s*var\(--kt4-contact-list-tags-left, 76px\);/);
   assert.doesNotMatch(source, /\.kt4-whatsapp-conversation-tag-row\s*\{\s*position:\s*relative !important;/);
   assert.match(source, /\.kt4-whatsapp-conversation-tag-chip \{/);
+  const conversationChipStyleStart = source.indexOf('.kt4-whatsapp-conversation-tag-chip {');
+  const conversationChipStyleEnd = source.indexOf('.kt4-whatsapp-conversation-tag-chip--overflow {', conversationChipStyleStart);
+  assert.notEqual(conversationChipStyleStart, -1);
+  assert.notEqual(conversationChipStyleEnd, -1);
+  const conversationChipStyle = source.slice(conversationChipStyleStart, conversationChipStyleEnd);
+  assert.match(conversationChipStyle, /max-width:\s*none;/);
+  assert.match(conversationChipStyle, /overflow:\s*visible;/);
+  assert.doesNotMatch(conversationChipStyle, /max-width:\s*84px/);
+  assert.doesNotMatch(conversationChipStyle, /text-overflow:\s*ellipsis/);
 });
 
 test('local whatsapp runtime renders active conversation header tags as an absolute hanging strip', () => {
@@ -1054,6 +1063,19 @@ test('local whatsapp runtime renders active conversation header tags as an absol
   assert.match(source, /left: 0;/);
   assert.match(source, /right: 0;/);
   assert.match(source, /bottom: -32px;/);
+  const headerSnippet = runtimeSnippet.slice(
+    runtimeSnippet.indexOf('function renderWhatsAppConversationHeaderTagStrip(decoration)'),
+    runtimeSnippet.indexOf('function normalizeWhatsAppConversationPreviewText(value)')
+  );
+  assert.doesNotMatch(headerSnippet, /\.slice\(0,\s*4\)/);
+  assert.doesNotMatch(headerSnippet, /overflowEl\.textContent = '\+'/);
+  const headerChipStyleStart = source.indexOf('.kt4-whatsapp-header-tag-chip {');
+  const headerChipStyleEnd = source.indexOf('.kt4-whatsapp-translation-preview-footer {', headerChipStyleStart);
+  assert.notEqual(headerChipStyleStart, -1);
+  assert.notEqual(headerChipStyleEnd, -1);
+  const headerChipStyle = source.slice(headerChipStyleStart, headerChipStyleEnd);
+  assert.match(headerChipStyle, /max-width:\s*none;/);
+  assert.doesNotMatch(headerChipStyle, /max-width:\s*168px/);
 });
 
 test('local whatsapp runtime reuses message_display bridge and mounts sibling translation slots inside message text rows', () => {

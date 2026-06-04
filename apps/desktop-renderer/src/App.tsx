@@ -8217,6 +8217,26 @@ function resolveTeamSectionItems(overview: DesktopTeamOverviewV1, section: TeamS
   return overview.joinedTeams;
 }
 
+function resolveAllTeamItems(overview: DesktopTeamOverviewV1): DesktopTeamSummaryV1[] {
+  const teamsById = new Map<string, DesktopTeamSummaryV1>();
+  for (const team of [
+    ...overview.joinedTeams,
+    ...overview.createdTeams,
+    ...overview.ownerTeams,
+    ...overview.manageableTeams
+  ]) {
+    if (team?.id && !teamsById.has(team.id)) {
+      teamsById.set(team.id, team);
+    }
+  }
+  return Array.from(teamsById.values());
+}
+
+function resolveTeamDisplayItems(overview: DesktopTeamOverviewV1, section: TeamSection): DesktopTeamSummaryV1[] {
+  const sectionItems = resolveTeamSectionItems(overview, section);
+  return sectionItems.length > 0 ? sectionItems : resolveAllTeamItems(overview);
+}
+
 function mergeTeamIntoOverview(overview: DesktopTeamOverviewV1, team: DesktopTeamSummaryV1): DesktopTeamOverviewV1 {
   const replaceTeam = (items: DesktopTeamSummaryV1[]) =>
     items.map((item) => (item.id === team.id ? { ...item, ...team } : item));
@@ -8231,9 +8251,7 @@ function mergeTeamIntoOverview(overview: DesktopTeamOverviewV1, team: DesktopTea
 }
 
 function resolveUniqueTeamCount(overview: DesktopTeamOverviewV1) {
-  return new Set(
-    [...overview.joinedTeams, ...overview.createdTeams, ...overview.manageableTeams].map((team) => team.id)
-  ).size;
+  return new Set(resolveAllTeamItems(overview).map((team) => team.id)).size;
 }
 
 function resolveTeamTypeLabel(teamType: DesktopTeamSummaryV1['teamType'] | undefined, locale: Locale) {
@@ -15063,7 +15081,7 @@ export function App() {
   const currentTeamLabel = resolveTeamNavLabel(locale, selectedTeamSection);
   const clientTeamManagementEnabled = teamOverview.capabilities?.clientTeamManagementEnabled !== false;
   const teamItems = clientTeamManagementEnabled ? resolveTeamSectionItems(teamOverview, selectedTeamSection) : [];
-  const membershipTeamItems = resolveTeamSectionItems(teamMembershipOverview, selectedTeamSection);
+  const membershipTeamItems = resolveTeamDisplayItems(teamMembershipOverview, selectedTeamSection);
   const teamOverviewTotalCount = resolveUniqueTeamCount(teamMembershipOverview) || resolveUniqueTeamCount(teamOverview);
   const selectedTeam = teamItems.find((item) => item.id === selectedTeamId) ?? teamItems[0] ?? null;
   const selectedMembershipTeam =
@@ -26089,7 +26107,7 @@ export function App() {
                             <Text size="sm" c="dimmed">
                               {isChineseDesktopUiLocale(locale) ? '当前团队' : 'Current Team'}
                             </Text>
-                            <Text size="sm">{selectedTeam?.name ?? '-'}</Text>
+                            <Text size="sm">{selectedMembershipTeam?.name ?? selectedTeam?.name ?? '-'}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
