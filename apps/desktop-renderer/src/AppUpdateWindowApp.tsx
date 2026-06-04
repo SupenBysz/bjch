@@ -1,7 +1,7 @@
 import { normalizeDesktopUiLocale, resolveDateTimeLocale } from './i18n/locales';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActionIcon, Badge, Button, Group, Progress, Stack, Switch, Text, Tooltip } from '@mantine/core';
-import { IconDownload, IconRefresh, IconShieldCheck, IconX } from '@tabler/icons-react';
+import { IconCheck, IconCopy, IconDownload, IconRefresh, IconShieldCheck, IconX } from '@tabler/icons-react';
 import type { DesktopAppUpdatePackageV1, DesktopAppUpdateStateV1 } from '@kt4/contracts';
 import {
   ThemedWindowShell,
@@ -85,6 +85,7 @@ export function AppUpdateWindowApp() {
   const [error, setError] = useState<string | null>(null);
   const [historyPageLoading, setHistoryPageLoading] = useState(false);
   const [openingHistoryDownloadVersion, setOpeningHistoryDownloadVersion] = useState<string | null>(null);
+  const [copiedDownloadKey, setCopiedDownloadKey] = useState<string | null>(null);
   const [betaPreferenceSaving, setBetaPreferenceSaving] = useState(false);
   const [installStarting, setInstallStarting] = useState(false);
   const bodyRef = useRef<HTMLElement | null>(null);
@@ -196,6 +197,28 @@ export function AppUpdateWindowApp() {
 
   const showHistoryPackageDownloadUnavailable = () => {
     setError(t(locale, 'appUpdate.historyDownloadUnavailable'));
+  };
+
+  const copyPackageDownloadLink = async (key: string, packageInfo: DesktopAppUpdatePackageV1 | null | undefined) => {
+    const downloadUrl = packageInfo?.downloadUrl?.trim();
+    if (!downloadUrl) {
+      showHistoryPackageDownloadUnavailable();
+      return;
+    }
+    if (!navigator.clipboard?.writeText) {
+      setError(t(locale, 'appUpdate.copyDownloadLinkFailed'));
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(downloadUrl);
+      setCopiedDownloadKey(key);
+      window.setTimeout(() => {
+        setCopiedDownloadKey((current) => (current === key ? null : current));
+      }, 1800);
+      setError(null);
+    } catch {
+      setError(t(locale, 'appUpdate.copyDownloadLinkFailed'));
+    }
   };
 
   const updateBetaPreference = async (enabled: boolean) => {
@@ -339,7 +362,30 @@ export function AppUpdateWindowApp() {
                     {!isCurrentVersionNotes ? (
                       <>
                         <Text size="sm" c="dimmed">{packageInfo ? `${packageInfo.platform} / ${packageInfo.arch}` : '-'}</Text>
-                        <Text size="sm" c="dimmed">{formatBytes(packageInfo?.size)}</Text>
+                        <Group gap={6} justify="flex-end" wrap="nowrap">
+                          <Text size="sm" c="dimmed">{formatBytes(packageInfo?.size)}</Text>
+                          <Tooltip
+                            label={packageInfo
+                              ? t(locale, copiedDownloadKey === 'latest' ? 'appUpdate.copyDownloadLinkDone' : 'appUpdate.copyDownloadLink')
+                              : t(locale, 'appUpdate.historyDownloadUnavailable')}
+                            withArrow
+                            openDelay={120}
+                          >
+                            <ActionIcon
+                              type="button"
+                              size="sm"
+                              radius="xl"
+                              variant={packageInfo ? 'light' : 'subtle'}
+                              color={copiedDownloadKey === 'latest' ? 'green' : packageInfo ? 'blue' : 'gray'}
+                              aria-label={packageInfo
+                                ? t(locale, 'appUpdate.copyDownloadLink')
+                                : t(locale, 'appUpdate.historyDownloadUnavailable')}
+                              onClick={() => void copyPackageDownloadLink('latest', packageInfo)}
+                            >
+                              {copiedDownloadKey === 'latest' ? <IconCheck size={13} /> : <IconCopy size={13} />}
+                            </ActionIcon>
+                          </Tooltip>
+                        </Group>
                       </>
                     ) : null}
                   </div>
@@ -429,6 +475,27 @@ export function AppUpdateWindowApp() {
                                   }}
                                 >
                                   <IconDownload size={13} />
+                                </ActionIcon>
+                              </Tooltip>
+                              <Tooltip
+                                label={itemPackage
+                                  ? t(locale, copiedDownloadKey === `history:${item.version}` ? 'appUpdate.copyDownloadLinkDone' : 'appUpdate.copyDownloadLink')
+                                  : t(locale, 'appUpdate.historyDownloadUnavailable')}
+                                withArrow
+                                openDelay={120}
+                              >
+                                <ActionIcon
+                                  type="button"
+                                  size="sm"
+                                  radius="xl"
+                                  variant={itemPackage ? 'light' : 'subtle'}
+                                  color={copiedDownloadKey === `history:${item.version}` ? 'green' : itemPackage ? 'blue' : 'gray'}
+                                  aria-label={itemPackage
+                                    ? t(locale, 'appUpdate.copyDownloadLink')
+                                    : t(locale, 'appUpdate.historyDownloadUnavailable')}
+                                  onClick={() => void copyPackageDownloadLink(`history:${item.version}`, itemPackage)}
+                                >
+                                  {copiedDownloadKey === `history:${item.version}` ? <IconCheck size={13} /> : <IconCopy size={13} />}
                                 </ActionIcon>
                               </Tooltip>
                             </Group>

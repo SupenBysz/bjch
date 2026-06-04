@@ -83,7 +83,7 @@ const DEFAULT_LIMIT = 20;
 const ALL_PLACEMENTS: AnnouncementPlacementV1[] = ['home_card', 'panel', 'modal'];
 const SEVERITIES = new Set<AnnouncementSeverityV1>(['info', 'success', 'warning', 'critical']);
 const PLACEMENTS = new Set<AnnouncementPlacementV1>(ALL_PLACEMENTS);
-const SAFE_INTERNAL_ROUTES = new Set(['quick-phrases']);
+const SAFE_INTERNAL_ROUTES = new Set(['quick-phrases', 'app-update']);
 
 function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;

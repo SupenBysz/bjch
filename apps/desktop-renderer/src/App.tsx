@@ -12018,6 +12018,11 @@ export function App() {
     if (item.action.type === 'internal_route' && item.action.route === 'quick-phrases') {
       openWorkbenchTool('quick-phrase');
       closeAnnouncementContentModal();
+      return;
+    }
+    if (item.action.type === 'internal_route' && item.action.route === 'app-update') {
+      closeAnnouncementContentModal();
+      void openAppUpdateEntry({ checkForUpdates: true });
     }
   }
 

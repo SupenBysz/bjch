@@ -2132,7 +2132,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   const [ticketCandidates, setTicketCandidates] = useState<DesktopValidContactPlatformAccountCandidateListResponseV1>({ items: [], page: 1, pageSize: 50, total: 0 });
   const [ticketCandidateState, setTicketCandidateState] = useState<'idle' | 'loading'>('idle');
   const [ticketCandidateError, setTicketCandidateError] = useState<string | null>(null);
-  const [selectedTicketAccountId, setSelectedTicketAccountId] = useState('');
+  const [selectedTicketAccountIds, setSelectedTicketAccountIds] = useState<string[]>([]);
   const [ticketSyncingContacts, setTicketSyncingContacts] = useState(false);
   const [ticketPlatform, setTicketPlatform] = useState<TicketPlatformFilter>('all');
   const [ticketLifecycle, setTicketLifecycle] = useState<TicketLifecycleFilter>('realtime');
@@ -2590,33 +2590,20 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
         setTicketCandidateError(duplicateFanText(locale, 'ticket.accountNotOnline'));
       }
       setTicketCandidates(visibleList);
-      const currentBindingId = ticket?.currentAccountBindingId?.trim();
-      const alreadyBound = currentBindingId
-        ? visibleList.items.find((item) => item.existingBindingId === currentBindingId)
-        : visibleList.items.find((item) => item.unavailableReason === 'already_bound' && item.existingBindingId);
       const selectable = visibleList.items.filter((item) => isTicketCandidateSelectableForTicket(ticket, item));
-      setSelectedTicketAccountId((current) => {
-        const currentCandidate = current
-          ? visibleList.items.find((item) => item.platformAccountId === current)
-          : undefined;
-        if (
-          currentCandidate
-          && (
-            isTicketCandidateSelectableForTicket(ticket, currentCandidate)
-            || currentCandidate.existingBindingId === currentBindingId
-            || currentCandidate.unavailableReason === 'already_bound'
-          )
-        ) {
-          return current;
+      setSelectedTicketAccountIds((current) => {
+        const retained = current.filter((accountId) => {
+          const currentCandidate = visibleList.items.find((item) => item.platformAccountId === accountId);
+          return Boolean(currentCandidate && isTicketCandidateSelectableForTicket(ticket, currentCandidate));
+        });
+        if (retained.length > 0) {
+          return retained;
         }
-        if (alreadyBound) {
-          return alreadyBound.platformAccountId;
-        }
-        return selectable[0]?.platformAccountId ?? '';
+        return selectable[0]?.platformAccountId ? [selectable[0].platformAccountId] : [];
       });
     } catch (err) {
       setTicketCandidates({ items: [], page: 1, pageSize: 50, total: 0 });
-      setSelectedTicketAccountId('');
+      setSelectedTicketAccountIds([]);
       setTicketCandidateError(resolveTicketErrorText(err, locale, 'ticket.accountCandidateLoadFailed'));
     } finally {
       setTicketCandidateState('idle');
@@ -2626,7 +2613,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   const openBindTicketModal = (ticket: DesktopValidContactBindableTicketV1) => {
     setTicketBindTarget(ticket);
     setTicketBindOpened(true);
-    setSelectedTicketAccountId('');
+    setSelectedTicketAccountIds([]);
     void loadTicketCandidates(ticket, { syncContacts: true });
   };
 
@@ -2640,7 +2627,8 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   };
 
   const handleBindTicket = async () => {
-    if (!ticketBindTarget || !selectedTicketAccountId || !bridge?.bindSelectedValidContactPlatformAccountToTicket) {
+    const selectedIds = selectedTicketAccountIds.filter(Boolean);
+    if (!ticketBindTarget || selectedIds.length === 0 || !bridge?.bindSelectedValidContactPlatformAccountToTicket) {
       setTicketCandidateError(duplicateFanText(locale, 'ticket.accountRequired'));
       return;
     }
@@ -2648,64 +2636,94 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     setTicketError(null);
     setTicketCandidateError(null);
     try {
-      const selectedCandidate = ticketCandidates.items.find((item) => item.platformAccountId === selectedTicketAccountId);
-      const syncResult = await syncTicketRuntimeContacts(ticketBindTarget.platform);
-      const runtimeAccounts = syncResult?.accounts?.length ? syncResult.accounts : ticketRuntimeAccountsRef.current;
-      if (
-        selectedCandidate &&
-        syncResult &&
-        !syncResult.accounts.some((account) => syncedAccountMatchesCandidate(account, selectedCandidate))
-      ) {
+      const selectedCandidates = selectedIds
+        .map((accountId) => ticketCandidates.items.find((item) => item.platformAccountId === accountId))
+        .filter((item): item is DesktopValidContactPlatformAccountCandidateV1 => Boolean(item));
+      if (selectedCandidates.length === 0) {
         throw new Error('valid_contact_account_not_online');
       }
-      const bindingList = await bridge.bindSelectedValidContactPlatformAccountToTicket({
-        ticketId: ticketBindTarget.id,
-        platform: ticketBindTarget.platform,
-        platformAccountId: selectedTicketAccountId
-      });
+      const syncResult = await syncTicketRuntimeContacts(ticketBindTarget.platform);
+      const runtimeAccounts = syncResult?.accounts?.length ? syncResult.accounts : ticketRuntimeAccountsRef.current;
+      const missingOnlineCandidate = syncResult
+        ? selectedCandidates.find((candidate) => !syncResult.accounts.some((account) => syncedAccountMatchesCandidate(account, candidate)))
+        : null;
+      if (missingOnlineCandidate) {
+        throw new Error('valid_contact_account_not_online');
+      }
       const boundTicketId = ticketBindTarget.id;
-      const boundBinding = bindingList.items.find((item) => item.platformAccountId === selectedTicketAccountId);
-      let snapshotReady = false;
-      let snapshotError: unknown = null;
-      if (boundBinding?.id && bridge.patchValidContactTicketAccountBindingSnapshot) {
+      const boundBindings: Array<{ candidate: DesktopValidContactPlatformAccountCandidateV1; bindingId: string }> = [];
+      let successCount = 0;
+      let failedCount = 0;
+      let firstBindError: unknown = null;
+      for (const candidate of selectedCandidates) {
         try {
-          const snapshotSyncResult = await syncTicketRuntimeContacts(ticketBindTarget.platform);
-          if (
-            selectedCandidate &&
-            snapshotSyncResult &&
-            !snapshotSyncResult.accounts.some((account) => syncedAccountMatchesCandidate(account, selectedCandidate))
-          ) {
-            throw new Error('valid_contact_account_not_online');
-          }
-          await bridge.patchValidContactTicketAccountBindingSnapshot({
-            ticketId: boundTicketId,
-            bindingId: boundBinding.id,
-            status: 'ready'
+          const bindingList = await bridge.bindSelectedValidContactPlatformAccountToTicket({
+            ticketId: ticketBindTarget.id,
+            platform: ticketBindTarget.platform,
+            platformAccountId: candidate.platformAccountId
           });
-          snapshotReady = true;
+          const boundBinding = bindingList.items.find((item) => item.platformAccountId === candidate.platformAccountId);
+          if (boundBinding?.id) {
+            boundBindings.push({ candidate, bindingId: boundBinding.id });
+          }
+          successCount += 1;
         } catch (err) {
-          snapshotError = err;
+          failedCount += 1;
+          firstBindError = firstBindError ?? err;
+        }
+      }
+      if (successCount === 0) {
+        throw firstBindError ?? new Error('valid_contact_bind_failed');
+      }
+      let snapshotFailedCount = 0;
+      let snapshotError: unknown = null;
+      if (boundBindings.length > 0 && bridge.patchValidContactTicketAccountBindingSnapshot) {
+        const snapshotSyncResult = await syncTicketRuntimeContacts(ticketBindTarget.platform);
+        for (const binding of boundBindings) {
           try {
+            if (
+              snapshotSyncResult &&
+              !snapshotSyncResult.accounts.some((account) => syncedAccountMatchesCandidate(account, binding.candidate))
+            ) {
+              throw new Error('valid_contact_account_not_online');
+            }
             await bridge.patchValidContactTicketAccountBindingSnapshot({
               ticketId: boundTicketId,
-              bindingId: boundBinding.id,
-              status: 'failed',
-              errorMessage: normalizeDesktopBridgeError(err)
+              bindingId: binding.bindingId,
+              status: 'ready'
             });
-          } catch {
-            // Keep the original snapshot error visible to the user.
+          } catch (err) {
+            snapshotFailedCount += 1;
+            snapshotError = snapshotError ?? err;
+            try {
+              await bridge.patchValidContactTicketAccountBindingSnapshot({
+                ticketId: boundTicketId,
+                bindingId: binding.bindingId,
+                status: 'failed',
+                errorMessage: normalizeDesktopBridgeError(err)
+              });
+            } catch {
+              // Keep the original snapshot error visible to the user.
+            }
           }
         }
       }
-      setMessage(snapshotReady ? duplicateFanText(locale, 'ticket.bindSuccess') : duplicateFanText(locale, 'ticket.snapshotFailed'));
+      setMessage(
+        failedCount > 0
+          ? `${duplicateFanText(locale, 'ticket.bindSuccess')} ${successCount}/${selectedCandidates.length}`
+          : duplicateFanText(locale, 'ticket.bindSuccess')
+      );
       setTicketBindOpened(false);
       setTicketBindTarget(null);
+      setSelectedTicketAccountIds([]);
       await Promise.all([
         loadBindableTickets(),
         loadTicketStatsTree(boundTicketId, runtimeAccounts)
       ]);
-      if (snapshotError) {
+      if (snapshotFailedCount > 0 && snapshotError) {
         setTicketError(resolveTicketErrorText(snapshotError, locale, 'ticket.snapshotFailed'));
+      } else if (failedCount > 0 && firstBindError) {
+        setTicketError(resolveTicketErrorText(firstBindError, locale, 'ticket.bindFailed'));
       }
     } catch (err) {
       setTicketCandidateError(resolveTicketErrorText(err, locale, 'ticket.bindFailed'));
@@ -2823,7 +2841,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     setTicketBindTarget(null);
     setTicketCandidates({ items: [], page: 1, pageSize: 50, total: 0 });
     setTicketCandidateError(null);
-    setSelectedTicketAccountId('');
+    setSelectedTicketAccountIds([]);
   };
 
   const handleImport = async (mode: 'append' | 'replace') => {
@@ -3182,12 +3200,19 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
         opened={ticketBindOpened}
         ticket={ticketBindTarget}
         candidates={ticketCandidates}
-        selectedAccountId={selectedTicketAccountId}
+        selectedAccountIds={selectedTicketAccountIds}
         loading={ticketCandidateState === 'loading' || ticketSyncingContacts}
         binding={ticketState === 'binding'}
         error={ticketCandidateError}
         theme={theme}
-        onSelect={setSelectedTicketAccountId}
+        onToggle={(accountId, checked) => {
+          setSelectedTicketAccountIds((current) => {
+            if (checked) {
+              return current.includes(accountId) ? current : [...current, accountId];
+            }
+            return current.filter((item) => item !== accountId);
+          });
+        }}
         onRefresh={() => void loadTicketCandidates(ticketBindTarget, { syncContacts: true })}
         onClose={closeBindTicketModal}
         onConfirm={() => void handleBindTicket()}
@@ -3780,21 +3805,21 @@ function TicketAccountSelectionModal(props: {
   opened: boolean;
   ticket: DesktopValidContactBindableTicketV1 | null;
   candidates: DesktopValidContactPlatformAccountCandidateListResponseV1;
-  selectedAccountId: string;
+  selectedAccountIds: string[];
   loading: boolean;
   binding: boolean;
   error: string | null;
   theme: DesktopWindowTheme;
-  onSelect: (accountId: string) => void;
+  onToggle: (accountId: string, checked: boolean) => void;
   onRefresh: () => void;
   onClose: () => void;
   onConfirm: () => void;
 }) {
   const selectableCount = props.candidates.items.filter((item) => isTicketCandidateSelectableForTicket(props.ticket, item)).length;
-  const selectedCandidate = props.candidates.items.find((item) => item.platformAccountId === props.selectedAccountId);
-  const selectedCandidateSelectable = selectedCandidate
-    ? isTicketCandidateSelectableForTicket(props.ticket, selectedCandidate)
-    : false;
+  const selectedCount = props.selectedAccountIds.filter((accountId) => {
+    const selectedCandidate = props.candidates.items.find((item) => item.platformAccountId === accountId);
+    return Boolean(selectedCandidate && isTicketCandidateSelectableForTicket(props.ticket, selectedCandidate));
+  }).length;
   const platformName = props.ticket ? validContactPlatformName(props.ticket.platform) : validContactPlatformName('whatsapp');
   const noBindableReasonCandidate = props.candidates.items.find((item) => item.unavailableReason !== 'already_bound');
   const noBindableAccountMessage = !props.error && noBindableReasonCandidate && selectableCount === 0
@@ -3850,7 +3875,7 @@ function TicketAccountSelectionModal(props: {
               <Table.Tbody>
                 {props.candidates.items.map((candidate) => {
                   const canSelect = isTicketCandidateSelectableForTicket(props.ticket, candidate);
-                  const selected = candidate.platformAccountId === props.selectedAccountId;
+                  const selected = props.selectedAccountIds.includes(candidate.platformAccountId);
                   const primaryLabel = ticketCandidatePrimaryLabel(candidate);
                   const secondaryLabel = ticketCandidateSecondaryLabel(candidate, props.locale);
                   const unavailableLabel = canSelect ? '' : ticketCandidateUnavailableLabel(props.ticket, candidate, props.locale);
@@ -3861,7 +3886,7 @@ function TicketAccountSelectionModal(props: {
                       data-disabled={!canSelect ? 'true' : undefined}
                       onClick={() => {
                         if (canSelect && !props.binding) {
-                          props.onSelect(candidate.platformAccountId);
+                          props.onToggle(candidate.platformAccountId, !selected);
                         }
                       }}
                       style={{ cursor: canSelect && !props.binding ? 'pointer' : undefined }}
@@ -3871,7 +3896,7 @@ function TicketAccountSelectionModal(props: {
                           aria-label={primaryLabel}
                           checked={selected}
                           disabled={!canSelect || props.binding}
-                          onChange={() => props.onSelect(candidate.platformAccountId)}
+                          onChange={(event) => props.onToggle(candidate.platformAccountId, event.currentTarget.checked)}
                         />
                       </Table.Td>
                       <Table.Td>
@@ -3913,11 +3938,13 @@ function TicketAccountSelectionModal(props: {
             {duplicateFanText(props.locale, 'cancel')}
           </Button>
           <Button
-            disabled={!props.selectedAccountId || selectableCount === 0 || !selectedCandidateSelectable}
+            disabled={selectedCount === 0 || selectableCount === 0}
             loading={props.binding}
             onClick={props.onConfirm}
           >
-            {duplicateFanText(props.locale, 'ticket.confirmBind')}
+            {selectedCount > 1
+              ? `${duplicateFanText(props.locale, 'ticket.confirmBind')} (${selectedCount})`
+              : duplicateFanText(props.locale, 'ticket.confirmBind')}
           </Button>
         </Group>
       </Stack>

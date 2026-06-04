@@ -165,7 +165,10 @@ export function createDesktopAppUpdateRuntime(
 ): DesktopAppUpdateRuntime {
   const now = options.now ?? (() => new Date());
   const fetchImpl = options.fetchImpl ?? fetch;
-  const defaultChannel = normalizeUpdateChannel(options.channel) || DEFAULT_CHANNEL;
+  const configuredDefaultChannel = normalizeUpdateChannel(options.channel);
+  const defaultChannel = configuredDefaultChannel === BETA_CHANNEL
+    ? DEFAULT_CHANNEL
+    : configuredDefaultChannel || DEFAULT_CHANNEL;
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
   const manifestUrl = options.manifestUrl?.trim() || null;
@@ -244,7 +247,7 @@ export function createDesktopAppUpdateRuntime(
       persisted = {
         ignoredVersion: legacyIgnoredVersion,
         lastAutoCheckAt: legacyLastAutoCheckAt,
-        betaUpdatesEnabled: Boolean(parsed.betaUpdatesEnabled),
+        betaUpdatesEnabled: parsed.betaUpdatesEnabled === true,
         ignoredVersionsByChannel,
         lastAutoCheckAtByChannel
       };

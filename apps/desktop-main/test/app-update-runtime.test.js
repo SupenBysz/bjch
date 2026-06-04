@@ -218,6 +218,29 @@ test('app update beta preference checks beta channel before stable fallback', as
   ]);
 });
 
+test('app update defaults to stable channel when beta is configured but preference is off', async () => {
+  const calls = [];
+  const runtime = createRuntime({
+    channel: 'beta',
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return Response.json(createManifest('4.0.6', String(url).includes('channel=beta') ? 'beta' : 'stable'));
+    }
+  });
+
+  const initialState = runtime.getState();
+  assert.equal(initialState.betaUpdatesEnabled, false);
+  assert.equal(initialState.channel, 'stable');
+
+  const state = await runtime.checkForUpdates({ manual: true });
+  assert.equal(state.status, 'available');
+  assert.equal(state.channel, 'stable');
+  assert.equal(state.latestVersion, '4.0.6');
+  assert.deepEqual(calls, [
+    'https://example.invalid/api/v1/releases/desktop/manifest?channel=stable'
+  ]);
+});
+
 test('app update beta preference uses beta package without stable fallback when available', async () => {
   const calls = [];
   const runtime = createRuntime({

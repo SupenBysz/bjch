@@ -75,6 +75,21 @@ const publicPrefixUrl = normalizePublicPrefixUrl(
       prefix
     })
 );
+const releaseAnnouncementServiceUrl = normalizeServiceBaseUrl(
+  getArgValue('--announcement-service-url') ||
+    getEnv('KT4_DESKTOP_RELEASE_ANNOUNCEMENT_SERVICE_URL') ||
+    getEnv('KT4_ANNOUNCEMENT_SERVICE_URL')
+);
+const skipReleaseAnnouncement = parseBoolean(
+  getArgValue('--skip-release-announcement') ??
+    getEnv('KT4_DESKTOP_RELEASE_ANNOUNCEMENT_SKIP') ??
+    'false'
+);
+const releaseAnnouncementRequired = parseBoolean(
+  getArgValue('--release-announcement-required') ??
+    getEnv('KT4_DESKTOP_RELEASE_ANNOUNCEMENT_REQUIRED') ??
+    (releaseAnnouncementServiceUrl ? 'true' : 'false')
+);
 
 if (!version) {
   throw new Error('package.json version is required');
@@ -205,6 +220,16 @@ for (const upload of uploads) {
 
 console.log(`Desktop update manifest URL: ${publicPrefixUrl}/${currentManifestFileName}`);
 console.log(`Desktop update history URL: ${historyUrl}`);
+
+if (shouldPublishReleaseAnnouncement()) {
+  await publishReleaseAnnouncement().catch((error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    if (releaseAnnouncementRequired) {
+      throw new Error(`Desktop release announcement failed: ${message}`);
+    }
+    console.warn(`Skip desktop release announcement: ${message}`);
+  });
+}
 
 
 async function buildUpdateHistoryManifest({ current, historyUrl }) {
@@ -446,6 +471,82 @@ async function uploadS3Object(upload) {
     return;
   }
   await putS3Object(upload);
+}
+
+function shouldPublishReleaseAnnouncement() {
+  return !skipReleaseAnnouncement &&
+    !packagesOnly &&
+    String(channel).trim().toLowerCase() === 'stable';
+}
+
+async function publishReleaseAnnouncement() {
+  if (!releaseAnnouncementServiceUrl) {
+    if (releaseAnnouncementRequired) {
+      throw new Error('announcement service URL is not configured');
+    }
+    console.warn('Skip desktop release announcement: announcement service URL is not configured.');
+    return;
+  }
+  const createURL = `${releaseAnnouncementServiceUrl}/api/v1/announcements/admin/manage/items`;
+  const notesText = releaseNotes.length
+    ? releaseNotes.map((note) => `- ${note}`).join('\n')
+    : '新版本已发布，可前往版本更新重新检测并安装。';
+  const body = {
+    severity: 'success',
+    placements: ['home_card', 'panel', 'modal'],
+    locale: 'zh-CN',
+    title: `客户端 V${version} 已发布`,
+    summary: '新版本已发布，可前往版本更新重新检测并安装。',
+    body: notesText,
+    priority: 80,
+    pinned: false,
+    modalOnFirstSeen: false,
+    startsAt: publishedAt,
+    action: {
+      type: 'route',
+      label: '检查更新',
+      route: 'app-update'
+    },
+    tags: ['desktop-release', `v${version}`]
+  };
+  const created = await announcementFetchJSON(createURL, {
+    method: 'POST',
+    body
+  });
+  const announcementId = String(created?.data?.id ?? created?.id ?? '').trim();
+  if (!announcementId) {
+    throw new Error('announcement create response did not include id');
+  }
+  await announcementFetchJSON(`${createURL}/${encodeURIComponent(announcementId)}/publish`, {
+    method: 'POST'
+  });
+  console.log(`Published desktop release announcement: ${announcementId}`);
+}
+
+async function announcementFetchJSON(url, { method, body }) {
+  const response = await fetch(url, {
+    method,
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'X-KT4-Actor-User-ID': 'desktop-release-publisher',
+      'X-KT4-Actor-Username': 'desktop-release-publisher'
+    },
+    body: body == null ? undefined : JSON.stringify(body)
+  });
+  const text = await response.text().catch(() => '');
+  let parsed = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+  }
+  if (!response.ok) {
+    throw new Error(`${method} ${url} failed: ${response.status} ${response.statusText} ${text.slice(0, 500)}`);
+  }
+  return parsed;
 }
 
 async function putS3Object(upload) {
@@ -802,6 +903,20 @@ function normalizeEndpoint(value) {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error('MinIO endpoint must use HTTP or HTTPS');
   }
+  return url.toString().replace(/\/+$/, '');
+}
+
+function normalizeServiceBaseUrl(value) {
+  const trimmed = String(value ?? '').trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return '';
+  }
+  const url = new URL(trimmed);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('Service URL must use HTTP or HTTPS');
+  }
+  url.search = '';
+  url.hash = '';
   return url.toString().replace(/\/+$/, '');
 }
 

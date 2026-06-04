@@ -27,6 +27,8 @@ interface AnnouncementDetailBridgeApi {
   }): Promise<unknown>;
   resizeAnnouncementDetail(args: { height: number }): Promise<void>;
   setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<unknown>;
+  openAppUpdateWindow?(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
+  checkForAppUpdate?(args?: { manual?: boolean }): Promise<unknown>;
   getUiLanguageMessages?(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; messages?: Record<string, string> }>;
 }
 
@@ -171,6 +173,12 @@ export function AnnouncementDetailApp() {
     }
     if (item.action.type === 'internal_route' && item.action.route === 'quick-phrases') {
       void bridge?.setWorkspaceSection('home');
+      window.close();
+      return;
+    }
+    if (item.action.type === 'internal_route' && item.action.route === 'app-update') {
+      void bridge?.openAppUpdateWindow?.({ locale: uiLocale, theme })
+        .then(() => bridge?.checkForAppUpdate?.({ manual: true }));
       window.close();
     }
   }

@@ -15047,29 +15047,37 @@ ${contactProfileInjectedPanelRuntime}
       return null;
     }
 
+    function isValidTranslationPreviewMount(candidate) {
+      if (
+        !(candidate instanceof HTMLElement) ||
+        !isElementVisible(candidate) ||
+        candidate.classList.contains('kt4-telegram-translation-preview-shell') ||
+        candidate.closest('.kt4-telegram-translation-preview-shell')
+      ) {
+        return false;
+      }
+      const inputRoot = candidate.querySelector('#message-input-text');
+      return inputRoot instanceof HTMLElement && isElementVisible(inputRoot);
+    }
+
     function findTranslationPreviewMount(inputNode) {
       if (!(inputNode instanceof HTMLElement)) {
         return findVisibleTranslationPreviewHost();
       }
-      if (!(inputNode instanceof HTMLElement)) {
-        return null;
-      }
       const directComposerMount = inputNode.closest('.message-input-wrapper');
       if (
         directComposerMount instanceof HTMLElement &&
-        !directComposerMount.classList.contains('kt4-telegram-translation-preview-shell')
+        isValidTranslationPreviewMount(directComposerMount)
       ) {
         return directComposerMount;
       }
-      const mount = inputNode.closest(
+      const scopedMount = inputNode.closest(
         '[class*="message-input-wrapper"], .input-message-container, [class*="input-message-container"], .new-message-wrapper, [class*="new-message-wrapper"]'
-      ) || inputNode.closest(
-        '[class*="new-message"], [class*="input-message"], [class*="composer"], footer, form'
       );
-      if (mount instanceof HTMLElement) {
-        return mount;
+      if (scopedMount instanceof HTMLElement && isValidTranslationPreviewMount(scopedMount)) {
+        return scopedMount;
       }
-      return inputNode.parentElement instanceof HTMLElement ? inputNode.parentElement : null;
+      return findVisibleTranslationPreviewHost();
     }
 
     function findTranslationPreviewInputNode(mount) {
@@ -15166,15 +15174,7 @@ ${contactProfileInjectedPanelRuntime}
     function findVisibleTranslationPreviewHost() {
       const candidates = Array.from(document.querySelectorAll('.message-input-wrapper'));
       for (const candidate of candidates) {
-        if (
-          !(candidate instanceof HTMLElement) ||
-          !isElementVisible(candidate) ||
-          candidate.classList.contains('kt4-telegram-translation-preview-shell')
-        ) {
-          continue;
-        }
-        const inputRoot = candidate.querySelector('#message-input-text');
-        if (!(inputRoot instanceof HTMLElement) || !isElementVisible(inputRoot)) {
+        if (!isValidTranslationPreviewMount(candidate)) {
           continue;
         }
         return candidate;
@@ -15183,7 +15183,7 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function ensureTranslationPreviewShell(mount) {
-      if (!(mount instanceof HTMLElement)) {
+      if (!isValidTranslationPreviewMount(mount)) {
         return null;
       }
       let shell = mount.previousElementSibling;
