@@ -213,6 +213,68 @@ export interface TranslationResultV1 {
   usage: TranslationUsageV1;
 }
 
+export type VoiceTranslationPlatformV1 = 'whatsapp' | 'telegram';
+
+export type VoiceTranslationAudioFormatV1 = 'ogg' | 'mp3' | 'wav' | 'webm' | 'm4a' | string;
+
+export interface VoiceTranslationAudioV1 {
+  type?: 'audio';
+  url?: string;
+  dataURL?: string;
+  base64?: string;
+  format?: VoiceTranslationAudioFormatV1;
+  mimeType?: string;
+  sha256?: string;
+  sizeBytes?: number;
+  durationMs?: number;
+}
+
+export interface VoiceTranslationRequestV1 {
+  requestId: string;
+  conversationId: string;
+  messageId?: string;
+  clientMessageId?: string;
+  platform?: VoiceTranslationPlatformV1;
+  accountId?: string;
+  sourceLang?: string;
+  targetLang: string;
+  audio: VoiceTranslationAudioV1;
+  expectedQuotaOwnershipVersion?: number;
+  observedConsumptionMode?: TranslationObservedConsumptionModeV1;
+  purpose?: 'message_display' | 'manual_test' | string;
+}
+
+export interface VoiceTranslationUsageV1 extends Omit<TranslationUsageV1, 'mode'> {
+  mode: TranslationModeV1 | 'speech_translate' | 'speech_recognition';
+}
+
+export interface VoiceTranslationAttemptV1 {
+  stage?: 'speech_translation' | 'speech_recognition' | 'text_translation' | string;
+  provider?: TranslationProviderIdV1 | string;
+  modelProvider?: string;
+  modelId?: string;
+  status?: 'success' | 'failed' | 'skipped' | string;
+  latencyMs?: number;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface VoiceTranslationResultV1 {
+  requestId: string;
+  status: 'completed' | 'succeeded' | 'skipped' | 'failed';
+  transcript?: string;
+  translatedText?: string;
+  detectedSourceLang?: string;
+  targetLang: string;
+  audio?: Pick<VoiceTranslationAudioV1, 'format' | 'mimeType' | 'sha256' | 'sizeBytes' | 'durationMs'>;
+  usage: VoiceTranslationUsageV1;
+  attempts?: VoiceTranslationAttemptV1[];
+  taskId?: string;
+  reasonCode?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export interface TranslationClientExecutionPrepareRequestV1 {
   requestId: string;
   conversationId: string;

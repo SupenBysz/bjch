@@ -183,6 +183,8 @@ import type {
   TranslationRequestV1,
   TranslationResultV1,
   TranslationUsageV1,
+  VoiceTranslationAudioV1,
+  VoiceTranslationRequestV1,
   PluginExecutionContextV1,
   PluginAuthStateV1,
   PluginRuntimeStateSnapshotV1,
@@ -258,9 +260,13 @@ import { createGoogleLocalTranslationWebApiClient } from './google-local-transla
 import { createGoogleLocalTranslationDriver } from './google-local-translation-driver';
 import { createGoogleLocalTranslationSurfaceManager } from './google-local-translation-surface';
 import { prepareOutgoingMessageWithTranslation } from './outgoing-translation-gated-send';
-import { createMessageDisplayTranslationResolver } from './message-display-translation-resolver';
+import {
+  createMessageDisplayTranslationResolver,
+  type MessageDisplayVoiceTranslationRequest
+} from './message-display-translation-resolver';
 import { createPrivateModeOutboxRuntime } from './private-mode-outbox-runtime';
 import {
+  createRemoteRuntimeVoiceTranslationClient,
   createRemoteRuntimeTranslationProvider,
   REMOTE_RUNTIME_GATEWAY_PATH
 } from './remote-runtime-translation-provider';
@@ -4658,6 +4664,17 @@ const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTra
   timeoutMs: 18_000
 });
 
+const remoteRuntimeVoiceTranslationClient = createRemoteRuntimeVoiceTranslationClient({
+  gatewayBaseUrl,
+  clientVersion: APP_VERSION,
+  getAccessToken: () => authRuntime.getAccessToken(),
+  refreshAccessToken: () => authRuntime.refreshAccessToken(),
+  onAuthSessionExpired: (event) => {
+    void forceLogoutForAuthSessionExpired(event.reason, event.source, event.message);
+  },
+  timeoutMs: 90_000
+});
+
 const translationExecutionPolicy: TranslationPolicy = {
   selectedPrimaryProvider: 'google-local',
   remoteFallbackProvider: 'remote-runtime',
@@ -5091,6 +5108,105 @@ let translationSnapshot = translationOrchestrator.snapshot();
 const conversationArchiveGapFillInFlight = new Set<string>();
 const conversationArchiveReusableTranslationCache = new Map<string, ConversationTranslationArchiveRecordV1>();
 const conversationArchiveHydrationInFlight = new Map<string, Promise<void>>();
+
+function normalizeVoiceAudioMimeType(audio: MessageDisplayVoiceTranslationRequest['audio']) {
+  const mimeType = `${audio.mimeType ?? ''}`.trim();
+  if (mimeType) {
+    return mimeType;
+  }
+  const format = `${audio.format ?? ''}`.trim().toLowerCase();
+  switch (format) {
+    case 'ogg':
+      return 'audio/ogg';
+    case 'mp3':
+      return 'audio/mpeg';
+    case 'wav':
+      return 'audio/wav';
+    case 'webm':
+      return 'audio/webm';
+    case 'm4a':
+      return 'audio/mp4';
+    default:
+      return 'audio/ogg';
+  }
+}
+
+function normalizeVoiceAudioFormatFromMime(input: {
+  mimeType?: string;
+  format?: string;
+  localFilePath?: string;
+}) {
+  const explicitFormat = `${input.format ?? ''}`.trim().toLowerCase();
+  if (explicitFormat) {
+    return explicitFormat;
+  }
+  const mimeType = `${input.mimeType ?? ''}`.trim().toLowerCase();
+  const localFilePath = `${input.localFilePath ?? ''}`.trim().toLowerCase();
+  if (mimeType.includes('ogg') || localFilePath.endsWith('.ogg') || localFilePath.endsWith('.oga') || localFilePath.endsWith('.opus')) {
+    return 'ogg';
+  }
+  if (mimeType.includes('mpeg') || mimeType.includes('mp3') || localFilePath.endsWith('.mp3')) {
+    return 'mp3';
+  }
+  if (mimeType.includes('wav') || localFilePath.endsWith('.wav')) {
+    return 'wav';
+  }
+  if (mimeType.includes('webm') || localFilePath.endsWith('.webm')) {
+    return 'webm';
+  }
+  if (mimeType.includes('mp4') || localFilePath.endsWith('.m4a') || localFilePath.endsWith('.aac')) {
+    return 'm4a';
+  }
+  return 'ogg';
+}
+
+async function buildVoiceTranslationRequestForGateway(
+  request: MessageDisplayVoiceTranslationRequest
+): Promise<VoiceTranslationRequestV1> {
+  const sourceAudio = request.audio;
+  const localFilePath = `${sourceAudio.localFilePath ?? ''}`.trim();
+  const audio: VoiceTranslationAudioV1 = {
+    type: 'audio',
+    url: `${sourceAudio.url ?? ''}`.trim() || undefined,
+    dataURL: `${sourceAudio.dataURL ?? ''}`.trim() || undefined,
+    base64: `${sourceAudio.base64 ?? ''}`.trim() || undefined,
+    mimeType: `${sourceAudio.mimeType ?? ''}`.trim() || undefined,
+    format: normalizeVoiceAudioFormatFromMime({
+      mimeType: sourceAudio.mimeType,
+      format: sourceAudio.format,
+      localFilePath
+    }),
+    sha256: `${sourceAudio.sha256 ?? ''}`.trim() || undefined,
+    sizeBytes: typeof sourceAudio.sizeBytes === 'number' && Number.isFinite(sourceAudio.sizeBytes)
+      ? Math.max(0, Math.floor(sourceAudio.sizeBytes))
+      : undefined,
+    durationMs: typeof sourceAudio.durationMs === 'number' && Number.isFinite(sourceAudio.durationMs)
+      ? Math.max(0, Math.floor(sourceAudio.durationMs))
+      : undefined
+  };
+
+  if (!audio.url && !audio.dataURL && !audio.base64 && localFilePath) {
+    const content = await readFile(localFilePath);
+    audio.base64 = content.toString('base64');
+    audio.sha256 = audio.sha256 || createHash('sha256').update(content).digest('hex');
+    audio.sizeBytes = audio.sizeBytes || content.byteLength;
+    audio.mimeType = audio.mimeType || normalizeVoiceAudioMimeType(sourceAudio);
+  }
+
+  return {
+    requestId: request.requestId,
+    conversationId: request.conversationId,
+    messageId: request.messageId,
+    clientMessageId: request.clientMessageId,
+    platform: request.platform,
+    accountId: request.accountId,
+    sourceLang: request.sourceLang,
+    targetLang: request.targetLang,
+    audio,
+    purpose: request.purpose ?? 'message_display'
+  };
+}
+
 const messageDisplayTranslationResolver = createMessageDisplayTranslationResolver({
   archiveRuntime: conversationArchiveRuntime,
   appendEvent: processConversationEvent,
@@ -5105,6 +5221,20 @@ const messageDisplayTranslationResolver = createMessageDisplayTranslationResolve
     try {
       const result = await translateWithCurrentConsumptionMode(request, 'message-display-translation');
       refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-message-display-translation');
+      return result;
+    } finally {
+      translationSnapshot = translationOrchestrator.snapshot();
+    }
+  },
+  async translateVoice(request) {
+    try {
+      const result = await remoteRuntimeVoiceTranslationClient.translateVoice(
+        await buildVoiceTranslationRequestForGateway(request)
+      );
+      refreshEntitlementAfterChargedTranslation(
+        result as unknown as TranslationResultV1,
+        'desktop-entitlement-after-voice-message-display-translation'
+      );
       return result;
     } finally {
       translationSnapshot = translationOrchestrator.snapshot();

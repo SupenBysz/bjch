@@ -1,4 +1,5 @@
 import type {
+  ConversationArchiveQueryConversationAttachmentItemV1,
   ConversationArchiveQueryConversationMessageRowV1,
   ConversationEventV1,
   RuntimeMessageDisplayTranslationRequestItemV1,
@@ -8,15 +9,18 @@ import type {
   TranslationLocalProviderIdV1,
   TranslationModeV1,
   TranslationRequestV1,
-  TranslationResultV1
+  TranslationResultV1,
+  VoiceTranslationAudioV1,
+  VoiceTranslationResultV1
 } from '@kt4/contracts';
 import type { ConversationArchiveRuntime } from './conversation-archive-runtime';
 import { buildConversationTranslationSourceTextHash } from './conversation-translation-archive';
 
 export interface MessageDisplayTranslationResolverOptions {
-  archiveRuntime: Pick<ConversationArchiveRuntime, 'findCurrentMessage' | 'findReusableTranslation'>;
+  archiveRuntime: Pick<ConversationArchiveRuntime, 'findCurrentMessage' | 'findReusableTranslation' | 'queryConversationAttachments'>;
   appendEvent(event: ConversationEventV1): Promise<void>;
   translate(request: TranslationRequestV1): Promise<TranslationResultV1>;
+  translateVoice?: (request: MessageDisplayVoiceTranslationRequest) => Promise<VoiceTranslationResultV1>;
   provider: TranslationLocalProviderIdV1;
   getProvider?: () => TranslationLocalProviderIdV1;
   defaultTargetLang?: string;
@@ -25,6 +29,26 @@ export interface MessageDisplayTranslationResolverOptions {
   now?: () => string;
   nextSeq?: () => number;
   logger?: Pick<Console, 'warn'>;
+}
+
+export interface MessageDisplayVoiceAudioInput extends VoiceTranslationAudioV1 {
+  assetLocalId?: string;
+  localFilePath?: string;
+  sourceUrl?: string;
+  downloadUrlSnapshot?: string;
+}
+
+export interface MessageDisplayVoiceTranslationRequest {
+  requestId: string;
+  conversationId: string;
+  messageId?: string;
+  clientMessageId?: string;
+  platform: 'whatsapp' | 'telegram';
+  accountId: string;
+  targetLang: string;
+  sourceLang?: string;
+  audio: MessageDisplayVoiceAudioInput;
+  purpose?: 'message_display';
 }
 
 export interface MessageDisplayTranslationResolver {
@@ -54,6 +78,21 @@ interface QueuedTranslationInput {
   mode: TranslationModeV1;
   provider: TranslationLocalProviderIdV1;
   forceRefresh?: boolean;
+}
+
+interface VoiceAttachmentResolution {
+  messageId: string;
+  clientMessageId?: string;
+  attachment: ConversationArchiveQueryConversationAttachmentItemV1;
+  audio: MessageDisplayVoiceAudioInput;
+  sourceLang?: string;
+}
+
+interface QueuedVoiceTranslationInput {
+  request: RuntimeMessageDisplayTranslationResolveRequestV1;
+  item: RuntimeMessageDisplayTranslationRequestItemV1;
+  voice: VoiceAttachmentResolution;
+  targetLang: string;
 }
 
 function normalizeText(input: unknown) {
@@ -140,6 +179,103 @@ function isPureEmailText(value: unknown) {
 function isLikelyPureMediaMessageText(value: unknown) {
   const normalized = normalizeText(value).toLocaleLowerCase();
   return /^(photo|image|picture|pic|video|gif|sticker|voice message|audio|file|document|照片|图片|图像|视频|动图|贴纸|表情|语音消息|语音|音频|文件|文档)$/.test(normalized);
+}
+
+function isSupportedVoicePlatform(value: unknown): value is 'whatsapp' | 'telegram' {
+  return value === 'whatsapp' || value === 'telegram';
+}
+
+function isLikelyAudioAttachment(attachment: ConversationArchiveQueryConversationAttachmentItemV1) {
+  const kind = normalizeText(attachment.kind).toLocaleLowerCase();
+  const mimeType = normalizeText(attachment.mimeType).toLocaleLowerCase();
+  const fileName = normalizeText(attachment.fileName).toLocaleLowerCase();
+  return (
+    kind === 'audio' ||
+    kind === 'voice' ||
+    kind.includes('audio') ||
+    kind.includes('voice') ||
+    mimeType.startsWith('audio/') ||
+    /\.(?:ogg|oga|opus|mp3|wav|webm|m4a|aac)$/i.test(fileName)
+  );
+}
+
+function normalizeHttpOrDataUrl(input?: string | null) {
+  const value = normalizeText(input);
+  if (!value) {
+    return '';
+  }
+  if (/^(?:https?:|data:)/i.test(value)) {
+    return value;
+  }
+  return '';
+}
+
+function inferAudioFormat(input: ConversationArchiveQueryConversationAttachmentItemV1) {
+  const mimeType = normalizeText(input.mimeType).toLocaleLowerCase();
+  const fileName = normalizeText(input.fileName).toLocaleLowerCase();
+  if (mimeType.includes('ogg') || fileName.endsWith('.ogg') || fileName.endsWith('.oga') || fileName.endsWith('.opus')) {
+    return 'ogg';
+  }
+  if (mimeType.includes('mpeg') || mimeType.includes('mp3') || fileName.endsWith('.mp3')) {
+    return 'mp3';
+  }
+  if (mimeType.includes('wav') || fileName.endsWith('.wav')) {
+    return 'wav';
+  }
+  if (mimeType.includes('webm') || fileName.endsWith('.webm')) {
+    return 'webm';
+  }
+  if (mimeType.includes('mp4') || fileName.endsWith('.m4a') || fileName.endsWith('.aac')) {
+    return 'm4a';
+  }
+  return '';
+}
+
+function normalizePositiveInteger(value: unknown) {
+  const numberValue = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(numberValue) || numberValue <= 0) {
+    return undefined;
+  }
+  return Math.floor(numberValue);
+}
+
+function buildVoiceAudioInput(
+  attachment: ConversationArchiveQueryConversationAttachmentItemV1
+): MessageDisplayVoiceAudioInput | null {
+  const downloadUrlSnapshot = normalizeHttpOrDataUrl(attachment.downloadUrlSnapshot);
+  const sourceUrl = normalizeHttpOrDataUrl(attachment.sourceUrl);
+  const localFilePath = normalizeText(attachment.localStagingPath) || normalizeText(attachment.plannedLocalStagingPath);
+  const dataURL = downloadUrlSnapshot.startsWith('data:') ? downloadUrlSnapshot : sourceUrl.startsWith('data:') ? sourceUrl : '';
+  const url = dataURL ? '' : downloadUrlSnapshot || sourceUrl;
+  if (!url && !dataURL && !localFilePath) {
+    return null;
+  }
+  const mimeType = normalizeText(attachment.mimeType) || undefined;
+  const format = inferAudioFormat(attachment) || undefined;
+  return {
+    type: 'audio',
+    assetLocalId: normalizeText(attachment.assetLocalId) || undefined,
+    url: url || undefined,
+    dataURL: dataURL || undefined,
+    localFilePath: localFilePath || undefined,
+    sourceUrl: sourceUrl || undefined,
+    downloadUrlSnapshot: downloadUrlSnapshot || undefined,
+    format,
+    mimeType,
+    sha256: normalizeText(attachment.sha256) || undefined,
+    sizeBytes: normalizePositiveInteger(attachment.sizeBytes)
+  };
+}
+
+function buildVoiceAttachmentKey(voice: VoiceAttachmentResolution) {
+  return (
+    normalizeText(voice.audio.sha256) ||
+    normalizeText(voice.audio.assetLocalId) ||
+    normalizeText(voice.attachment.objectKey) ||
+    normalizeText(voice.attachment.sourceUrl) ||
+    normalizeText(voice.attachment.localStagingPath) ||
+    voice.messageId
+  );
 }
 
 function resolveNonLinguisticDisplaySkipReason(value: unknown) {
@@ -363,6 +499,48 @@ function buildTranslationRequestId(input: {
     input.targetLang,
     input.mode
   ].join(':');
+}
+
+function buildVoiceTranslationRequestId(input: {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  messageId: string;
+  voiceKey: string;
+  targetLang: string;
+}) {
+  return [
+    'message-display-voice',
+    input.platform,
+    input.accountId,
+    input.conversationId,
+    input.messageId,
+    buildConversationTranslationSourceTextHash(input.voiceKey),
+    input.targetLang
+  ].join(':');
+}
+
+function buildVoiceInFlightKey(input: {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  messageId: string;
+  clientMessageId?: string;
+  voiceKey: string;
+  targetLang: string;
+}) {
+  const messageIdentity = normalizeText(input.clientMessageId)
+    ? `client:${normalizeText(input.clientMessageId)}`
+    : `message:${input.messageId}`;
+  return [
+    'message_display_voice',
+    input.platform,
+    input.accountId,
+    input.conversationId,
+    messageIdentity,
+    buildConversationTranslationSourceTextHash(input.voiceKey),
+    input.targetLang
+  ].join('::');
 }
 
 function buildResolvedDisplayResultKey(input: {
@@ -729,6 +907,291 @@ export function createMessageDisplayTranslationResolver(
     }
   }
 
+  async function resolveVoiceAttachment(
+    request: RuntimeMessageDisplayTranslationResolveRequestV1,
+    item: RuntimeMessageDisplayTranslationRequestItemV1,
+    archivedMessage: ConversationArchiveQueryConversationMessageRowV1 | null
+  ): Promise<VoiceAttachmentResolution | null> {
+    if (!options.translateVoice || !isSupportedVoicePlatform(request.platform)) {
+      return null;
+    }
+    const direction = normalizeDirection(item, archivedMessage);
+    if (direction !== 'incoming') {
+      return null;
+    }
+    const messageId = normalizeText(archivedMessage?.messageId || item.messageId);
+    const clientMessageId = normalizeText(archivedMessage?.clientMessageId || item.clientMessageId) || undefined;
+    if (!messageId && !clientMessageId) {
+      return null;
+    }
+    const attachments = await options.archiveRuntime.queryConversationAttachments({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      attachmentLimit: 50
+    }).catch((error) => {
+      logger.warn('[message-display-translation] voice attachment lookup failed', {
+        platform: request.platform,
+        accountId: request.accountId,
+        conversationId: request.conversationId,
+        messageId: messageId || undefined,
+        clientMessageId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return [] as ConversationArchiveQueryConversationAttachmentItemV1[];
+    });
+    const candidates = attachments
+      .filter((attachment) => {
+        const attachmentMessageId = normalizeText(attachment.messageId);
+        if (messageId && attachmentMessageId && attachmentMessageId !== messageId) {
+          return false;
+        }
+        if (!messageId && clientMessageId && attachmentMessageId && attachmentMessageId !== clientMessageId) {
+          return false;
+        }
+        return isLikelyAudioAttachment(attachment);
+      })
+      .map((attachment) => ({
+        attachment,
+        audio: buildVoiceAudioInput(attachment)
+      }))
+      .filter((entry): entry is { attachment: ConversationArchiveQueryConversationAttachmentItemV1; audio: MessageDisplayVoiceAudioInput } =>
+        Boolean(entry.audio)
+      );
+    const selected = candidates[0];
+    if (!selected) {
+      return null;
+    }
+    const sourceLang = normalizeTrustedSourceLangForText({
+      sourceText: normalizeText(item.observedText || archivedMessage?.sourceText || item.sourceText),
+      sourceLang: normalizeText(item.detectedSourceLang || item.sourceLang || archivedMessage?.sourceLangDetected) || undefined
+    });
+    return {
+      messageId: messageId || normalizeText(selected.attachment.messageId) || clientMessageId || '',
+      clientMessageId,
+      attachment: selected.attachment,
+      audio: selected.audio,
+      sourceLang
+    };
+  }
+
+  async function appendVoiceTranslationEvent(
+    input: QueuedVoiceTranslationInput,
+    result: VoiceTranslationResultV1,
+    transcript: string,
+    translatedText: string
+  ) {
+    const voiceKey = buildVoiceAttachmentKey(input.voice);
+    const translationRequestId = buildVoiceTranslationRequestId({
+      platform: input.request.platform,
+      accountId: input.request.accountId,
+      conversationId: input.request.conversationId,
+      messageId: input.voice.messageId,
+      voiceKey,
+      targetLang: input.targetLang
+    });
+    const translationId = `${translationRequestId}:completed`;
+    await options.appendEvent({
+      eventId: translationId,
+      conversationId: input.request.conversationId,
+      platform: input.request.platform,
+      accountId: input.request.accountId,
+      eventType: 'translation.completed',
+      messageId: input.voice.messageId,
+      clientMessageId: input.voice.clientMessageId,
+      seq: nextSeq(),
+      occurredAt: now(),
+      payload: {
+        requestId: translationRequestId,
+        text: transcript,
+        sourceLang: input.voice.sourceLang,
+        targetLang: input.targetLang,
+        detectedSourceLang: result.detectedSourceLang,
+        translatedText,
+        provider: result.usage.provider,
+        mode: result.usage.mode,
+        translationPurpose: 'message_display',
+        billableCharCount: result.usage.billableCharCount,
+        contextDigest: `message-display-voice:${input.request.platform}`,
+        mediaKind: 'audio',
+        mediaAssetLocalId: input.voice.audio.assetLocalId,
+        mediaSha256: input.voice.audio.sha256,
+        mediaMimeType: input.voice.audio.mimeType,
+        mediaSizeBytes: input.voice.audio.sizeBytes,
+        voiceTaskId: result.taskId
+      }
+    });
+    return translationId;
+  }
+
+  async function translateVoiceAndPersist(input: QueuedVoiceTranslationInput): Promise<RuntimeMessageDisplayTranslationResultItemV1> {
+    const voiceKey = buildVoiceAttachmentKey(input.voice);
+    const translationRequestId = buildVoiceTranslationRequestId({
+      platform: input.request.platform,
+      accountId: input.request.accountId,
+      conversationId: input.request.conversationId,
+      messageId: input.voice.messageId,
+      voiceKey,
+      targetLang: input.targetLang
+    });
+    try {
+      const cachedVoiceTranslation = await options.archiveRuntime.findReusableTranslation({
+        platform: input.request.platform,
+        accountId: input.request.accountId,
+        conversationId: input.request.conversationId,
+        messageId: input.voice.messageId,
+        sourceText: voiceKey,
+        targetLang: input.targetLang,
+        mode: 'speech_translate',
+        translationPurpose: 'message_display'
+      }).catch((error) => {
+        logger.warn('[message-display-translation] voice translation lookup failed', {
+          platform: input.request.platform,
+          accountId: input.request.accountId,
+          conversationId: input.request.conversationId,
+          messageId: input.voice.messageId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+        return null;
+      });
+      if (cachedVoiceTranslation && normalizeText(cachedVoiceTranslation.translatedText)) {
+        return {
+          messageId: input.voice.messageId,
+          clientMessageId: input.voice.clientMessageId,
+          status: 'ready',
+          sourceText: normalizeText(cachedVoiceTranslation.sourceText) || undefined,
+          displayText: cachedVoiceTranslation.translatedText,
+          targetLang: input.targetLang,
+          provider: cachedVoiceTranslation.provider,
+          translationId: cachedVoiceTranslation.translationId ?? undefined,
+          reasonCode: 'cached_voice_message_display'
+        };
+      }
+      if (!options.translateVoice || !isSupportedVoicePlatform(input.request.platform)) {
+        return {
+          messageId: input.voice.messageId,
+          clientMessageId: input.voice.clientMessageId,
+          status: 'skipped',
+          targetLang: input.targetLang,
+          reasonCode: 'voice_translation_unavailable'
+        };
+      }
+      const result = await options.translateVoice({
+        requestId: translationRequestId,
+        conversationId: input.request.conversationId,
+        messageId: input.voice.messageId,
+        clientMessageId: input.voice.clientMessageId,
+        platform: input.request.platform,
+        accountId: input.request.accountId,
+        sourceLang: input.voice.sourceLang,
+        targetLang: input.targetLang,
+        audio: input.voice.audio,
+        purpose: 'message_display'
+      });
+      if (result.status === 'skipped') {
+        return {
+          messageId: input.voice.messageId,
+          clientMessageId: input.voice.clientMessageId,
+          status: 'skipped',
+          targetLang: input.targetLang,
+          provider: result.usage.provider,
+          reasonCode: result.reasonCode || 'voice_translation_skipped'
+        };
+      }
+      const transcript = normalizeText(result.transcript);
+      const translatedText = normalizeText(result.translatedText);
+      if (!transcript || !translatedText) {
+        return {
+          messageId: input.voice.messageId,
+          clientMessageId: input.voice.clientMessageId,
+          status: 'failed',
+          sourceText: transcript || undefined,
+          targetLang: input.targetLang,
+          provider: result.usage.provider,
+          reasonCode: !transcript ? 'empty_voice_transcript' : 'empty_translated_text'
+        };
+      }
+      const translationId = await appendVoiceTranslationEvent(input, result, transcript, translatedText);
+      return {
+        messageId: input.voice.messageId,
+        clientMessageId: input.voice.clientMessageId,
+        status: 'ready',
+        sourceText: transcript,
+        displayText: translatedText,
+        targetLang: input.targetLang,
+        provider: result.usage.provider,
+        translationId,
+        reasonCode: 'translated_voice_message_display'
+      };
+    } catch (error) {
+      logger.warn('[message-display-translation] voice translation failed', {
+        platform: input.request.platform,
+        accountId: input.request.accountId,
+        conversationId: input.request.conversationId,
+        messageId: input.voice.messageId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return {
+        messageId: input.voice.messageId,
+        clientMessageId: input.voice.clientMessageId,
+        status: 'failed',
+        targetLang: input.targetLang,
+        reasonCode: isAuthSessionExpiredTranslationError(error) ? 'auth_session_expired' : 'voice_translation_failed'
+      };
+    }
+  }
+
+  async function resolveVoiceItem(
+    request: RuntimeMessageDisplayTranslationResolveRequestV1,
+    item: RuntimeMessageDisplayTranslationRequestItemV1,
+    voice: VoiceAttachmentResolution,
+    targetLang: string,
+    awaitQueued: boolean
+  ): Promise<RuntimeMessageDisplayTranslationResultItemV1> {
+    const voiceKey = buildVoiceAttachmentKey(voice);
+    const inFlightKey = buildVoiceInFlightKey({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      messageId: voice.messageId,
+      clientMessageId: voice.clientMessageId,
+      voiceKey,
+      targetLang
+    });
+    const existing = inFlight.get(inFlightKey);
+    if (existing) {
+      if (awaitQueued) {
+        return existing;
+      }
+      return {
+        messageId: voice.messageId,
+        clientMessageId: voice.clientMessageId,
+        status: 'pending',
+        targetLang,
+        reasonCode: 'voice_translation_in_flight'
+      };
+    }
+    const queued = runQueued(() => translateVoiceAndPersist({
+      request,
+      item,
+      voice,
+      targetLang
+    })).finally(() => {
+      inFlight.delete(inFlightKey);
+    });
+    inFlight.set(inFlightKey, queued);
+    if (awaitQueued) {
+      return queued;
+    }
+    return {
+      messageId: voice.messageId,
+      clientMessageId: voice.clientMessageId,
+      status: 'pending',
+      targetLang,
+      reasonCode: 'voice_translation_queued'
+    };
+  }
+
   async function resolveItem(
     request: RuntimeMessageDisplayTranslationResolveRequestV1,
     item: RuntimeMessageDisplayTranslationRequestItemV1,
@@ -769,6 +1232,10 @@ export function createMessageDisplayTranslationResolver(
 
     const source = resolveDisplaySource({ item, archivedMessage });
     if (!source) {
+      const voice = await resolveVoiceAttachment(request, item, archivedMessage);
+      if (voice) {
+        return resolveVoiceItem(request, item, voice, targetLang, awaitQueued);
+      }
       return {
         messageId: itemMessageId || archivedMessage?.messageId,
         clientMessageId: itemClientMessageId || archivedMessage?.clientMessageId || undefined,
@@ -807,6 +1274,12 @@ export function createMessageDisplayTranslationResolver(
 
     const nonLinguisticSkipReason = resolveNonLinguisticDisplaySkipReason(source.sourceText);
     if (nonLinguisticSkipReason) {
+      if (nonLinguisticSkipReason === 'pure_media_message') {
+        const voice = await resolveVoiceAttachment(request, item, archivedMessage);
+        if (voice) {
+          return resolveVoiceItem(request, item, voice, targetLang, awaitQueued);
+        }
+      }
       return rememberResolved({
         messageId: source.messageId,
         clientMessageId: source.clientMessageId,

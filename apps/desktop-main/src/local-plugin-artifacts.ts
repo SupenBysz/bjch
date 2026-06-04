@@ -40102,6 +40102,372 @@ ${contactProfileInjectedPanelRuntime}
       return '';
     }
 
+    function isLikelyWhatsAppVoiceMessageRoot(root) {
+      if (!(root instanceof HTMLElement)) {
+        return false;
+      }
+      return Boolean(root.querySelector([
+        '[aria-label*="播放语音消息"]',
+        '[aria-label*="播放語音訊息"]',
+        '[aria-label*="语音消息"]',
+        '[aria-label*="語音訊息"]',
+        '[aria-label*="语音留言"]',
+        '[aria-label*="語音留言"]',
+        '[aria-label*="voice message" i]',
+        '[aria-label*="play voice" i]',
+        '[data-testid*="ptt" i]',
+        '[data-icon*="ptt" i]',
+        '[data-testid*="audio" i]',
+        '[data-icon*="audio" i]'
+      ].join(',')));
+    }
+
+    function readWhatsAppMediaMessageFallbackText(root) {
+      if (isLikelyWhatsAppVoiceMessageRoot(root)) {
+        return 'voice message';
+      }
+      return '';
+    }
+
+    function getWhatsAppSerializedMessageId(value) {
+      if (!value) {
+        return '';
+      }
+      if (typeof value === 'string') {
+        return normalizeText(value);
+      }
+      return normalizeText(
+        value._serialized ||
+        value.serialized ||
+        value.id ||
+        value.toString && value.toString() ||
+        ''
+      );
+    }
+
+    function findWhatsAppMessageModelInCollection(collection, messageId) {
+      const normalizedMessageId = normalizeText(messageId);
+      if (!normalizedMessageId || !collection) {
+        return null;
+      }
+      const models = [];
+      if (Array.isArray(collection)) {
+        models.push(...collection);
+      }
+      if (Array.isArray(collection.models)) {
+        models.push(...collection.models);
+      }
+      if (Array.isArray(collection._models)) {
+        models.push(...collection._models);
+      }
+      if (Array.isArray(collection.__x_models)) {
+        models.push(...collection.__x_models);
+      }
+      return models.find((item) => {
+        if (!item || typeof item !== 'object') {
+          return false;
+        }
+        const idLike = [
+          getWhatsAppSerializedMessageId(item.id || item.__x_id || item.key || item.__x_key),
+          item.id && item.id.id,
+          item.__x_id && item.__x_id.id,
+          item.clientId,
+          item.__x_clientId
+        ].map((value) => normalizeText(value)).join('|');
+        return idLike.includes(normalizedMessageId);
+      }) || null;
+    }
+
+    async function findWhatsAppMessageModelForVoiceAttachment(snapshot, messageId) {
+      const normalizedMessageId = normalizeText(messageId);
+      if (!normalizedMessageId) {
+        return null;
+      }
+      const store = resolveWhatsAppInternalSendStore();
+      const chatId = normalizeWhatsAppInternalSendChatId(snapshot && snapshot.conversationId);
+      const collections = [];
+      if (store && store.Chat && chatId) {
+        try {
+          const chat = await resolveWhatsAppInternalChat(store, chatId);
+          if (chat && chat.msgs) {
+            collections.push(chat.msgs);
+          }
+        } catch (_error) {
+        }
+      }
+      if (store && store.Msg) {
+        collections.push(store.Msg);
+      }
+      for (const collection of collections) {
+        const match = findWhatsAppMessageModelInCollection(collection, normalizedMessageId);
+        if (match) {
+          return match;
+        }
+      }
+      return null;
+    }
+
+    function getWhatsAppVoiceAttachmentCache() {
+      const existing = window.__kt4WhatsAppVoiceAttachmentCache;
+      if (existing instanceof Map) {
+        return existing;
+      }
+      const next = new Map();
+      window.__kt4WhatsAppVoiceAttachmentCache = next;
+      return next;
+    }
+
+    function readWhatsAppMessageMediaFilehash(message) {
+      return normalizeText(
+        message && (
+          message.filehash ||
+          message.__x_filehash ||
+          message.mediaData && message.mediaData.filehash ||
+          message.__x_mediaData && message.__x_mediaData.filehash ||
+          message.mediaObject && message.mediaObject.filehash
+        )
+      );
+    }
+
+    function readWhatsAppMessageMediaMimeType(message, blob) {
+      return normalizeText(
+        blob && blob.type ||
+        message && (
+          message.mimetype ||
+          message.__x_mimetype ||
+          message.mediaData && message.mediaData.mimetype ||
+          message.__x_mediaData && message.__x_mediaData.mimetype
+        )
+      ) || 'audio/ogg; codecs=opus';
+    }
+
+    function readWhatsAppMessageMediaSize(message, blob) {
+      const size = blob && typeof blob.size === 'number'
+        ? blob.size
+        : Number(
+          message && (
+            message.size ||
+            message.__x_size ||
+            message.mediaData && message.mediaData.size ||
+            message.__x_mediaData && message.__x_mediaData.size ||
+            message.mediaObject && message.mediaObject.size
+          )
+        );
+      return Number.isFinite(size) && size > 0 ? Math.trunc(size) : undefined;
+    }
+
+    function readWhatsAppMessageMediaDurationMs(message) {
+      const duration = Number(
+        message && (
+          message.duration ||
+          message.__x_duration ||
+          message.mediaData && message.mediaData.duration ||
+          message.__x_mediaData && message.__x_mediaData.duration
+        )
+      );
+      return Number.isFinite(duration) && duration > 0 ? Math.trunc(duration * 1000) : undefined;
+    }
+
+    async function sha256BlobHex(blob) {
+      if (!(blob instanceof Blob) || !window.crypto || !window.crypto.subtle) {
+        return '';
+      }
+      try {
+        const buffer = await blob.arrayBuffer();
+        const digest = await window.crypto.subtle.digest('SHA-256', buffer);
+        return Array.from(new Uint8Array(digest))
+          .map((byte) => byte.toString(16).padStart(2, '0'))
+          .join('');
+      } catch (_error) {
+        return '';
+      }
+    }
+
+    function blobToDataUrl(blob) {
+      if (!(blob instanceof Blob)) {
+        return Promise.resolve('');
+      }
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    async function readWhatsAppVoiceBlobFromMessage(message) {
+      if (!message || typeof message !== 'object') {
+        return null;
+      }
+      const filehash = readWhatsAppMessageMediaFilehash(message);
+      const cacheModule = typeof window.require === 'function'
+        ? (() => {
+          try {
+            return window.require('WAWebMediaInMemoryBlobCache');
+          } catch (_error) {
+            return null;
+          }
+        })()
+        : null;
+      const blobCache = cacheModule && (
+        cacheModule.InMemoryMediaBlobCache ||
+        cacheModule.default ||
+        cacheModule
+      );
+      const readFromCache = () => {
+        if (!blobCache || typeof blobCache.get !== 'function' || !filehash) {
+          return null;
+        }
+        try {
+          const cached = blobCache.get(filehash);
+          return cached instanceof Blob ? cached : null;
+        } catch (_error) {
+          return null;
+        }
+      };
+      const cached = readFromCache();
+      if (cached) {
+        return cached;
+      }
+      if (typeof message.downloadMedia === 'function') {
+        try {
+          await message.downloadMedia({
+            downloadEvenIfExpensive: true,
+            isUserInitiated: true,
+            rmrReason: 'kt4_voice_translation'
+          });
+        } catch (_error) {
+        }
+      }
+      return readFromCache();
+    }
+
+    async function buildWhatsAppVoiceMessageAttachments(root, snapshot, messageId) {
+      if (!isLikelyWhatsAppVoiceMessageRoot(root)) {
+        return [];
+      }
+      const normalizedMessageId = normalizeText(messageId);
+      const conversationId = normalizeText(snapshot && snapshot.conversationId);
+      if (!normalizedMessageId || !conversationId) {
+        return [];
+      }
+      const cache = getWhatsAppVoiceAttachmentCache();
+      const cacheKey = conversationId + '|' + normalizedMessageId;
+      const cached = cache.get(cacheKey);
+      if (cached && Array.isArray(cached.attachments)) {
+        return cached.attachments;
+      }
+      const message = await findWhatsAppMessageModelForVoiceAttachment(snapshot, normalizedMessageId);
+      const type = normalizeText(message && (message.type || message.__x_type || message.mediaData && message.mediaData.type)).toLowerCase();
+      if (message && type && type !== 'ptt' && type !== 'audio') {
+        return [];
+      }
+      const blob = await readWhatsAppVoiceBlobFromMessage(message);
+      if (!(blob instanceof Blob) || blob.size <= 0) {
+        return [];
+      }
+      const dataUrl = await blobToDataUrl(blob);
+      if (!dataUrl) {
+        return [];
+      }
+      const mimeType = readWhatsAppMessageMediaMimeType(message, blob);
+      const filehash = readWhatsAppMessageMediaFilehash(message);
+      const sha256 = await sha256BlobHex(blob);
+      const attachment = {
+        assetLocalId: [
+          'whatsapp-voice',
+          normalizeText(target && target.accountId) || 'account',
+          normalizedMessageId,
+          hashString(filehash || sha256 || String(blob.size))
+        ].join(':'),
+        kind: 'audio',
+        mimeType,
+        fileName: normalizedMessageId + '.ogg',
+        sizeBytes: readWhatsAppMessageMediaSize(message, blob),
+        sha256,
+        sourceUrl: dataUrl,
+        durationMs: readWhatsAppMessageMediaDurationMs(message),
+        sortOrder: 0
+      };
+      const attachments = [attachment];
+      cache.set(cacheKey, {
+        attachments,
+        cachedAt: Date.now()
+      });
+      if (cache.size > 100) {
+        const firstKey = cache.keys().next().value;
+        if (firstKey) {
+          cache.delete(firstKey);
+        }
+      }
+      return attachments;
+    }
+
+    function collectWhatsAppVoiceMessageBubbleRadiusTargets(root) {
+      if (!(root instanceof HTMLElement) || !isLikelyWhatsAppVoiceMessageRoot(root)) {
+        return [];
+      }
+      const targets = new Set();
+      const controls = Array.from(root.querySelectorAll([
+        '[aria-label*="播放语音消息"]',
+        '[aria-label*="播放語音訊息"]',
+        '[aria-label*="voice message" i]',
+        '[data-testid*="ptt" i]',
+        '[data-icon*="ptt" i]',
+        '[data-testid*="audio" i]',
+        '[data-icon*="audio" i]'
+      ].join(',')));
+      controls.forEach((control) => {
+        let node = control instanceof HTMLElement ? control : null;
+        let depth = 0;
+        while (node instanceof HTMLElement && node !== root && depth < 8) {
+          const parent = node.parentElement;
+          if (!(parent instanceof HTMLElement) || parent === root) {
+            break;
+          }
+          const rect = parent.getBoundingClientRect();
+          if (rect.width >= 120 && rect.height >= 28) {
+            targets.add(parent);
+          }
+          node = parent;
+          depth += 1;
+        }
+      });
+      if (targets.size === 0) {
+        targets.add(root);
+      }
+      return Array.from(targets);
+    }
+
+    function syncWhatsAppVoiceMessageBubbleJoinState(root, active) {
+      if (!(root instanceof HTMLElement) || !isLikelyWhatsAppVoiceMessageRoot(root)) {
+        return;
+      }
+      if (active) {
+        root.classList.add('kt4-whatsapp-voice-message-with-display-translation');
+        root.dataset.kt4VoiceMessageDisplayJoined = 'true';
+      } else {
+        root.classList.remove('kt4-whatsapp-voice-message-with-display-translation');
+        delete root.dataset.kt4VoiceMessageDisplayJoined;
+      }
+      collectWhatsAppVoiceMessageBubbleRadiusTargets(root).forEach((targetNode) => {
+        if (!(targetNode instanceof HTMLElement)) {
+          return;
+        }
+        if (active) {
+          targetNode.classList.add('kt4-whatsapp-voice-message-bubble-joined');
+          targetNode.dataset.kt4VoiceBubbleJoined = 'true';
+          targetNode.style.setProperty('border-bottom-left-radius', '0', 'important');
+          targetNode.style.setProperty('border-bottom-right-radius', '0', 'important');
+        } else {
+          targetNode.classList.remove('kt4-whatsapp-voice-message-bubble-joined');
+          delete targetNode.dataset.kt4VoiceBubbleJoined;
+          targetNode.style.removeProperty('border-bottom-left-radius');
+          targetNode.style.removeProperty('border-bottom-right-radius');
+        }
+      });
+    }
+
     function readMessageHtml(root) {
       const sanitizedRoot = cloneSanitizedWhatsAppMessageRoot(root);
       return sanitizedRoot instanceof HTMLElement ? sanitizedRoot.innerHTML : root.innerHTML;
@@ -40246,6 +40612,7 @@ ${contactProfileInjectedPanelRuntime}
           return;
         }
         if (isWhatsAppMessageDisplaySlotDirectionStale(root, node)) {
+          syncWhatsAppVoiceMessageBubbleJoinState(root, false);
           node.remove();
           return;
         }
@@ -40257,6 +40624,7 @@ ${contactProfileInjectedPanelRuntime}
         if (nodeGeneration === currentGeneration) {
           return;
         }
+        syncWhatsAppVoiceMessageBubbleJoinState(root, false);
         node.remove();
       });
     }
@@ -40267,6 +40635,10 @@ ${contactProfileInjectedPanelRuntime}
           '.kt4-whatsapp-message-display-translation[data-kt4-message-display-translation="true"]'
       ).forEach((node) => {
         if (node instanceof HTMLElement) {
+          const root = node.closest('[data-id], [data-testid="msg-container"], [data-testid="msg-in"], [data-testid="msg-out"]');
+          if (root instanceof HTMLElement) {
+            syncWhatsAppVoiceMessageBubbleJoinState(root, false);
+          }
           node.remove();
         }
       });
@@ -41042,15 +41414,14 @@ ${contactProfileInjectedPanelRuntime}
         return null;
       }
       const nativeBlock = findWhatsAppNativeMessageTextBlock(root);
-      if (!(nativeBlock instanceof HTMLElement) || !(nativeBlock.parentElement instanceof HTMLElement)) {
+      const hasNativeTextBlock = nativeBlock instanceof HTMLElement && nativeBlock.parentElement instanceof HTMLElement;
+      const fallbackScope = isLikelyWhatsAppVoiceMessageRoot(root) ? root : null;
+      if (!hasNativeTextBlock && !(fallbackScope instanceof HTMLElement)) {
         return null;
       }
       let slot = findWhatsAppMessageDisplaySlot(root);
       if (!(slot instanceof HTMLElement)) {
-        slot = nativeBlock.cloneNode(false);
-        if (!(slot instanceof HTMLElement)) {
-          return null;
-        }
+        slot = hasNativeTextBlock ? nativeBlock.cloneNode(false) : document.createElement('div');
         slot.classList.add('kt4-whatsapp-message-display-translation');
         setWhatsAppDatasetValue(slot, 'kt4Owned', 'true');
         setWhatsAppDatasetValue(slot, 'kt4Owned', 'true');
@@ -41059,7 +41430,7 @@ ${contactProfileInjectedPanelRuntime}
         slot.setAttribute('aria-live', 'polite');
       }
 
-      const scope = nativeBlock.parentElement;
+      const scope = hasNativeTextBlock ? nativeBlock.parentElement : fallbackScope;
       Array.from(
         scope.querySelectorAll(
           '.kt4-whatsapp-message-display-translation[data-kt4-message-display-translation="true"], ' +
@@ -41072,10 +41443,12 @@ ${contactProfileInjectedPanelRuntime}
       });
 
       ensureWhatsAppMessageDisplayTextNode(slot, nativeBlock);
-      if (slot.parentElement !== scope) {
+      if (hasNativeTextBlock && slot.parentElement !== scope) {
         nativeBlock.insertAdjacentElement('afterend', slot);
-      } else if (slot.previousElementSibling !== nativeBlock) {
+      } else if (hasNativeTextBlock && slot.previousElementSibling !== nativeBlock) {
         nativeBlock.insertAdjacentElement('afterend', slot);
+      } else if (!hasNativeTextBlock && slot.parentElement !== scope) {
+        scope.appendChild(slot);
       }
       return slot;
     }
@@ -41084,6 +41457,7 @@ ${contactProfileInjectedPanelRuntime}
       const slot = findWhatsAppMessageDisplaySlot(root);
       if (slot instanceof HTMLElement) {
         slot.remove();
+        syncWhatsAppVoiceMessageBubbleJoinState(root, false);
         if (reasonCode === 'empty_ready') {
           messageDisplayTranslationState.emptyReadySuppressedCount =
             (messageDisplayTranslationState.emptyReadySuppressedCount || 0) + 1;
@@ -41116,6 +41490,7 @@ ${contactProfileInjectedPanelRuntime}
       if (textNode instanceof HTMLElement) {
         textNode.textContent = '';
       }
+      syncWhatsAppVoiceMessageBubbleJoinState(root, false);
       if (metadata && typeof metadata.fingerprint === 'string') {
         writeWhatsAppCompatDatasetValue(slot, 'kt4DisplayFingerprint', 'kt4DisplayFingerprint', metadata.fingerprint);
       }
@@ -41185,6 +41560,7 @@ ${contactProfileInjectedPanelRuntime}
           if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
             writeWhatsAppCompatDatasetValue(existingSlot, 'kt4Direction', 'kt4Direction', metadata.direction);
           }
+          syncWhatsAppVoiceMessageBubbleJoinState(root, true);
           updateWhatsAppMessageDisplayTranslationDiagnostics();
           return;
         }
@@ -41221,6 +41597,7 @@ ${contactProfileInjectedPanelRuntime}
           }
           existingSlot.hidden = false;
           existingSlot.style.removeProperty('display');
+          syncWhatsAppVoiceMessageBubbleJoinState(root, true);
           updateWhatsAppMessageDisplayTranslationDiagnostics();
           return;
         }
@@ -41256,6 +41633,7 @@ ${contactProfileInjectedPanelRuntime}
           }
           slot.hidden = false;
           slot.style.removeProperty('display');
+          syncWhatsAppVoiceMessageBubbleJoinState(root, true);
           updateWhatsAppMessageDisplayTranslationDiagnostics();
         }
         return;
@@ -41310,6 +41688,7 @@ ${contactProfileInjectedPanelRuntime}
         writeWhatsAppCompatDatasetValue(slot, 'kt4TargetLang', 'kt4TargetLang', metadata.targetLang);
       }
       textNode.textContent = displayText;
+      syncWhatsAppVoiceMessageBubbleJoinState(root, true);
       const providerForBadge = readWhatsAppCompatDatasetValue(slot, 'kt4Provider', 'kt4Provider') || '';
       ensureWhatsAppMessageDisplayProviderBadge(slot, providerForBadge);
       ensureWhatsAppMessageDisplayAIBadge(slot, true);
@@ -41440,12 +41819,13 @@ ${contactProfileInjectedPanelRuntime}
         if (!(root instanceof HTMLElement) || !isMessageRootNearViewport(root)) {
           continue;
         }
-        const text = readMessageText(root);
+        const text = readMessageText(root) || readWhatsAppMediaMessageFallbackText(root);
         if (!text) {
           removeWhatsAppMessageDisplayTranslationSlot(root);
           continue;
         }
-        if (isLikelyWhatsAppPureMediaMessage(root, text)) {
+        const isVoiceMessageRoot = isLikelyWhatsAppVoiceMessageRoot(root);
+        if (isLikelyWhatsAppPureMediaMessage(root, text) && !isVoiceMessageRoot) {
           removeWhatsAppMessageDisplayTranslationSlot(root);
           continue;
         }
@@ -41527,6 +41907,10 @@ ${contactProfileInjectedPanelRuntime}
         }
         const nonLinguisticSkipReason = resolveWhatsAppMessageDisplayNonLinguisticSkipReason(text);
         if (nonLinguisticSkipReason) {
+          if (nonLinguisticSkipReason === 'pure_media_message' && isVoiceMessageRoot) {
+            // Voice-only WhatsApp messages intentionally enter the resolver so it can
+            // consume the archived audio attachment and render transcript translation.
+          } else {
           renderWhatsAppMessageDisplayTranslationSlot(root, 'skipped', '', {
             fingerprint,
             requestedAt: nowMs,
@@ -41545,6 +41929,7 @@ ${contactProfileInjectedPanelRuntime}
             direction
           });
           continue;
+          }
         }
         if (shouldSkipWhatsAppMessageDisplayTranslationForText(text, targetLang, payload.detectedSourceLang || payload.sourceLang)) {
           renderWhatsAppMessageDisplayTranslationSlot(root, 'skipped', '', {
@@ -42034,7 +42419,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       const roots = collectMessageRoots();
       for (const root of roots) {
-        const text = readMessageText(root);
+        const text = readMessageText(root) || readWhatsAppMediaMessageFallbackText(root);
         if (!text) {
           continue;
         }
@@ -42069,6 +42454,13 @@ ${contactProfileInjectedPanelRuntime}
           deleted,
           deletedAt: deleted ? occurredAt : undefined
         };
+        const attachments = deleted
+          ? []
+          : await buildWhatsAppVoiceMessageAttachments(root, snapshot, messageId);
+        if (attachments.length > 0) {
+          payload.attachments = attachments;
+          payload.mediaKind = 'audio';
+        }
         if (!deleted) {
           applyPersistedOutgoingSentEchoDatasetToPayload(payload, root);
           const pendingEcho = resolvePendingOutgoingSentEcho(payload);
@@ -42432,6 +42824,17 @@ const whatsappAdapterStyles = String.raw`
 
 .kt4-whatsapp-message-display-translation[data-kt4-state="failed"] {
   opacity: 0.84;
+}
+
+.kt4-whatsapp-voice-message-bubble-joined {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+
+.kt4-whatsapp-voice-message-with-display-translation > .kt4-whatsapp-message-display-translation > [data-kt4-message-display-host="true"],
+.kt4-whatsapp-voice-message-with-display-translation .kt4-whatsapp-message-display-translation > [data-kt4-message-display-host="true"] {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
 }
 
 .kt4-whatsapp-message-display-translation > [data-kt4-message-display-host="true"] {
