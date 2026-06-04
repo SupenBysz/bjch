@@ -1743,6 +1743,57 @@ select {
   opacity: 0.72;
 }
 
+.workspace-platform-auto-restore-avatar {
+  --platform-auto-restore-progress: 0%;
+  --platform-auto-restore-ring-color: #2563eb;
+  --platform-auto-restore-ring-track: rgba(148, 163, 184, 0.28);
+}
+
+.workspace-platform-auto-restore-avatar::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background:
+    conic-gradient(
+      var(--platform-auto-restore-ring-color) var(--platform-auto-restore-progress),
+      var(--platform-auto-restore-ring-track) 0
+    );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  pointer-events: none;
+  z-index: 8;
+}
+
+.workspace-platform-auto-restore-avatar[data-auto-restore-status='waiting'] {
+  --platform-auto-restore-ring-color: #94a3b8;
+}
+
+.workspace-platform-auto-restore-avatar[data-auto-restore-status='creating'],
+.workspace-platform-auto-restore-avatar[data-auto-restore-status='loading'],
+.workspace-platform-auto-restore-avatar[data-auto-restore-status='checking'] {
+  --platform-auto-restore-ring-color: #2563eb;
+}
+
+.workspace-platform-auto-restore-avatar[data-auto-restore-status='ready'] {
+  --platform-auto-restore-ring-color: #16a34a;
+}
+
+.workspace-platform-auto-restore-avatar[data-auto-restore-status='skipped'] {
+  --platform-auto-restore-ring-color: #64748b;
+}
+
+.workspace-platform-auto-restore-avatar[data-auto-restore-status='failed'] {
+  --platform-auto-restore-ring-color: #dc2626;
+}
+
+.platform-auto-restore-modal__list {
+  padding: 8px 10px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 10px;
+  background: var(--mantine-color-default);
+}
+
 .workspace-unread-badge {
   position: absolute;
   z-index: 5;
@@ -2653,6 +2704,86 @@ select {
 
 .quick-phrase-edit-window__body .mantine-ScrollArea-viewport > div {
   display: block !important;
+}
+
+.platform-auto-restore-prompt-window-shell {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--kt4-window-text);
+  color-scheme: dark;
+  background:
+    radial-gradient(circle at 10% 0%, color-mix(in srgb, var(--kt4-window-accent) 12%, transparent), transparent 34%),
+    var(--kt4-window-bg);
+}
+
+.platform-auto-restore-prompt-window-shell[data-window-theme='light'] {
+  color-scheme: light;
+}
+
+.platform-auto-restore-prompt-window__header {
+  display: flex;
+  min-height: 64px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px 18px;
+  border-bottom: 1px solid var(--kt4-window-border);
+  background: color-mix(in srgb, var(--kt4-window-surface) 92%, transparent);
+}
+
+.platform-auto-restore-prompt-window__header .mantine-Title-root,
+.platform-auto-restore-prompt-window-shell .mantine-Text-root {
+  color: var(--kt4-window-text);
+}
+
+.platform-auto-restore-prompt-window__header .mantine-Text-root[data-c='dimmed'],
+.platform-auto-restore-prompt-window-shell .mantine-Text-root[data-c='dimmed'] {
+  color: var(--kt4-window-text-muted) !important;
+}
+
+.platform-auto-restore-prompt-window__header .mantine-ActionIcon-root {
+  color: var(--kt4-window-text-muted) !important;
+  background: transparent;
+}
+
+.platform-auto-restore-prompt-window__header .mantine-ActionIcon-root:hover {
+  color: var(--kt4-window-accent) !important;
+  background: var(--kt4-window-accent-soft) !important;
+}
+
+.platform-auto-restore-prompt-window__body {
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 16px 18px 10px;
+}
+
+.platform-auto-restore-prompt-window__list {
+  height: 168px;
+  padding-right: 4px;
+}
+
+.platform-auto-restore-prompt-window__account {
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--kt4-window-divider) 70%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--kt4-window-surface-soft) 72%, transparent);
+}
+
+.platform-auto-restore-prompt-window__account .mantine-Badge-root {
+  flex: 0 0 auto;
+}
+
+.platform-auto-restore-prompt-window__footer {
+  flex: 0 0 auto;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--kt4-window-border);
+  background: color-mix(in srgb, var(--kt4-window-surface) 90%, transparent);
 }
 
 .quick-phrase-hero,

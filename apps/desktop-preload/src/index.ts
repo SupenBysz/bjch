@@ -174,6 +174,27 @@ export interface QuickPhraseEditWindowPayload {
   nonce?: number;
 }
 
+export interface PlatformAutoRestorePromptAccountPayload {
+  platform: string;
+  platformLabel: string;
+  instanceId: string;
+  title: string;
+  subtitle?: string | null;
+}
+
+export interface PlatformAutoRestorePromptWindowPayload {
+  locale: DesktopUiLocale;
+  theme?: DesktopWindowTheme;
+  accounts: PlatformAutoRestorePromptAccountPayload[];
+  nonce?: number;
+}
+
+export type PlatformAutoRestorePromptAction = 'restore' | 'later' | 'closed';
+
+export interface PlatformAutoRestorePromptWindowResult {
+  action: PlatformAutoRestorePromptAction;
+}
+
 export interface DesktopAuthSessionExpiredPayload {
   reason: string;
   source: string;
@@ -955,6 +976,17 @@ export interface DesktopBridgeApi {
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   refreshPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  warmPlatformInstance(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    status: 'ready' | 'skipped';
+    platform: string;
+    instanceId: string;
+    message?: string;
+    url?: string | null;
+    warmedAt?: string;
+  }>;
   openWhatsAppDirectChatByPhone(args: { instanceId: string; phone: string }): Promise<{ status: 'ok' }>;
   setWorkspaceBrowserState(args: {
     requestId: number;
@@ -1141,6 +1173,12 @@ export interface DesktopBridgeApi {
   getQuickPhraseEditWindowPayload(): Promise<QuickPhraseEditWindowPayload | null>;
   closeQuickPhraseEditWindow(): Promise<void>;
   notifyQuickPhraseEditWindowSaved(args: { phrase: QuickPhraseV1 }): Promise<void>;
+  openPlatformAutoRestorePromptWindow(
+    args: PlatformAutoRestorePromptWindowPayload
+  ): Promise<PlatformAutoRestorePromptWindowResult>;
+  getPlatformAutoRestorePromptWindowPayload(): Promise<PlatformAutoRestorePromptWindowPayload | null>;
+  submitPlatformAutoRestorePromptWindow(args: { action: PlatformAutoRestorePromptAction }): Promise<void>;
+  closePlatformAutoRestorePromptWindow(): Promise<void>;
   onQuickPhraseCapabilityChanged(
     listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void
   ): () => void;
@@ -1151,6 +1189,9 @@ export interface DesktopBridgeApi {
     listener: (payload: QuickPhraseEditWindowPayload) => void
   ): () => void;
   onQuickPhraseEditWindowThemeChanged(
+    listener: (payload: { theme: DesktopWindowTheme }) => void
+  ): () => void;
+  onPlatformAutoRestorePromptWindowThemeChanged(
     listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
   onSupportFeedbackThemeChanged(
@@ -1801,6 +1842,9 @@ const bridgeApi: DesktopBridgeApi = {
   async refreshPlatformInstance(args) {
     return invokeDesktopChannel('refresh-platform-instance', args);
   },
+  async warmPlatformInstance(args) {
+    return invokeDesktopChannel('warm-platform-instance', args);
+  },
   async openWhatsAppDirectChatByPhone(args) {
     return invokeDesktopChannel('open-whatsapp-direct-chat-by-phone', args);
   },
@@ -2055,6 +2099,18 @@ const bridgeApi: DesktopBridgeApi = {
   async notifyQuickPhraseEditWindowSaved(args) {
     return invokeDesktopChannel('notify-quick-phrase-edit-window-saved', args);
   },
+  async openPlatformAutoRestorePromptWindow(args) {
+    return invokeDesktopChannel('open-platform-auto-restore-prompt-window', args);
+  },
+  async getPlatformAutoRestorePromptWindowPayload() {
+    return invokeDesktopChannel('get-platform-auto-restore-prompt-window-payload');
+  },
+  async submitPlatformAutoRestorePromptWindow(args) {
+    await invokeDesktopChannel('submit-platform-auto-restore-prompt-window', args);
+  },
+  async closePlatformAutoRestorePromptWindow() {
+    await invokeDesktopChannel('close-platform-auto-restore-prompt-window');
+  },
   onAnnouncementSnapshotChanged(listener) {
     const handler = (
       _event: Electron.IpcRendererEvent,
@@ -2099,6 +2155,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(payload);
     };
     return onDesktopChannel('quick-phrase-edit-window-theme-changed', handler);
+  },
+  onPlatformAutoRestorePromptWindowThemeChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { theme: DesktopWindowTheme }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('platform-auto-restore-prompt-theme-changed', handler);
   },
   onSupportFeedbackThemeChanged(listener) {
     const handler = (

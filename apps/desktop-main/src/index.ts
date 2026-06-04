@@ -802,6 +802,15 @@ interface WorkspaceBrowserBinding {
   runtimeSelectionSignature?: string | null;
 }
 
+interface WorkspaceBrowserWarmResult {
+  status: 'ready' | 'skipped';
+  platform: string;
+  instanceId: string;
+  message?: string;
+  url?: string | null;
+  warmedAt?: string;
+}
+
 interface WorkspaceSocialProxyBindingConfig {
   id: string;
   name: string;
@@ -1009,6 +1018,32 @@ interface QuickPhraseEditWindowHandle {
   locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
   payload: QuickPhraseEditWindowPayload;
+}
+
+interface PlatformAutoRestorePromptAccountPayload {
+  platform: string;
+  platformLabel: string;
+  instanceId: string;
+  title: string;
+  subtitle?: string | null;
+}
+
+interface PlatformAutoRestorePromptWindowPayload {
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+  accounts: PlatformAutoRestorePromptAccountPayload[];
+  nonce: number;
+}
+
+type PlatformAutoRestorePromptAction = 'restore' | 'later' | 'closed';
+
+interface PlatformAutoRestorePromptWindowHandle {
+  window: BrowserWindow;
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+  payload: PlatformAutoRestorePromptWindowPayload;
+  resolve: (value: { action: PlatformAutoRestorePromptAction }) => void;
+  settled: boolean;
 }
 
 function resolveRuntimeBootstrapMode(): HostRuntimeContext['options']['mode'] {
@@ -2922,6 +2957,9 @@ function applyWorkspaceZoomFactor(zoomFactor: number) {
   }
   if (quickPhraseEditWindowHandle && !quickPhraseEditWindowHandle.window.isDestroyed()) {
     applyZoomFactorToWebContents(quickPhraseEditWindowHandle.window.webContents, nextZoomFactor);
+  }
+  if (platformAutoRestorePromptWindowHandle && !platformAutoRestorePromptWindowHandle.window.isDestroyed()) {
+    applyZoomFactorToWebContents(platformAutoRestorePromptWindowHandle.window.webContents, nextZoomFactor);
   }
   return nextZoomFactor;
 }
@@ -5121,6 +5159,8 @@ const runtimeWindowHandles = new Map<RuntimePlatform, RuntimeWindowHandle>();
 const runtimeInjectionControllers = new Map<string, RuntimeInjectionController>();
 let runtimePagePluginSelections = new Map<RuntimePlatform, RuntimePagePluginSelection>();
 const workspaceBrowserViewHandles = new Map<string, WorkspaceBrowserViewHandle>();
+const workspaceBrowserViewAllHandles = new Set<WorkspaceBrowserViewHandle>();
+const workspaceBrowserViewEnsureInFlight = new Map<string, Promise<WorkspaceBrowserViewHandle>>();
 let workspaceBrowserGenerationCounter = 0;
 const workspaceBrowserRecoveryStates = new Map<string, WorkspaceBrowserRecoveryState>();
 const workspaceBrowserPhoneDirectNavigationExpiries = new Map<string, number>();
@@ -5758,6 +5798,7 @@ let supportFeedbackWindowHandle: SupportFeedbackWindowHandle | null = null;
 let duplicateFanDetectionWindowHandle: DuplicateFanDetectionWindowHandle | null = null;
 let whatsAppDuplicateFanDetailWindowHandle: WhatsAppDuplicateFanDetailWindowHandle | null = null;
 let quickPhraseEditWindowHandle: QuickPhraseEditWindowHandle | null = null;
+let platformAutoRestorePromptWindowHandle: PlatformAutoRestorePromptWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
 let isHandlingPrimaryWindowClose = false;
@@ -7200,6 +7241,47 @@ function isWorkspaceBrowserViewActuallyAttached(handle: WorkspaceBrowserViewHand
   }
 
   return primaryWindow.getBrowserViews().includes(handle.view);
+}
+
+function listWorkspaceBrowserViewHandles() {
+  return Array.from(new Set([
+    ...workspaceBrowserViewHandles.values(),
+    ...workspaceBrowserViewAllHandles
+  ]));
+}
+
+function buildWorkspaceBrowserEnsureKey(binding: WorkspaceBrowserBinding) {
+  return [
+    binding.userId,
+    binding.platform,
+    binding.instanceId
+  ].join(':');
+}
+
+function canReuseWorkspaceBrowserViewHandle(
+  handle: WorkspaceBrowserViewHandle | null | undefined,
+  binding: WorkspaceBrowserBinding
+) {
+  return Boolean(
+    handle &&
+    !handle.view.webContents.isDestroyed() &&
+    handle.binding.partitionKey === binding.partitionKey &&
+    handle.binding.userAgent === binding.userAgent &&
+    handle.binding.proxyBindingSignature === binding.proxyBindingSignature &&
+    Boolean(handle.binding.runtimeBinding) === Boolean(binding.runtimeBinding)
+  );
+}
+
+function applyWorkspaceBrowserBindingToHandle(
+  handle: WorkspaceBrowserViewHandle,
+  binding: WorkspaceBrowserBinding
+) {
+  handle.binding = binding;
+  syncWorkspaceRuntimeController(handle);
+  applyManagedBrowserUserAgentToWebContents(handle.view.webContents, binding.userAgent);
+  ensureWorkspaceManagedBrowserRequestHeaderHook(handle.view.webContents.session, binding);
+  handle.lastActivatedAt = Date.now();
+  void applyWorkspaceRuntimeThemeToHandle(handle);
 }
 
 function resolveWorkspaceBrowserAvailableMemoryMb() {
@@ -16033,7 +16115,7 @@ function detachAllWorkspaceBrowserViews(
   reason: WorkspaceBrowserLifecycleReason,
   details: WorkspaceBrowserLifecycleDetails = {}
 ) {
-  for (const handle of workspaceBrowserViewHandles.values()) {
+  for (const handle of listWorkspaceBrowserViewHandles()) {
     if (exceptInstanceId && handle.binding.instanceId === exceptInstanceId) {
       continue;
     }
@@ -16059,7 +16141,10 @@ function destroyWorkspaceBrowserView(
   resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
   clearWorkspaceBrowserRecoveryState(handle.binding.instanceId);
   detachWorkspaceBrowserView(handle, `destroy:${reason}`, details);
-  workspaceBrowserViewHandles.delete(handle.binding.instanceId);
+  if (workspaceBrowserViewHandles.get(handle.binding.instanceId) === handle) {
+    workspaceBrowserViewHandles.delete(handle.binding.instanceId);
+  }
+  workspaceBrowserViewAllHandles.delete(handle);
   clearWorkspaceRuntimePreferredColorSchemeState(handle);
   if (handle.runtimeControllerKey) {
     runtimeInjectionControllers.delete(handle.runtimeControllerKey);
@@ -16085,8 +16170,34 @@ async function disposeWorkspaceBrowserViews(
   reason: WorkspaceBrowserLifecycleReason,
   details: WorkspaceBrowserLifecycleDetails = {}
 ) {
-  for (const handle of Array.from(workspaceBrowserViewHandles.values())) {
+  for (const handle of listWorkspaceBrowserViewHandles()) {
     destroyWorkspaceBrowserView(handle, reason, details);
+  }
+}
+
+function cleanupDuplicateWorkspaceBrowserViewHandles(
+  canonicalHandle: WorkspaceBrowserViewHandle,
+  reason: WorkspaceBrowserLifecycleReason,
+  details: WorkspaceBrowserLifecycleDetails = {}
+) {
+  for (const handle of listWorkspaceBrowserViewHandles()) {
+    if (handle === canonicalHandle) {
+      continue;
+    }
+    const sameInstance = handle.binding.instanceId === canonicalHandle.binding.instanceId;
+    const samePartition =
+      handle.binding.partitionKey &&
+      handle.binding.partitionKey === canonicalHandle.binding.partitionKey;
+    if (!sameInstance && !samePartition) {
+      continue;
+    }
+    destroyWorkspaceBrowserView(handle, reason, {
+      ...details,
+      canonicalInstanceId: canonicalHandle.binding.instanceId,
+      canonicalGeneration: canonicalHandle.generation,
+      duplicateSameInstance: sameInstance,
+      duplicateSamePartition: Boolean(samePartition)
+    });
   }
 }
 
@@ -16904,23 +17015,17 @@ function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, bindin
   handle.navigationPromise = navigationPromise;
 }
 
-async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Promise<WorkspaceBrowserViewHandle> {
+async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding): Promise<WorkspaceBrowserViewHandle> {
   const existingHandle = workspaceBrowserViewHandles.get(binding.instanceId);
-  if (
-    existingHandle &&
-    !existingHandle.view.webContents.isDestroyed() &&
-    existingHandle.binding.partitionKey === binding.partitionKey &&
-    existingHandle.binding.userAgent === binding.userAgent &&
-    existingHandle.binding.proxyBindingSignature === binding.proxyBindingSignature &&
-    Boolean(existingHandle.binding.runtimeBinding) === Boolean(binding.runtimeBinding)
-  ) {
-    existingHandle.binding = binding;
-    syncWorkspaceRuntimeController(existingHandle);
-    applyManagedBrowserUserAgentToWebContents(existingHandle.view.webContents, binding.userAgent);
-    ensureWorkspaceManagedBrowserRequestHeaderHook(existingHandle.view.webContents.session, binding);
-    existingHandle.lastActivatedAt = Date.now();
-    void applyWorkspaceRuntimeThemeToHandle(existingHandle);
-    return existingHandle;
+  if (canReuseWorkspaceBrowserViewHandle(existingHandle, binding)) {
+    const reusableHandle = existingHandle as WorkspaceBrowserViewHandle;
+    applyWorkspaceBrowserBindingToHandle(reusableHandle, binding);
+    cleanupDuplicateWorkspaceBrowserViewHandles(
+      reusableHandle,
+      'duplicate_workspace_browser_handle_cleanup',
+      { source: 'create_reuse_existing_handle' }
+    );
+    return reusableHandle;
   }
 
   if (existingHandle) {
@@ -17149,6 +17254,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   });
 
   workspaceBrowserViewHandles.set(binding.instanceId, handle);
+  workspaceBrowserViewAllHandles.add(handle);
   logWorkspaceBrowserLifecycle('info', 'create', handle, 'create_workspace_browser_view', {
     sourceUrl: binding.sourceUrl,
     partitionKey: binding.partitionKey,
@@ -17157,8 +17263,54 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     hasRuntimeBinding: Boolean(binding.runtimeBinding)
   });
   void applyWorkspaceRuntimeThemeToHandle(handle);
+  cleanupDuplicateWorkspaceBrowserViewHandles(handle, 'duplicate_workspace_browser_handle_cleanup', {
+    source: 'after_create_workspace_browser_view'
+  });
 
   return handle;
+}
+
+async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Promise<WorkspaceBrowserViewHandle> {
+  const existingHandle = workspaceBrowserViewHandles.get(binding.instanceId);
+  if (canReuseWorkspaceBrowserViewHandle(existingHandle, binding)) {
+    applyWorkspaceBrowserBindingToHandle(existingHandle as WorkspaceBrowserViewHandle, binding);
+    cleanupDuplicateWorkspaceBrowserViewHandles(
+      existingHandle as WorkspaceBrowserViewHandle,
+      'duplicate_workspace_browser_handle_cleanup',
+      { source: 'ensure_reuse_existing_handle' }
+    );
+    return existingHandle as WorkspaceBrowserViewHandle;
+  }
+
+  const ensureKey = buildWorkspaceBrowserEnsureKey(binding);
+  const inFlight = workspaceBrowserViewEnsureInFlight.get(ensureKey);
+  if (inFlight) {
+    console.info('[workspace-browser] ensure in-flight reuse', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      partitionKey: binding.partitionKey
+    });
+    const inFlightHandle = await inFlight;
+    const latestHandle = workspaceBrowserViewHandles.get(binding.instanceId) ?? inFlightHandle;
+    if (canReuseWorkspaceBrowserViewHandle(latestHandle, binding)) {
+      applyWorkspaceBrowserBindingToHandle(latestHandle, binding);
+      cleanupDuplicateWorkspaceBrowserViewHandles(latestHandle, 'duplicate_workspace_browser_handle_cleanup', {
+        source: 'ensure_reuse_in_flight_handle'
+      });
+      return latestHandle;
+    }
+    return ensureWorkspaceBrowserView(binding);
+  }
+
+  const createPromise = createWorkspaceBrowserViewHandle(binding);
+  workspaceBrowserViewEnsureInFlight.set(ensureKey, createPromise);
+  try {
+    return await createPromise;
+  } finally {
+    if (workspaceBrowserViewEnsureInFlight.get(ensureKey) === createPromise) {
+      workspaceBrowserViewEnsureInFlight.delete(ensureKey);
+    }
+  }
 }
 
 async function syncWorkspaceBrowserView(args: {
@@ -17271,6 +17423,103 @@ async function syncWorkspaceBrowserView(args: {
   scheduleWorkspaceTelegramIdentityProbe(nextHandle);
   scheduleWorkspaceTelegramConversationProbe(nextHandle);
   activeWorkspaceBrowserInstanceId = nextHandle.binding.instanceId;
+}
+
+async function warmWorkspaceBrowserView(args: {
+  userId: string;
+  platform: string;
+  instanceId: string;
+}): Promise<WorkspaceBrowserWarmResult> {
+  const instance = localPersistenceRuntime.resolvePlatformInstance({
+    userId: args.userId,
+    instanceId: args.instanceId
+  });
+  if (!instance || instance.archivedAt || instance.status === 'archived') {
+    return {
+      status: 'skipped',
+      platform: args.platform,
+      instanceId: args.instanceId,
+      message: 'platform_instance_missing_or_archived',
+      warmedAt: new Date().toISOString()
+    };
+  }
+  if (instance.platform !== args.platform) {
+    return {
+      status: 'skipped',
+      platform: instance.platform,
+      instanceId: instance.instanceId,
+      message: 'platform_instance_mismatch',
+      warmedAt: new Date().toISOString()
+    };
+  }
+  if (instance.status !== 'authenticated') {
+    return {
+      status: 'skipped',
+      platform: instance.platform,
+      instanceId: instance.instanceId,
+      message: 'platform_instance_not_authenticated',
+      warmedAt: new Date().toISOString()
+    };
+  }
+  if (!isRuntimePlatform(instance.platform)) {
+    return {
+      status: 'skipped',
+      platform: instance.platform,
+      instanceId: instance.instanceId,
+      message: 'unsupported_runtime_platform',
+      warmedAt: new Date().toISOString()
+    };
+  }
+
+  const binding = createWorkspaceBrowserBinding({
+    userId: args.userId,
+    instance
+  });
+  const handle = await ensureWorkspaceBrowserView(binding);
+  const actualUrl = handle.view.webContents.isDestroyed() ? null : handle.view.webContents.getURL();
+  const shouldNavigate =
+    !actualUrl ||
+    actualUrl === 'about:blank' ||
+    handle.currentUrl !== binding.sourceUrl ||
+    !isWorkspaceMainFrameNavigationAllowed(actualUrl, binding);
+
+  if (shouldNavigate) {
+    navigateWorkspaceBrowserView(handle, binding);
+    if (handle.navigationPromise) {
+      await handle.navigationPromise;
+    }
+  } else {
+    await applyWorkspaceAutofix(handle.view, binding).catch((error) => {
+      console.warn('[workspace-browser] warm autofix failed', {
+        instanceId: binding.instanceId,
+        platform: binding.platform,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+    maybeInjectWorkspacePageRuntime(handle);
+    void applyWorkspaceRuntimeThemeToHandle(handle);
+  }
+
+  scheduleWorkspacePageRuntimeValidation(handle, [220, 720, 1600]);
+  scheduleWorkspaceTelegramIdentityProbe(handle);
+  scheduleWorkspaceTelegramConversationProbe(handle);
+  scheduleWorkspacePlatformErrorRecoveryProbe(handle, [1200, 2800]);
+  scheduleWorkspaceTakeoverRecoveryProbe(handle);
+  logWorkspaceBrowserLifecycle('info', 'warm', handle, 'warm_workspace_browser', {
+    actualUrl: redactWorkspaceUrlForLog(actualUrl),
+    sourceUrl: binding.sourceUrl,
+    attached: handle.attached,
+    poolSize: workspaceBrowserViewHandles.size,
+    keepaliveLimit: getWorkspaceBrowserKeepaliveLimit()
+  });
+
+  return {
+    status: 'ready',
+    platform: instance.platform,
+    instanceId: instance.instanceId,
+    url: handle.view.webContents.isDestroyed() ? null : handle.view.webContents.getURL(),
+    warmedAt: new Date().toISOString()
+  };
 }
 
 function findRuntimeInjectionController(target: { platform: string; viewId: string; accountId: string }) {
@@ -20423,6 +20672,30 @@ function closeQuickPhraseEditWindow() {
   }
 }
 
+function settlePlatformAutoRestorePromptWindow(action: PlatformAutoRestorePromptAction) {
+  const currentHandle = platformAutoRestorePromptWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.settled) {
+    currentHandle.settled = true;
+    currentHandle.resolve({ action });
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (platformAutoRestorePromptWindowHandle === currentHandle) {
+    platformAutoRestorePromptWindowHandle = null;
+  }
+}
+
+function closePlatformAutoRestorePromptWindow() {
+  settlePlatformAutoRestorePromptWindow('later');
+}
+
 function syncSupportFeedbackWindowTheme(theme: DesktopWindowTheme) {
   const currentHandle = supportFeedbackWindowHandle;
   if (!currentHandle || currentHandle.window.isDestroyed()) {
@@ -20480,6 +20753,21 @@ function syncQuickPhraseEditWindowTheme(theme: DesktopWindowTheme) {
   };
   currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
   currentHandle.window.webContents.send('kt4-desktop:quick-phrase-edit-window-theme-changed', { theme });
+}
+
+function syncPlatformAutoRestorePromptWindowTheme(theme: DesktopWindowTheme) {
+  const currentHandle = platformAutoRestorePromptWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  currentHandle.theme = theme;
+  currentHandle.payload = {
+    ...currentHandle.payload,
+    theme
+  };
+  currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
+  currentHandle.window.webContents.send('kt4-desktop:platform-auto-restore-prompt-theme-changed', { theme });
 }
 
 function broadcastQuickPhraseSaved(phrase: QuickPhraseV1) {
@@ -21285,6 +21573,141 @@ async function openQuickPhraseEditWindow(
       quickPhraseEditWindowHandle = null;
     }
     console.error('[quick-phrase-edit] failed to load edit window', error);
+  });
+}
+
+function normalizePlatformAutoRestorePromptAccounts(
+  accounts: unknown
+): PlatformAutoRestorePromptAccountPayload[] {
+  if (!Array.isArray(accounts)) {
+    return [];
+  }
+  const normalized: PlatformAutoRestorePromptAccountPayload[] = [];
+  for (const item of accounts) {
+    const raw = item as Partial<PlatformAutoRestorePromptAccountPayload>;
+    const platform = typeof raw.platform === 'string' ? raw.platform.trim() : '';
+    const instanceId = typeof raw.instanceId === 'string' ? raw.instanceId.trim() : '';
+    if (!platform || !instanceId) {
+      continue;
+    }
+    const platformLabel = typeof raw.platformLabel === 'string' && raw.platformLabel.trim()
+      ? raw.platformLabel.trim()
+      : platform;
+    const title = typeof raw.title === 'string' && raw.title.trim()
+      ? raw.title.trim()
+      : instanceId;
+    const subtitle = typeof raw.subtitle === 'string' && raw.subtitle.trim()
+      ? raw.subtitle.trim()
+      : null;
+    normalized.push({
+      platform,
+      platformLabel,
+      instanceId,
+      title,
+      subtitle
+    });
+  }
+  return normalized;
+}
+
+async function openPlatformAutoRestorePromptWindow(
+  args: {
+    locale?: DesktopBrandLocale | null;
+    theme?: DesktopWindowTheme | string | null;
+    accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
+  },
+  parentWindow?: BrowserWindow | null
+): Promise<{ action: PlatformAutoRestorePromptAction }> {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  if (platformAutoRestorePromptWindowHandle) {
+    settlePlatformAutoRestorePromptWindow('closed');
+  }
+
+  const locale = normalizeDesktopBrandLocale(args.locale) ?? resolveDesktopBrandLocale();
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+  const accounts = normalizePlatformAutoRestorePromptAccounts(args.accounts);
+  const payload: PlatformAutoRestorePromptWindowPayload = {
+    locale,
+    theme,
+    accounts,
+    nonce: Date.now()
+  };
+
+  const title = isChineseDesktopUiLocale(locale) ? '恢复社交账号' : 'Restore social accounts';
+  const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
+
+  return new Promise<{ action: PlatformAutoRestorePromptAction }>((resolve) => {
+    const promptWindow = createThemedChildWindow({
+      parent: resolvedParent,
+      modal: true,
+      frame: false,
+      transparent: false,
+      roundedCorners: true,
+      hasShadow: true,
+      resizable: false,
+      movable: true,
+      skipTaskbar: true,
+      alwaysOnTop: false,
+      width: 480,
+      height: 380,
+      minWidth: 480,
+      minHeight: 380,
+      backgroundColor: windowBackgroundColor,
+      maximizable: false,
+      minimizable: false,
+      fullscreenable: false,
+      title
+    });
+    applyZoomFactorToWebContents(promptWindow.webContents, getCurrentWorkspaceZoomFactor());
+
+    const handle: PlatformAutoRestorePromptWindowHandle = {
+      window: promptWindow,
+      locale,
+      theme,
+      payload,
+      resolve,
+      settled: false
+    };
+    platformAutoRestorePromptWindowHandle = handle;
+
+    promptWindow.on('closed', () => {
+      if (platformAutoRestorePromptWindowHandle === handle) {
+        platformAutoRestorePromptWindowHandle = null;
+      }
+      if (!handle.settled) {
+        handle.settled = true;
+        resolve({ action: 'closed' });
+      }
+    });
+
+    promptWindow.once('ready-to-show', () => {
+      if (!promptWindow.isDestroyed() && !resolvedParent.isDestroyed()) {
+        centerChildWindowInParent(promptWindow, resolvedParent, 0);
+        promptWindow.show();
+        promptWindow.focus();
+      }
+    });
+
+    void loadRendererWindow(promptWindow, buildThemedRendererQuery({
+      modal: 'platform-auto-restore-prompt',
+      locale
+    }, theme)).catch((error) => {
+      if (!handle.settled) {
+        handle.settled = true;
+        resolve({ action: 'closed' });
+      }
+      if (!promptWindow.isDestroyed()) {
+        promptWindow.destroy();
+      }
+      if (platformAutoRestorePromptWindowHandle === handle) {
+        platformAutoRestorePromptWindowHandle = null;
+      }
+      console.error('[platform-auto-restore-prompt] failed to load prompt window', error);
+    });
   });
 }
 
@@ -24588,6 +25011,38 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:open-platform-auto-restore-prompt-window',
+  async (
+    event,
+    args: {
+      locale?: DesktopBrandLocale | null;
+      theme?: DesktopWindowTheme | string | null;
+      accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
+    }
+  ): Promise<{ action: PlatformAutoRestorePromptAction }> => {
+    return openPlatformAutoRestorePromptWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:get-platform-auto-restore-prompt-window-payload',
+  async (): Promise<PlatformAutoRestorePromptWindowPayload | null> => {
+    return platformAutoRestorePromptWindowHandle?.payload ?? null;
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:submit-platform-auto-restore-prompt-window',
+  async (_event, args?: { action?: PlatformAutoRestorePromptAction | null }): Promise<void> => {
+    settlePlatformAutoRestorePromptWindow(args?.action === 'restore' ? 'restore' : 'later');
+  }
+);
+
+ipcMain.handle('kt4-desktop:close-platform-auto-restore-prompt-window', async (): Promise<void> => {
+  closePlatformAutoRestorePromptWindow();
+});
+
+ipcMain.handle(
   'kt4-desktop:open-announcements-panel',
   async (
     event,
@@ -25062,6 +25517,22 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:warm-platform-instance',
+  async (_event, args: { platform: string; instanceId: string }): Promise<WorkspaceBrowserWarmResult> => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+
+    return warmWorkspaceBrowserView({
+      userId: authSnapshot.userId,
+      platform: args.platform,
+      instanceId: args.instanceId
+    });
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:set-workspace-runtime-theme',
   async (_event, args?: { theme?: DesktopWindowTheme | string | null }): Promise<void> => {
     workspaceRuntimeTheme = resolveDesktopWindowTheme(args?.theme ?? null);
@@ -25070,6 +25541,7 @@ ipcMain.handle(
     syncDuplicateFanDetectionWindowTheme(workspaceRuntimeTheme);
     syncWhatsAppDuplicateFanDetailWindowTheme(workspaceRuntimeTheme);
     syncQuickPhraseEditWindowTheme(workspaceRuntimeTheme);
+    syncPlatformAutoRestorePromptWindowTheme(workspaceRuntimeTheme);
     await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
 );

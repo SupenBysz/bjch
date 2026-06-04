@@ -840,6 +840,13 @@ type DesktopBridgeApi = {
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   refreshPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  warmPlatformInstance?(args: { platform: string; instanceId: string }): Promise<DesktopPlatformInstanceWarmResult>;
+  openPlatformAutoRestorePromptWindow?(args: {
+    locale: Locale;
+    theme?: DesktopWindowTheme;
+    accounts: PlatformAutoRestorePromptAccountPayload[];
+    nonce?: number;
+  }): Promise<{ action: 'restore' | 'later' | 'closed' }>;
   resolvePluginRegistry(args?: {
     correlationId?: string;
     overrides?: Record<string, unknown>;
@@ -6288,6 +6295,32 @@ type AppMessageState = {
   text: string;
 };
 
+type PlatformAutoRestoreStatus = 'waiting' | 'creating' | 'loading' | 'checking' | 'ready' | 'failed' | 'skipped';
+
+type PlatformAutoRestoreProgressState = {
+  status: PlatformAutoRestoreStatus;
+  progress: number;
+  message?: string;
+  updatedAt: number;
+};
+
+type PlatformAutoRestorePromptAccountPayload = {
+  platform: string;
+  platformLabel: string;
+  instanceId: string;
+  title: string;
+  subtitle?: string | null;
+};
+
+type DesktopPlatformInstanceWarmResult = {
+  status: 'ready' | 'skipped';
+  platform: string;
+  instanceId: string;
+  message?: string;
+  url?: string | null;
+  warmedAt?: string;
+};
+
 type ClientColorMode = 'light' | 'dark';
 
 const DEFAULT_CLIENT_THEME: Record<ClientColorMode, Kt4ClientThemeTokensV1> = {
@@ -10543,6 +10576,54 @@ function buildHomeWorkspaceToolTabId(tool: WorkbenchTool): HomeWorkspaceTabID {
   return `tool:${tool}`;
 }
 
+const PLATFORM_AUTO_RESTORE_CONCURRENCY = 2;
+const PLATFORM_AUTO_RESTORE_READY_CLEAR_MS = 1800;
+const PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS = 9000;
+
+function clampPlatformAutoRestoreProgress(value: number) {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+function buildPlatformAutoRestorePromptKey(userId: string | null, instances: DesktopPlatformInstanceV1[]) {
+  if (!userId || instances.length === 0) {
+    return '';
+  }
+  const ids = instances
+    .map((instance) => `${instance.platform}:${instance.instanceId}`)
+    .sort()
+    .join('|');
+  return `${userId}:${ids}`;
+}
+
+function resolvePlatformAutoRestoreStatusLabel(status: PlatformAutoRestoreStatus, locale: Locale) {
+  const zh = isChineseDesktopUiLocale(locale);
+  switch (status) {
+    case 'waiting':
+      return zh ? '等待恢复' : 'Waiting';
+    case 'creating':
+      return zh ? '创建实例' : 'Creating';
+    case 'loading':
+      return zh ? '加载账号' : 'Loading';
+    case 'checking':
+      return zh ? '确认状态' : 'Checking';
+    case 'ready':
+      return zh ? '已恢复' : 'Ready';
+    case 'skipped':
+      return zh ? '已跳过' : 'Skipped';
+    default:
+      return zh ? '恢复失败' : 'Failed';
+  }
+}
+
+function formatPlatformAutoRestoreTooltip(state: PlatformAutoRestoreProgressState, locale: Locale) {
+  const label = resolvePlatformAutoRestoreStatusLabel(state.status, locale);
+  const progress = clampPlatformAutoRestoreProgress(state.progress);
+  return [label, `${progress}%`, state.message].filter(Boolean).join(' · ');
+}
+
 function formatNetworkGeoLabel(value: string | null | undefined, locale: Locale) {
   const normalized = `${value ?? ''}`.trim();
   if (!normalized) {
@@ -10607,6 +10688,14 @@ export function App() {
   const quotaStatusBarRefreshInFlightRef = useRef(false);
   const refreshingPlatformInstanceIdsRef = useRef<Set<string>>(new Set());
   const refreshingPlatformInstanceClearTimersRef = useRef<Map<string, number>>(new Map());
+  const [autoRestorePromptOpen, setAutoRestorePromptOpen] = useState(false);
+  const [autoRestoreRunning, setAutoRestoreRunning] = useState(false);
+  const [autoRestoreProgressByInstanceId, setAutoRestoreProgressByInstanceId] = useState<
+    Record<string, PlatformAutoRestoreProgressState>
+  >({});
+  const autoRestorePromptedKeyRef = useRef<string | null>(null);
+  const autoRestoreRunIdRef = useRef(0);
+  const autoRestoreProgressClearTimersRef = useRef<Map<string, number>>(new Map());
 
   const commitAuth = (nextAuth: DesktopAuthSnapshotV1 | null) => {
     const nextSignature = stableSerialize(nextAuth);
@@ -11003,6 +11092,20 @@ export function App() {
   const isMac = windowState?.platform === 'darwin';
   const isWindows = windowState?.platform === 'win32';
   const currentWorkspaceUserId = auth?.userId ?? effectiveLocalPersistence?.currentUserId ?? null;
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      return;
+    }
+    autoRestoreRunIdRef.current += 1;
+    autoRestorePromptedKeyRef.current = null;
+    setAutoRestorePromptOpen(false);
+    setAutoRestoreRunning(false);
+    setAutoRestoreProgressByInstanceId({});
+    autoRestoreProgressClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    autoRestoreProgressClearTimersRef.current.clear();
+  }, [isAuthenticated]);
+
   const inferredPluginPlatform = selectedPlatform || 'telegram';
   const inferredPluginId = inferPluginIdFromPlatform(inferredPluginPlatform);
   const isDevelopmentOrDebugMode =
@@ -11106,9 +11209,50 @@ export function App() {
     showAppMessage(text, 'error');
   };
 
+  const clearPlatformAutoRestoreProgressTimer = (instanceId: string) => {
+    const timer = autoRestoreProgressClearTimersRef.current.get(instanceId);
+    if (timer) {
+      window.clearTimeout(timer);
+      autoRestoreProgressClearTimersRef.current.delete(instanceId);
+    }
+  };
+
+  const setPlatformAutoRestoreProgress = (
+    instanceId: string,
+    nextProgress: Omit<PlatformAutoRestoreProgressState, 'updatedAt'>
+  ) => {
+    clearPlatformAutoRestoreProgressTimer(instanceId);
+    setAutoRestoreProgressByInstanceId((current) => ({
+      ...current,
+      [instanceId]: {
+        ...nextProgress,
+        progress: clampPlatformAutoRestoreProgress(nextProgress.progress),
+        updatedAt: Date.now()
+      }
+    }));
+  };
+
+  const schedulePlatformAutoRestoreProgressClear = (instanceId: string, delayMs: number) => {
+    clearPlatformAutoRestoreProgressTimer(instanceId);
+    const timer = window.setTimeout(() => {
+      autoRestoreProgressClearTimersRef.current.delete(instanceId);
+      setAutoRestoreProgressByInstanceId((current) => {
+        if (!current[instanceId]) {
+          return current;
+        }
+        const next = { ...current };
+        delete next[instanceId];
+        return next;
+      });
+    }, delayMs);
+    autoRestoreProgressClearTimersRef.current.set(instanceId, timer);
+  };
+
   useEffect(() => () => {
     refreshingPlatformInstanceClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     refreshingPlatformInstanceClearTimersRef.current.clear();
+    autoRestoreProgressClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    autoRestoreProgressClearTimersRef.current.clear();
   }, []);
 
   const clearAppError = () => {
@@ -13354,6 +13498,145 @@ export function App() {
     return message || copy.loginFailed;
   }
 
+  const waitForPlatformAutoRestoreStage = (delayMs: number) =>
+    new Promise<void>((resolve) => {
+      window.setTimeout(resolve, delayMs);
+    });
+
+  function closePlatformAutoRestorePrompt() {
+    setAutoRestorePromptOpen(false);
+  }
+
+  async function warmOnePlatformInstanceForAutoRestore(instance: DesktopPlatformInstanceV1, runId: number) {
+    if (!bridge?.warmPlatformInstance) {
+      throw new Error(
+        isChineseDesktopUiLocale(locale)
+          ? '当前客户端版本不支持自动恢复账号。'
+          : 'This client version does not support account auto restore.'
+      );
+    }
+
+    const applyProgress = (
+      status: PlatformAutoRestoreStatus,
+      progress: number,
+      message?: string
+    ) => {
+      if (autoRestoreRunIdRef.current !== runId) {
+        return;
+      }
+      setPlatformAutoRestoreProgress(instance.instanceId, {
+        status,
+        progress,
+        message
+      });
+    };
+
+    applyProgress('creating', 18);
+    await waitForPlatformAutoRestoreStage(120);
+    applyProgress('loading', 48);
+    const stagedTimer = window.setTimeout(() => {
+      applyProgress('checking', 76);
+    }, 1400);
+
+    try {
+      const result = await bridge.warmPlatformInstance({
+        platform: instance.platform,
+        instanceId: instance.instanceId
+      });
+      window.clearTimeout(stagedTimer);
+      if (result.status === 'skipped') {
+        applyProgress('skipped', 100, result.message);
+        schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
+        return;
+      }
+      applyProgress('checking', 88);
+      await waitForPlatformAutoRestoreStage(120);
+      applyProgress('ready', 100);
+      schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
+    } catch (error) {
+      window.clearTimeout(stagedTimer);
+      applyProgress('failed', 100, normalizeDesktopBridgeError(error));
+      schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS);
+      throw error;
+    }
+  }
+
+  async function startPlatformAutoRestore(instances: DesktopPlatformInstanceV1[]) {
+    if (autoRestoreRunning) {
+      return;
+    }
+
+    if (!bridge?.warmPlatformInstance) {
+      showAppMessage(
+        isChineseDesktopUiLocale(locale)
+          ? '当前客户端暂不支持自动恢复账号，请更新后重试。'
+          : 'Account auto restore is unavailable in this client build.',
+        'error'
+      );
+      closePlatformAutoRestorePrompt();
+      return;
+    }
+
+    const candidates = instances.filter((instance) => HOME_SCENE_SUPPORTED_PLATFORM_IDS.has(instance.platform));
+    if (candidates.length === 0) {
+      closePlatformAutoRestorePrompt();
+      return;
+    }
+
+    closePlatformAutoRestorePrompt();
+    setAutoRestoreRunning(true);
+    const runId = autoRestoreRunIdRef.current + 1;
+    autoRestoreRunIdRef.current = runId;
+    for (const instance of candidates) {
+      setPlatformAutoRestoreProgress(instance.instanceId, {
+        status: 'waiting',
+        progress: 4
+      });
+    }
+
+    let successCount = 0;
+    let failedCount = 0;
+    const queue = [...candidates];
+    const workerCount = Math.min(PLATFORM_AUTO_RESTORE_CONCURRENCY, queue.length);
+
+    const runWorker = async () => {
+      while (queue.length > 0 && autoRestoreRunIdRef.current === runId) {
+        const instance = queue.shift();
+        if (!instance) {
+          return;
+        }
+        try {
+          await warmOnePlatformInstanceForAutoRestore(instance, runId);
+          successCount += 1;
+        } catch {
+          failedCount += 1;
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    if (autoRestoreRunIdRef.current !== runId) {
+      return;
+    }
+
+    setAutoRestoreRunning(false);
+    if (failedCount > 0) {
+      showAppMessage(
+        isChineseDesktopUiLocale(locale)
+          ? `已恢复 ${successCount} 个账号，${failedCount} 个账号需要手动打开。`
+          : `${successCount} account(s) restored; ${failedCount} need manual opening.`,
+        'error'
+      );
+      return;
+    }
+    showAppMessage(
+      isChineseDesktopUiLocale(locale)
+        ? `已恢复 ${successCount} 个社交账号。`
+        : `${successCount} social account(s) restored.`,
+      'success'
+    );
+  }
+
   function isAuthSessionExpiredError(error: unknown) {
     const message = normalizeDesktopBridgeError(error).toLowerCase();
     return (
@@ -14819,7 +15102,7 @@ export function App() {
           }
         : platformHostBounds;
 
-    if (!isAuthenticated || selectedSection !== 'platform' || !selectedInstance) {
+    if (!isAuthenticated || selectedSection !== 'platform' || !selectedInstance || autoRestorePromptOpen) {
       workspaceBrowserStateRequestIdRef.current += 1;
       void bridge.setWorkspaceBrowserState({ requestId: workspaceBrowserStateRequestIdRef.current, visible: false });
       return;
@@ -14851,6 +15134,7 @@ export function App() {
     platformHostBounds.y,
     platformHostBounds.width,
     platformHostBounds.height,
+    autoRestorePromptOpen,
     workspaceBrowserStateRefreshNonce
   ]);
 
@@ -15726,6 +16010,88 @@ export function App() {
     ...instance,
     status: resolvePlatformInstanceEffectiveStatus(instance)
   });
+  const autoRestorablePlatformInstances = activeLocalInstances.filter((instance) => {
+    if (!HOME_SCENE_SUPPORTED_PLATFORM_IDS.has(instance.platform) || !shouldShowPlatformInstanceInSecondaryNav(instance)) {
+      return false;
+    }
+    return isLoggedInPlatformInstance(withEffectivePlatformInstanceStatus(instance));
+  });
+  const autoRestoreCandidateKey = buildPlatformAutoRestorePromptKey(
+    currentWorkspaceUserId,
+    autoRestorablePlatformInstances
+  );
+  const buildPlatformAutoRestorePromptAccounts = (instances: DesktopPlatformInstanceV1[]) =>
+    instances.map((instance) => {
+      const observedState = resolveObservedPlatformInstanceState(instance.platform, instance.instanceId);
+      const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+      const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
+      return {
+        platform: instance.platform,
+        platformLabel: resolvePlatformLabel(instance.platform),
+        instanceId: instance.instanceId,
+        title: identityDisplay.title,
+        subtitle: identityDisplay.subtitle
+      };
+    });
+
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      contextSelectionOpen ||
+      autoRestoreRunning ||
+      autoRestorePromptOpen ||
+      !currentWorkspaceUserId ||
+      !autoRestoreCandidateKey ||
+      autoRestorablePlatformInstances.length === 0
+    ) {
+      return;
+    }
+    if (autoRestorePromptedKeyRef.current === currentWorkspaceUserId) {
+      return;
+    }
+
+    autoRestorePromptedKeyRef.current = currentWorkspaceUserId;
+    const promptInstances = [...autoRestorablePlatformInstances];
+    setAutoRestorePromptOpen(true);
+    if (typeof bridge?.openPlatformAutoRestorePromptWindow !== 'function') {
+      closePlatformAutoRestorePrompt();
+      return;
+    }
+
+    void bridge
+      .openPlatformAutoRestorePromptWindow({
+        locale,
+        theme: colorMode,
+        accounts: buildPlatformAutoRestorePromptAccounts(promptInstances),
+        nonce: Date.now()
+      })
+      .then((result) => {
+        closePlatformAutoRestorePrompt();
+        if (result.action === 'restore') {
+          void startPlatformAutoRestore(promptInstances);
+          return;
+        }
+        setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+      })
+      .catch((error) => {
+        closePlatformAutoRestorePrompt();
+        setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+        showAppMessage(normalizeDesktopBridgeError(error), 'error');
+      });
+  }, [
+    autoRestoreCandidateKey,
+    autoRestorePromptOpen,
+    autoRestoreRunning,
+    autoRestorablePlatformInstances.length,
+    bridge,
+    colorMode,
+    contextSelectionOpen,
+    currentWorkspaceUserId,
+    isAuthenticated,
+    locale,
+    showAppMessage
+  ]);
+
   const selectedPlatformLoggedInInstances = selectedPlatformAllInstances.filter(
     (instance) => isLoggedInPlatformInstance(withEffectivePlatformInstanceStatus(instance))
   );
@@ -20157,6 +20523,10 @@ export function App() {
                   mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
                 const isDimmed = effectiveStatus !== 'authenticated';
                 const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
+                const autoRestoreProgress = autoRestoreProgressByInstanceId[instance.instanceId] ?? null;
+                const autoRestoreProgressValue = autoRestoreProgress
+                  ? clampPlatformAutoRestoreProgress(autoRestoreProgress.progress)
+                  : 0;
 
                 return (
                   <UnstyledButton
@@ -20174,7 +20544,24 @@ export function App() {
                   >
                     <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
                       <Group gap="sm" wrap="nowrap" className="workspace-port-nav-item__main">
-                        <Box className={`workspace-port-nav-item__icon${isDimmed ? ' is-dimmed' : ''}`}>
+                        <Box
+                          className={`workspace-port-nav-item__icon${isDimmed ? ' is-dimmed' : ''}${
+                            autoRestoreProgress ? ' workspace-platform-auto-restore-avatar' : ''
+                          }`}
+                          data-auto-restore-status={autoRestoreProgress?.status}
+                          title={
+                            autoRestoreProgress
+                              ? formatPlatformAutoRestoreTooltip(autoRestoreProgress, locale)
+                              : undefined
+                          }
+                          style={
+                            autoRestoreProgress
+                              ? ({
+                                  '--platform-auto-restore-progress': `${autoRestoreProgressValue}%`
+                                } as CSSProperties)
+                              : undefined
+                          }
+                        >
                           {renderRefreshablePlatformInstanceAvatar({
                             instance,
                             platformId,
@@ -21297,6 +21684,10 @@ export function App() {
                           const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
                           const isDimmed = effectiveStatus !== 'authenticated';
                           const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
+                          const autoRestoreProgress = autoRestoreProgressByInstanceId[instance.instanceId] ?? null;
+                          const autoRestoreProgressValue = autoRestoreProgress
+                            ? clampPlatformAutoRestoreProgress(autoRestoreProgress.progress)
+                            : 0;
                           const selectInstance = () => {
                             openPlatformInstanceFromPrimary(instance);
                           };
@@ -21319,10 +21710,23 @@ export function App() {
                               }}
                             >
                               <span
-                                className="workspace-primary-platform-child__icon"
+                                className={`workspace-primary-platform-child__icon${
+                                  autoRestoreProgress ? ' workspace-platform-auto-restore-avatar' : ''
+                                }`}
+                                data-auto-restore-status={autoRestoreProgress?.status}
+                                title={
+                                  autoRestoreProgress
+                                    ? formatPlatformAutoRestoreTooltip(autoRestoreProgress, locale)
+                                    : undefined
+                                }
                                 style={
                                   {
-                                    '--platform-avatar-border': platform.brandColor ?? navAccentColor
+                                    '--platform-avatar-border': platform.brandColor ?? navAccentColor,
+                                    ...(autoRestoreProgress
+                                      ? {
+                                          '--platform-auto-restore-progress': `${autoRestoreProgressValue}%`
+                                        }
+                                      : {})
                                   } as React.CSSProperties
                                 }
                               >

@@ -50,6 +50,11 @@ const MODAL_COMPONENTS: Record<string, ComponentType> = {
   ),
   'quick-phrase-edit': lazy(() =>
     import('../QuickPhraseEditWindowApp').then((module) => ({ default: module.QuickPhraseEditWindowApp }))
+  ),
+  'platform-auto-restore-prompt': lazy(() =>
+    import('../PlatformAutoRestorePromptWindowApp').then((module) => ({
+      default: module.PlatformAutoRestorePromptWindowApp
+    }))
   )
 };
 
