@@ -655,6 +655,12 @@ test('local telegram runtime syncs All folder unread count to account badge stat
 
   assert.match(runtimeSnippet, /function readTelegramAccountUnreadCountFromAllFolder\(\)/);
   assert.match(runtimeSnippet, /collectTelegramVisibleAllFolderTabs\(\)/);
+  assert.match(runtimeSnippet, /function isTelegramAllFolderTabLabel\(value\)/);
+  assert.match(runtimeSnippet, /function isTelegramLikelyFolderTabCandidate\(candidate, tabList\)/);
+  assert.match(runtimeSnippet, /compactText\.match\(\/\^\(\?:all\|全部\|所有\|全部聊天\|所有聊天\)\(\\d\{1,5\}\)\(\?:\\\+\)\?\$\/i\)/);
+  assert.match(runtimeSnippet, /if \(!isTelegramLikelyFolderTabCandidate\(candidate, tabList\)\) \{/);
+  assert.match(runtimeSnippet, /return null;/);
+  assert.match(runtimeSnippet, /typeof unreadCount !== 'number' \|\| !Number\.isFinite\(unreadCount\)/);
   assert.match(runtimeSnippet, /emitRuntimeSignal\('account_unread'/);
   assert.match(runtimeSnippet, /source: 'all_folder_tab'/);
   assert.match(runtimeSnippet, /scheduleTelegramAccountUnreadCountProbe\('account_unread_bootstrap'\)/);

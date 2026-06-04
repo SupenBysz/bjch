@@ -10142,11 +10142,63 @@ ${contactProfileInjectedPanelRuntime}
       if (/^\d{1,5}$/.test(text)) {
         return Number.parseInt(text, 10);
       }
-      const labeledMatch = text.match(/^(?:all|全部|所有|全部聊天|所有聊天)\s+(\d{1,5})$/i);
+      const compactText = text.replace(/\s+/g, '');
+      const labeledMatch = compactText.match(/^(?:all|全部|所有|全部聊天|所有聊天)(\d{1,5})(?:\+)?$/i);
       if (labeledMatch) {
         return Number.parseInt(labeledMatch[1], 10);
       }
       return null;
+    }
+
+    function normalizeTelegramFolderTabLabel(value) {
+      return normalizeWhitespace(value)
+        .replace(/[,，]/g, '')
+        .replace(/[\d\s+＋]+/g, '')
+        .toLowerCase();
+    }
+
+    function isTelegramAllFolderTabLabel(value) {
+      const label = normalizeTelegramFolderTabLabel(value);
+      return Boolean(label && /^(?:all|全部|所有|全部聊天|所有聊天)$/.test(label));
+    }
+
+    function isTelegramAllFolderTabElement(node) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      return [
+        node.getAttribute('aria-label') || '',
+        node.getAttribute('title') || '',
+        node.dataset && (node.dataset.tabTitle || node.dataset.title || node.dataset.folderTitle) || '',
+        node.textContent || ''
+      ].some(isTelegramAllFolderTabLabel);
+    }
+
+    function isTelegramLikelyFolderTabCandidate(candidate, tabList) {
+      if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate) || !isTelegramAllFolderTabElement(candidate)) {
+        return false;
+      }
+      const rect = candidate.getBoundingClientRect();
+      const listRect = tabList.getBoundingClientRect();
+      if (
+        rect.width < 24 ||
+        rect.height < 20 ||
+        rect.width > Math.min(Math.max(180, listRect.width * 0.72), 260) ||
+        rect.height > listRect.height * 0.92 ||
+        Math.abs(rect.top - listRect.top) > 18 ||
+        rect.left < listRect.left - 4 ||
+        rect.left > listRect.right + 8
+      ) {
+        return false;
+      }
+      const childTabCount = Array.from(candidate.children).filter((child) => {
+        if (!(child instanceof HTMLElement) || !isElementVisible(child)) {
+          return false;
+        }
+        const childRect = child.getBoundingClientRect();
+        return childRect.width >= 24 && childRect.height >= 20 && Math.abs(childRect.top - rect.top) <= 18;
+      }).length;
+      return childTabCount <= 1;
     }
 
     function collectTelegramVisibleAllFolderTabs() {
@@ -10204,6 +10256,9 @@ ${contactProfileInjectedPanelRuntime}
           ) {
             continue;
           }
+          if (!isTelegramLikelyFolderTabCandidate(candidate, tabList)) {
+            continue;
+          }
           tabs.push(candidate);
         }
         if (tabs.length) {
@@ -10218,7 +10273,7 @@ ${contactProfileInjectedPanelRuntime}
       const allTabs = collectTelegramVisibleAllFolderTabs();
       const allTab = allTabs[0];
       if (!(allTab instanceof HTMLElement)) {
-        return 0;
+        return null;
       }
       const badgeCandidates = [];
       allTab.querySelectorAll('span, div, i, b, em, strong, [class*="badge"], [class*="counter"]').forEach((node) => {
@@ -10241,7 +10296,8 @@ ${contactProfileInjectedPanelRuntime}
             count,
             score:
               (/badge|counter|unread/i.test(String(node.className || '')) ? 100 : 0) +
-              Math.max(0, rect.left - tabRect.left)
+              Math.max(0, rect.left - tabRect.left) +
+              (/^\d{1,5}\+?$/.test(normalizeWhitespace(node.textContent || '')) ? 40 : 0)
           });
         }
       });
@@ -10264,6 +10320,9 @@ ${contactProfileInjectedPanelRuntime}
           return;
         }
         const unreadCount = readTelegramAccountUnreadCountFromAllFolder();
+        if (typeof unreadCount !== 'number' || !Number.isFinite(unreadCount)) {
+          return;
+        }
         const fingerprint = String(unreadCount);
         if (fingerprint === lastAccountUnreadCountFingerprint) {
           return;
