@@ -20,6 +20,9 @@ import type {
   DesktopDuplicateFanTargetRefV1,
   DesktopValidContactAccountBindingV1,
   DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactAddedContactListRequestV1,
+  DesktopValidContactAddedContactListResponseV1,
+  DesktopValidContactAddedContactV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
   DesktopValidContactBindableTicketV1,
@@ -31,6 +34,7 @@ import type {
   DesktopValidContactDeleteAccountBindingRequestV1,
   DesktopValidContactDeleteAccountBindingResponseV1,
   DesktopValidContactPatchAccountBindingRequestV1,
+  DesktopValidContactPatchAccountBindingSnapshotRequestV1,
   DesktopValidContactPlatformV1,
   DesktopValidContactRuntimeContactSyncEventsRequestV1,
   DesktopValidContactRuntimeContactSyncEventsResponseV1,
@@ -123,6 +127,11 @@ export interface DuplicateFanClient extends ServiceClient {
     auth: DuplicateFanAuthContext,
     correlationId: string
   ): Promise<DesktopValidContactAccountBindingV1>;
+  patchTicketAccountBindingSnapshot(
+    payload: DesktopValidContactPatchAccountBindingSnapshotRequestV1,
+    auth: DuplicateFanAuthContext,
+    correlationId: string
+  ): Promise<DesktopValidContactAccountBindingV1>;
   deleteTicketAccountBinding(
     payload: DesktopValidContactDeleteAccountBindingRequestV1,
     auth: DuplicateFanAuthContext,
@@ -133,6 +142,11 @@ export interface DuplicateFanClient extends ServiceClient {
     auth: DuplicateFanAuthContext,
     correlationId: string
   ): Promise<DesktopValidContactTicketStatsTreeResponseV1>;
+  listValidContactAddedContacts(
+    payload: DesktopValidContactAddedContactListRequestV1,
+    auth: DuplicateFanAuthContext,
+    correlationId: string
+  ): Promise<DesktopValidContactAddedContactListResponseV1>;
 }
 
 export interface DuplicateFanClientOptions extends ServiceClientFactoryOptions {}
@@ -595,6 +609,12 @@ function normalizeValidContactTicketStatsTree(value: unknown): DesktopValidConta
               targetProgress: Number(accountRecord.targetProgress ?? accountRecord.target_progress ?? 0),
               targetReached: Boolean(accountRecord.targetReached ?? accountRecord.target_reached),
               targetReachedAt: normalizeOptionalString(accountRecord.targetReachedAt ?? accountRecord.target_reached_at),
+              snapshotStatus: normalizeOptionalString(accountRecord.snapshotStatus ?? accountRecord.snapshot_status) as DesktopValidContactTicketStatsTreeResponseV1['ticket']['accounts'][number]['snapshotStatus'],
+              snapshotStartedAt: normalizeOptionalString(accountRecord.snapshotStartedAt ?? accountRecord.snapshot_started_at),
+              snapshotReadyAt: normalizeOptionalString(accountRecord.snapshotReadyAt ?? accountRecord.snapshot_ready_at),
+              snapshotFailedAt: normalizeOptionalString(accountRecord.snapshotFailedAt ?? accountRecord.snapshot_failed_at),
+              snapshotError: normalizeOptionalString(accountRecord.snapshotError ?? accountRecord.snapshot_error),
+              countingEnabledAt: normalizeOptionalString(accountRecord.countingEnabledAt ?? accountRecord.counting_enabled_at),
               canUnbind: normalizeOptionalBoolean(accountRecord.canUnbind ?? accountRecord.can_unbind, true),
               unbindReason: normalizeOptionalString(accountRecord.unbindReason ?? accountRecord.unbind_reason),
               stats: normalizeValidContactAccountStats(accountRecord.stats),
@@ -614,6 +634,55 @@ function normalizeValidContactTicketStatsTree(value: unknown): DesktopValidConta
     },
     fromDate: normalizeOptionalString(record.fromDate ?? record.from_date),
     toDate: normalizeOptionalString(record.toDate ?? record.to_date),
+    timeZone: normalizeString(record.timeZone ?? record.time_zone ?? 'Asia/Shanghai')
+  };
+}
+
+function normalizeValidContactAddedContact(value: unknown): DesktopValidContactAddedContactV1 {
+  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  return {
+    id: normalizeString(record.id),
+    ticketId: normalizeString(record.ticketId ?? record.ticket_id),
+    bindingId: normalizeOptionalString(record.bindingId ?? record.binding_id),
+    platform: normalizeValidContactPlatform(record.platform),
+    platformAccountId: normalizeOptionalString(record.platformAccountId ?? record.platform_account_id),
+    platformAccountDisplayName: normalizeOptionalString(record.platformAccountDisplayName ?? record.platform_account_display_name),
+    platformAccountUsername: normalizeOptionalString(record.platformAccountUsername ?? record.platform_account_username),
+    publicHandle: normalizeOptionalString(record.publicHandle ?? record.public_handle),
+    publicHandleType: normalizeOptionalString(record.publicHandleType ?? record.public_handle_type) as DesktopValidContactAddedContactV1['publicHandleType'],
+    employeeId: normalizeOptionalString(record.employeeId ?? record.employee_id),
+    employeeName: normalizeOptionalString(record.employeeName ?? record.employee_name),
+    teamId: normalizeOptionalString(record.teamId ?? record.team_id),
+    teamName: normalizeOptionalString(record.teamName ?? record.team_name),
+    contactId: normalizeOptionalString(record.contactId ?? record.contact_id),
+    contactUid: normalizeString(record.contactUid ?? record.contact_uid),
+    contactAccount: normalizeOptionalString(record.contactAccount ?? record.contact_account),
+    contactUsername: normalizeOptionalString(record.contactUsername ?? record.contact_username),
+    phoneE164: normalizeOptionalString(record.phoneE164 ?? record.phone_e164),
+    displayName: normalizeOptionalString(record.displayName ?? record.display_name),
+    avatarUrl: normalizeOptionalString(record.avatarUrl ?? record.avatar_url),
+    status: normalizeString(record.status) as DesktopValidContactAddedContactV1['status'],
+    valid: normalizeOptionalBoolean(record.valid, false),
+    invalidReason: normalizeOptionalString(record.invalidReason ?? record.invalid_reason),
+    timeSource: normalizeOptionalString(record.timeSource ?? record.time_source),
+    firstSeenAt: normalizeOptionalString(record.firstSeenAt ?? record.first_seen_at),
+    occurredAt: normalizeOptionalString(record.occurredAt ?? record.occurred_at),
+    validCountedUntil: normalizeOptionalString(record.validCountedUntil ?? record.valid_counted_until),
+    checkedAt: normalizeOptionalString(record.checkedAt ?? record.checked_at),
+    createdAt: normalizeOptionalString(record.createdAt ?? record.created_at),
+    updatedAt: normalizeOptionalString(record.updatedAt ?? record.updated_at)
+  };
+}
+
+function normalizeValidContactAddedContactList(value: unknown): DesktopValidContactAddedContactListResponseV1 {
+  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  const itemsValue = record.items;
+  return {
+    items: Array.isArray(itemsValue) ? itemsValue.map(normalizeValidContactAddedContact) : [],
+    page: Number(record.page ?? 1),
+    pageSize: Number(record.pageSize ?? record.page_size ?? 20),
+    total: Number(record.total ?? 0),
+    date: normalizeOptionalString(record.date),
     timeZone: normalizeString(record.timeZone ?? record.time_zone ?? 'Asia/Shanghai')
   };
 }
@@ -691,6 +760,12 @@ function normalizeValidContactAccountBinding(value: unknown): DesktopValidContac
     targetProgress: Number(record.targetProgress ?? record.target_progress ?? 0),
     targetReached: Boolean(record.targetReached ?? record.target_reached),
     targetReachedAt: normalizeOptionalString(record.targetReachedAt ?? record.target_reached_at),
+    snapshotStatus: normalizeOptionalString(record.snapshotStatus ?? record.snapshot_status) as DesktopValidContactAccountBindingV1['snapshotStatus'],
+    snapshotStartedAt: normalizeOptionalString(record.snapshotStartedAt ?? record.snapshot_started_at),
+    snapshotReadyAt: normalizeOptionalString(record.snapshotReadyAt ?? record.snapshot_ready_at),
+    snapshotFailedAt: normalizeOptionalString(record.snapshotFailedAt ?? record.snapshot_failed_at),
+    snapshotError: normalizeOptionalString(record.snapshotError ?? record.snapshot_error),
+    countingEnabledAt: normalizeOptionalString(record.countingEnabledAt ?? record.counting_enabled_at),
     canUnbind: normalizeOptionalBoolean(record.canUnbind ?? record.can_unbind, true),
     unbindReason: normalizeOptionalString(record.unbindReason ?? record.unbind_reason),
     stats: normalizeValidContactAccountStats(record.stats)
@@ -865,6 +940,24 @@ export function createDuplicateFanClient(options: DuplicateFanClientOptions): Du
       });
       return ensureData(response, 'valid_contact_ticket_stats_tree_failed', normalizeValidContactTicketStatsTree);
     },
+    async listValidContactAddedContacts(payload, auth, correlationId) {
+      const response = await send<undefined, DesktopValidContactAddedContactListResponseV1>({
+        method: 'GET',
+        endpoint: `${VALID_CONTACT_API_PREFIX}/tickets/${encodeURIComponent(payload.ticketId)}/added-contacts`,
+        query: {
+          scope: 'current-user',
+          bindingId: payload.bindingId,
+          platformAccountId: payload.platformAccountId,
+          date: payload.date,
+          page: payload.page ?? 1,
+          pageSize: payload.pageSize ?? 20
+        },
+        auth,
+        correlationId,
+        timeoutMs: 12_000
+      });
+      return ensureData(response, 'valid_contact_added_contacts_failed', normalizeValidContactAddedContactList);
+    },
     async listValidContactPlatformAccountCandidates(payload, auth, correlationId) {
       const candidateEndpoint = payload.ticketId
         ? `${VALID_CONTACT_API_PREFIX}/tickets/${encodeURIComponent(payload.ticketId)}/platform-account-candidates`
@@ -924,6 +1017,23 @@ export function createDuplicateFanClient(options: DuplicateFanClientOptions): Du
         timeoutMs: 12_000
       });
       return ensureData(response, 'valid_contact_patch_ticket_account_failed', normalizeValidContactAccountBinding);
+    },
+    async patchTicketAccountBindingSnapshot(payload, auth, correlationId) {
+      const response = await send<
+        { status: DesktopValidContactPatchAccountBindingSnapshotRequestV1['status']; errorMessage?: string },
+        DesktopValidContactAccountBindingV1
+      >({
+        method: 'POST',
+        endpoint: `${VALID_CONTACT_API_PREFIX}/tickets/${encodeURIComponent(payload.ticketId)}/accounts/${encodeURIComponent(payload.bindingId)}/snapshot`,
+        payload: {
+          status: payload.status,
+          errorMessage: payload.errorMessage
+        },
+        auth,
+        correlationId,
+        timeoutMs: 20_000
+      });
+      return ensureData(response, 'valid_contact_patch_ticket_account_snapshot_failed', normalizeValidContactAccountBinding);
     },
     async deleteTicketAccountBinding(payload, auth, correlationId) {
       const response = await send<undefined, DesktopValidContactDeleteAccountBindingResponseV1>({

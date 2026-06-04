@@ -90,6 +90,8 @@ import type {
   DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopValidContactAccountBindingListResponseV1,
   DesktopValidContactAccountBindingV1,
+  DesktopValidContactAddedContactListRequestV1,
+  DesktopValidContactAddedContactListResponseV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
   DesktopValidContactTicketStatsTreeResponseV1,
@@ -99,6 +101,7 @@ import type {
   DesktopValidContactDeleteAccountBindingRequestV1,
   DesktopValidContactDeleteAccountBindingResponseV1,
   DesktopValidContactPatchAccountBindingRequestV1,
+  DesktopValidContactPatchAccountBindingSnapshotRequestV1,
   DesktopValidContactRuntimeContactSyncRecordV1,
   DesktopValidContactRuntimePlatformAccountSnapshotRequestV1,
   DesktopConsumptionModePolicyV1,
@@ -1062,6 +1065,11 @@ function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
 }
 
+function encodeSemanticHeaderValue(value: string | undefined | null) {
+  const normalized = `${value ?? ''}`.trim();
+  return normalized ? encodeURIComponent(normalized) : '';
+}
+
 function normalizeConfiguredBaseUrl(value: string | undefined | null) {
   const trimmed = value?.trim();
   if (!trimmed) {
@@ -1926,8 +1934,13 @@ async function sendTeamGatewayRequest<T>(args: {
     'X-KTC-Device-Id': authSnapshot.deviceId,
     'X-KT4-Actor-User-Id': authSnapshot.userId
   };
+  const encodedUserId = encodeSemanticHeaderValue(authSnapshot.userId);
+  if (encodedUserId) {
+    headers['X-KT4-Actor-User-Id-Encoded'] = encodedUserId;
+  }
   if (authSnapshot.username) {
     headers['X-KT4-Actor-Username'] = authSnapshot.username;
+    headers['X-KT4-Actor-Username-Encoded'] = encodeSemanticHeaderValue(authSnapshot.username);
   }
   if (identity?.tenantId ?? authSnapshot.privateRuntime?.tenantId) {
     headers['X-KT4-Actor-Org-Id'] = identity?.tenantId ?? authSnapshot.privateRuntime?.tenantId ?? '';
@@ -23713,6 +23726,14 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:valid-contact-list-added-contacts',
+  async (
+    _event,
+    args: DesktopValidContactAddedContactListRequestV1
+  ): Promise<DesktopValidContactAddedContactListResponseV1> => duplicateFanRuntime.listValidContactAddedContacts(args)
+);
+
+ipcMain.handle(
   'kt4-desktop:valid-contact-sync-runtime-contacts',
   async (
     _event,
@@ -23743,6 +23764,15 @@ ipcMain.handle(
     args: DesktopValidContactPatchAccountBindingRequestV1
   ): Promise<DesktopValidContactAccountBindingV1> => duplicateFanRuntime.patchTicketAccountBinding(args)
 );
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-patch-ticket-account-binding-snapshot',
+  async (
+    _event,
+    args: DesktopValidContactPatchAccountBindingSnapshotRequestV1
+  ): Promise<DesktopValidContactAccountBindingV1> => duplicateFanRuntime.patchTicketAccountBindingSnapshot(args)
+);
+
 
 ipcMain.handle(
   'kt4-desktop:valid-contact-delete-ticket-account-binding',

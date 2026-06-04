@@ -14,6 +14,8 @@ import type {
   DesktopDuplicateFanTargetRefV1,
   DesktopValidContactAccountBindingListResponseV1,
   DesktopValidContactAccountBindingV1,
+  DesktopValidContactAddedContactListRequestV1,
+  DesktopValidContactAddedContactListResponseV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
   DesktopValidContactPlatformAccountCandidateListRequestV1,
@@ -22,6 +24,7 @@ import type {
   DesktopValidContactDeleteAccountBindingRequestV1,
   DesktopValidContactDeleteAccountBindingResponseV1,
   DesktopValidContactPatchAccountBindingRequestV1,
+  DesktopValidContactPatchAccountBindingSnapshotRequestV1,
   DesktopValidContactResolveCurrentPlatformAccountResponseV1,
   DesktopValidContactRuntimeContactEventTypeV1,
   DesktopValidContactRuntimeContactSyncEventsRequestV1,
@@ -38,9 +41,11 @@ export interface DuplicateFanRuntime {
   applyDecision(input: DesktopDuplicateFanApplyDecisionRequestV1): Promise<DesktopDuplicateFanApplyDecisionResponseV1>;
   listBindableValidContactTickets(input: DesktopValidContactBindableTicketListRequestV1): Promise<DesktopValidContactBindableTicketListResponseV1>;
   getValidContactTicketStatsTree(input: { ticketId: string }): Promise<DesktopValidContactTicketStatsTreeResponseV1>;
+  listValidContactAddedContacts(input: DesktopValidContactAddedContactListRequestV1): Promise<DesktopValidContactAddedContactListResponseV1>;
   listValidContactPlatformAccountCandidates(input: DesktopValidContactPlatformAccountCandidateListRequestV1): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
   bindSelectedPlatformAccountToTicket(input: DesktopValidContactBindSelectedPlatformAccountRequestV1): Promise<DesktopValidContactAccountBindingListResponseV1>;
   patchTicketAccountBinding(input: DesktopValidContactPatchAccountBindingRequestV1): Promise<DesktopValidContactAccountBindingV1>;
+  patchTicketAccountBindingSnapshot(input: DesktopValidContactPatchAccountBindingSnapshotRequestV1): Promise<DesktopValidContactAccountBindingV1>;
   deleteTicketAccountBinding(input: DesktopValidContactDeleteAccountBindingRequestV1): Promise<DesktopValidContactDeleteAccountBindingResponseV1>;
   upsertCurrentPlatformAccount(input: DesktopValidContactRuntimePlatformAccountSnapshotRequestV1): Promise<DesktopValidContactResolveCurrentPlatformAccountResponseV1>;
   syncValidContactRuntimeContactEvents(input: DesktopValidContactRuntimeContactSyncEventsRequestV1): Promise<DesktopValidContactRuntimeContactSyncEventsResponseV1>;
@@ -296,6 +301,23 @@ function normalizeTicketStatsTreeInput(input: { ticketId: string }): { ticketId:
   return { ticketId };
 }
 
+function normalizeAddedContactListInput(
+  input: DesktopValidContactAddedContactListRequestV1
+): DesktopValidContactAddedContactListRequestV1 {
+  const ticketId = trimString(input.ticketId);
+  if (!ticketId) {
+    throw new Error('valid_contact_ticket_required');
+  }
+  return {
+    ticketId,
+    bindingId: trimString(input.bindingId) || undefined,
+    platformAccountId: trimString(input.platformAccountId) || undefined,
+    date: trimString(input.date) || undefined,
+    page: Number.isFinite(input.page) ? Number(input.page) : 1,
+    pageSize: Number.isFinite(input.pageSize) ? Number(input.pageSize) : 20
+  };
+}
+
 function normalizePlatformAccountCandidateListInput(
   input: DesktopValidContactPlatformAccountCandidateListRequestV1
 ): DesktopValidContactPlatformAccountCandidateListRequestV1 {
@@ -346,6 +368,23 @@ function normalizeTicketBindingPatchInput(
     bindingId,
     status: status || undefined,
     targetCount
+  };
+}
+
+function normalizeTicketBindingSnapshotPatchInput(
+  input: DesktopValidContactPatchAccountBindingSnapshotRequestV1
+): DesktopValidContactPatchAccountBindingSnapshotRequestV1 {
+  const ticketId = trimString(input.ticketId);
+  const bindingId = trimString(input.bindingId);
+  const status = input.status === 'ready' || input.status === 'failed' ? input.status : '';
+  if (!ticketId || !bindingId || !status) {
+    throw new Error('valid_contact_binding_snapshot_patch_required');
+  }
+  return {
+    ticketId,
+    bindingId,
+    status,
+    errorMessage: trimString(input.errorMessage) || undefined
   };
 }
 
@@ -483,6 +522,15 @@ export function createDuplicateFanRuntime(options: DuplicateFanRuntimeOptions): 
         options.correlationIdFactory('valid-contact-ticket-stats-tree')
       );
     },
+    async listValidContactAddedContacts(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeAddedContactListInput(input);
+      return options.client.listValidContactAddedContacts(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-added-contacts')
+      );
+    },
     async listValidContactPlatformAccountCandidates(input) {
       const auth = buildAuthContext(options);
       const normalized = normalizePlatformAccountCandidateListInput(input);
@@ -508,6 +556,15 @@ export function createDuplicateFanRuntime(options: DuplicateFanRuntimeOptions): 
         normalized,
         auth,
         options.correlationIdFactory('valid-contact-patch-ticket-account')
+      );
+    },
+    async patchTicketAccountBindingSnapshot(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeTicketBindingSnapshotPatchInput(input);
+      return options.client.patchTicketAccountBindingSnapshot(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-patch-ticket-account-snapshot')
       );
     },
     async deleteTicketAccountBinding(input) {

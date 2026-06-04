@@ -49,6 +49,8 @@ import type {
   DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopValidContactAccountBindingListResponseV1,
   DesktopValidContactAccountBindingV1,
+  DesktopValidContactAddedContactListRequestV1,
+  DesktopValidContactAddedContactListResponseV1,
   DesktopValidContactPlatformV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
@@ -59,6 +61,7 @@ import type {
   DesktopValidContactDeleteAccountBindingRequestV1,
   DesktopValidContactDeleteAccountBindingResponseV1,
   DesktopValidContactPatchAccountBindingRequestV1,
+  DesktopValidContactPatchAccountBindingSnapshotRequestV1,
   DesktopSupportAttachmentPreviewV1,
   Kt4InvitationAcceptRequestV1,
   Kt4InvitationAcceptResultV1,
@@ -870,11 +873,17 @@ export interface DesktopBridgeApi {
     args: DesktopValidContactPlatformAccountCandidateListRequestV1
   ): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
   getValidContactTicketStatsTree(args: { ticketId: string }): Promise<DesktopValidContactTicketStatsTreeResponseV1>;
+  listValidContactAddedContacts(
+    args: DesktopValidContactAddedContactListRequestV1
+  ): Promise<DesktopValidContactAddedContactListResponseV1>;
   bindSelectedValidContactPlatformAccountToTicket(
     args: DesktopValidContactBindSelectedPlatformAccountRequestV1
   ): Promise<DesktopValidContactAccountBindingListResponseV1>;
   patchValidContactTicketAccountBinding(
     args: DesktopValidContactPatchAccountBindingRequestV1
+  ): Promise<DesktopValidContactAccountBindingV1>;
+  patchValidContactTicketAccountBindingSnapshot(
+    args: DesktopValidContactPatchAccountBindingSnapshotRequestV1
   ): Promise<DesktopValidContactAccountBindingV1>;
   deleteValidContactTicketAccountBinding(
     args: DesktopValidContactDeleteAccountBindingRequestV1
@@ -1696,11 +1705,17 @@ const bridgeApi: DesktopBridgeApi = {
   async getValidContactTicketStatsTree(args) {
     return invokeDesktopChannel('valid-contact-get-ticket-stats-tree', args);
   },
+  async listValidContactAddedContacts(args) {
+    return invokeDesktopChannel('valid-contact-list-added-contacts', args);
+  },
   async bindSelectedValidContactPlatformAccountToTicket(args) {
     return invokeDesktopChannel('valid-contact-bind-selected-platform-account-to-ticket', args);
   },
   async patchValidContactTicketAccountBinding(args) {
     return invokeDesktopChannel('valid-contact-patch-ticket-account-binding', args);
+  },
+  async patchValidContactTicketAccountBindingSnapshot(args) {
+    return invokeDesktopChannel('valid-contact-patch-ticket-account-binding-snapshot', args);
   },
   async deleteValidContactTicketAccountBinding(args) {
     return invokeDesktopChannel('valid-contact-delete-ticket-account-binding', args);

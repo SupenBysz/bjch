@@ -12,6 +12,8 @@ export type DesktopValidContactScopeTypeV1 = 'team' | 'org' | 'platform';
 
 export type DesktopValidContactBindingStatusV1 = 'unbound' | 'bound' | 'disabled';
 
+export type DesktopValidContactBindingSnapshotStatusV1 = 'pending' | 'building' | 'ready' | 'failed';
+
 export interface DesktopValidContactEffectiveScopeV1 {
   selectedScopeType: DesktopValidContactScopeTypeV1;
   selectedScopeRefId?: string;
@@ -62,6 +64,12 @@ export interface DesktopValidContactTicketStatsTreeAccountV1 {
   targetProgress?: number;
   targetReached?: boolean;
   targetReachedAt?: string;
+  snapshotStatus?: DesktopValidContactBindingSnapshotStatusV1;
+  snapshotStartedAt?: string;
+  snapshotReadyAt?: string;
+  snapshotFailedAt?: string;
+  snapshotError?: string;
+  countingEnabledAt?: string;
   canUnbind?: boolean;
   unbindReason?: string;
   stats: DesktopValidContactAccountStatsV1;
@@ -81,6 +89,57 @@ export interface DesktopValidContactTicketStatsTreeResponseV1 {
   };
   fromDate?: string;
   toDate?: string;
+  timeZone: string;
+}
+
+export interface DesktopValidContactAddedContactListRequestV1 {
+  ticketId: string;
+  bindingId?: string;
+  platformAccountId?: string;
+  date?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface DesktopValidContactAddedContactV1 {
+  id: string;
+  ticketId: string;
+  bindingId?: string;
+  platform: DesktopValidContactPlatformV1;
+  platformAccountId?: string;
+  platformAccountDisplayName?: string;
+  platformAccountUsername?: string;
+  publicHandle?: string;
+  publicHandleType?: 'phone' | 'username' | 'deeplink' | 'unknown';
+  employeeId?: string;
+  employeeName?: string;
+  teamId?: string;
+  teamName?: string;
+  contactId?: string;
+  contactUid: string;
+  contactAccount?: string;
+  contactUsername?: string;
+  phoneE164?: string;
+  displayName?: string;
+  avatarUrl?: string;
+  status: 'valid' | 'invalid';
+  valid?: boolean;
+  invalidReason?: string;
+  timeSource?: string;
+  firstSeenAt?: string;
+  occurredAt?: string;
+  validCountedUntil?: string;
+  checkedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DesktopValidContactAddedContactListResponseV1 {
+  items: DesktopValidContactAddedContactV1[];
+  page: number;
+  pageSize: number;
+  total: number;
+  date?: string;
   timeZone: string;
 }
 
@@ -254,6 +313,13 @@ export interface DesktopValidContactPatchAccountBindingRequestV1 {
   targetCount?: number;
 }
 
+export interface DesktopValidContactPatchAccountBindingSnapshotRequestV1 {
+  ticketId: string;
+  bindingId: string;
+  status: DesktopValidContactBindingSnapshotStatusV1;
+  errorMessage?: string;
+}
+
 export interface DesktopValidContactDeleteAccountBindingRequestV1 {
   ticketId: string;
   bindingId: string;
@@ -282,6 +348,12 @@ export interface DesktopValidContactAccountBindingV1 {
   targetProgress?: number;
   targetReached?: boolean;
   targetReachedAt?: string;
+  snapshotStatus?: DesktopValidContactBindingSnapshotStatusV1;
+  snapshotStartedAt?: string;
+  snapshotReadyAt?: string;
+  snapshotFailedAt?: string;
+  snapshotError?: string;
+  countingEnabledAt?: string;
   canUnbind?: boolean;
   unbindReason?: string;
   stats?: DesktopValidContactAccountStatsV1;

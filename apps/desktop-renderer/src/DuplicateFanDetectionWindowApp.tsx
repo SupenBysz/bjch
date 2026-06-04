@@ -44,6 +44,9 @@ import type {
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactAddedContactListRequestV1,
+  DesktopValidContactAddedContactListResponseV1,
+  DesktopValidContactAddedContactV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
   DesktopValidContactBindableTicketV1,
@@ -55,6 +58,7 @@ import type {
   DesktopValidContactBindSelectedPlatformAccountRequestV1,
   DesktopValidContactDeleteAccountBindingRequestV1,
   DesktopValidContactPatchAccountBindingRequestV1,
+  DesktopValidContactPatchAccountBindingSnapshotRequestV1,
   DesktopValidContactAccountBindingV1
 } from '@kt4/contracts';
 import {
@@ -145,11 +149,17 @@ export interface DuplicateFanDetectionBridgeApi {
     args: DesktopValidContactPlatformAccountCandidateListRequestV1
   ): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
   getValidContactTicketStatsTree?(args: { ticketId: string }): Promise<DesktopValidContactTicketStatsTreeResponseV1>;
+  listValidContactAddedContacts?(
+    args: DesktopValidContactAddedContactListRequestV1
+  ): Promise<DesktopValidContactAddedContactListResponseV1>;
   bindSelectedValidContactPlatformAccountToTicket?(
     args: DesktopValidContactBindSelectedPlatformAccountRequestV1
   ): Promise<DesktopValidContactAccountBindingListResponseV1>;
   patchValidContactTicketAccountBinding?(
     args: DesktopValidContactPatchAccountBindingRequestV1
+  ): Promise<DesktopValidContactAccountBindingV1>;
+  patchValidContactTicketAccountBindingSnapshot?(
+    args: DesktopValidContactPatchAccountBindingSnapshotRequestV1
   ): Promise<DesktopValidContactAccountBindingV1>;
   deleteValidContactTicketAccountBinding?(
     args: DesktopValidContactDeleteAccountBindingRequestV1
@@ -546,6 +556,12 @@ type DuplicateFanTextKey =
   | 'ticket.added'
   | 'ticket.valid'
   | 'ticket.invalid'
+  | 'ticket.addedDetails'
+  | 'ticket.addedDetailsFailed'
+  | 'ticket.customer'
+  | 'ticket.contactIdentity'
+  | 'ticket.foundAt'
+  | 'ticket.invalidReason'
   | 'ticket.bindingStatus'
   | 'ticket.addStatus'
   | 'ticket.addEnabled'
@@ -573,6 +589,12 @@ type DuplicateFanTextKey =
   | 'ticket.saveTarget'
   | 'ticket.targetSaveSuccess'
   | 'ticket.targetSaveFailed'
+  | 'ticket.snapshotBuilding'
+  | 'ticket.snapshotReady'
+  | 'ticket.snapshotFailed'
+  | 'ticket.snapshotBuildingTip'
+  | 'ticket.snapshotReadyTip'
+  | 'ticket.snapshotFailedTip'
   | 'ticket.online'
   | 'ticket.offline'
   | 'ticket.unknown'
@@ -1169,6 +1191,24 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
   'ticket.invalid': { 'zh-CN': '无效', 'en-US': 'Invalid',
     'my': 'မမှန်ကန်ပါ',
  },
+  'ticket.addedDetails': { 'zh-CN': '新增明细', 'en-US': 'Added contacts',
+    'my': 'အသစ်ထည့်ထားသော အသေးစိတ်',
+ },
+  'ticket.addedDetailsFailed': { 'zh-CN': '新增明细加载失败', 'en-US': 'Failed to load added contacts',
+    'my': 'အသစ်ထည့်ထားသော အသေးစိတ် တင်မရပါ',
+ },
+  'ticket.customer': { 'zh-CN': '客户', 'en-US': 'Customer',
+    'my': 'ဖောက်သည်',
+ },
+  'ticket.contactIdentity': { 'zh-CN': '社交标识', 'en-US': 'Social ID',
+    'my': 'လူမှုအမှတ်အသား',
+ },
+  'ticket.foundAt': { 'zh-CN': '发现时间', 'en-US': 'Found at',
+    'my': 'တွေ့ရှိချိန်',
+ },
+  'ticket.invalidReason': { 'zh-CN': '无效原因', 'en-US': 'Invalid reason',
+    'my': 'မမှန်ကန်ရသည့်အကြောင်း',
+ },
   'ticket.selectAccount': { 'zh-CN': '选择在线账号', 'en-US': 'Select online account',
     'my': 'အွန်လိုင်းအကောင့်တစ်ခုရွေးချယ်ပါ။',
  },
@@ -1183,6 +1223,24 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
  },
   'ticket.confirmBind': { 'zh-CN': '确认绑定', 'en-US': 'Bind account',
     'my': 'စည်းနှောင်မှုကို အတည်ပြုပါ။',
+ },
+  'ticket.snapshotBuilding': { 'zh-CN': '正在建立快照...', 'en-US': 'Building snapshot...',
+    'my': 'လက်ရှိအခြေအနေ မှတ်တမ်းတင်နေသည်...',
+ },
+  'ticket.snapshotReady': { 'zh-CN': '快照已建立', 'en-US': 'Snapshot ready',
+    'my': 'မှတ်တမ်းတင်ပြီးပါပြီ',
+ },
+  'ticket.snapshotFailed': { 'zh-CN': '快照建立失败', 'en-US': 'Snapshot failed',
+    'my': 'မှတ်တမ်းတင်ခြင်း မအောင်မြင်ပါ',
+ },
+  'ticket.snapshotBuildingTip': { 'zh-CN': '正在记录当前账号好友状态。完成后才会开始加粉统计，避免历史好友被误计为新增。', 'en-US': 'Current friends are being recorded. Counting starts after this is complete, so old friends are not counted as new.',
+    'my': 'လက်ရှိအကောင့်၏ မိတ်ဆွေစာရင်းကို မှတ်တမ်းတင်နေသည်။ ပြီးမှသာ အသစ်ထည့်သွင်းမှုစာရင်းကို စတင်တွက်ချက်မည်။',
+ },
+  'ticket.snapshotReadyTip': { 'zh-CN': '快照已建立，后续新增好友将计入工单统计。', 'en-US': 'Snapshot is ready. New friends added later will be counted for this ticket.',
+    'my': 'မှတ်တမ်းတင်ပြီးပါပြီ။ နောက်ပိုင်းထည့်သည့် မိတ်ဆွေများကို လက်မှတ်စာရင်းထဲတွက်ပါမည်။',
+ },
+  'ticket.snapshotFailedTip': { 'zh-CN': '快照建立失败，当前账号暂不会参与加粉统计。请重试。', 'en-US': 'Snapshot failed. This account will not be counted for now. Please retry.',
+    'my': 'မှတ်တမ်းတင်ခြင်း မအောင်မြင်ပါ။ ဤအကောင့်ကို ယာယီစာရင်းမတွက်ပါ။ ထပ်စမ်းကြည့်ပါ။',
  },
   'ticket.targetCount': { 'zh-CN': '目标额度', 'en-US': 'Target',
     'my': 'ပန်းတိုင်အရေအတွက်',
@@ -1685,6 +1743,21 @@ function ticketCandidateTeamLabel(candidate: DesktopValidContactPlatformAccountC
 
 type TicketStatsTreeAccount = NonNullable<DesktopValidContactTicketStatsTreeResponseV1['ticket']['accounts']>[number];
 
+type AddedContactsModalContext = {
+  title: string;
+  ticketId: string;
+  bindingId?: string;
+  platformAccountId?: string;
+  date?: string;
+  page: number;
+};
+
+type AddedContactsLoadState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ready'; data: DesktopValidContactAddedContactListResponseV1 }
+  | { status: 'error'; message: string };
+
 function syncedAccountMatchesTicketStatsTreeAccount(
   synced: ValidContactRuntimeAccount,
   account: TicketStatsTreeAccount
@@ -1838,6 +1911,40 @@ function ticketAccountUnbindReasonLabel(account: TicketStatsTreeAccount, locale:
   return account.unbindReason || duplicateFanText(locale, 'ticket.unbindFailed');
 }
 
+function addedContactCustomerLabel(item: DesktopValidContactAddedContactV1) {
+  return item.displayName || item.contactAccount || item.contactUsername || item.phoneE164 || item.contactUid || '—';
+}
+
+function addedContactIdentityLabel(item: DesktopValidContactAddedContactV1) {
+  return item.contactAccount || displaySocialHandle(item.contactUsername, 'username') || item.phoneE164 || item.contactUid || '—';
+}
+
+function addedContactAccountLabel(item: DesktopValidContactAddedContactV1) {
+  return item.platformAccountDisplayName || displaySocialHandle(item.publicHandle, item.publicHandleType) || item.platformAccountId || '—';
+}
+
+function addedContactInvalidReasonLabel(reason: string | undefined, locale: Locale) {
+  const normalized = reason?.trim();
+  if (!normalized) {
+    return '—';
+  }
+  const zh: Record<string, string> = {
+    invalid_uid: 'UID 无效',
+    duplicate_in_ticket: '工单内重复',
+    duplicate_existing_contact: '已存在联系人',
+    previously_counted_valid: '保护期内已计有效',
+    check_error: '检测错误'
+  };
+  const en: Record<string, string> = {
+    invalid_uid: 'Invalid UID',
+    duplicate_in_ticket: 'Duplicate in ticket',
+    duplicate_existing_contact: 'Existing contact',
+    previously_counted_valid: 'Already counted',
+    check_error: 'Check error'
+  };
+  return (locale.startsWith('zh') ? zh[normalized] : en[normalized]) || normalized;
+}
+
 function normalizeTicketTargetCount(value: string | number | null | undefined) {
   const raw = typeof value === 'number' ? String(value) : (value ?? '').trim();
   if (!raw) {
@@ -1916,6 +2023,56 @@ function ticketAllowsBindingMaintenance(status: DesktopValidContactBindableTicke
   return status === 'receiving' || status === 'paused' || status === 'stopped';
 }
 
+
+function ticketAccountSnapshotStatusLabel(
+  status: NonNullable<TicketStatsTreeAccount['snapshotStatus']> | undefined,
+  locale: Locale
+) {
+  if (status === 'ready') {
+    return duplicateFanText(locale, 'ticket.snapshotReady');
+  }
+  if (status === 'failed') {
+    return duplicateFanText(locale, 'ticket.snapshotFailed');
+  }
+  return duplicateFanText(locale, 'ticket.snapshotBuilding');
+}
+
+function ticketAccountSnapshotStatusTip(
+  account: TicketStatsTreeAccount,
+  locale: Locale
+) {
+  if (account.snapshotStatus === 'ready') {
+    return duplicateFanText(locale, 'ticket.snapshotReadyTip');
+  }
+  if (account.snapshotStatus === 'failed') {
+    const base = duplicateFanText(locale, 'ticket.snapshotFailedTip');
+    return account.snapshotError ? `${base} ${account.snapshotError}` : base;
+  }
+  return duplicateFanText(locale, 'ticket.snapshotBuildingTip');
+}
+
+function ticketAccountSnapshotStatusColor(status: NonNullable<TicketStatsTreeAccount['snapshotStatus']> | undefined) {
+  if (status === 'ready') {
+    return 'green';
+  }
+  if (status === 'failed') {
+    return 'red';
+  }
+  return 'blue';
+}
+
+function ticketAccountSnapshotStatusBadge(account: TicketStatsTreeAccount, locale: Locale) {
+  return (
+    <Badge
+      variant="light"
+      color={ticketAccountSnapshotStatusColor(account.snapshotStatus)}
+      title={ticketAccountSnapshotStatusTip(account, locale)}
+    >
+      {ticketAccountSnapshotStatusLabel(account.snapshotStatus, locale)}
+    </Badge>
+  );
+}
+
 function ticketAccountBindingStatusLabel(status: 'enabled' | 'disabled' | undefined, locale: Locale) {
   return status === 'disabled'
     ? duplicateFanText(locale, 'ticket.addDisabled')
@@ -1982,8 +2139,11 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   const [expandedTicketIds, setExpandedTicketIds] = useState<string[]>([]);
   const [ticketStatsTrees, setTicketStatsTrees] = useState<Record<string, TicketStatsTreeLoadState>>({});
   const [ticketBindingPatchTarget, setTicketBindingPatchTarget] = useState<string | null>(null);
+  const [addedContactsModal, setAddedContactsModal] = useState<AddedContactsModalContext | null>(null);
+  const [addedContactsState, setAddedContactsState] = useState<AddedContactsLoadState>({ status: 'idle' });
   const ticketListRequestSeqRef = useRef(0);
   const ticketStatsTreeRequestSeqRef = useRef<Record<string, number>>({});
+  const addedContactsRequestSeqRef = useRef(0);
   const ticketRuntimeAccountsRef = useRef<ValidContactRuntimeAccountList>([]);
 
   useEffect(() => {
@@ -2000,6 +2160,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     bridge.listValidContactPlatformAccountCandidates &&
     bridge.bindSelectedValidContactPlatformAccountToTicket &&
     bridge.getValidContactTicketStatsTree &&
+    bridge.listValidContactAddedContacts &&
     bridge.patchValidContactTicketAccountBinding &&
     bridge.deleteValidContactTicketAccountBinding
   );
@@ -2344,6 +2505,55 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     });
   };
 
+  const loadAddedContacts = async (context: AddedContactsModalContext) => {
+    if (!bridge?.listValidContactAddedContacts) {
+      setAddedContactsState({ status: 'error', message: duplicateFanText(locale, 'workbenchUnavailable') });
+      return;
+    }
+    const requestSeq = addedContactsRequestSeqRef.current + 1;
+    addedContactsRequestSeqRef.current = requestSeq;
+    setAddedContactsState({ status: 'loading' });
+    try {
+      const data = await bridge.listValidContactAddedContacts({
+        ticketId: context.ticketId,
+        bindingId: context.bindingId,
+        platformAccountId: context.platformAccountId,
+        date: context.date,
+        page: context.page,
+        pageSize: 20
+      });
+      if (addedContactsRequestSeqRef.current === requestSeq) {
+        setAddedContactsState({ status: 'ready', data });
+      }
+    } catch (err) {
+      if (addedContactsRequestSeqRef.current === requestSeq) {
+        setAddedContactsState({ status: 'error', message: resolveTicketErrorText(err, locale, 'ticket.addedDetailsFailed') });
+      }
+    }
+  };
+
+  const openAddedContacts = (context: Omit<AddedContactsModalContext, 'page'>) => {
+    const nextContext: AddedContactsModalContext = { ...context, page: 1 };
+    setAddedContactsModal(nextContext);
+    void loadAddedContacts(nextContext);
+  };
+
+  const changeAddedContactsPage = (page: number) => {
+    setAddedContactsModal((current) => {
+      if (!current) {
+        return current;
+      }
+      const nextContext = { ...current, page };
+      void loadAddedContacts(nextContext);
+      return nextContext;
+    });
+  };
+
+  const closeAddedContacts = () => {
+    setAddedContactsModal(null);
+    setAddedContactsState({ status: 'idle' });
+  };
+
   const loadTicketCandidates = async (
     ticket: DesktopValidContactBindableTicketV1 | null,
     options?: { syncContacts?: boolean }
@@ -2448,19 +2658,55 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       ) {
         throw new Error('valid_contact_account_not_online');
       }
-      await bridge.bindSelectedValidContactPlatformAccountToTicket({
+      const bindingList = await bridge.bindSelectedValidContactPlatformAccountToTicket({
         ticketId: ticketBindTarget.id,
         platform: ticketBindTarget.platform,
         platformAccountId: selectedTicketAccountId
       });
-      setMessage(duplicateFanText(locale, 'ticket.bindSuccess'));
       const boundTicketId = ticketBindTarget.id;
+      const boundBinding = bindingList.items.find((item) => item.platformAccountId === selectedTicketAccountId);
+      let snapshotReady = false;
+      let snapshotError: unknown = null;
+      if (boundBinding?.id && bridge.patchValidContactTicketAccountBindingSnapshot) {
+        try {
+          const snapshotSyncResult = await syncTicketRuntimeContacts(ticketBindTarget.platform);
+          if (
+            selectedCandidate &&
+            snapshotSyncResult &&
+            !snapshotSyncResult.accounts.some((account) => syncedAccountMatchesCandidate(account, selectedCandidate))
+          ) {
+            throw new Error('valid_contact_account_not_online');
+          }
+          await bridge.patchValidContactTicketAccountBindingSnapshot({
+            ticketId: boundTicketId,
+            bindingId: boundBinding.id,
+            status: 'ready'
+          });
+          snapshotReady = true;
+        } catch (err) {
+          snapshotError = err;
+          try {
+            await bridge.patchValidContactTicketAccountBindingSnapshot({
+              ticketId: boundTicketId,
+              bindingId: boundBinding.id,
+              status: 'failed',
+              errorMessage: normalizeDesktopBridgeError(err)
+            });
+          } catch {
+            // Keep the original snapshot error visible to the user.
+          }
+        }
+      }
+      setMessage(snapshotReady ? duplicateFanText(locale, 'ticket.bindSuccess') : duplicateFanText(locale, 'ticket.snapshotFailed'));
       setTicketBindOpened(false);
       setTicketBindTarget(null);
       await Promise.all([
         loadBindableTickets(),
         loadTicketStatsTree(boundTicketId, runtimeAccounts)
       ]);
+      if (snapshotError) {
+        setTicketError(resolveTicketErrorText(snapshotError, locale, 'ticket.snapshotFailed'));
+      }
     } catch (err) {
       setTicketCandidateError(resolveTicketErrorText(err, locale, 'ticket.bindFailed'));
     } finally {
@@ -2780,6 +3026,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
               onPatchBinding={(ticket, account, status) => void handlePatchTicketAccountBinding(ticket, account, status)}
               onPatchTarget={(ticket, account, targetCount) => void handlePatchTicketAccountBindingTarget(ticket, account, targetCount)}
               onDeleteBinding={(ticket, account) => void handleDeleteTicketAccountBinding(ticket, account)}
+              onOpenAddedContacts={openAddedContacts}
               onRefresh={() => void refreshBindableTickets()}
               onBind={(ticket) => openBindTicketModal(ticket)}
             />
@@ -2919,6 +3166,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                 onPatchBinding={(ticket, account, status) => void handlePatchTicketAccountBinding(ticket, account, status)}
                 onPatchTarget={(ticket, account, targetCount) => void handlePatchTicketAccountBindingTarget(ticket, account, targetCount)}
                 onDeleteBinding={(ticket, account) => void handleDeleteTicketAccountBinding(ticket, account)}
+                onOpenAddedContacts={openAddedContacts}
                 onRefresh={() => void refreshBindableTickets()}
                 onBind={(ticket) => openBindTicketModal(ticket)}
               />
@@ -2943,6 +3191,15 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
         onRefresh={() => void loadTicketCandidates(ticketBindTarget, { syncContacts: true })}
         onClose={closeBindTicketModal}
         onConfirm={() => void handleBindTicket()}
+      />
+
+      <AddedContactsModal
+        locale={locale}
+        theme={theme}
+        context={addedContactsModal}
+        state={addedContactsState}
+        onPageChange={changeAddedContactsPage}
+        onClose={closeAddedContacts}
       />
 
       <ImportModal
@@ -3021,10 +3278,16 @@ function ticketMetricValue(stats: TicketMetricStats, key: TicketMetricKey, empty
   return stats?.[key] ?? 0;
 }
 
-function renderTicketMetricCells(stats: TicketMetricStats, empty = false) {
+function renderTicketMetricCells(stats: TicketMetricStats, empty = false, onAddedClick?: () => void) {
   return TICKET_METRIC_KEYS.map((key) => (
     <Table.Td key={key} className="duplicate-fan-ticket-metric-cell" data-stat={key}>
-      {ticketMetricValue(stats, key, empty)}
+      {key === 'addSuccessCount' && !empty && Number(stats?.addSuccessCount ?? 0) > 0 && onAddedClick ? (
+        <button type="button" className="duplicate-fan-ticket-metric-link" onClick={onAddedClick}>
+          {ticketMetricValue(stats, key, empty)}
+        </button>
+      ) : (
+        ticketMetricValue(stats, key, empty)
+      )}
     </Table.Td>
   ));
 }
@@ -3076,6 +3339,7 @@ function TicketBindingPanel(props: {
     ticket: DesktopValidContactBindableTicketV1,
     account: TicketStatsTreeAccount
   ) => void;
+  onOpenAddedContacts: (context: Omit<AddedContactsModalContext, 'page'>) => void;
   onRefresh: () => void;
   onBind: (ticket: DesktopValidContactBindableTicketV1) => void;
 }) {
@@ -3217,7 +3481,14 @@ function TicketBindingPanel(props: {
                         </Badge>
                       )}
                     </Table.Td>
-                    {renderTicketMetricCells(rowStats, ticket.bindingStatus !== 'bound' && treeState?.status !== 'ready')}
+                    {renderTicketMetricCells(
+                      rowStats,
+                      ticket.bindingStatus !== 'bound' && treeState?.status !== 'ready',
+                      () => props.onOpenAddedContacts({
+                        title: `${ticket.name || ticket.ticketNo || duplicateFanText(props.locale, 'tickets')} · ${duplicateFanText(props.locale, 'ticket.addedDetails')}`,
+                        ticketId: ticket.id
+                      })
+                    )}
                   </Table.Tr>
                 ];
                 if (expanded) {
@@ -3271,6 +3542,7 @@ function TicketBindingPanel(props: {
                                   {ticketAccountBindingStatusLabel(accountStatus, props.locale)}
                                 </Badge>
                               </button>
+                              {ticketAccountSnapshotStatusBadge(account, props.locale)}
                               {account.targetReached ? (
                                 <Badge variant="light" color="orange">
                                   {duplicateFanText(props.locale, 'ticket.targetReached')}
@@ -3297,7 +3569,12 @@ function TicketBindingPanel(props: {
                               onSave={(targetCount) => props.onPatchTarget(ticket, account, targetCount)}
                             />
                           </Table.Td>
-                          {renderTicketMetricCells(account.stats)}
+                          {renderTicketMetricCells(account.stats, false, () => props.onOpenAddedContacts({
+                            title: `${ticketAccountPrimaryLabel(account, accountIndex)} · ${duplicateFanText(props.locale, 'ticket.addedDetails')}`,
+                            ticketId: ticket.id,
+                            bindingId: account.bindingId,
+                            platformAccountId: account.platformAccountId
+                          }))}
                         </Table.Tr>
                       );
                       (account.dailyStats || []).forEach((daily) => {
@@ -3312,7 +3589,13 @@ function TicketBindingPanel(props: {
                             <Table.Td />
                             <Table.Td />
                             <Table.Td />
-                            {renderTicketMetricCells(daily.stats)}
+                            {renderTicketMetricCells(daily.stats, false, () => props.onOpenAddedContacts({
+                              title: `${daily.date} · ${duplicateFanText(props.locale, 'ticket.addedDetails')}`,
+                              ticketId: ticket.id,
+                              bindingId: account.bindingId,
+                              platformAccountId: account.platformAccountId,
+                              date: daily.date
+                            }))}
                           </Table.Tr>
                         );
                       });
@@ -3331,6 +3614,111 @@ function TicketBindingPanel(props: {
         </div>
       ) : null}
     </Stack>
+  );
+}
+
+function AddedContactsModal(props: {
+  locale: Locale;
+  theme: DesktopWindowTheme;
+  context: AddedContactsModalContext | null;
+  state: AddedContactsLoadState;
+  onPageChange: (page: number) => void;
+  onClose: () => void;
+}) {
+  const data = props.state.status === 'ready' ? props.state.data : null;
+  const page = data?.page ?? props.context?.page ?? 1;
+  const pageSize = data?.pageSize ?? 20;
+  const total = data?.total ?? 0;
+  const maxPage = Math.max(1, Math.ceil(total / Math.max(pageSize, 1)));
+  const loading = props.state.status === 'loading';
+  return (
+    <ThemedModal
+      opened={Boolean(props.context)}
+      onClose={props.onClose}
+      title={props.context?.title || duplicateFanText(props.locale, 'ticket.addedDetails')}
+      centered
+      size="xl"
+      theme={props.theme}
+      classNames={{
+        root: 'duplicate-fan-import-modal',
+        content: 'duplicate-fan-import-modal__content',
+        header: 'duplicate-fan-import-modal__header',
+        title: 'duplicate-fan-import-modal__title',
+        close: 'duplicate-fan-import-modal__close',
+        body: 'duplicate-fan-import-modal__body'
+      }}
+    >
+      <Stack gap="sm">
+        {props.state.status === 'error' ? (
+          <div className="duplicate-fan-status-line" data-tone="danger">{props.state.message || duplicateFanText(props.locale, 'ticket.addedDetailsFailed')}</div>
+        ) : null}
+        <div className="duplicate-fan-table-shell duplicate-fan-added-contact-shell">
+          <Table stickyHeader highlightOnHover className="duplicate-fan-table duplicate-fan-added-contact-table">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.customer')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.contactIdentity')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.account')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.salesperson')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.status')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.invalidReason')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.foundAt')}</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {loading ? (
+                <Table.Tr>
+                  <Table.Td colSpan={7} className="duplicate-fan-ticket-tree-status-cell">{duplicateFanText(props.locale, 'ticket.statsLoading')}</Table.Td>
+                </Table.Tr>
+              ) : data?.items.length ? (
+                data.items.map((item) => (
+                  <Table.Tr key={item.id}>
+                    <Table.Td>
+                      <div className="duplicate-fan-cell-main">
+                        <strong title={addedContactCustomerLabel(item)}>{addedContactCustomerLabel(item)}</strong>
+                        <span title={item.contactUid}>{item.contactUid || '—'}</span>
+                      </div>
+                    </Table.Td>
+                    <Table.Td>{addedContactIdentityLabel(item)}</Table.Td>
+                    <Table.Td>
+                      <div className="duplicate-fan-cell-main">
+                        <strong title={addedContactAccountLabel(item)}>{addedContactAccountLabel(item)}</strong>
+                        <span>{validContactPlatformName(item.platform)}</span>
+                      </div>
+                    </Table.Td>
+                    <Table.Td>{displayBusinessUsername(item.employeeName || item.employeeId) || '—'}</Table.Td>
+                    <Table.Td>
+                      <Badge variant="light" color={item.status === 'valid' ? 'green' : 'orange'}>
+                        {duplicateFanText(props.locale, item.status === 'valid' ? 'ticket.valid' : 'ticket.invalid')}
+                      </Badge>
+                    </Table.Td>
+                    <Table.Td>{item.status === 'invalid' ? addedContactInvalidReasonLabel(item.invalidReason, props.locale) : '—'}</Table.Td>
+                    <Table.Td>{formatDateTime(item.occurredAt || item.checkedAt || item.createdAt, props.locale)}</Table.Td>
+                  </Table.Tr>
+                ))
+              ) : (
+                <Table.Tr>
+                  <Table.Td colSpan={7} className="duplicate-fan-ticket-tree-status-cell">{duplicateFanText(props.locale, 'ticket.noAccounts')}</Table.Td>
+                </Table.Tr>
+              )}
+            </Table.Tbody>
+          </Table>
+        </div>
+        <Group justify="space-between" align="center">
+          <Text size="xs" c="dimmed">
+            {total ? `${page}/${maxPage} · ${total}` : '0'}
+          </Text>
+          <Group gap="xs">
+            <Button size="xs" variant="default" disabled={loading || page <= 1} onClick={() => props.onPageChange(page - 1)}>
+              上一页
+            </Button>
+            <Button size="xs" variant="default" disabled={loading || page >= maxPage} onClick={() => props.onPageChange(page + 1)}>
+              下一页
+            </Button>
+          </Group>
+        </Group>
+      </Stack>
+    </ThemedModal>
   );
 }
 
