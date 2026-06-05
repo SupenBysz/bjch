@@ -14242,7 +14242,7 @@ function resolveRuntimeContactFactObservedIdentity(request: RuntimeConversationL
 
 function normalizeRuntimeTelegramUsername(value: unknown) {
   const text = normalizeRuntimeContactProfilePanelText(value).replace(/^@+/, '').toLowerCase();
-  if (!text || !/^[a-z0-9_]{3,64}$/.test(text)) {
+  if (!text || !/^(?=.{5,32}$)(?=.*[a-z])[a-z0-9_]+$/.test(text)) {
     return '';
   }
   return text;
@@ -14277,7 +14277,7 @@ function buildRuntimeTelegramContactFactAccountSnapshot(
     normalizeRuntimeTelegramContactUid(request.currentAccountUid) ||
     normalizeRuntimeTelegramContactUid(observedUid);
   const username =
-    normalizeRuntimeTelegramUsername(request.currentAccountUid) ||
+    normalizeRuntimeTelegramUsername(request.currentAccountUsername) ||
     observedUsername ||
     undefined;
   const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(request.currentAccountPhone) || observedPhone || undefined;
@@ -14492,6 +14492,7 @@ interface RuntimeContactSnapshotCollectResult {
   error?: string;
   currentAccountDisplayName?: string;
   currentAccountUid?: string;
+  currentAccountUsername?: string;
   currentAccountPhone?: string;
   rows?: RuntimeConversationListDecorationsRequestV1['rows'];
 }
@@ -14501,6 +14502,7 @@ interface RuntimeContactSnapshotSyncedAccount {
   accountId: string;
   currentAccountDisplayName?: string;
   currentAccountUid?: string;
+  currentAccountUsername?: string;
   currentAccountPhone?: string;
   contactCount: number;
   uploadedCount: number;
@@ -14702,6 +14704,9 @@ function buildRuntimeTelegramContactSnapshotCollectorScript() {
       ok: true,
       source: 'telegram-store',
       currentAccountUid: currentUserId || undefined,
+      currentAccountUsername: currentUser
+        ? normalizeText(readField(currentUser, ['username'])).replace(/^@+/, '') || undefined
+        : undefined,
       currentAccountDisplayName: currentUser ? (readField(currentUser, ['fullName', 'title', 'displayName']) || normalizeText([readField(currentUser, ['firstName', 'first_name']), readField(currentUser, ['lastName', 'last_name'])].filter(Boolean).join(' '))) : undefined,
       currentAccountPhone: currentUser ? readField(currentUser, ['phone', 'phoneNumber']) : undefined,
       rows
@@ -14882,6 +14887,7 @@ async function executeRuntimeContactSnapshotTarget(
       rows: chunk,
       currentAccountDisplayName: collected.currentAccountDisplayName,
       currentAccountUid: collected.currentAccountUid,
+      currentAccountUsername: collected.currentAccountUsername,
       currentAccountPhone: collected.currentAccountPhone,
       force: true,
       decorationMode: 'contact_only'
@@ -14897,6 +14903,7 @@ async function executeRuntimeContactSnapshotTarget(
 			accountId: target.accountId,
 			currentAccountDisplayName: collected.currentAccountDisplayName,
 			currentAccountUid: collected.currentAccountUid,
+			currentAccountUsername: collected.currentAccountUsername,
 			currentAccountPhone: collected.currentAccountPhone,
 			contactCount: rows.length,
 			uploadedCount

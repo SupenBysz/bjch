@@ -6381,7 +6381,8 @@ ${contactProfileInjectedPanelRuntime}
         const response = await bridge.requestConversationListDecorations({
           rows: [lookupRow],
           currentAccountDisplayName: currentAccountIdentity && currentAccountIdentity.displayName || undefined,
-          currentAccountUid: currentAccountIdentity && (currentAccountIdentity.uid || currentAccountIdentity.username) || undefined,
+          currentAccountUid: currentAccountIdentity && currentAccountIdentity.uid || undefined,
+          currentAccountUsername: currentAccountIdentity && currentAccountIdentity.username || undefined,
           currentAccountPhone: currentAccountIdentity && currentAccountIdentity.phone || undefined,
           force: true,
           decorationMode: 'duplicate_only'
@@ -7829,7 +7830,8 @@ ${contactProfileInjectedPanelRuntime}
         const response = await bridge.requestConversationListDecorations({
           rows: forceRefresh ? requestRows : rowsNeedingPrefetch,
           currentAccountDisplayName: currentAccountIdentity && currentAccountIdentity.displayName || undefined,
-          currentAccountUid: currentAccountIdentity && (currentAccountIdentity.uid || currentAccountIdentity.username) || undefined,
+          currentAccountUid: currentAccountIdentity && currentAccountIdentity.uid || undefined,
+          currentAccountUsername: currentAccountIdentity && currentAccountIdentity.username || undefined,
           currentAccountPhone: currentAccountIdentity && currentAccountIdentity.phone || undefined,
           force: forceRefresh,
           decorationMode: 'all'

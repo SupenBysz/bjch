@@ -569,6 +569,7 @@ export interface RuntimeConversationListDecorationsRequestV1 extends RuntimeBrid
   rows: ContactConversationListLookupV1[];
   currentAccountDisplayName?: string;
   currentAccountUid?: string;
+  currentAccountUsername?: string;
   currentAccountPhone?: string;
   force?: boolean;
   decorationMode?: 'all' | 'contact_only' | 'duplicate_only';
