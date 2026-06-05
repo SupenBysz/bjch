@@ -18334,8 +18334,8 @@ ${contactProfileInjectedPanelRuntime}
     function createFallbackTelegramMessageDisplayTail(direction) {
       const tail = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       tail.setAttribute('width', '9');
-      tail.setAttribute('height', '20');
-      tail.setAttribute('viewBox', '0 0 9 20');
+      tail.setAttribute('height', '17');
+      tail.setAttribute('viewBox', '0 0 9 17');
       const path = direction === 'incoming'
         ? 'M3 17h6V0c-.193 2.84-.876 5.767-2.05 8.782-.904 2.325-2.446 4.485-4.625 6.48A1 1 0 003 17z'
         : 'M6 17H0V0c.193 2.84.876 5.767 2.05 8.782.904 2.325 2.446 4.485 4.625 6.48A1 1 0 016 17z';
@@ -18366,17 +18366,13 @@ ${contactProfileInjectedPanelRuntime}
       }
       const rect = originalTail instanceof SVGElement ? originalTail.getBoundingClientRect() : null;
       const attrWidth = originalTail instanceof SVGElement ? Number.parseFloat(originalTail.getAttribute('width') || '') : Number.NaN;
-      const attrHeight = originalTail instanceof SVGElement ? Number.parseFloat(originalTail.getAttribute('height') || '') : Number.NaN;
       const width = rect && rect.width >= 4 ? rect.width : attrWidth;
-      const height = rect && rect.height >= 8 ? rect.height : attrHeight;
       if (Number.isFinite(width) && width >= 4) {
         const roundedWidth = Math.ceil(width);
         slot.style.setProperty('--kt4-message-display-tail-width', roundedWidth + 'px');
         slot.style.setProperty('--kt4-message-display-tail-offset', '-' + roundedWidth + 'px');
       }
-      if (Number.isFinite(height) && height >= 8) {
-        slot.style.setProperty('--kt4-message-display-tail-height', Math.ceil(height) + 'px');
-      }
+      slot.style.setProperty('--kt4-message-display-tail-height', '17px');
     }
 
     function removeTelegramMessageDisplayTail(slot, bubbleContent) {
@@ -23121,7 +23117,7 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   top: auto !important;
   display: block !important;
   width: var(--kt4-message-display-tail-width, 9px) !important;
-  height: var(--kt4-message-display-tail-height, 20px) !important;
+  height: var(--kt4-message-display-tail-height, 17px) !important;
   color: rgb(0, 204, 94) !important;
   pointer-events: none !important;
   overflow: visible !important;
