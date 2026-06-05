@@ -9304,6 +9304,87 @@ ${contactProfileInjectedPanelRuntime}
       return voice;
     }
 
+    function resolveTelegramMessageModelType(message) {
+      const content = message && message.content;
+      if (!isObjectLike(content)) {
+        return '';
+      }
+      if (content.voice || content.audio) {
+        return 'voice';
+      }
+      if (content.text) {
+        return 'text';
+      }
+      if (content.photo) {
+        return 'photo';
+      }
+      if (content.video) {
+        return 'video';
+      }
+      if (content.document) {
+        return 'document';
+      }
+      if (content.sticker) {
+        return 'sticker';
+      }
+      return 'message';
+    }
+
+    function resolveTelegramQuotedMessageInfo(sessionSnapshot, payload) {
+      const message = resolveTelegramMessageModelForVoiceAttachment(sessionSnapshot, payload);
+      const replyInfo = message && message.replyInfo;
+      const quotedMessageId = normalizeText(
+        replyInfo && (
+          replyInfo.replyToMsgId ||
+          replyInfo.replyToMessageId ||
+          replyInfo.replyToId ||
+          replyInfo.messageId
+        )
+      );
+      if (!quotedMessageId) {
+        return null;
+      }
+      const quotedConversationId = normalizeText(
+        replyInfo && replyInfo.replyToPeerId ||
+        message && message.chatId ||
+        payload && payload.conversationId
+      );
+      const quotedPayload = {
+        conversationId: quotedConversationId || payload && payload.conversationId,
+        messageId: quotedMessageId
+      };
+      const quotedMessage = resolveTelegramMessageModelForVoiceAttachment(sessionSnapshot, quotedPayload);
+      const quotedType = resolveTelegramMessageModelType(quotedMessage);
+      return {
+        messageId: quotedMessageId,
+        type: quotedType || 'message',
+        isVoice: quotedType === 'voice',
+        message: quotedMessage || null
+      };
+    }
+
+    function applyTelegramQuotedMessageHints(payload, sessionSnapshot) {
+      if (!payload) {
+        return payload;
+      }
+      const quotedInfo = resolveTelegramQuotedMessageInfo(sessionSnapshot, payload);
+      if (!quotedInfo || !quotedInfo.messageId) {
+        return payload;
+      }
+      payload.quotedMessageId = quotedInfo.messageId;
+      payload.quotedMessageType = quotedInfo.type || 'message';
+      if (quotedInfo.isVoice) {
+        payload.quotedVoiceMessageId = quotedInfo.messageId;
+      }
+      if (Array.isArray(payload.sourceSignals)) {
+        payload.sourceSignals.push('quote:message');
+        if (quotedInfo.isVoice) {
+          payload.sourceSignals.push('quote:voice');
+        }
+      }
+      return payload;
+    }
+
     async function telegramBlobToDataUrl(blob) {
       if (!(blob instanceof Blob)) {
         return '';
@@ -18322,6 +18403,7 @@ ${contactProfileInjectedPanelRuntime}
             : undefined
       };
       applyTelegramVoiceAttachmentHints(payload, node, sessionSnapshot);
+      applyTelegramQuotedMessageHints(payload, sessionSnapshot);
 
       applyPersistedOutgoingSentEchoDatasetToPayload(payload, node);
 
@@ -18397,6 +18479,9 @@ ${contactProfileInjectedPanelRuntime}
         html: payload.html,
         mediaKind: payload.mediaKind,
         attachments: Array.isArray(payload.attachments) ? payload.attachments.slice(0, 8) : undefined,
+        quotedMessageId: payload.quotedMessageId,
+        quotedMessageType: payload.quotedMessageType,
+        quotedVoiceMessageId: payload.quotedVoiceMessageId,
         sentAt: payload.sentAt,
         conversationTitle: payload.conversationTitle,
         senderId: payload.senderId,
@@ -19513,6 +19598,9 @@ ${contactProfileInjectedPanelRuntime}
             messageId: payload.messageId,
             clientMessageId: payload.clientMessageId,
             direction: payload.direction,
+            quotedMessageId: payload.quotedMessageId,
+            quotedMessageType: payload.quotedMessageType,
+            quotedVoiceMessageId: payload.quotedVoiceMessageId,
             observedText: payload.text,
             sentAt: payload.sentAt,
             forceRefresh: true
@@ -19529,6 +19617,9 @@ ${contactProfileInjectedPanelRuntime}
             messageId: payload.messageId,
             clientMessageId: payload.clientMessageId,
             direction: payload.direction,
+            quotedMessageId: payload.quotedMessageId,
+            quotedMessageType: payload.quotedMessageType,
+            quotedVoiceMessageId: payload.quotedVoiceMessageId,
             observedText: payload.text,
             sentAt: payload.sentAt,
             forceRefresh: true
@@ -19726,6 +19817,9 @@ ${contactProfileInjectedPanelRuntime}
             messageId: payload.messageId,
             clientMessageId: payload.clientMessageId,
             direction: payload.direction,
+            quotedMessageId: payload.quotedMessageId,
+            quotedMessageType: payload.quotedMessageType,
+            quotedVoiceMessageId: payload.quotedVoiceMessageId,
             observedText: payload.text,
             sourceText: payload.sourceText,
             translatedText: payload.translatedText,
@@ -19977,18 +20071,118 @@ ${contactProfileInjectedPanelRuntime}
       return true;
     }
 
+    function normalizeTelegramMessageDisplayPartKind(value) {
+      const normalized = normalizeWhitespace(value || '').toLowerCase();
+      return normalized === 'voice' || normalized === 'audio'
+        ? 'voice'
+        : normalized === 'text'
+        ? 'text'
+        : '';
+    }
+
+    function resolveTelegramMessageDisplayPartFallbackText(kind, status) {
+      if (kind === 'voice') {
+        return status === 'pending' ? '语音翻译中…' : '';
+      }
+      if (kind === 'text') {
+        return status === 'pending' ? '文本翻译中…' : '';
+      }
+      return '';
+    }
+
+    function normalizeTelegramMessageDisplayParts(parts) {
+      if (!Array.isArray(parts)) {
+        return [];
+      }
+      return parts
+        .map((part) => {
+          if (!part || typeof part !== 'object') {
+            return null;
+          }
+          const kind = normalizeTelegramMessageDisplayPartKind(part.kind);
+          if (!kind) {
+            return null;
+          }
+          const status = normalizeWhitespace(part.status || 'ready').toLowerCase();
+          const text = normalizeMessageDisplayText(
+            part.text || resolveTelegramMessageDisplayPartFallbackText(kind, status)
+          );
+          if (!hasEffectiveMessageDisplayText(text)) {
+            return null;
+          }
+          return {
+            kind,
+            status,
+            text,
+            provider: normalizeWhitespace(part.provider || ''),
+            translationId: normalizeWhitespace(part.translationId || ''),
+            reasonCode: normalizeWhitespace(part.reasonCode || '')
+          };
+        })
+        .filter(Boolean);
+    }
+
+    function buildTelegramMessageDisplayPartsFallback(parts) {
+      return normalizeTelegramMessageDisplayParts(parts)
+        .map((part) => part.text)
+        .filter(Boolean)
+        .join('\n\n────────\n\n');
+    }
+
+    function buildTelegramMessageDisplayMicrophoneIconMarkup() {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 14.75a3.25 3.25 0 0 0 3.25-3.25V6.75a3.25 3.25 0 0 0-6.5 0v4.75A3.25 3.25 0 0 0 12 14.75Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path><path d="M6.75 10.75a5.25 5.25 0 0 0 10.5 0M12 16v3.25M9.25 19.25h5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>';
+    }
+
+    function renderTelegramMessageDisplayParts(textNode, parts) {
+      if (!(textNode instanceof HTMLElement)) {
+        return false;
+      }
+      const normalizedParts = normalizeTelegramMessageDisplayParts(parts);
+      if (!normalizedParts.length) {
+        return false;
+      }
+      textNode.replaceChildren();
+      normalizedParts.forEach((part, index) => {
+        if (index > 0) {
+          const divider = document.createElement('span');
+          divider.className = 'kt4-telegram-message-display-part-divider';
+          textNode.appendChild(divider);
+        }
+        const partNode = document.createElement('span');
+        partNode.className = 'kt4-telegram-message-display-part kt4-telegram-message-display-part-' + part.kind;
+        partNode.dataset.kt4MessageDisplayPart = part.kind;
+        partNode.dataset.kt4PartStatus = part.status || 'ready';
+        if (part.kind === 'voice') {
+          const iconNode = document.createElement('span');
+          iconNode.className = 'kt4-telegram-message-display-part-icon';
+          iconNode.innerHTML = buildTelegramMessageDisplayMicrophoneIconMarkup();
+          const contentNode = document.createElement('span');
+          contentNode.className = 'kt4-telegram-message-display-part-text';
+          contentNode.textContent = part.text;
+          partNode.appendChild(iconNode);
+          partNode.appendChild(contentNode);
+        } else {
+          partNode.textContent = part.text;
+        }
+        textNode.appendChild(partNode);
+      });
+      return true;
+    }
+
     function renderMessageDisplayTranslationSlot(slot, state, text, metadata) {
       if (!(slot instanceof HTMLElement)) {
         return;
       }
       const nextState = state || 'pending';
       const displayText = normalizeMessageDisplayText(text);
+      const displayParts = normalizeTelegramMessageDisplayParts(metadata && metadata.displayParts);
+      const hasDisplayParts = displayParts.length > 0;
       const reasonCode = metadata && typeof metadata.reasonCode === 'string' ? metadata.reasonCode : '';
       const fingerprint = metadata && typeof metadata.fingerprint === 'string' ? metadata.fingerprint : '';
       const metadataGeneration = metadata && typeof metadata.localeGeneration === 'number'
         ? metadata.localeGeneration
         : resolveMessageDisplayTranslationLocaleGeneration();
-      if (nextState === 'ready' && !hasEffectiveMessageDisplayText(displayText)) {
+      if (nextState === 'ready' && !hasEffectiveMessageDisplayText(displayText) && !hasDisplayParts) {
         rememberMessageDisplayTranslationSuppressed(fingerprint, 'no_effective_translation', Date.now());
         if (!suppressMessageDisplayTranslationSlotInPlace(slot, 'skipped', metadata, 'empty_ready')) {
           removeMessageDisplayTranslationSlot(slot, 'empty_ready');
@@ -20006,7 +20200,7 @@ ${contactProfileInjectedPanelRuntime}
         updateMessageDisplayTranslationDiagnostics();
         return;
       }
-      if (nextState === 'pending' && !hasEffectiveMessageDisplayText(displayText)) {
+      if (nextState === 'pending' && !hasEffectiveMessageDisplayText(displayText) && !hasDisplayParts) {
         if (
           slot.dataset.kt4State === 'ready' &&
           hasEffectiveMessageDisplayText(readMessageDisplayTranslationSlotText(slot))
@@ -20047,7 +20241,9 @@ ${contactProfileInjectedPanelRuntime}
       }
       const textNode = ensureMessageDisplayTextNode(slot);
       if (textNode instanceof HTMLElement) {
-        setElementTextContent(textNode, displayText);
+        if (!renderTelegramMessageDisplayParts(textNode, displayParts)) {
+          setElementTextContent(textNode, displayText);
+        }
       }
       setMessageDisplayBubbleActive(slot, true);
       syncMessageDisplaySlotWidthFromCurrentBubble(slot);
@@ -20120,6 +20316,7 @@ ${contactProfileInjectedPanelRuntime}
         payload.conversationId,
         payload.messageId,
         payload.clientMessageId || '',
+        payload.quotedVoiceMessageId || payload.quotedMessageId || '',
         payload.direction,
         hashString(payload.text || ''),
         targetLang || resolveMessageDisplayTranslationTargetLang()
@@ -20170,19 +20367,29 @@ ${contactProfileInjectedPanelRuntime}
         input && input.displayText ||
         ''
       );
+      const quotedMessageId = normalizeWhitespace(
+        input && input.quotedVoiceMessageId ||
+        input && input.quotedMessageId ||
+        item.quotedVoiceMessageId ||
+        item.quotedMessageId ||
+        payload.quotedVoiceMessageId ||
+        payload.quotedMessageId ||
+        ''
+      );
+      const quotedKey = quotedMessageId ? ':quote:' + quotedMessageId : '';
       const keys = [];
       const fingerprint = normalizeWhitespace(input && input.fingerprint || '');
       if (fingerprint) {
         keys.push('fingerprint:' + fingerprint);
       }
       if (conversationId && messageId) {
-        keys.push('message:' + conversationId + ':' + messageId + ':' + targetLang);
+        keys.push('message:' + conversationId + ':' + messageId + ':' + targetLang + quotedKey);
       }
       if (conversationId && clientMessageId) {
-        keys.push('client:' + conversationId + ':' + clientMessageId + ':' + targetLang);
+        keys.push('client:' + conversationId + ':' + clientMessageId + ':' + targetLang + quotedKey);
       }
       if (conversationId && direction && sourceText) {
-        keys.push('text:' + conversationId + ':' + direction + ':' + hashString(sourceText) + ':' + targetLang);
+        keys.push('text:' + conversationId + ':' + direction + ':' + hashString(sourceText) + ':' + targetLang + quotedKey);
       }
       return keys;
     }
@@ -20191,8 +20398,11 @@ ${contactProfileInjectedPanelRuntime}
       if (!input || (input.status !== 'ready' && input.status !== 'skipped')) {
         return false;
       }
-      const displayText = normalizeMessageDisplayText(input.displayText || '');
-      if (input.status === 'ready' && !hasEffectiveMessageDisplayText(displayText)) {
+      const displayParts = normalizeTelegramMessageDisplayParts(input.displayParts || input.item && input.item.displayParts);
+      const displayText = normalizeMessageDisplayText(
+        input.displayText || buildTelegramMessageDisplayPartsFallback(displayParts)
+      );
+      if (input.status === 'ready' && !hasEffectiveMessageDisplayText(displayText) && !displayParts.length) {
         return false;
       }
       const nowMs = Date.now();
@@ -20200,6 +20410,7 @@ ${contactProfileInjectedPanelRuntime}
       const cacheEntry = {
         status: input.status,
         displayText,
+        displayParts,
         sourceText: normalizeMessageDisplayText(input.sourceText || ''),
         provider: normalizeWhitespace(input.provider || ''),
         translationId: normalizeWhitespace(input.translationId || ''),
@@ -20256,7 +20467,8 @@ ${contactProfileInjectedPanelRuntime}
             targetLang: cached.targetLang || targetLang,
             localeGeneration,
             translationId: cached.translationId,
-            direction: cached.direction || (payload && payload.direction)
+            direction: cached.direction || (payload && payload.direction),
+            displayParts: cached.displayParts
           });
           messageDisplayTranslationState.frontCacheHitCount =
             (messageDisplayTranslationState.frontCacheHitCount || 0) + 1;
@@ -20582,7 +20794,12 @@ ${contactProfileInjectedPanelRuntime}
             payload.detectedSourceLang || payload.sourceLang
           )
         );
-        if (payload.direction === 'outgoing' && outgoingRuntimeSourceText && outgoingRuntimeSourceMatchesDisplayTarget) {
+        if (
+          payload.direction === 'outgoing' &&
+          !payload.quotedVoiceMessageId &&
+          outgoingRuntimeSourceText &&
+          outgoingRuntimeSourceMatchesDisplayTarget
+        ) {
           if (outgoingRuntimeSourceDiffers) {
             const readySlot = existingSlot instanceof HTMLElement
               ? existingSlot
@@ -20641,6 +20858,7 @@ ${contactProfileInjectedPanelRuntime}
         }
         if (
           payload.direction === 'outgoing' &&
+          !payload.quotedVoiceMessageId &&
           !outgoingRuntimeSourceText &&
           (outgoingRuntimeTranslatedText || outgoingRuntimeTranslationStatus === 'not_required')
         ) {
@@ -20675,7 +20893,11 @@ ${contactProfileInjectedPanelRuntime}
         const skipSourceLang = outgoingRuntimeSourceDiffers
           ? undefined
           : payload.detectedSourceLang || payload.sourceLang;
-        if (!isTelegramVoiceMessage && shouldSkipMessageDisplayTranslationForText(text, targetLang, skipSourceLang)) {
+        if (
+          !payload.quotedVoiceMessageId &&
+          !isTelegramVoiceMessage &&
+          shouldSkipMessageDisplayTranslationForText(text, targetLang, skipSourceLang)
+        ) {
           const skipReasonCode = resolveTelegramMessageDisplayNonLinguisticSkipReason(text) || 'same_language_or_same_text';
           if (
             existingSlot instanceof HTMLElement &&
@@ -20719,6 +20941,9 @@ ${contactProfileInjectedPanelRuntime}
               messageId: payload.messageId,
               clientMessageId: payload.clientMessageId,
               direction: payload.direction,
+              quotedMessageId: payload.quotedMessageId,
+              quotedMessageType: payload.quotedMessageType,
+              quotedVoiceMessageId: payload.quotedVoiceMessageId,
               observedText: text,
               sourceText: payload.sourceText,
               translatedText: payload.translatedText,
@@ -20746,6 +20971,9 @@ ${contactProfileInjectedPanelRuntime}
             messageId: payload.messageId,
             clientMessageId: payload.clientMessageId,
             direction: payload.direction,
+            quotedMessageId: payload.quotedMessageId,
+            quotedMessageType: payload.quotedMessageType,
+            quotedVoiceMessageId: payload.quotedVoiceMessageId,
             observedText: text,
             sourceText: payload.sourceText,
             translatedText: payload.translatedText,
@@ -20827,8 +21055,11 @@ ${contactProfileInjectedPanelRuntime}
           continue;
         }
         if (item.status === 'ready') {
-          const displayText = normalizeMessageDisplayText(item.displayText);
-          if (!displayText) {
+          const displayParts = normalizeTelegramMessageDisplayParts(item.displayParts);
+          const displayText = normalizeMessageDisplayText(
+            item.displayText || buildTelegramMessageDisplayPartsFallback(displayParts)
+          );
+          if (!displayText && !displayParts.length) {
             const slot = resolveMessageDisplayTranslationRecordSlot(record);
             if (slot instanceof HTMLElement) {
               renderMessageDisplayTranslationSlot(slot, 'skipped', '', {
@@ -20862,7 +21093,8 @@ ${contactProfileInjectedPanelRuntime}
             targetLang: item.targetLang,
             localeGeneration: record.localeGeneration,
             translationId: item.translationId,
-            direction: record.payload && record.payload.direction
+            direction: record.payload && record.payload.direction,
+            displayParts
           });
           rememberMessageDisplayTranslationReadyCache({
             payload: record.payload,
@@ -20870,6 +21102,7 @@ ${contactProfileInjectedPanelRuntime}
             fingerprint: record.fingerprint,
             status: 'ready',
             displayText,
+            displayParts,
             sourceText: item.sourceText || record.item.sourceText || record.payload && (record.payload.sourceText || record.payload.text),
             provider: item.provider,
             targetLang: item.targetLang,
@@ -20933,14 +21166,19 @@ ${contactProfileInjectedPanelRuntime}
               setElementDatasetValue(slot, 'kt4Provider', item.provider);
             }
           } else {
-            renderMessageDisplayTranslationSlot(slot, 'pending', '', {
+            const displayParts = normalizeTelegramMessageDisplayParts(item.displayParts);
+            const displayText = normalizeMessageDisplayText(
+              item.displayText || buildTelegramMessageDisplayPartsFallback(displayParts)
+            );
+            renderMessageDisplayTranslationSlot(slot, 'pending', displayText, {
             fingerprint: record.fingerprint,
             requestedAt: Date.now(),
             reasonCode: item.reasonCode || 'pending',
             provider: item.provider,
             targetLang: item.targetLang,
             localeGeneration: record.localeGeneration,
-            direction: record.payload && record.payload.direction
+            direction: record.payload && record.payload.direction,
+            displayParts
             });
           }
         }
@@ -23459,6 +23697,53 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   white-space: pre-wrap !important;
   overflow-wrap: anywhere !important;
   word-break: break-word !important;
+}
+
+.kt4-telegram-message-display-translation .kt4-telegram-message-display-part {
+  display: block !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  line-height: 1.38 !important;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  color: inherit !important;
+}
+
+.kt4-telegram-message-display-translation .kt4-telegram-message-display-part-voice {
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 6px !important;
+}
+
+.kt4-telegram-message-display-translation .kt4-telegram-message-display-part-icon {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 16px !important;
+  height: 18px !important;
+  flex: 0 0 16px !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  margin-top: 1px !important;
+}
+
+.kt4-telegram-message-display-translation .kt4-telegram-message-display-part-icon svg {
+  width: 16px !important;
+  height: 16px !important;
+  display: block !important;
+}
+
+.kt4-telegram-message-display-translation .kt4-telegram-message-display-part-text {
+  display: block !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+
+.kt4-telegram-message-display-translation .kt4-telegram-message-display-part-divider {
+  display: block !important;
+  height: 0 !important;
+  margin: 6px 0 !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.34) !important;
 }
 
 .kt4-telegram-message-display-translation[data-kt4-state="pending"],

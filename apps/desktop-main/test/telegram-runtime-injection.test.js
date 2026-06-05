@@ -1580,7 +1580,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const providerRetranslateSnippet = source.slice(providerRetranslateStart, providerRetranslateStart + 3200);
   const aiButtonSnippet = source.slice(aiButtonStart, aiButtonStart + 900);
   const ensureSnippet = source.slice(ensureStart, ensureStart + 2800);
-  const renderSnippet = source.slice(renderStart, renderStart + 5600);
+  const renderSnippet = source.slice(renderStart, renderStart + 7000);
   const syncWidthSnippet = source.slice(syncWidthStart, syncWidthStart + 1200);
   const syncCurrentWidthSnippet = source.slice(syncCurrentWidthStart, syncCurrentWidthStart + 700);
   const sameLanguageSnippet = source.slice(sameLanguageStart, sameLanguageStart + 700);
@@ -1609,7 +1609,14 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(collectSnippet, /isMessageNodeNearViewport\(node\)/);
   assert.match(collectSnippet, /peekPendingEchoResolution: true/);
   assert.match(collectSnippet, /allowUnconfirmedPendingEchoDirection: true/);
-  assert.match(collectSnippet, /payload\.direction === 'outgoing' && outgoingRuntimeSourceText/);
+  assert.match(
+    collectSnippet,
+    /payload\.direction === 'outgoing' &&\s*!payload\.quotedVoiceMessageId &&\s*outgoingRuntimeSourceText/
+  );
+  assert.match(collectSnippet, /quotedVoiceMessageId: payload\.quotedVoiceMessageId/);
+  assert.match(source, /function applyTelegramQuotedMessageHints\(payload, sessionSnapshot\) \{/);
+  assert.match(source, /function renderTelegramMessageDisplayParts\(textNode, parts\) \{/);
+  assert.match(source, /kt4-telegram-message-display-part-divider/);
   assert.match(collectSnippet, /renderMessageDisplayTranslationSlot\(readySlot, 'ready', outgoingRuntimeSourceText/);
   assert.match(collectSnippet, /ensureMessageDisplayTranslationSlot\(node\)/);
   assert.match(source, /MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS = 260/);
@@ -1634,7 +1641,10 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(collectSnippet, /direction: payload\.direction/);
   assert.match(collectSnippet, /isMessageDisplayTranslationSuppressed\(fingerprint, nowMs\)/);
   assert.match(collectSnippet, /const skipSourceLang = outgoingRuntimeSourceDiffers/);
-  assert.match(collectSnippet, /shouldSkipMessageDisplayTranslationForText\(text, targetLang, skipSourceLang\)/);
+  assert.match(
+    collectSnippet,
+    /!payload\.quotedVoiceMessageId &&\s*!isTelegramVoiceMessage &&\s*shouldSkipMessageDisplayTranslationForText\(text, targetLang, skipSourceLang\)/
+  );
   assert.match(collectSnippet, /const existingSlot = findMessageDisplayTranslationSlot\(node\)/);
   assert.match(collectSnippet, /shouldRequestMessageDisplayTranslation\(existingSlot, fingerprint, nowMs\)/);
   assert.match(collectSnippet, /renderMessageDisplayTranslationSlot\(existingSlot, 'skipped', ''/);
@@ -1844,11 +1854,19 @@ test('local telegram runtime captures voice attachments for message display tran
   assert.match(payloadSnippet, /const isVoiceMessageNode = isLikelyTelegramVoiceMessageNode\(node\)/);
   assert.match(payloadSnippet, /!isVoiceMessageNode && looksLikeMessageControlText\(text\)/);
   assert.match(payloadSnippet, /applyTelegramVoiceAttachmentHints\(payload, node, sessionSnapshot\)/);
+  assert.match(payloadSnippet, /applyTelegramQuotedMessageHints\(payload, sessionSnapshot\)/);
+  assert.match(source, /replyInfo\.replyToMsgId/);
+  assert.match(source, /payload\.quotedVoiceMessageId = quotedInfo\.messageId/);
+  assert.match(source, /function renderTelegramMessageDisplayParts\(textNode, parts\) \{/);
+  assert.match(source, /displayParts: cached\.displayParts/);
   assert.match(liveNodeSnippet, /!isLikelyTelegramVoiceMessageNode\(node\) && looksLikeMessageControlText\(text\)/);
   assert.match(collectSnippet, /isLikelyTelegramPureMediaMessage\(node, text\) && !isTelegramVoiceMessage/);
   assert.match(collectSnippet, /isTelegramVoiceMessage && !hasTelegramVoiceDisplayAttachment\(payload\)/);
   assert.match(collectSnippet, /telegram_voice_attachment_pending/);
-  assert.match(collectSnippet, /!isTelegramVoiceMessage && shouldSkipMessageDisplayTranslationForText\(text, targetLang, skipSourceLang\)/);
+  assert.match(
+    collectSnippet,
+    /!payload\.quotedVoiceMessageId &&\s*!isTelegramVoiceMessage &&\s*shouldSkipMessageDisplayTranslationForText\(text, targetLang, skipSourceLang\)/
+  );
 });
 
 test('local telegram live observer links sent echo to outgoing preparation metadata', () => {
