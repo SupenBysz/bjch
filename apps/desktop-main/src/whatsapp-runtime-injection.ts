@@ -603,15 +603,21 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
     style.id = styleId;
     style.textContent = [
       '[data-kt4-whatsapp-quote-wrapper-align="true"] {',
-      '  margin-right: 52px !important;',
+      '  margin-right: 0 !important;',
       '  box-sizing: border-box !important;',
       '  overflow: hidden !important;',
       '}',
       '[data-kt4-whatsapp-quote-wrapper-align="true"] > *,',
-      '[data-kt4-whatsapp-quote-wrapper-align="true"] [data-testid="quoted-message"],',
       '[data-kt4-whatsapp-quote-wrapper-align="true"] [aria-label="引用的消息"],',
       '[data-kt4-whatsapp-quote-wrapper-align="true"] [aria-label*="quoted" i] {',
       '  max-width: 100% !important;',
+      '  min-width: 0 !important;',
+      '  box-sizing: border-box !important;',
+      '}',
+      '[data-kt4-whatsapp-quote-wrapper-align="true"] [data-testid="quoted-message"] {',
+      '  flex: 1 1 auto !important;',
+      '  width: auto !important;',
+      '  max-width: calc(100% - var(--kt4-whatsapp-quote-close-reserve, 64px)) !important;',
       '  min-width: 0 !important;',
       '  box-sizing: border-box !important;',
       '}',
@@ -683,6 +689,7 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
       }
       node.removeAttribute(markerAttribute);
       node.style.removeProperty('margin-right');
+      node.style.removeProperty('--kt4-whatsapp-quote-close-reserve');
     });
   };
 
@@ -709,6 +716,53 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
     }
     const layoutShell = popupPanel.parentElement?.parentElement?.parentElement;
     return layoutShell instanceof HTMLElement && footer.contains(layoutShell) ? layoutShell : null;
+  };
+
+  const measureQuoteCloseReserve = (footer, anchor) => {
+    if (!(footer instanceof HTMLElement) || !(anchor instanceof HTMLElement)) {
+      return 64;
+    }
+    const quoteRect = anchor.getBoundingClientRect();
+    const buttons = Array.from(footer.querySelectorAll('button[aria-label="取消"], [role="button"][aria-label="取消"], button[aria-label*="Cancel" i], [role="button"][aria-label*="Cancel" i]'));
+    const button = buttons.find((candidate) => {
+      if (!(candidate instanceof HTMLElement)) {
+        return false;
+      }
+      const rect = candidate.getBoundingClientRect();
+      return rect.bottom >= quoteRect.top - 4 &&
+        rect.top <= quoteRect.bottom + 4 &&
+        rect.left >= quoteRect.left &&
+        rect.right <= quoteRect.right + 128;
+    });
+    if (!(button instanceof HTMLElement)) {
+      return 64;
+    }
+    const candidates = [];
+    let node = button;
+    while (node instanceof HTMLElement && node !== footer) {
+      const rect = node.getBoundingClientRect();
+      if (
+        rect.bottom >= quoteRect.top - 4 &&
+        rect.top <= quoteRect.bottom + 4 &&
+        rect.width >= 24 &&
+        rect.width <= 128 &&
+        rect.height >= 20 &&
+        (rect.left >= quoteRect.right - 16 || rect.right >= quoteRect.right - 4)
+      ) {
+        candidates.push({ width: rect.width, area: rect.width * rect.height });
+      }
+      node = node.parentElement;
+    }
+    candidates.sort((left, right) => {
+      if (right.width !== left.width) {
+        return right.width - left.width;
+      }
+      return right.area - left.area;
+    });
+    const measured = candidates.length
+      ? candidates[0].width
+      : button.getBoundingClientRect().width + 24;
+    return Math.max(48, Math.min(128, Math.ceil(measured)));
   };
 
   const expandQuotePreviewToolbar = (shell) => {
@@ -801,7 +855,8 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
       return;
     }
     anchor.setAttribute(markerAttribute, 'true');
-    anchor.style.setProperty('margin-right', '52px', 'important');
+    anchor.style.setProperty('margin-right', '0', 'important');
+    anchor.style.setProperty('--kt4-whatsapp-quote-close-reserve', measureQuoteCloseReserve(footer, anchor) + 'px');
     syncQuotePreviewAvoidance(footer, anchor);
   };
 

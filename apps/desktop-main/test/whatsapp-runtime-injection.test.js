@@ -225,7 +225,10 @@ KT4Runtime.define({
   assert.match(script, /data-kt4-whatsapp-quote-wrapper-align/);
   assert.match(script, /\[data-testid="popup_panel"\]/);
   assert.match(script, /popupPanel\.parentElement\?\.parentElement\?\.parentElement/);
-  assert.match(script, /margin-right', '52px', 'important'/);
+  assert.match(script, /measureQuoteCloseReserve/);
+  assert.match(script, /--kt4-whatsapp-quote-close-reserve/);
+  assert.match(script, /max-width: calc\(100% - var\(--kt4-whatsapp-quote-close-reserve, 64px\)\) !important;/);
+  assert.doesNotMatch(script, /margin-right', '52px', 'important'/);
   assert.match(script, /data-kt4-whatsapp-quote-preview-avoidance/);
   assert.match(script, /--kt4-whatsapp-quote-preview-top/);
   assert.match(script, /--kt4-whatsapp-quote-preview-reserved/);
@@ -266,7 +269,7 @@ test('local whatsapp live runtime gates native sends and uses safe queued delive
   assert.notEqual(runtimeStart, -1);
   const liveStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {', runtimeStart);
   assert.notEqual(liveStart, -1);
-  const liveSnippet = source.slice(liveStart, liveStart + 18000);
+  const liveSnippet = source.slice(liveStart, liveStart + 42000);
 
   assert.match(liveSnippet, /const prepareRequest = buildOutgoingPrepareRequest/);
   assert.match(source, /preparedTranslation: resolveWhatsAppPreparedOutgoingTranslation\(/);
@@ -441,7 +444,7 @@ test('local whatsapp live runtime gates native sends and uses safe queued delive
   assert.doesNotMatch(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
   assert.match(source, /currentInputText === String\(outgoingStatus\.sendText \|\| ''\)\.trim\(\)/);
   assert.match(source, /sendText:\s*details && typeof details\.sendText === 'string'/);
-  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '发送未完成，请重试', 'error'/);
+  assert.match(source, /setWhatsAppOutgoingSendStatus\(input\.inputNode, quoteBlocked \? failureReason : '发送未完成，请重试', 'error'/);
   assert.match(source, /function resolveWhatsAppOutgoingReplayStatusMessage\(prepareRequest, prepareResult\)/);
   assert.match(source, /sourceRoot && targetRoot && sourceRoot === targetRoot/);
   assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, resolveWhatsAppOutgoingReplayStatusMessage\(prepareRequest, prepareResult\), 'ready'/);
@@ -557,7 +560,7 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   const resolveSnippet = source.slice(resolveStart, resolveStart + 1800);
   const cacheSnippet = source.slice(cacheStart, cacheStart + 2400);
   const displayPayloadSnippet = source.slice(displayPayloadStart, displayPayloadStart + 2600);
-  const candidateSnippet = source.slice(candidateStart, candidateStart + 6200);
+  const candidateSnippet = source.slice(candidateStart, candidateStart + 18000);
   const warmupSnippet = source.slice(warmupStart, warmupStart + 1200);
   const observeSnippet = source.slice(observeStart, observeStart + 2600);
   const mutationSnippet = source.slice(mutationStart, mutationStart + 1600);
@@ -1089,7 +1092,7 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   const runtimeSnippet = source.slice(runtimeStart);
   assert.match(source, /const messageDisplayTranslationState =/);
   assert.match(source, /function ensureWhatsAppMessageDisplayTranslationSlot/);
-  assert.match(source, /slot = nativeBlock\.cloneNode\(false\)/);
+  assert.match(source, /slot = hasNativeTextBlock \? nativeBlock\.cloneNode\(false\) : document\.createElement\('div'\)/);
   assert.match(source, /nativeBlock\.insertAdjacentElement\('afterend', slot\)/);
   assert.match(source, /bridge\.resolveMessageDisplayTranslations\(\{/);
   assert.match(source, /scheduleWhatsAppMessageDisplayTranslationAfterObservation\(payload\)/);
@@ -1885,7 +1888,7 @@ test('local whatsapp runtime resolves message direction from the real bubble whe
   const rawIdSnippet = source.slice(rawIdStart, rawIdStart + 1100);
   const directionSnippet = source.slice(directionStart, directionStart + 700);
   const displaySnippet = source.slice(displayStart, displayStart + 2400);
-  const observeSnippet = source.slice(observeStart, observeStart + 1200);
+  const observeSnippet = source.slice(observeStart, observeStart + 2600);
 
   assert.match(collectSnippet, /const root = resolveWhatsAppMessageRoot\(node\)/);
   assert.doesNotMatch(collectSnippet, /node\.closest\('\[data-id\]'\)/);
@@ -1931,7 +1934,7 @@ test('message display translation skips pure media placeholder messages', () => 
   assert.match(source, /removeMessageDisplayTranslationSlot\(existingSlot, 'pure_media_message'\)/);
   assert.match(source, /function isLikelyWhatsAppPureMediaMessageText/);
   assert.match(source, /function isLikelyWhatsAppPureMediaMessage/);
-  assert.match(source, /if \(isLikelyWhatsAppPureMediaMessage\(root, text\)\) \{\n\s*removeWhatsAppMessageDisplayTranslationSlot\(root\);\n\s*continue;/);
+  assert.match(source, /if \(isLikelyWhatsAppPureMediaMessage\(root, text\) && !isVoiceMessageRoot\) \{\n\s*removeWhatsAppMessageDisplayTranslationSlot\(root\);\n\s*continue;/);
 });
 
 test('message display translation delays pending UI so cache hits render without flicker', () => {

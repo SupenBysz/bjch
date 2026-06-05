@@ -24792,6 +24792,8 @@ KT4Runtime.define({
     let translationPreviewOverlayAvoidanceRaf = 0;
     let translationPreviewOverlayAvoidanceObservedFooter = null;
     let translationPreviewOverlayAvoidanceObserver = null;
+    let translationPreviewOverlayAvoidanceResizeObserver = null;
+    let translationPreviewOverlayAvoidanceResizeHandler = null;
     let translationPreviewContextHydrationInFlight = false;
     let translationPreviewContextHydrationFingerprint = '';
     let translationPreviewContextHydrationRequestFingerprint = '';
@@ -29831,7 +29833,15 @@ ${contactProfileInjectedPanelRuntime}
       if (translationPreviewOverlayAvoidanceObserver instanceof MutationObserver) {
         translationPreviewOverlayAvoidanceObserver.disconnect();
       }
+      if (translationPreviewOverlayAvoidanceResizeObserver && typeof translationPreviewOverlayAvoidanceResizeObserver.disconnect === 'function') {
+        translationPreviewOverlayAvoidanceResizeObserver.disconnect();
+      }
+      if (translationPreviewOverlayAvoidanceResizeHandler) {
+        window.removeEventListener('resize', translationPreviewOverlayAvoidanceResizeHandler);
+      }
       translationPreviewOverlayAvoidanceObservedFooter = null;
+      translationPreviewOverlayAvoidanceResizeObserver = null;
+      translationPreviewOverlayAvoidanceResizeHandler = null;
       if (managedComposerShell instanceof HTMLElement) {
         managedComposerShell.remove();
       }
@@ -30011,6 +30021,51 @@ ${contactProfileInjectedPanelRuntime}
         return left.area - right.area;
       });
       return candidates.length ? candidates[0].node : null;
+    }
+
+    function measureWhatsAppComposerQuoteCloseReserve(footer, quote) {
+      if (!(footer instanceof HTMLElement) || !(quote instanceof HTMLElement)) {
+        return 64;
+      }
+      const cancelButton = findWhatsAppComposerQuoteCancelButton(footer, quote);
+      if (!(cancelButton instanceof HTMLElement)) {
+        return 64;
+      }
+      const quoteRect = quote.getBoundingClientRect();
+      const candidates = [];
+      let node = cancelButton;
+      while (node instanceof HTMLElement && node !== footer) {
+        const rect = node.getBoundingClientRect();
+        const overlapsQuote =
+          rect.bottom >= quoteRect.top - 4 &&
+          rect.top <= quoteRect.bottom + 4;
+        const nearQuoteRight =
+          rect.left >= quoteRect.right - 16 ||
+          rect.right >= quoteRect.right - 4;
+        if (
+          overlapsQuote &&
+          nearQuoteRight &&
+          rect.width >= 24 &&
+          rect.width <= 128 &&
+          rect.height >= 20
+        ) {
+          candidates.push({
+            width: rect.width,
+            area: rect.width * rect.height
+          });
+        }
+        node = node.parentElement;
+      }
+      candidates.sort((left, right) => {
+        if (right.width !== left.width) {
+          return right.width - left.width;
+        }
+        return right.area - left.area;
+      });
+      const measuredWidth = candidates.length
+        ? candidates[0].width
+        : cancelButton.getBoundingClientRect().width + 24;
+      return Math.max(48, Math.min(128, Math.ceil(measuredWidth)));
     }
 
     function shouldCaptureWhatsAppDomQuoteContextForInput(input) {
@@ -30351,6 +30406,7 @@ ${contactProfileInjectedPanelRuntime}
         node.removeAttribute('data-kt4-whatsapp-native-quote-align');
         node.style.removeProperty('--kt4-whatsapp-quote-align-offset-left');
         node.style.removeProperty('--kt4-whatsapp-quote-align-width');
+        node.style.removeProperty('--kt4-whatsapp-quote-close-reserve');
       });
     }
 
@@ -30360,7 +30416,8 @@ ${contactProfileInjectedPanelRuntime}
       }
       const offsetLeft = Number.parseFloat(node.style.getPropertyValue('--kt4-whatsapp-quote-align-offset-left') || '0') || 0;
       const width = Number.parseFloat(node.style.getPropertyValue('--kt4-whatsapp-quote-align-width') || '0') || 0;
-      return { offsetLeft, width };
+      const closeReserve = Number.parseFloat(node.style.getPropertyValue('--kt4-whatsapp-quote-close-reserve') || '0') || 0;
+      return { offsetLeft, width, closeReserve };
     }
 
     function setWhatsAppComposerQuotePanelStyle(node, name, value) {
@@ -30388,6 +30445,7 @@ ${contactProfileInjectedPanelRuntime}
           node.removeAttribute('data-kt4-whatsapp-native-quote-align');
           node.style.removeProperty('--kt4-whatsapp-quote-align-offset-left');
           node.style.removeProperty('--kt4-whatsapp-quote-align-width');
+          node.style.removeProperty('--kt4-whatsapp-quote-close-reserve');
         }
       });
       if (quoteAnchor.getAttribute('data-kt4-whatsapp-native-quote-align') !== 'true') {
@@ -30395,6 +30453,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       setWhatsAppComposerQuotePanelStyle(quoteAnchor, '--kt4-whatsapp-quote-align-offset-left', (state.quotePanelAlign.offsetLeft || 0) + 'px');
       setWhatsAppComposerQuotePanelStyle(quoteAnchor, '--kt4-whatsapp-quote-align-width', (state.quotePanelAlign.width || state.width || 0) + 'px');
+      setWhatsAppComposerQuotePanelStyle(quoteAnchor, '--kt4-whatsapp-quote-close-reserve', (state.quotePanelAlign.closeReserve || 64) + 'px');
     }
 
     function resolveWhatsAppComposerOverlayAvoidanceState(shell, footer) {
@@ -30461,6 +30520,7 @@ ${contactProfileInjectedPanelRuntime}
       const quoteRect = quote.getBoundingClientRect();
       const anchorRect = quoteAnchor.getBoundingClientRect();
       const appliedQuotePanelAlignment = readWhatsAppComposerQuotePanelAlignment(quoteAnchor);
+      const quoteCloseReserve = measureWhatsAppComposerQuoteCloseReserve(footer, quote);
       const layoutRect = inputAnchorRect || anchorRect;
       const layoutLeft = Math.round(layoutRect.left - footerRect.left);
       const anchorLeft = Math.round(anchorRect.left - footerRect.left - appliedQuotePanelAlignment.offsetLeft);
@@ -30490,7 +30550,9 @@ ${contactProfileInjectedPanelRuntime}
       }
       const safeLeft = Math.max(0, Math.min(panelLayoutLeft, Math.max(0, footerWidth - 180)));
       const safeWidth = Math.max(180, Math.min(panelLayoutWidth, Math.max(180, footerWidth - safeLeft)));
-      const quotePanelOffsetLeft = safeLeft - anchorLeft;
+      const quoteAlignLeft = Math.max(0, Math.min(layoutLeft, Math.max(0, footerWidth - 180)));
+      const quoteAlignWidth = Math.max(180, Math.min(layoutWidth, Math.max(180, footerWidth - quoteAlignLeft)));
+      const quotePanelOffsetLeft = quoteAlignLeft - anchorLeft;
       const safeTop = quoteTop - shellHeight;
       if (safeTop < -260) {
         return { state: 'quote-active-compact', quoteRect: quoteSnapshot, anchorRect: anchorSnapshot, inputAnchorRect: inputAnchorSnapshot };
@@ -30502,11 +30564,13 @@ ${contactProfileInjectedPanelRuntime}
         width: safeWidth,
         quotePanelAlign: {
           offsetLeft: quotePanelOffsetLeft,
-          width: safeWidth
+          width: quoteAlignWidth,
+          closeReserve: quoteCloseReserve
         },
         quoteRect: quoteSnapshot,
         anchorRect: anchorSnapshot,
         appliedQuotePanelAlignment,
+        quoteCloseReserve,
         inputAnchorRect: inputAnchorSnapshot,
         footerRect: footerSnapshot
       };
@@ -30573,12 +30637,19 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (
         translationPreviewOverlayAvoidanceObservedFooter === footer &&
-        translationPreviewOverlayAvoidanceObserver instanceof MutationObserver
+        translationPreviewOverlayAvoidanceObserver instanceof MutationObserver &&
+        translationPreviewOverlayAvoidanceResizeObserver
       ) {
         return;
       }
       if (translationPreviewOverlayAvoidanceObserver instanceof MutationObserver) {
         translationPreviewOverlayAvoidanceObserver.disconnect();
+      }
+      if (translationPreviewOverlayAvoidanceResizeObserver && typeof translationPreviewOverlayAvoidanceResizeObserver.disconnect === 'function') {
+        translationPreviewOverlayAvoidanceResizeObserver.disconnect();
+      }
+      if (translationPreviewOverlayAvoidanceResizeHandler) {
+        window.removeEventListener('resize', translationPreviewOverlayAvoidanceResizeHandler);
       }
       translationPreviewOverlayAvoidanceObservedFooter = footer;
       translationPreviewOverlayAvoidanceObserver = new MutationObserver(() => {
@@ -30590,6 +30661,19 @@ ${contactProfileInjectedPanelRuntime}
         attributes: true,
         attributeFilter: ['class', 'data-testid', 'aria-label']
       });
+      if (typeof ResizeObserver === 'function') {
+        translationPreviewOverlayAvoidanceResizeObserver = new ResizeObserver(() => {
+          scheduleWhatsAppComposerOverlayAvoidanceSync(shell, footer, 'composer_overlay_resize');
+        });
+        translationPreviewOverlayAvoidanceResizeObserver.observe(footer);
+        translationPreviewOverlayAvoidanceResizeObserver.observe(shell);
+      } else {
+        translationPreviewOverlayAvoidanceResizeObserver = null;
+      }
+      translationPreviewOverlayAvoidanceResizeHandler = () => {
+        scheduleWhatsAppComposerOverlayAvoidanceSync(shell, footer, 'composer_overlay_window_resize');
+      };
+      window.addEventListener('resize', translationPreviewOverlayAvoidanceResizeHandler, { passive: true });
     }
 
     function buildWhatsAppTranslationPreviewConversationRequest() {
@@ -45834,20 +45918,28 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
 }
 
 [data-kt4-whatsapp-native-quote-align="true"] {
-  width: calc(var(--kt4-whatsapp-quote-align-width, 100%) - 52px) !important;
-  max-width: calc(var(--kt4-whatsapp-quote-align-width, 100%) - 52px) !important;
+  width: var(--kt4-whatsapp-quote-align-width, 100%) !important;
+  max-width: var(--kt4-whatsapp-quote-align-width, 100%) !important;
   margin-left: var(--kt4-whatsapp-quote-align-offset-left, 0px) !important;
-  margin-right: 52px !important;
+  margin-right: 0 !important;
   box-sizing: border-box !important;
   overflow: hidden !important;
 }
 
 [data-kt4-whatsapp-native-quote-align="true"] > *,
-[data-kt4-whatsapp-native-quote-align="true"] [data-testid="quoted-message"],
+[data-kt4-whatsapp-native-quote-align="true"] [data-testid="popup_panel"],
 [data-kt4-whatsapp-native-quote-align="true"] [aria-label="引用的消息"],
 [data-kt4-whatsapp-native-quote-align="true"] [aria-label*="quoted" i] {
   width: 100% !important;
   max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+[data-kt4-whatsapp-native-quote-align="true"] [data-testid="quoted-message"] {
+  flex: 1 1 auto !important;
+  width: auto !important;
+  max-width: calc(100% - var(--kt4-whatsapp-quote-close-reserve, 64px)) !important;
   min-width: 0 !important;
   box-sizing: border-box !important;
 }
