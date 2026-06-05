@@ -2489,12 +2489,29 @@ KT4Runtime.define({
     let telegramInternalSendBridgeLastScanAt = 0;
     let telegramAttachmentBridge;
     let telegramAttachmentBridgeLastScanAt = 0;
+    let telegramMediaDownloadBridge;
+    let telegramMediaDownloadBridgeLastScanAt = 0;
     let telegramInternalSendBypassDepth = 0;
     const telegramInternalSendRecentIntentFingerprints =
       window.__kt4TelegramInternalSendRecentIntentFingerprints instanceof Map
         ? window.__kt4TelegramInternalSendRecentIntentFingerprints
         : new Map();
     window.__kt4TelegramInternalSendRecentIntentFingerprints = telegramInternalSendRecentIntentFingerprints;
+    const telegramVoiceAttachmentCache =
+      window.__kt4TelegramVoiceAttachmentCache instanceof Map
+        ? window.__kt4TelegramVoiceAttachmentCache
+        : new Map();
+    window.__kt4TelegramVoiceAttachmentCache = telegramVoiceAttachmentCache;
+    const telegramVoiceAttachmentInFlight =
+      window.__kt4TelegramVoiceAttachmentInFlight instanceof Map
+        ? window.__kt4TelegramVoiceAttachmentInFlight
+        : new Map();
+    window.__kt4TelegramVoiceAttachmentInFlight = telegramVoiceAttachmentInFlight;
+    const telegramVoiceAttachmentDiagnostics =
+      window.__kt4TelegramVoiceAttachmentDiagnostics && typeof window.__kt4TelegramVoiceAttachmentDiagnostics === 'object'
+        ? window.__kt4TelegramVoiceAttachmentDiagnostics
+        : {};
+    window.__kt4TelegramVoiceAttachmentDiagnostics = telegramVoiceAttachmentDiagnostics;
     const liveMessageObservationState = window.__kt4TelegramLiveMessageObservationState || {
       scheduled: false,
       conversationKey: '',
@@ -8511,7 +8528,12 @@ ${contactProfileInjectedPanelRuntime}
     function getTelegramGlobalState() {
       const runtimeApi = getTelegramRuntimeApi();
       const global = safeInvoke(runtimeApi && runtimeApi.getGlobal);
-      return isObjectLike(global) ? global : undefined;
+      if (isObjectLike(global)) {
+        return global;
+      }
+      const internalBridge = telegramInternalSendBridge || getTelegramInternalRuntimeAccessors();
+      const internalGlobal = safeInvoke(internalBridge && internalBridge.getGlobal);
+      return isObjectLike(internalGlobal) ? internalGlobal : undefined;
     }
 
     function getTelegramInternalRuntimeAccessors() {
@@ -8997,6 +9019,493 @@ ${contactProfileInjectedPanelRuntime}
       }
 
       return null;
+    }
+
+    function isTelegramMediaLoaderCandidate(candidate) {
+      if (!candidate || typeof candidate.hd !== 'function') {
+        return false;
+      }
+      const source = String(candidate.hd);
+      return /BlobUrl|DownloadUrl|Progressive|downloadMedia|createObjectURL|arrayBuffer|fetch\(/i.test(source);
+    }
+
+    function inspectTelegramMediaDownloadExports(exportsValue, bridge, moduleId) {
+      visitExportCandidates(exportsValue, (candidate) => {
+        if (
+          !bridge.mediaUrlBuilder &&
+          candidate &&
+          typeof candidate.VO === 'function' &&
+          typeof candidate.Cz === 'function'
+        ) {
+          bridge.mediaUrlBuilder = candidate;
+          bridge.mediaUrlModuleId = moduleId;
+        }
+        if (!bridge.mediaLoader && isTelegramMediaLoaderCandidate(candidate)) {
+          bridge.mediaLoader = candidate;
+          bridge.mediaLoaderModuleId = moduleId;
+        }
+      });
+    }
+
+    function getTelegramMediaDownloadRuntimeAccessors() {
+      const now = Date.now();
+      if (
+        telegramMediaDownloadBridge &&
+        telegramMediaDownloadBridge.mediaUrlBuilder &&
+        telegramMediaDownloadBridge.mediaLoader &&
+        now - telegramMediaDownloadBridgeLastScanAt < 60000
+      ) {
+        return telegramMediaDownloadBridge;
+      }
+
+      const require = getTelegramWebpackRequire();
+      const bridge = telegramMediaDownloadBridge || {
+        mediaUrlBuilder: null,
+        mediaLoader: null,
+        mediaUrlModuleId: '',
+        mediaLoaderModuleId: ''
+      };
+      if (!require) {
+        return bridge.mediaUrlBuilder && bridge.mediaLoader ? bridge : null;
+      }
+
+      telegramMediaDownloadBridgeLastScanAt = now;
+      if (require.c && typeof require.c === 'object') {
+        for (const moduleRecord of Object.values(require.c)) {
+          if (!moduleRecord || !moduleRecord.exports) {
+            continue;
+          }
+          inspectTelegramMediaDownloadExports(moduleRecord.exports, bridge, String(moduleRecord.id || ''));
+          if (bridge.mediaUrlBuilder && bridge.mediaLoader) {
+            telegramMediaDownloadBridge = bridge;
+            window.__kt4TelegramMediaDownloadBridge = bridge;
+            return bridge;
+          }
+        }
+      }
+
+      const modules = require.m;
+      if (modules && typeof modules === 'object') {
+        for (const moduleId of Object.keys(modules)) {
+          const moduleFactory = modules[moduleId];
+          const moduleSource = typeof moduleFactory === 'function' ? String(moduleFactory) : '';
+          if (!/\bVO\s*:\s*\(\)\s*=>|\bCz\s*:\s*\(\)\s*=>|\bhd\s*:\s*\(\)\s*=>/.test(moduleSource)) {
+            continue;
+          }
+          let exportsValue;
+          try {
+            exportsValue = require(moduleId);
+          } catch (_error) {
+            continue;
+          }
+          inspectTelegramMediaDownloadExports(exportsValue, bridge, moduleId);
+          if (bridge.mediaUrlBuilder && bridge.mediaLoader) {
+            telegramMediaDownloadBridge = bridge;
+            window.__kt4TelegramMediaDownloadBridge = bridge;
+            return bridge;
+          }
+        }
+      }
+
+      telegramMediaDownloadBridge = bridge;
+      window.__kt4TelegramMediaDownloadBridge = bridge;
+      return bridge.mediaUrlBuilder && bridge.mediaLoader ? bridge : null;
+    }
+
+    function isLikelyTelegramVoiceMessageNode(node) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      if (node.querySelector('.message-content.voice, .Audio.inline, .voice-duration')) {
+        return true;
+      }
+      if (node.querySelector('[aria-label*="play audio" i], [aria-label*="播放语音"], [aria-label*="播放音频"], [title*="voice" i], [title*="audio" i]')) {
+        return true;
+      }
+      const source = [
+        node.className || '',
+        node.getAttribute('aria-label') || '',
+        node.getAttribute('title') || '',
+        Array.from(node.querySelectorAll('[class], [aria-label], [title]'))
+          .slice(0, 48)
+          .map((child) => [
+            child.getAttribute('class') || '',
+            child.getAttribute('aria-label') || '',
+            child.getAttribute('title') || ''
+          ].join(' '))
+          .join(' ')
+      ].join(' ').toLowerCase();
+      return /\bvoice\b|\baudio\b|语音|音频/.test(source) && Boolean(
+        node.querySelector('.Audio, [class*="voice" i], [class*="audio" i], [aria-label*="audio" i], [aria-label*="voice" i]')
+      );
+    }
+
+    function getTelegramVoiceAttachmentCacheKey(payload) {
+      const conversationId = normalizeText(payload && payload.conversationId);
+      const messageId = normalizeText(payload && payload.messageId);
+      return conversationId && messageId ? conversationId + '|' + messageId : '';
+    }
+
+    function getCachedTelegramVoiceMessageAttachments(payload) {
+      const cacheKey = getTelegramVoiceAttachmentCacheKey(payload);
+      const cached = cacheKey ? telegramVoiceAttachmentCache.get(cacheKey) : null;
+      if (!cached || !Array.isArray(cached.attachments)) {
+        return [];
+      }
+      return cached.attachments;
+    }
+
+    function collectTelegramVoiceCandidateChatIds(sessionSnapshot, payload) {
+      const values = [
+        sessionSnapshot && sessionSnapshot.peerId,
+        sessionSnapshot && sessionSnapshot.chatId,
+        sessionSnapshot && sessionSnapshot.conversationId,
+        payload && payload.conversationId
+      ];
+      const result = [];
+      const push = (value) => {
+        const normalized = normalizeText(value).replace(/^telegram:/i, '');
+        if (!normalized || result.includes(normalized)) {
+          return;
+        }
+        result.push(normalized);
+        const threadIndex = normalized.indexOf(':');
+        if (threadIndex > 0) {
+          const chatId = normalized.slice(0, threadIndex);
+          if (chatId && !result.includes(chatId)) {
+            result.push(chatId);
+          }
+        }
+      };
+      values.forEach(push);
+      return result;
+    }
+
+    function readTelegramMessageModelFromContainer(container, candidateIds) {
+      if (!isObjectLike(container)) {
+        return null;
+      }
+      const indexedContainers = [
+        container.byId,
+        container.messagesById,
+        container.itemsById,
+        container.messages,
+        container
+      ];
+      for (const indexed of indexedContainers) {
+        if (!isObjectLike(indexed)) {
+          continue;
+        }
+        for (const candidateId of candidateIds) {
+          const message = indexed[candidateId];
+          if (isObjectLike(message)) {
+            return message;
+          }
+        }
+      }
+      return null;
+    }
+
+    function findTelegramMessageModelByIds(container, candidateIds, maxDepth) {
+      if (!isObjectLike(container) || !candidateIds.length) {
+        return null;
+      }
+      const candidateSet = new Set(candidateIds.map((value) => normalizeText(value)).filter(Boolean));
+      const stack = [{ value: container, depth: 0 }];
+      const seen = new Set();
+      while (stack.length) {
+        const item = stack.pop();
+        const value = item && item.value;
+        const depth = item ? item.depth : 0;
+        if (!isObjectLike(value) || seen.has(value)) {
+          continue;
+        }
+        seen.add(value);
+        const direct = readTelegramMessageModelFromContainer(value, candidateIds);
+        if (direct) {
+          return direct;
+        }
+        const ownId = normalizeText(value.id || value.messageId || value.mid);
+        if (ownId && candidateSet.has(ownId) && isObjectLike(value.content)) {
+          return value;
+        }
+        if (depth >= maxDepth) {
+          continue;
+        }
+        for (const key of Object.keys(value).slice(0, 500)) {
+          if (/^(dom|element|node|ref|html|ownerDocument|parentNode)$/i.test(key)) {
+            continue;
+          }
+          const child = value[key];
+          if (isObjectLike(child) && !seen.has(child)) {
+            stack.push({ value: child, depth: depth + 1 });
+          }
+        }
+      }
+      return null;
+    }
+
+    function resolveTelegramMessageModelForVoiceAttachment(sessionSnapshot, payload) {
+      const global = getTelegramGlobalState();
+      const messages = global && global.messages;
+      const messageId = normalizeText(payload && payload.messageId);
+      if (!messages || !messageId) {
+        return null;
+      }
+      const numericMessageId = Number(messageId);
+      const candidateIds = [
+        messageId,
+        messageId.replace(/^telegram-dom-/i, ''),
+        Number.isFinite(numericMessageId) ? String(numericMessageId) : ''
+      ].filter((value, index, array) => normalizeText(value) && array.indexOf(value) === index);
+      const chatIds = collectTelegramVoiceCandidateChatIds(sessionSnapshot, payload);
+      const byChatId = messages.byChatId || {};
+      for (const chatId of chatIds) {
+        const chatState = byChatId[chatId];
+        const direct = readTelegramMessageModelFromContainer(chatState, candidateIds);
+        if (direct) {
+          return direct;
+        }
+        const threadsById = chatState && chatState.threadsById;
+        if (isObjectLike(threadsById)) {
+          for (const threadState of Object.values(threadsById)) {
+            const threadDirect = readTelegramMessageModelFromContainer(threadState, candidateIds);
+            if (threadDirect) {
+              return threadDirect;
+            }
+            const threadNested = findTelegramMessageModelByIds(threadState, candidateIds, 3);
+            if (threadNested) {
+              return threadNested;
+            }
+          }
+        }
+        const nested = findTelegramMessageModelByIds(chatState, candidateIds, 4);
+        if (nested) {
+          return nested;
+        }
+      }
+      const globalDirect = readTelegramMessageModelFromContainer(messages, candidateIds);
+      if (globalDirect) {
+        return globalDirect;
+      }
+      return findTelegramMessageModelByIds(messages, candidateIds, 4);
+    }
+
+    function resolveTelegramVoiceMediaFromMessage(message) {
+      const content = message && message.content;
+      const voice = content && (content.voice || content.audio);
+      if (!voice || !isObjectLike(voice)) {
+        return null;
+      }
+      const mediaType = normalizeText(voice.mediaType || voice.type).toLowerCase();
+      if (mediaType && mediaType !== 'voice' && mediaType !== 'audio') {
+        return null;
+      }
+      return voice;
+    }
+
+    async function telegramBlobToDataUrl(blob) {
+      if (!(blob instanceof Blob)) {
+        return '';
+      }
+      return await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    async function telegramSha256BlobHex(blob) {
+      if (!(blob instanceof Blob) || !window.crypto || !window.crypto.subtle) {
+        return '';
+      }
+      try {
+        const buffer = await blob.arrayBuffer();
+        const digest = await window.crypto.subtle.digest('SHA-256', buffer);
+        return Array.from(new Uint8Array(digest))
+          .map((byte) => byte.toString(16).padStart(2, '0'))
+          .join('');
+      } catch (_error) {
+        return '';
+      }
+    }
+
+    function inferTelegramVoiceMimeType(media, blob) {
+      return normalizeText(blob && blob.type) ||
+        normalizeText(media && (media.mimeType || media.mimetype)) ||
+        (normalizeText(media && media.mediaType).toLowerCase() === 'audio' ? 'audio/mpeg' : 'audio/ogg');
+    }
+
+    function inferTelegramVoiceFileName(messageId, mimeType) {
+      const normalizedMessageId = normalizeText(messageId) || 'telegram-voice';
+      const normalizedMimeType = normalizeText(mimeType).toLowerCase();
+      if (normalizedMimeType.includes('mpeg') || normalizedMimeType.includes('mp3')) {
+        return normalizedMessageId + '.mp3';
+      }
+      if (normalizedMimeType.includes('webm')) {
+        return normalizedMessageId + '.webm';
+      }
+      if (normalizedMimeType.includes('wav')) {
+        return normalizedMessageId + '.wav';
+      }
+      return normalizedMessageId + '.ogg';
+    }
+
+    function readTelegramVoiceDurationMs(media) {
+      const duration = Number(media && media.duration);
+      return Number.isFinite(duration) && duration > 0 ? Math.round(duration * 1000) : undefined;
+    }
+
+    async function buildTelegramVoiceMessageAttachments(node, sessionSnapshot, payload) {
+      if (!isLikelyTelegramVoiceMessageNode(node)) {
+        return [];
+      }
+      const cacheKey = getTelegramVoiceAttachmentCacheKey(payload);
+      const cached = getCachedTelegramVoiceMessageAttachments(payload);
+      if (cached.length) {
+        return cached;
+      }
+      const messageId = normalizeText(payload && payload.messageId);
+      const message = resolveTelegramMessageModelForVoiceAttachment(sessionSnapshot, payload);
+      const media = resolveTelegramVoiceMediaFromMessage(message);
+      const mediaBridge = getTelegramMediaDownloadRuntimeAccessors();
+      telegramVoiceAttachmentDiagnostics.lastMessageId = messageId;
+      telegramVoiceAttachmentDiagnostics.lastConversationId = normalizeText(payload && payload.conversationId);
+      telegramVoiceAttachmentDiagnostics.lastVoiceModelFound = Boolean(message);
+      telegramVoiceAttachmentDiagnostics.lastVoiceMediaFound = Boolean(media);
+      telegramVoiceAttachmentDiagnostics.lastMediaUrlModuleId = mediaBridge && mediaBridge.mediaUrlModuleId;
+      telegramVoiceAttachmentDiagnostics.lastMediaLoaderModuleId = mediaBridge && mediaBridge.mediaLoaderModuleId;
+      if (!messageId || !media || !mediaBridge || !mediaBridge.mediaUrlBuilder || !mediaBridge.mediaLoader) {
+        telegramVoiceAttachmentDiagnostics.lastStatus = 'unavailable';
+        return [];
+      }
+      let blob;
+      try {
+        const mediaUrl = safeInvoke(mediaBridge.mediaUrlBuilder.VO, media, 'download');
+        const canUseHtmlAudio = safeInvoke(mediaBridge.mediaUrlBuilder.Cz, media, 'download');
+        const blobUrl = await mediaBridge.mediaLoader.hd(mediaUrl, 0, canUseHtmlAudio);
+        telegramVoiceAttachmentDiagnostics.lastMediaUrl = normalizeText(mediaUrl);
+        telegramVoiceAttachmentDiagnostics.lastBlobUrlKind = normalizeText(blobUrl).startsWith('blob:') ? 'blob' : 'other';
+        const response = await fetch(blobUrl);
+        blob = response && response.ok ? await response.blob() : null;
+      } catch (error) {
+        telegramVoiceAttachmentDiagnostics.lastStatus = 'download_failed';
+        telegramVoiceAttachmentDiagnostics.lastError = error instanceof Error ? error.message : String(error);
+        return [];
+      }
+      if (!(blob instanceof Blob) || blob.size <= 0) {
+        telegramVoiceAttachmentDiagnostics.lastStatus = 'empty_blob';
+        return [];
+      }
+      const dataUrl = await telegramBlobToDataUrl(blob);
+      if (!dataUrl) {
+        telegramVoiceAttachmentDiagnostics.lastStatus = 'data_url_failed';
+        return [];
+      }
+      const mimeType = inferTelegramVoiceMimeType(media, blob);
+      const sha256 = await telegramSha256BlobHex(blob);
+      const attachment = {
+        assetLocalId: [
+          'telegram-voice',
+          normalizeText(target && target.accountId) || 'account',
+          messageId,
+          hashString(normalizeText(media && media.id) || sha256 || String(blob.size))
+        ].join(':'),
+        kind: 'audio',
+        mimeType,
+        fileName: inferTelegramVoiceFileName(messageId, mimeType),
+        sizeBytes: Number.isFinite(Number(media && media.size)) && Number(media && media.size) > 0
+          ? Math.trunc(Number(media && media.size))
+          : blob.size,
+        sha256,
+        sourceUrl: dataUrl,
+        durationMs: readTelegramVoiceDurationMs(media),
+        sortOrder: 0
+      };
+      const attachments = [attachment];
+      if (cacheKey) {
+        telegramVoiceAttachmentCache.set(cacheKey, {
+          attachments,
+          cachedAt: Date.now()
+        });
+        if (telegramVoiceAttachmentCache.size > 120) {
+          const firstKey = telegramVoiceAttachmentCache.keys().next().value;
+          if (firstKey) {
+            telegramVoiceAttachmentCache.delete(firstKey);
+          }
+        }
+      }
+      telegramVoiceAttachmentDiagnostics.lastStatus = 'ready';
+      telegramVoiceAttachmentDiagnostics.lastAttachmentCount = attachments.length;
+      telegramVoiceAttachmentDiagnostics.lastAttachmentSizeBytes = attachment.sizeBytes;
+      telegramVoiceAttachmentDiagnostics.lastMimeType = mimeType;
+      return attachments;
+    }
+
+    function scheduleTelegramVoiceAttachmentCapture(node, payload, sessionSnapshot) {
+      const cacheKey = getTelegramVoiceAttachmentCacheKey(payload);
+      if (!cacheKey || telegramVoiceAttachmentInFlight.has(cacheKey)) {
+        return;
+      }
+      telegramVoiceAttachmentDiagnostics.lastScheduledKey = cacheKey;
+      const inFlight = buildTelegramVoiceMessageAttachments(node, sessionSnapshot, payload)
+        .then((attachments) => {
+          if (!Array.isArray(attachments) || attachments.length === 0) {
+            scheduleMessageDisplayTranslationOverlay(600, 'telegram_voice_attachment_retry');
+            return;
+          }
+          const sourceSignals = Array.isArray(payload.sourceSignals) ? payload.sourceSignals.slice(0, 16) : [];
+          pushUniqueSignal(sourceSignals, 'media:telegram-voice');
+          pushUniqueSignal(sourceSignals, 'media:attachment-enriched');
+          const enrichedPayload = {
+            ...payload,
+            text: normalizeText(payload.text) || 'voice message',
+            sourceText: normalizeText(payload.sourceText) || 'voice message',
+            mediaKind: 'audio',
+            attachments,
+            sourceSignals,
+            observedAt: new Date().toISOString()
+          };
+          emitRuntimeSignal('message_observed', enrichedPayload).finally(() => {
+            scheduleMessageDisplayTranslationOverlay(0, 'telegram_voice_attachment_ready');
+          });
+        })
+        .catch((error) => {
+          telegramVoiceAttachmentDiagnostics.lastStatus = 'capture_failed';
+          telegramVoiceAttachmentDiagnostics.lastError = error instanceof Error ? error.message : String(error);
+          scheduleMessageDisplayTranslationOverlay(1200, 'telegram_voice_attachment_failed');
+        })
+        .finally(() => {
+          telegramVoiceAttachmentInFlight.delete(cacheKey);
+        });
+      telegramVoiceAttachmentInFlight.set(cacheKey, inFlight);
+    }
+
+    function applyTelegramVoiceAttachmentHints(payload, node, sessionSnapshot) {
+      if (!payload || !isLikelyTelegramVoiceMessageNode(node)) {
+        return payload;
+      }
+      payload.mediaKind = 'audio';
+      if (!normalizeText(payload.text)) {
+        payload.text = 'voice message';
+      }
+      if (!normalizeText(payload.sourceText)) {
+        payload.sourceText = 'voice message';
+      }
+      if (Array.isArray(payload.sourceSignals)) {
+        pushUniqueSignal(payload.sourceSignals, 'media:telegram-voice');
+      }
+      const cached = getCachedTelegramVoiceMessageAttachments(payload);
+      if (cached.length) {
+        payload.attachments = cached;
+        if (Array.isArray(payload.sourceSignals)) {
+          pushUniqueSignal(payload.sourceSignals, 'media:attachment-cached');
+        }
+      } else if (payload.deleted !== true) {
+        scheduleTelegramVoiceAttachmentCapture(node, payload, sessionSnapshot);
+      }
+      return payload;
     }
 
     function decodeTelegramQuickVoiceBase64(base64) {
@@ -17569,7 +18078,7 @@ ${contactProfileInjectedPanelRuntime}
         return false;
       }
       const text = readLiveMessageText(node);
-      if (looksLikeMessageControlText(text)) {
+      if (!isLikelyTelegramVoiceMessageNode(node) && looksLikeMessageControlText(text)) {
         return false;
       }
       const rect = node.getBoundingClientRect();
@@ -17764,7 +18273,8 @@ ${contactProfileInjectedPanelRuntime}
 
     function buildLiveMessagePayload(node, sessionSnapshot, options) {
       const text = readLiveMessageText(node);
-      if (looksLikeMessageControlText(text)) {
+      const isVoiceMessageNode = isLikelyTelegramVoiceMessageNode(node);
+      if (!isVoiceMessageNode && looksLikeMessageControlText(text)) {
         return undefined;
       }
       const deleted = isDeletedMessagePlaceholderText(text);
@@ -17807,10 +18317,11 @@ ${contactProfileInjectedPanelRuntime}
         deletedAt: deleted ? new Date().toISOString() : undefined,
         senderId: direction === 'outgoing'
           ? target.accountId
-          : sessionSnapshot && sessionSnapshot.peerId
+            : sessionSnapshot && sessionSnapshot.peerId
             ? sessionSnapshot.peerId
             : undefined
       };
+      applyTelegramVoiceAttachmentHints(payload, node, sessionSnapshot);
 
       applyPersistedOutgoingSentEchoDatasetToPayload(payload, node);
 
@@ -17884,6 +18395,8 @@ ${contactProfileInjectedPanelRuntime}
         direction: payload.direction,
         text: payload.text,
         html: payload.html,
+        mediaKind: payload.mediaKind,
+        attachments: Array.isArray(payload.attachments) ? payload.attachments.slice(0, 8) : undefined,
         sentAt: payload.sentAt,
         conversationTitle: payload.conversationTitle,
         senderId: payload.senderId,
@@ -19918,6 +20431,36 @@ ${contactProfileInjectedPanelRuntime}
       ].join(',')));
     }
 
+    function isTelegramVoiceDisplayPayload(node, payload) {
+      return !!(
+        payload &&
+        (
+          payload.mediaKind === 'audio' ||
+          isLikelyTelegramVoiceMessageNode(node) ||
+          (
+            Array.isArray(payload.attachments) &&
+            payload.attachments.some((attachment) => {
+              const kind = normalizeText(attachment && attachment.kind).toLowerCase();
+              const mimeType = normalizeText(attachment && attachment.mimeType).toLowerCase();
+              return kind === 'audio' || kind === 'voice' || mimeType.startsWith('audio/');
+            })
+          )
+        )
+      );
+    }
+
+    function hasTelegramVoiceDisplayAttachment(payload) {
+      return !!(
+        payload &&
+        Array.isArray(payload.attachments) &&
+        payload.attachments.some((attachment) => {
+          const kind = normalizeText(attachment && attachment.kind).toLowerCase();
+          const mimeType = normalizeText(attachment && attachment.mimeType).toLowerCase();
+          return kind === 'audio' || kind === 'voice' || mimeType.startsWith('audio/');
+        })
+      );
+    }
+
     function addMessageDisplayTranslationRecordKey(map, messageId, clientMessageId, record) {
       const key = buildMessageDisplayTranslationResultKey(messageId, clientMessageId);
       if (key !== '|') {
@@ -19958,14 +20501,32 @@ ${contactProfileInjectedPanelRuntime}
           continue;
         }
         const existingSlot = findMessageDisplayTranslationSlot(node);
-        if (isLikelyTelegramPureMediaMessage(node, text)) {
+        const isTelegramVoiceMessage = isTelegramVoiceDisplayPayload(node, payload);
+        if (isLikelyTelegramPureMediaMessage(node, text) && !isTelegramVoiceMessage) {
           if (existingSlot instanceof HTMLElement) {
             removeMessageDisplayTranslationSlot(existingSlot, 'pure_media_message');
           }
           continue;
         }
         const nonLinguisticSkipReason = resolveTelegramMessageDisplayNonLinguisticSkipReason(text);
-        if (nonLinguisticSkipReason) {
+        if (isTelegramVoiceMessage && !hasTelegramVoiceDisplayAttachment(payload)) {
+          const pendingSlot = existingSlot instanceof HTMLElement
+            ? existingSlot
+            : ensureMessageDisplayTranslationSlot(node);
+          if (pendingSlot instanceof HTMLElement) {
+            renderMessageDisplayTranslationSlot(pendingSlot, 'pending', '', {
+              fingerprint,
+              requestedAt: nowMs,
+              targetLang,
+              localeGeneration,
+              reasonCode: 'telegram_voice_attachment_pending',
+              direction: payload.direction
+            });
+          }
+          scheduleTelegramVoiceAttachmentCapture(node, payload, resolvedSessionSnapshot);
+          continue;
+        }
+        if (nonLinguisticSkipReason && !(isTelegramVoiceMessage && nonLinguisticSkipReason === 'pure_media_message')) {
           if (existingSlot instanceof HTMLElement) {
             renderMessageDisplayTranslationSlot(existingSlot, 'skipped', '', {
               fingerprint,
@@ -20114,7 +20675,7 @@ ${contactProfileInjectedPanelRuntime}
         const skipSourceLang = outgoingRuntimeSourceDiffers
           ? undefined
           : payload.detectedSourceLang || payload.sourceLang;
-        if (shouldSkipMessageDisplayTranslationForText(text, targetLang, skipSourceLang)) {
+        if (!isTelegramVoiceMessage && shouldSkipMessageDisplayTranslationForText(text, targetLang, skipSourceLang)) {
           const skipReasonCode = resolveTelegramMessageDisplayNonLinguisticSkipReason(text) || 'same_language_or_same_text';
           if (
             existingSlot instanceof HTMLElement &&

@@ -213,6 +213,56 @@ test('telegram runtime injection publishes message observation diagnostics and i
   assert.equal(snapshot.stages.find((stage) => stage.stageId === 'message_observer')?.status, 'validated');
 });
 
+test('telegram runtime injection allows one attachment enrichment event for an observed message', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createTelegramRuntimeInjectionController({
+    accountId: 'telegram-account-1',
+    viewId: 'view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal(createMessageObservedSignal({
+    text: 'voice message',
+    sourceSignals: ['dom:message-candidate', 'media:telegram-voice']
+  }));
+  await controller.handleSignal(createMessageObservedSignal({
+    text: 'voice message',
+    attachments: [
+      {
+        assetLocalId: 'telegram-voice:telegram-account-1:message-1:abc',
+        kind: 'audio',
+        mimeType: 'audio/ogg',
+        fileName: 'message-1.ogg',
+        sourceUrl: 'data:audio/ogg;base64,T2dnUw==',
+        sizeBytes: 1024,
+        sortOrder: 0
+      }
+    ],
+    sourceSignals: ['dom:message-candidate', 'media:telegram-voice', 'media:attachment-enriched']
+  }));
+  await controller.handleSignal(createMessageObservedSignal({
+    text: 'voice message',
+    attachments: [
+      {
+        assetLocalId: 'telegram-voice:telegram-account-1:message-1:abc',
+        kind: 'audio',
+        mimeType: 'audio/ogg',
+        fileName: 'message-1.ogg',
+        sourceUrl: 'data:audio/ogg;base64,T2dnUw==',
+        sizeBytes: 1024,
+        sortOrder: 0
+      }
+    ],
+    sourceSignals: ['dom:message-candidate', 'media:telegram-voice', 'media:attachment-enriched']
+  }));
+
+  assert.equal(recorder.conversationEvents.length, 2);
+  assert.equal(recorder.conversationEvents[0].eventId, 'telegram-runtime:message-1');
+  assert.equal(recorder.conversationEvents[1].eventId, 'telegram-runtime:attachments:message-1');
+  assert.equal(recorder.conversationEvents[1].payload.attachments.length, 1);
+  assert.equal(recorder.translationRequests.length, 1);
+});
+
 test('telegram runtime injection keeps message observation when incoming translation fails', async () => {
   const recorder = createHostApiRecorder();
   recorder.hostApi.requestTranslation = async (input) => {
@@ -1517,7 +1567,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.notEqual(fixtureObserveStart, -1);
   assert.notEqual(mutationStart, -1);
 
-  const collectSnippet = source.slice(collectStart, collectStart + 9800);
+  const collectSnippet = source.slice(collectStart, collectStart + 13200);
   const bubbleContentSnippet = source.slice(bubbleContentStart, bubbleContentStart + 1400);
   const messageContentWrapperSnippet = source.slice(messageContentWrapperStart, messageContentWrapperStart + 1200);
   const nativeMessageSnippet = source.slice(nativeMessageStart, nativeMessageStart + 1500);
@@ -1616,7 +1666,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(hideTailSnippet, /tail\.style\.display = 'none'/);
   assert.match(restoreTailSnippet, /tail\.style\.removeProperty\('display'\)/);
   assert.match(ensureTailSnippet, /hideTelegramOriginalBubbleTail\(originalTail\)/);
-  assert.match(ensureTailSnippet, /originalTail\.cloneNode\(true\)/);
+  assert.match(ensureTailSnippet, /createFallbackTelegramMessageDisplayTail\(direction\)/);
   assert.match(ensureTailSnippet, /findTelegramMessageContentWrapperForMessage\(slot, bubbleContent\)/);
   assert.match(ensureTailSnippet, /container\.appendChild\(injectedTail\)/);
   assert.match(ensureTailSnippet, /delete injectedTail\.dataset\.kt4MessageDisplayOriginalTailHidden/);
@@ -1660,8 +1710,8 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(syncWidthSnippet, /nativeMessage\.getBoundingClientRect\(\)/);
   assert.match(syncWidthSnippet, /Math\.max\(\.\.\.widthCandidates/);
   assert.match(syncWidthSnippet, /--kt4-message-display-width/);
-  assert.match(source, /const visibleOverhang = Math\.min\(3, Math\.max\(1, Math\.floor\(roundedWidth \/ 2\)\)\)/);
-  assert.match(source, /roundedWidth - visibleOverhang/);
+  assert.match(source, /--kt4-message-display-tail-width/);
+  assert.match(source, /--kt4-message-display-tail-offset/);
   assert.match(syncCurrentWidthSnippet, /findTelegramBubbleContentForMessage\(slot\)/);
   assert.match(syncCurrentWidthSnippet, /findTelegramNativeMessageNode\(slot, bubbleContent\)/);
   assert.match(renderSnippet, /syncMessageDisplaySlotWidthFromCurrentBubble\(slot\)/);
@@ -1754,6 +1804,51 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(source, /\.message-content-wrapper\[data-kt4-message-display-direction="incoming"\] > \[data-kt4-message-display-tail="true"\]/);
   assert.match(source, /rgb\(0, 204, 94\)/);
   assert.match(source, /word-break: break-word/);
+});
+
+test('local telegram runtime captures voice attachments for message display translation', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const mediaBridgeStart = source.indexOf('function getTelegramMediaDownloadRuntimeAccessors() {');
+  const attachmentStart = source.indexOf('async function buildTelegramVoiceMessageAttachments(node, sessionSnapshot, payload) {');
+  const payloadStart = source.indexOf('function buildLiveMessagePayload(node, sessionSnapshot');
+  const collectStart = source.indexOf('function collectMessageDisplayTranslationCandidates(sessionSnapshot) {');
+  assert.notEqual(mediaBridgeStart, -1);
+  assert.notEqual(attachmentStart, -1);
+  assert.notEqual(payloadStart, -1);
+  assert.notEqual(collectStart, -1);
+
+  const mediaBridgeSnippet = source.slice(mediaBridgeStart, mediaBridgeStart + 3600);
+  const attachmentSnippet = source.slice(attachmentStart, attachmentStart + 5200);
+  const payloadSnippet = source.slice(payloadStart, payloadStart + 2600);
+  const collectSnippet = source.slice(collectStart, collectStart + 13200);
+  const liveNodeStart = source.indexOf('function isLikelyLiveMessageNode(node) {');
+  assert.notEqual(liveNodeStart, -1);
+  const liveNodeSnippet = source.slice(liveNodeStart, liveNodeStart + 2600);
+
+  assert.match(source, /window\.__kt4TelegramVoiceAttachmentCache = telegramVoiceAttachmentCache/);
+  assert.match(source, /window\.__kt4TelegramVoiceAttachmentDiagnostics = telegramVoiceAttachmentDiagnostics/);
+  const voiceNodeStart = source.indexOf('function isLikelyTelegramVoiceMessageNode(node) {');
+  assert.notEqual(voiceNodeStart, -1);
+  const voiceNodeSnippet = source.slice(voiceNodeStart, voiceNodeStart + 1800);
+  assert.doesNotMatch(voiceNodeSnippet, /textContent/);
+  assert.match(mediaBridgeSnippet, /mediaUrlBuilder/);
+  assert.match(mediaBridgeSnippet, /mediaLoader/);
+  assert.match(source, /typeof candidate\.VO === 'function'/);
+  assert.match(source, /function isTelegramMediaLoaderCandidate\(candidate\)/);
+  assert.match(source, /typeof candidate\.hd !== 'function'/);
+  assert.match(source, /BlobUrl\|DownloadUrl\|Progressive/);
+  assert.match(attachmentSnippet, /mediaBridge\.mediaUrlBuilder\.VO/);
+  assert.match(attachmentSnippet, /mediaBridge\.mediaLoader\.hd\(mediaUrl, 0, canUseHtmlAudio\)/);
+  assert.match(attachmentSnippet, /sourceUrl: dataUrl/);
+  assert.match(attachmentSnippet, /kind: 'audio'/);
+  assert.match(payloadSnippet, /const isVoiceMessageNode = isLikelyTelegramVoiceMessageNode\(node\)/);
+  assert.match(payloadSnippet, /!isVoiceMessageNode && looksLikeMessageControlText\(text\)/);
+  assert.match(payloadSnippet, /applyTelegramVoiceAttachmentHints\(payload, node, sessionSnapshot\)/);
+  assert.match(liveNodeSnippet, /!isLikelyTelegramVoiceMessageNode\(node\) && looksLikeMessageControlText\(text\)/);
+  assert.match(collectSnippet, /isLikelyTelegramPureMediaMessage\(node, text\) && !isTelegramVoiceMessage/);
+  assert.match(collectSnippet, /isTelegramVoiceMessage && !hasTelegramVoiceDisplayAttachment\(payload\)/);
+  assert.match(collectSnippet, /telegram_voice_attachment_pending/);
+  assert.match(collectSnippet, /!isTelegramVoiceMessage && shouldSkipMessageDisplayTranslationForText\(text, targetLang, skipSourceLang\)/);
 });
 
 test('local telegram live observer links sent echo to outgoing preparation metadata', () => {

@@ -716,6 +716,7 @@ export function createTelegramRuntimeInjectionController(
     pendingEchoCount: 0
   };
   const deletedMessages = new Set<string>();
+  const seenMessagesWithAttachments = new Set<string>();
 
   function getDebugIdentity() {
     return {
@@ -753,6 +754,10 @@ export function createTelegramRuntimeInjectionController(
     return Array.isArray(message.sourceSignals)
       ? message.sourceSignals.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
       : undefined;
+  }
+
+  function hasObservedMessageAttachments(message: TelegramObservedMessage) {
+    return Array.isArray(message.attachments) && message.attachments.length > 0;
   }
 
   async function publishMessageObservationSummary(force = false) {
@@ -795,12 +800,14 @@ export function createTelegramRuntimeInjectionController(
   async function emitObservedMessage(message: TelegramObservedMessage) {
     const seenKey = `${message.conversationId}:${message.messageId}`;
     const isDeleted = message.deleted === true;
+    const hasAttachments = hasObservedMessageAttachments(message);
+    const isAttachmentEnrichment = !isDeleted && hasAttachments && seenMessages.has(seenKey) && !seenMessagesWithAttachments.has(seenKey);
     if (isDeleted && deletedMessages.has(seenKey)) {
       messageObservationSummary.duplicateCount += 1;
       await publishMessageObservationSummary(true);
       return;
     }
-    if (!isDeleted && seenMessages.has(seenKey)) {
+    if (!isDeleted && seenMessages.has(seenKey) && !isAttachmentEnrichment) {
       messageObservationSummary.duplicateCount += 1;
       await publishMessageObservationSummary(true);
       return;
@@ -810,6 +817,9 @@ export function createTelegramRuntimeInjectionController(
       deletedMessages.add(seenKey);
     } else {
       seenMessages.add(seenKey);
+      if (hasAttachments) {
+        seenMessagesWithAttachments.add(seenKey);
+      }
     }
     markStage('message_observer');
     messageObservationSummary.total += 1;
@@ -847,7 +857,11 @@ export function createTelegramRuntimeInjectionController(
     });
 
     const event: ConversationEventV1 = {
-      eventId: isDeleted ? `telegram-runtime:deleted:${message.messageId}` : `telegram-runtime:${message.messageId}`,
+      eventId: isDeleted
+        ? `telegram-runtime:deleted:${message.messageId}`
+        : isAttachmentEnrichment
+          ? `telegram-runtime:attachments:${message.messageId}`
+          : `telegram-runtime:${message.messageId}`,
       conversationId: message.conversationId,
       platform: 'telegram',
       accountId: options.accountId,
@@ -891,7 +905,7 @@ export function createTelegramRuntimeInjectionController(
     await options.hostApi.emitConversationEvent(event);
     await publishMessageObservationSummary(true);
 
-    if (!isDeleted && message.direction === 'incoming' && message.text?.trim()) {
+    if (!isDeleted && !isAttachmentEnrichment && message.direction === 'incoming' && message.text?.trim()) {
       const translationRequest = {
         requestId: `telegram-runtime:translation:${message.messageId}`,
         conversationId: message.conversationId,
