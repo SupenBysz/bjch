@@ -18337,8 +18337,8 @@ ${contactProfileInjectedPanelRuntime}
       tail.setAttribute('height', '20');
       tail.setAttribute('viewBox', '0 0 9 20');
       const path = direction === 'incoming'
-        ? 'M6 17H0V0c.193 2.84.876 5.767 2.05 8.782.904 2.325 2.446 4.485 4.625 6.48A1 1 0 016 17z'
-        : 'M3 17h6V0c-.193 2.84-.876 5.767-2.05 8.782-.904 2.325-2.446 4.485-4.625 6.48A1 1 0 003 17z';
+        ? 'M3 17h6V0c-.193 2.84-.876 5.767-2.05 8.782-.904 2.325-2.446 4.485-4.625 6.48A1 1 0 003 17z'
+        : 'M6 17H0V0c.193 2.84.876 5.767 2.05 8.782.904 2.325 2.446 4.485 4.625 6.48A1 1 0 016 17z';
       tail.innerHTML = '<defs><filter x="-50%" y="-14.7%" width="200%" height="141.2%" filterUnits="objectBoundingBox" id="kt4MessageAppendix"><feOffset dy="1" in="SourceAlpha" result="shadowOffsetOuter1"></feOffset><feGaussianBlur stdDeviation="1" in="shadowOffsetOuter1" result="shadowBlurOuter1"></feGaussianBlur><feColorMatrix values="0 0 0 0 0.0621962482 0 0 0 0 0.138574144 0 0 0 0 0.185037364 0 0 0 0.15 0" in="shadowBlurOuter1"></feColorMatrix></filter></defs><g fill="none" fill-rule="evenodd"><path d="' + path + '" fill="#000" filter="url(#kt4MessageAppendix)"></path><path d="' + path + '" fill="#00CC5E" class="corner"></path></g>';
       tail.classList.add('svg-appendix');
       return tail;
@@ -18371,9 +18371,8 @@ ${contactProfileInjectedPanelRuntime}
       const height = rect && rect.height >= 8 ? rect.height : attrHeight;
       if (Number.isFinite(width) && width >= 4) {
         const roundedWidth = Math.ceil(width);
-        const visibleOverhang = Math.min(3, Math.max(1, Math.floor(roundedWidth / 2)));
         slot.style.setProperty('--kt4-message-display-tail-width', roundedWidth + 'px');
-        slot.style.setProperty('--kt4-message-display-tail-offset', '-' + Math.max(1, roundedWidth - visibleOverhang) + 'px');
+        slot.style.setProperty('--kt4-message-display-tail-offset', '-' + roundedWidth + 'px');
       }
       if (Number.isFinite(height) && height >= 8) {
         slot.style.setProperty('--kt4-message-display-tail-height', Math.ceil(height) + 'px');
@@ -18422,13 +18421,11 @@ ${contactProfileInjectedPanelRuntime}
       }
       const nativeMessage = findTelegramNativeMessageNode(slot, bubbleContent);
       hideTelegramNativeMessageAppendix(nativeMessage);
+      const direction = slot.dataset.kt4Direction === 'incoming' ? 'incoming' : 'outgoing';
       let injectedTail = container.querySelector(':scope > [data-kt4-message-display-tail="true"]');
-      if (!(injectedTail instanceof SVGElement)) {
+      if (!(injectedTail instanceof SVGElement) || injectedTail.dataset.kt4Direction !== direction) {
         removeTelegramMessageDisplayTail(slot, bubbleContent);
-        const direction = slot.dataset.kt4Direction === 'incoming' ? 'incoming' : 'outgoing';
-        injectedTail = originalTail instanceof SVGElement
-          ? originalTail.cloneNode(true)
-          : createFallbackTelegramMessageDisplayTail(direction);
+        injectedTail = createFallbackTelegramMessageDisplayTail(direction);
         container.appendChild(injectedTail);
       }
       if (wrapper instanceof HTMLElement) {
