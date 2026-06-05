@@ -18308,6 +18308,29 @@ ${contactProfileInjectedPanelRuntime}
       delete tail.dataset.kt4MessageDisplayOriginalTailHidden;
     }
 
+    function hideTelegramNativeMessageAppendix(nativeMessage) {
+      if (!(nativeMessage instanceof HTMLElement)) {
+        return;
+      }
+      if (nativeMessage.dataset.kt4MessageDisplayHadAppendix === undefined) {
+        nativeMessage.dataset.kt4MessageDisplayHadAppendix = nativeMessage.classList.contains('has-appendix') ? 'true' : 'false';
+      }
+      nativeMessage.classList.remove('has-appendix');
+    }
+
+    function restoreTelegramNativeMessageAppendix(nativeMessage) {
+      if (!(nativeMessage instanceof HTMLElement)) {
+        return;
+      }
+      const hadAppendix = nativeMessage.dataset.kt4MessageDisplayHadAppendix;
+      if (hadAppendix === 'true') {
+        nativeMessage.classList.add('has-appendix');
+      } else if (hadAppendix === 'false') {
+        nativeMessage.classList.remove('has-appendix');
+      }
+      delete nativeMessage.dataset.kt4MessageDisplayHadAppendix;
+    }
+
     function createFallbackTelegramMessageDisplayTail(direction) {
       const tail = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       tail.setAttribute('width', '9');
@@ -18362,6 +18385,7 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const wrapper = findTelegramMessageContentWrapperForMessage(slot, bubbleContent);
+      const nativeMessage = findTelegramNativeMessageNode(slot, bubbleContent);
       const containers = [wrapper, slot, slot.parentElement]
         .filter((candidate, index, list) => (
           candidate instanceof HTMLElement &&
@@ -18378,6 +18402,7 @@ ${contactProfileInjectedPanelRuntime}
         deleteElementDatasetValue(wrapper, 'kt4MessageDisplayActive');
         deleteElementDatasetValue(wrapper, 'kt4MessageDisplayDirection');
       }
+      restoreTelegramNativeMessageAppendix(nativeMessage);
     }
 
     function ensureTelegramMessageDisplayTail(slot, originalTail, active, bubbleContent) {
@@ -18395,6 +18420,8 @@ ${contactProfileInjectedPanelRuntime}
       if (originalTail instanceof SVGElement) {
         hideTelegramOriginalBubbleTail(originalTail);
       }
+      const nativeMessage = findTelegramNativeMessageNode(slot, bubbleContent);
+      hideTelegramNativeMessageAppendix(nativeMessage);
       let injectedTail = container.querySelector(':scope > [data-kt4-message-display-tail="true"]');
       if (!(injectedTail instanceof SVGElement)) {
         removeTelegramMessageDisplayTail(slot, bubbleContent);
@@ -19281,15 +19308,15 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const widthCandidates = [];
-      if (bubbleContent instanceof HTMLElement) {
-        const bubbleRect = bubbleContent.getBoundingClientRect();
-        const bubbleComputedWidth = Number.parseFloat(window.getComputedStyle(bubbleContent).width || '');
-        widthCandidates.push(bubbleRect.width, bubbleComputedWidth);
-      }
       if (nativeMessage instanceof HTMLElement) {
         const nativeRect = nativeMessage.getBoundingClientRect();
         const nativeComputedWidth = Number.parseFloat(window.getComputedStyle(nativeMessage).width || '');
         widthCandidates.push(nativeRect.width, nativeComputedWidth);
+      }
+      if (widthCandidates.length === 0 && bubbleContent instanceof HTMLElement) {
+        const bubbleRect = bubbleContent.getBoundingClientRect();
+        const bubbleComputedWidth = Number.parseFloat(window.getComputedStyle(bubbleContent).width || '');
+        widthCandidates.push(bubbleRect.width, bubbleComputedWidth);
       }
       const width = Math.max(...widthCandidates.filter((value) => Number.isFinite(value) && value >= 24));
       if (Number.isFinite(width) && width >= 24) {
@@ -19808,6 +19835,9 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function shouldSkipMessageDisplayTranslationForText(text, targetLang, sourceLang) {
+      if (resolveTelegramMessageDisplayNonLinguisticSkipReason(text)) {
+        return true;
+      }
       const targetFamily = normalizeMessageDisplayLanguageFamily(targetLang);
       const sourceFamily = normalizeMessageDisplayLanguageFamily(sourceLang);
       if (sourceFamily && sourceFamily === targetFamily) {
@@ -19822,6 +19852,46 @@ ${contactProfileInjectedPanelRuntime}
     function isLikelyPureMediaMessageText(text) {
       const normalized = normalizeWhitespace(text || '').toLowerCase();
       return /^(photo|image|picture|pic|video|gif|sticker|voice message|audio|file|document|照片|图片|图像|视频|动图|贴纸|表情|语音消息|语音|音频|文件|文档)$/.test(normalized);
+    }
+
+    function isTelegramMessageDisplayEvmWalletAddressText(text) {
+      return /^0x[a-fA-F0-9]{40}$/.test(normalizeWhitespace(text || ''));
+    }
+
+    function isTelegramMessageDisplayPureUrlText(text) {
+      const normalized = normalizeWhitespace(text || '');
+      return /^https?:\/\/\S+$/i.test(normalized) || /^www\.[^\s]+\.[^\s]+$/i.test(normalized);
+    }
+
+    function isTelegramMessageDisplayPureEmailText(text) {
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeWhitespace(text || ''));
+    }
+
+    function resolveTelegramMessageDisplayNonLinguisticSkipReason(text) {
+      const normalized = normalizeWhitespace(text || '');
+      if (!normalized) {
+        return 'empty_source';
+      }
+      if (isTelegramMessageDisplayEvmWalletAddressText(normalized)) {
+        return 'wallet_address';
+      }
+      if (isTelegramMessageDisplayPureUrlText(normalized)) {
+        return 'url_text';
+      }
+      if (isTelegramMessageDisplayPureEmailText(normalized)) {
+        return 'email_text';
+      }
+      if (isLikelyPureMediaMessageText(normalized)) {
+        return 'pure_media_message';
+      }
+      const compact = normalized.replace(/\s+/g, '');
+      if (!compact) {
+        return 'empty_source';
+      }
+      if (!/[\p{L}]/u.test(compact)) {
+        return 'non_linguistic_content';
+      }
+      return '';
     }
 
     function isLikelyTelegramPureMediaMessage(node, text) {
@@ -19899,6 +19969,29 @@ ${contactProfileInjectedPanelRuntime}
           if (existingSlot instanceof HTMLElement) {
             removeMessageDisplayTranslationSlot(existingSlot, 'pure_media_message');
           }
+          continue;
+        }
+        const nonLinguisticSkipReason = resolveTelegramMessageDisplayNonLinguisticSkipReason(text);
+        if (nonLinguisticSkipReason) {
+          if (existingSlot instanceof HTMLElement) {
+            renderMessageDisplayTranslationSlot(existingSlot, 'skipped', '', {
+              fingerprint,
+              requestedAt: nowMs,
+              targetLang,
+              localeGeneration,
+              reasonCode: nonLinguisticSkipReason,
+              direction: payload.direction
+            });
+          }
+          rememberMessageDisplayTranslationReadyCache({
+            payload,
+            fingerprint,
+            status: 'skipped',
+            sourceText: text,
+            targetLang,
+            reasonCode: nonLinguisticSkipReason,
+            direction: payload.direction
+          });
           continue;
         }
         const normalizedVisibleText = normalizeMessageDisplayText(text);
@@ -20029,6 +20122,7 @@ ${contactProfileInjectedPanelRuntime}
           ? undefined
           : payload.detectedSourceLang || payload.sourceLang;
         if (shouldSkipMessageDisplayTranslationForText(text, targetLang, skipSourceLang)) {
+          const skipReasonCode = resolveTelegramMessageDisplayNonLinguisticSkipReason(text) || 'same_language_or_same_text';
           if (
             existingSlot instanceof HTMLElement &&
             shouldRequestMessageDisplayTranslation(existingSlot, fingerprint, nowMs)
@@ -20038,7 +20132,7 @@ ${contactProfileInjectedPanelRuntime}
               requestedAt: nowMs,
               targetLang,
               localeGeneration,
-              reasonCode: 'same_language_or_same_text',
+              reasonCode: skipReasonCode,
               direction: payload.direction
             });
             rememberMessageDisplayTranslationReadyCache({
@@ -20047,7 +20141,7 @@ ${contactProfileInjectedPanelRuntime}
               status: 'skipped',
               sourceText: text,
               targetLang,
-              reasonCode: 'same_language_or_same_text',
+              reasonCode: skipReasonCode,
               direction: payload.direction
             });
           }
@@ -22766,10 +22860,10 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   display: block !important;
   width: var(--kt4-message-display-width, auto) !important;
   max-width: var(--kt4-message-display-width, 100%) !important;
-  min-width: 200px !important;
+  min-width: 0 !important;
   min-height: 34px !important;
   margin: 0 !important;
-  padding: 8px 48px 8px 12px !important;
+  padding: 8px 36px 8px 12px !important;
   color: rgba(255, 255, 255, 0.98) !important;
   background: rgb(0, 204, 94) !important;
   border-radius: 0 0 0 5px !important;
