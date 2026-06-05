@@ -14627,6 +14627,17 @@ function buildRuntimeTelegramContactSnapshotCollectorScript() {
       }
       return '';
     };
+    const readTelegramUsername = (target) => {
+      const direct = normalizeText(readField(target, ['username', 'user_name', 'userName'])).replace(/^@+/, '');
+      if (direct) return direct;
+      const usernames = target && typeof target === 'object'
+        ? (Array.isArray(target.usernames) ? target.usernames : (Array.isArray(target.userNames) ? target.userNames : []))
+        : [];
+      const active = usernames.find((item) => item && typeof item === 'object' && item.isActive && normalizeText(item.username));
+      if (active) return normalizeText(active.username).replace(/^@+/, '');
+      const first = usernames.find((item) => item && typeof item === 'object' && normalizeText(item.username));
+      return first ? normalizeText(first.username).replace(/^@+/, '') : '';
+    };
     const getWebpackRequire = () => {
       if (window.__kt4TelegramWebpackRequire) return window.__kt4TelegramWebpackRequire;
       const chunks = ['webpackChunktelegram_t', 'webpackChunktelegram_web', 'webpackChunktelegram'];
@@ -14666,7 +14677,6 @@ function buildRuntimeTelegramContactSnapshotCollectorScript() {
     }
     if (actions) {
       try { actions.loadContactList && actions.loadContactList(); } catch (_) {}
-      try { actions.loadAllChats && actions.loadAllChats(); } catch (_) {}
     }
     if (!global || typeof global !== 'object') {
       return { ok: false, source: 'telegram-store', error: 'telegram_global_state_unavailable', rows: [] };
@@ -14686,7 +14696,7 @@ function buildRuntimeTelegramContactSnapshotCollectorScript() {
       if (user && (user.isSelf || user.isDeleted || user.deleted)) return;
       const firstName = readField(user, ['firstName', 'first_name']);
       const lastName = readField(user, ['lastName', 'last_name']);
-      const username = normalizeText(readField(user, ['username'])).replace(/^@+/, '');
+      const username = readTelegramUsername(user);
       const phone = normalizeText(readField(user, ['phone', 'phoneNumber']));
       const title = normalizeText([firstName, lastName].filter(Boolean).join(' ')) || readField(user, ['fullName', 'title', 'displayName']) || username || id;
       rows.push({
@@ -14704,9 +14714,7 @@ function buildRuntimeTelegramContactSnapshotCollectorScript() {
       ok: true,
       source: 'telegram-store',
       currentAccountUid: currentUserId || undefined,
-      currentAccountUsername: currentUser
-        ? normalizeText(readField(currentUser, ['username'])).replace(/^@+/, '') || undefined
-        : undefined,
+      currentAccountUsername: currentUser ? readTelegramUsername(currentUser) || undefined : undefined,
       currentAccountDisplayName: currentUser ? (readField(currentUser, ['fullName', 'title', 'displayName']) || normalizeText([readField(currentUser, ['firstName', 'first_name']), readField(currentUser, ['lastName', 'last_name'])].filter(Boolean).join(' '))) : undefined,
       currentAccountPhone: currentUser ? readField(currentUser, ['phone', 'phoneNumber']) : undefined,
       rows
