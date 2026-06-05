@@ -3,6 +3,7 @@ import type {
   ConversationArchiveQueryConversationMessageRowV1,
   ConversationEventV1,
   RuntimeMessageDisplayTranslationRequestItemV1,
+  RuntimeMessageDisplayTranslationPartV1,
   RuntimeMessageDisplayTranslationResolveRequestV1,
   RuntimeMessageDisplayTranslationResolveResultV1,
   RuntimeMessageDisplayTranslationResultItemV1,
@@ -1230,6 +1231,133 @@ export function createMessageDisplayTranslationResolver(
     };
   }
 
+  function buildMessageDisplayPartsFallback(parts: RuntimeMessageDisplayTranslationPartV1[]) {
+    return parts
+      .map((part) => normalizeText(part.text))
+      .filter(Boolean)
+      .join('\n\n────────\n\n');
+  }
+
+  function buildQuotedVoiceDisplayPart(
+    result: RuntimeMessageDisplayTranslationResultItemV1
+  ): RuntimeMessageDisplayTranslationPartV1 | null {
+    if (result.status === 'ready') {
+      const text = normalizeText(result.displayText);
+      if (!text) {
+        return null;
+      }
+      return {
+        kind: 'voice',
+        status: 'ready',
+        text,
+        sourceText: normalizeText(result.sourceText) || undefined,
+        targetLang: result.targetLang,
+        provider: result.provider,
+        translationId: result.translationId,
+        reasonCode: result.reasonCode
+      };
+    }
+    if (result.status === 'pending') {
+      return {
+        kind: 'voice',
+        status: 'pending',
+        text: '语音翻译中…',
+        targetLang: result.targetLang,
+        provider: result.provider,
+        translationId: result.translationId,
+        reasonCode: result.reasonCode
+      };
+    }
+    return null;
+  }
+
+  function buildQuotedVoiceTextDisplayPart(
+    result: RuntimeMessageDisplayTranslationResultItemV1 | null
+  ): RuntimeMessageDisplayTranslationPartV1 | null {
+    if (!result) {
+      return null;
+    }
+    if (result.status === 'ready') {
+      const text = normalizeText(result.displayText);
+      if (!text) {
+        return null;
+      }
+      return {
+        kind: 'text',
+        status: 'ready',
+        text,
+        sourceText: normalizeText(result.sourceText) || undefined,
+        targetLang: result.targetLang,
+        provider: result.provider,
+        translationId: result.translationId,
+        reasonCode: result.reasonCode
+      };
+    }
+    if (result.status === 'skipped' && result.reasonCode === 'same_language_or_same_text') {
+      const sourceText = normalizeText(result.sourceText);
+      if (!sourceText || resolveNonLinguisticDisplaySkipReason(sourceText)) {
+        return null;
+      }
+      return {
+        kind: 'text',
+        status: 'ready',
+        text: sourceText,
+        sourceText,
+        targetLang: result.targetLang,
+        provider: result.provider || 'source-original',
+        translationId: result.translationId,
+        reasonCode: 'same_language_or_same_text'
+      };
+    }
+    if (result.status === 'pending') {
+      return {
+        kind: 'text',
+        status: 'pending',
+        text: '文本翻译中…',
+        sourceText: normalizeText(result.sourceText) || undefined,
+        targetLang: result.targetLang,
+        provider: result.provider,
+        translationId: result.translationId,
+        reasonCode: result.reasonCode
+      };
+    }
+    return null;
+  }
+
+  function combineQuotedVoiceDisplayResult(input: {
+    item: RuntimeMessageDisplayTranslationRequestItemV1;
+    voiceResult: RuntimeMessageDisplayTranslationResultItemV1;
+    textResult?: RuntimeMessageDisplayTranslationResultItemV1 | null;
+    targetLang: string;
+  }): RuntimeMessageDisplayTranslationResultItemV1 {
+    const voicePart = buildQuotedVoiceDisplayPart(input.voiceResult);
+    const textPart = buildQuotedVoiceTextDisplayPart(input.textResult || null);
+    const parts = [voicePart, textPart].filter(Boolean) as RuntimeMessageDisplayTranslationPartV1[];
+    if (!parts.length) {
+      return input.voiceResult;
+    }
+    const hasPending = parts.some((part) => part.status === 'pending');
+    const status = hasPending ? 'pending' : 'ready';
+    const displayText = buildMessageDisplayPartsFallback(parts);
+    return {
+      messageId: normalizeText(input.item.messageId) || input.voiceResult.messageId,
+      clientMessageId: normalizeText(input.item.clientMessageId) || input.voiceResult.clientMessageId,
+      status,
+      sourceText: [
+        normalizeText(input.voiceResult.sourceText),
+        normalizeText(input.textResult && input.textResult.sourceText)
+      ].filter(Boolean).join('\n\n') || undefined,
+      displayText,
+      displayParts: parts,
+      targetLang: input.voiceResult.targetLang || input.textResult?.targetLang || input.targetLang,
+      provider: input.voiceResult.provider || input.textResult?.provider,
+      translationId: input.voiceResult.translationId || input.textResult?.translationId,
+      reasonCode: textPart
+        ? (hasPending ? 'quoted_voice_with_text_pending' : 'quoted_voice_with_text_display')
+        : (input.voiceResult.reasonCode || 'quoted_voice_display')
+    };
+  }
+
   async function resolveItem(
     request: RuntimeMessageDisplayTranslationResolveRequestV1,
     item: RuntimeMessageDisplayTranslationRequestItemV1,
@@ -1270,7 +1398,20 @@ export function createMessageDisplayTranslationResolver(
 
     const quotedVoiceResult = await resolveQuotedVoiceItem(request, item, targetLang, awaitQueued);
     if (quotedVoiceResult) {
-      return quotedVoiceResult;
+      const textResult = normalizeText(item.observedText) || normalizeText(item.sourceText)
+        ? await resolveItem(request, {
+          ...item,
+          quotedMessageId: undefined,
+          quotedMessageType: undefined,
+          quotedVoiceMessageId: undefined
+        }, targetLang, mode, awaitQueued)
+        : null;
+      return combineQuotedVoiceDisplayResult({
+        item,
+        voiceResult: quotedVoiceResult,
+        textResult,
+        targetLang
+      });
     }
 
     const source = resolveDisplaySource({ item, archivedMessage });

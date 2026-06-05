@@ -381,6 +381,19 @@ export type RuntimeMessageDisplayTranslationDirectionV1 = 'incoming' | 'outgoing
 
 export type RuntimeMessageDisplayTranslationStatusV1 = 'ready' | 'pending' | 'skipped' | 'failed';
 
+export type RuntimeMessageDisplayTranslationPartKindV1 = 'voice' | 'text';
+
+export interface RuntimeMessageDisplayTranslationPartV1 {
+  kind: RuntimeMessageDisplayTranslationPartKindV1;
+  status?: RuntimeMessageDisplayTranslationStatusV1;
+  text?: string;
+  sourceText?: string;
+  targetLang?: string;
+  provider?: string;
+  translationId?: string;
+  reasonCode?: string;
+}
+
 export interface RuntimeMessageDisplayTranslationRequestItemV1 {
   messageId?: string;
   clientMessageId?: string;
@@ -522,6 +535,7 @@ export interface RuntimeMessageDisplayTranslationResultItemV1 {
   status: RuntimeMessageDisplayTranslationStatusV1;
   sourceText?: string;
   displayText?: string;
+  displayParts?: RuntimeMessageDisplayTranslationPartV1[];
   targetLang?: string;
   provider?: string;
   translationId?: string;
