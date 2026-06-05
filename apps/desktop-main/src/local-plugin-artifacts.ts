@@ -28997,6 +28997,282 @@ ${contactProfileInjectedPanelRuntime}
       return candidates.length ? candidates[0].node : null;
     }
 
+    function resolveWhatsAppComposerFooterForQuote(inputNode) {
+      if (inputNode instanceof HTMLElement) {
+        const ownFooter = inputNode.closest('#main footer');
+        if (ownFooter instanceof HTMLElement && isElementVisible(ownFooter)) {
+          return ownFooter;
+        }
+      }
+      const previewFooter = findWhatsAppTranslationPreviewFooterHost();
+      if (previewFooter instanceof HTMLElement && isElementVisible(previewFooter)) {
+        return previewFooter;
+      }
+      const footer = document.querySelector('#main footer');
+      return footer instanceof HTMLElement && isElementVisible(footer) ? footer : null;
+    }
+
+    function findWhatsAppComposerQuoteCancelButton(footer, quote) {
+      if (!(footer instanceof HTMLElement)) {
+        return null;
+      }
+      const quoteRect = quote instanceof HTMLElement ? quote.getBoundingClientRect() : null;
+      const selectors = [
+        'button[aria-label="取消"]',
+        '[role="button"][aria-label="取消"]',
+        'button[aria-label*="Cancel" i]',
+        '[role="button"][aria-label*="Cancel" i]',
+        'button[title*="Cancel" i]',
+        '[role="button"][title*="Cancel" i]',
+        'button[data-testid*="close" i]',
+        '[role="button"][data-testid*="close" i]',
+        'button[data-icon="x"]',
+        '[role="button"] [data-icon="x"]'
+      ];
+      const candidates = [];
+      for (const selector of selectors) {
+        let nodes = [];
+        try {
+          nodes = Array.from(footer.querySelectorAll(selector));
+        } catch (_error) {
+          nodes = [];
+        }
+        for (const node of nodes) {
+          const button = node instanceof HTMLElement && /^(button)$/i.test(node.tagName)
+            ? node
+            : node instanceof HTMLElement
+              ? node.closest('button, [role="button"]')
+              : null;
+          if (!(button instanceof HTMLElement) || !isElementVisible(button) || isKt4OwnedNode(button)) {
+            continue;
+          }
+          const rect = button.getBoundingClientRect();
+          if (quoteRect) {
+            const nearQuote = rect.top <= quoteRect.bottom + 28 &&
+              rect.bottom >= quoteRect.top - 28 &&
+              rect.left >= quoteRect.left - 80 &&
+              rect.right <= quoteRect.right + 120;
+            if (!nearQuote) {
+              continue;
+            }
+          }
+          const key = button.getAttribute('data-kt4-quote-cancel-candidate') || '';
+          if (!key) {
+            try {
+              button.setAttribute('data-kt4-quote-cancel-candidate', String(candidates.length + 1));
+            } catch (_error) {
+              // ignore marker failure
+            }
+          }
+          candidates.push({
+            node: button,
+            area: rect.width * rect.height,
+            distance: quoteRect ? Math.abs(rect.top - quoteRect.top) + Math.abs(rect.right - quoteRect.right) : 0
+          });
+        }
+      }
+      candidates.sort((left, right) => {
+        if (left.distance !== right.distance) {
+          return left.distance - right.distance;
+        }
+        return left.area - right.area;
+      });
+      return candidates.length ? candidates[0].node : null;
+    }
+
+    function shouldCaptureWhatsAppDomQuoteContextForInput(input) {
+      const trigger = normalizeText(input && input.trigger).toLowerCase();
+      if (
+        input && (
+          input.whatsappOriginalMediaSendInvocation ||
+          input.whatsappOriginalMediaPayloadSendInvocation
+        )
+      ) {
+        return false;
+      }
+      return !trigger ||
+        trigger === 'click' ||
+        trigger === 'keyboard' ||
+        trigger === 'proxy_enter' ||
+        trigger === 'proxy_button' ||
+        trigger === 'global_keyboard' ||
+        trigger === 'beforeinput' ||
+        trigger === 'whatsapp_internal_text';
+    }
+
+    function readWhatsAppComposerQuoteDomSnapshot(inputNode) {
+      const footer = resolveWhatsAppComposerFooterForQuote(inputNode);
+      const quote = footer instanceof HTMLElement ? findWhatsAppComposerQuotedMessage(footer) : null;
+      if (!(quote instanceof HTMLElement)) {
+        return null;
+      }
+      const quoteText = normalizeContentText(quote.innerText || quote.textContent || '').trim();
+      const cancelButton = findWhatsAppComposerQuoteCancelButton(footer, quote);
+      const quotedMessage = resolveWhatsAppActiveComposeQuotedMessage(inputNode);
+      const quotedType = resolveWhatsAppQuotedMessageType(quotedMessage);
+      const quotedMessageId = resolveWhatsAppQuotedMessageId(quotedMessage);
+      return {
+        detected: true,
+        active: true,
+        source: quotedMessage ? 'active_chat' : 'dom',
+        type: quotedType || 'message',
+        messageId: quotedMessageId,
+        text: quoteText,
+        hasQuotedMessage: Boolean(quotedMessage),
+        quotedMessage: quotedMessage || null,
+        hasCancelButton: cancelButton instanceof HTMLElement
+      };
+    }
+
+    function resolveWhatsAppActiveComposeQuotedMessage(inputNode) {
+      const store = resolveWhatsAppInternalSendStore();
+      const chatStore = store && store.Chat;
+      if (!chatStore) {
+        return null;
+      }
+      const snapshot = readConversationSnapshot();
+      const chatId = normalizeWhatsAppInternalSendChatId(
+        snapshot && (snapshot.chatId || snapshot.conversationId)
+      );
+      const candidates = [];
+      try {
+        if (typeof chatStore.getActive === 'function') {
+          candidates.push(chatStore.getActive());
+        }
+      } catch (_error) {
+        // ignore unavailable active chat getter
+      }
+      const collections = [
+        chatStore._models,
+        chatStore.models,
+        chatStore.__x_models,
+        Array.isArray(chatStore) ? chatStore : null
+      ];
+      for (const collection of collections) {
+        if (!Array.isArray(collection)) {
+          continue;
+        }
+        for (const chat of collection) {
+          if (!chat || typeof chat !== 'object') {
+            continue;
+          }
+          const candidateId = normalizeWhatsAppInternalSendChatId(
+            getWhatsAppSerializedWid(chat.id || chat.__x_id || chat.wid || chat.__x_wid)
+          );
+          if (!chatId || candidateId === chatId || chat.active || chat.__x_active) {
+            candidates.push(chat);
+          }
+        }
+      }
+      for (const chat of candidates) {
+        if (!chat || typeof chat !== 'object') {
+          continue;
+        }
+        const quoted = chat.__x_composeQuotedMsg ||
+          chat.composeQuotedMsg ||
+          chat.quotedMsg ||
+          chat.__x_quotedMsg ||
+          chat.composeQuotedMessage ||
+          chat.__x_composeQuotedMessage;
+        if (quoted) {
+          return quoted;
+        }
+      }
+      return null;
+    }
+
+    function normalizeWhatsAppOutgoingQuoteContext(input) {
+      const existing = input && input.quoteContext && typeof input.quoteContext === 'object'
+        ? input.quoteContext
+        : null;
+      if (existing && (existing.detected || existing.active || existing.quotedMessage)) {
+        const recoveredQuotedMessage = existing.quotedMessage
+          ? existing.quotedMessage
+          : resolveWhatsAppActiveComposeQuotedMessage(input && input.inputNode);
+        return {
+          ...existing,
+          detected: existing.detected !== false,
+          active: existing.active !== false,
+          source: recoveredQuotedMessage && !existing.quotedMessage ? 'active_chat' : normalizeText(existing.source) || 'internal_args',
+          hasQuotedMessage: Boolean(recoveredQuotedMessage),
+          messageId: normalizeText(existing.messageId) || resolveWhatsAppQuotedMessageId(recoveredQuotedMessage),
+          type: normalizeText(existing.type) || resolveWhatsAppQuotedMessageType(recoveredQuotedMessage) || 'message',
+          quotedMessage: recoveredQuotedMessage || null
+        };
+      }
+      if (!shouldCaptureWhatsAppDomQuoteContextForInput(input)) {
+        return null;
+      }
+      return readWhatsAppComposerQuoteDomSnapshot(input && input.inputNode);
+    }
+
+    function buildWhatsAppQuoteDiagnosticsFields(quoteContext, extra) {
+      const context = quoteContext && typeof quoteContext === 'object' ? quoteContext : null;
+      return {
+        quoteActive: Boolean(context && (context.active || context.detected)),
+        quoteContextSource: context ? normalizeText(context.source) : '',
+        quoteMessageId: context ? normalizeText(context.messageId) : '',
+        quoteReplayMode: context ? normalizeText(context.replayMode) : '',
+        quoteSendBlockedReason: context ? normalizeText(context.blockedReason) : '',
+        quoteCleanupSuccess: context && typeof context.cleanupSuccess === 'boolean' ? context.cleanupSuccess : undefined,
+        lastInternalTextSendQuoteDetected: Boolean(context && (context.active || context.detected)),
+        lastInternalTextSendQuoteType: context && normalizeText(context.type),
+        lastInternalTextSendQuoteMessageId: context && normalizeText(context.messageId),
+        ...(extra || {})
+      };
+    }
+
+    async function clearWhatsAppComposerQuotePreview(inputNode, reason) {
+      const footer = resolveWhatsAppComposerFooterForQuote(inputNode);
+      const quote = footer instanceof HTMLElement ? findWhatsAppComposerQuotedMessage(footer) : null;
+      if (!(footer instanceof HTMLElement) || !(quote instanceof HTMLElement)) {
+        updateOutgoingSendDiagnostics('whatsapp_quote_cleanup_skipped', {
+          quoteCleanupSuccess: true,
+          quoteCleanupReason: reason || 'quote_not_active'
+        });
+        return true;
+      }
+      const cancelButton = findWhatsAppComposerQuoteCancelButton(footer, quote);
+      if (!(cancelButton instanceof HTMLElement)) {
+        updateOutgoingSendDiagnostics('whatsapp_quote_cleanup_button_missing', {
+          quoteActive: true,
+          quoteCleanupSuccess: false,
+          quoteCleanupReason: reason || 'cancel_button_missing'
+        });
+        return false;
+      }
+      try {
+        cancelButton.click();
+      } catch (error) {
+        updateOutgoingSendDiagnostics('whatsapp_quote_cleanup_click_failed', {
+          quoteActive: true,
+          quoteCleanupSuccess: false,
+          quoteCleanupReason: reason || 'click_failed',
+          lastErrorMessage: error instanceof Error ? error.message : String(error)
+        });
+        return false;
+      }
+      for (const delay of [80, 180, 360]) {
+        await new Promise((resolve) => window.setTimeout(resolve, delay));
+        const currentFooter = resolveWhatsAppComposerFooterForQuote(inputNode);
+        const currentQuote = currentFooter instanceof HTMLElement ? findWhatsAppComposerQuotedMessage(currentFooter) : null;
+        if (!(currentQuote instanceof HTMLElement)) {
+          updateOutgoingSendDiagnostics('whatsapp_quote_cleanup_verified', {
+            quoteActive: false,
+            quoteCleanupSuccess: true,
+            quoteCleanupReason: reason || 'sent'
+          });
+          return true;
+        }
+      }
+      updateOutgoingSendDiagnostics('whatsapp_quote_cleanup_verify_failed', {
+        quoteActive: true,
+        quoteCleanupSuccess: false,
+        quoteCleanupReason: reason || 'verify_failed'
+      });
+      return false;
+    }
+
     function findWhatsAppComposerQuoteLayoutAnchor(quote, footer) {
       if (!(quote instanceof HTMLElement) || !(footer instanceof HTMLElement)) {
         return quote instanceof HTMLElement ? quote : null;
@@ -38038,7 +38314,49 @@ ${contactProfileInjectedPanelRuntime}
       return { patched, value: patched ? next : value };
     }
 
-    function buildWhatsAppInternalTextSendReplayArgs(argsLike, sendText) {
+    function applyWhatsAppInternalTextSendReplayQuoteArgs(args, quotedMessage) {
+      if (!Array.isArray(args) || !quotedMessage || resolveWhatsAppQuotedMessageFromTextSendArgs(args)) {
+        return args;
+      }
+      const quoteOptions = {
+        quotedMsg: quotedMessage,
+        quotedMessage,
+        quoted: quotedMessage,
+        quotedMsgAdminGroupJid: undefined
+      };
+      for (let index = 0; index < Math.min(args.length, 6); index += 1) {
+        const candidate = args[index];
+        if (!isWhatsAppObjectLike(candidate)) {
+          continue;
+        }
+        const looksLikeOptions =
+          Object.prototype.hasOwnProperty.call(candidate, 'quotedMsg') ||
+          Object.prototype.hasOwnProperty.call(candidate, 'quotedMessage') ||
+          Object.prototype.hasOwnProperty.call(candidate, 'quoted') ||
+          Object.prototype.hasOwnProperty.call(candidate, 'linkPreview') ||
+          Object.prototype.hasOwnProperty.call(candidate, 'quotedMsgAdminGroupJid');
+        if (looksLikeOptions) {
+          args[index] = {
+            ...candidate,
+            ...quoteOptions
+          };
+          return args;
+        }
+      }
+      if (typeof args[1] === 'string') {
+        if (args.length >= 3 && isWhatsAppObjectLike(args[2])) {
+          args[2] = {
+            ...args[2],
+            ...quoteOptions
+          };
+        } else {
+          args[2] = quoteOptions;
+        }
+      }
+      return args;
+    }
+
+    function buildWhatsAppInternalTextSendReplayArgs(argsLike, sendText, quoteContext) {
       const args = buildWhatsAppInternalMediaSendInvocationArgs(argsLike);
       let patched = false;
       for (let index = 1; index < Math.min(args.length, 6); index += 1) {
@@ -38058,6 +38376,7 @@ ${contactProfileInjectedPanelRuntime}
           }
         }
       }
+      applyWhatsAppInternalTextSendReplayQuoteArgs(args, quoteContext && quoteContext.quotedMessage);
       for (let index = 0; index < Math.min(args.length, 6); index += 1) {
         if (isWhatsAppObjectLike(args[index])) {
           args[index] = {
@@ -38179,8 +38498,11 @@ ${contactProfileInjectedPanelRuntime}
       );
       return {
         detected: true,
+        active: true,
+        source: 'internal_args',
         type: isVoice ? 'voice' : (quotedType || 'message'),
         messageId: quotedMessageId,
+        hasQuotedMessage: true,
         quotedMessage: quoted
       };
     }
@@ -38608,6 +38930,17 @@ ${contactProfileInjectedPanelRuntime}
         (input && input.sessionSnapshot && input.sessionSnapshot.chatId) ||
         conversationId
       );
+      const quoteContext = normalizeWhatsAppOutgoingQuoteContext(input);
+      if (quoteContext && (quoteContext.active || quoteContext.detected) && !quoteContext.quotedMessage) {
+        quoteContext.blockedReason = 'quoted_message_unavailable';
+        updateOutgoingSendDiagnostics('whatsapp_quote_send_blocked', buildWhatsAppQuoteDiagnosticsFields(quoteContext, {
+          lastInternalSendSuccess: false,
+          lastInternalSendFailureReason: 'quoted_message_unavailable',
+          lastInternalSendTargetConversationId: conversationId,
+          lastInternalSendTargetChatId: chatId
+        }));
+        return false;
+      }
       const mediaInvocation = input && input.whatsappOriginalMediaSendInvocation;
       if (mediaInvocation && typeof mediaInvocation.originalSendMediaMsgToChat === 'function') {
         const replayArgs = buildWhatsAppInternalMediaSendReplayArgs(mediaInvocation.args, sendText);
@@ -38672,7 +39005,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       const textInvocation = input && input.whatsappOriginalTextSendInvocation;
       if (textInvocation && typeof textInvocation.originalTextSendMethod === 'function') {
-        const replayArgs = buildWhatsAppInternalTextSendReplayArgs(textInvocation.args, sendText);
+        const replayArgs = buildWhatsAppInternalTextSendReplayArgs(textInvocation.args, sendText, quoteContext);
         try {
           whatsAppInternalTextSendBypassDepth += 1;
           const result = textInvocation.originalTextSendMethod.apply(textInvocation.thisArg, replayArgs);
@@ -38685,9 +39018,7 @@ ${contactProfileInjectedPanelRuntime}
             lastInternalSendFailureReason: undefined,
             lastInternalSendTargetConversationId: conversationId,
             lastInternalSendTargetChatId: chatId,
-            lastInternalTextSendQuoteDetected: Boolean(input && input.quoteContext),
-            lastInternalTextSendQuoteType: input && input.quoteContext && input.quoteContext.type,
-            lastInternalTextSendQuoteMessageId: input && input.quoteContext && input.quoteContext.messageId,
+            ...buildWhatsAppQuoteDiagnosticsFields(quoteContext ? { ...quoteContext, replayMode: 'original_args' } : null),
             lastSendTextCharCount: sendText.length
           });
           return result !== false;
@@ -38723,14 +39054,16 @@ ${contactProfileInjectedPanelRuntime}
         });
         return false;
       }
-      const directChatMethods = ['sendMessage', 'sendTextMessage', 'sendTextMsg'];
-      for (const method of directChatMethods) {
-        const sent = await invokeWhatsAppInternalSendCandidate(chat, method, [sendText], {
-          lastInternalSendTargetConversationId: conversationId,
-          lastInternalSendTargetChatId: chatId
-        });
-        if (sent) {
-          return true;
+      if (!(quoteContext && quoteContext.quotedMessage)) {
+        const directChatMethods = ['sendMessage', 'sendTextMessage', 'sendTextMsg'];
+        for (const method of directChatMethods) {
+          const sent = await invokeWhatsAppInternalSendCandidate(chat, method, [sendText], {
+            lastInternalSendTargetConversationId: conversationId,
+            lastInternalSendTargetChatId: chatId
+          });
+          if (sent) {
+            return true;
+          }
         }
       }
       const sender = store.SendMessage;
@@ -38745,7 +39078,9 @@ ${contactProfileInjectedPanelRuntime}
       }
       const textSendOptions = {
         linkPreview: undefined,
-        quotedMsg: undefined,
+        quotedMsg: quoteContext && quoteContext.quotedMessage ? quoteContext.quotedMessage : undefined,
+        quotedMessage: quoteContext && quoteContext.quotedMessage ? quoteContext.quotedMessage : undefined,
+        quoted: quoteContext && quoteContext.quotedMessage ? quoteContext.quotedMessage : undefined,
         quotedMsgAdminGroupJid: undefined
       };
       const actionMethods = ['sendTextMsgToChat', 'addAndSendTextMsg', 'sendTextMessageToChat', 'sendMessage', 'sendMsgToChat'];
@@ -38756,7 +39091,8 @@ ${contactProfileInjectedPanelRuntime}
           sent = await invokeWhatsAppInternalSendCandidate(sender, method, [chat, sendText, textSendOptions], {
             lastInternalSendTargetConversationId: conversationId,
             lastInternalSendTargetChatId: chatId,
-            lastInternalSendSource: store.SendMessageSource || 'unknown'
+            lastInternalSendSource: store.SendMessageSource || 'unknown',
+            ...buildWhatsAppQuoteDiagnosticsFields(quoteContext ? { ...quoteContext, replayMode: 'send_text_options' } : null)
           });
         } finally {
           whatsAppInternalTextSendBypassDepth = Math.max(0, whatsAppInternalTextSendBypassDepth - 1);
@@ -38767,9 +39103,15 @@ ${contactProfileInjectedPanelRuntime}
       }
       const messagePayload = buildWhatsAppInternalMessagePayload(store, chat, sendText);
       if (messagePayload) {
+        if (quoteContext && quoteContext.quotedMessage) {
+          messagePayload.quotedMsg = quoteContext.quotedMessage;
+          messagePayload.quotedMessage = quoteContext.quotedMessage;
+          messagePayload.quoted = quoteContext.quotedMessage;
+        }
         const sent = await invokeWhatsAppInternalSendCandidate(sender, 'addAndSendMsgToChat', [chat, messagePayload], {
           lastInternalSendTargetConversationId: conversationId,
-          lastInternalSendTargetChatId: chatId
+          lastInternalSendTargetChatId: chatId,
+          ...buildWhatsAppQuoteDiagnosticsFields(quoteContext ? { ...quoteContext, replayMode: 'message_payload' } : null)
         });
         if (sent) {
           return true;
@@ -38900,6 +39242,7 @@ ${contactProfileInjectedPanelRuntime}
       if (!hasContentText(queuedSourceText)) {
         return null;
       }
+      const quoteContext = normalizeWhatsAppOutgoingQuoteContext(input);
       return {
         ...(input && typeof input === 'object' ? input : {}),
         __kt4SkipQueue: true,
@@ -38908,6 +39251,7 @@ ${contactProfileInjectedPanelRuntime}
         status: 'queued',
         sourceText: queuedSourceText,
         sessionSnapshot: input && input.sessionSnapshot ? input.sessionSnapshot : readConversationSnapshot(),
+        quoteContext: quoteContext || (input && input.quoteContext) || null,
         contextPromise: resolveWhatsAppOutgoingPrepareContext().catch(() => null),
         clearInputOnEnqueue: true
       };
@@ -39043,7 +39387,8 @@ ${contactProfileInjectedPanelRuntime}
         queuedSendProcessing: !!outgoingSendQueueProcessing,
         lastQueuedSendId: queuedInput.queueId,
         lastQueuedSendSourceTextCharCount: queuedInput.sourceText.length,
-        lastTrigger: queuedInput.trigger
+        lastTrigger: queuedInput.trigger,
+        ...buildWhatsAppQuoteDiagnosticsFields(queuedInput.quoteContext)
       });
       updateWhatsAppOutgoingSendQueueControls('queued_send_enqueued');
       clearWhatsAppOutgoingSendStatus();
@@ -39070,7 +39415,8 @@ ${contactProfileInjectedPanelRuntime}
           updateOutgoingSendDiagnostics('queued_send_dequeued', {
             queuedSendCount: outgoingSendQueue.length,
             currentQueuedSendId: queuedInput && queuedInput.queueId,
-            currentQueuedSendQueuedAt: queuedInput && queuedInput.queuedAt
+            currentQueuedSendQueuedAt: queuedInput && queuedInput.queuedAt,
+            ...buildWhatsAppQuoteDiagnosticsFields(queuedInput && queuedInput.quoteContext)
           });
           await prepareAndReplayOutgoingSend(queuedInput);
           if (queuedInput.status === 'sent') {
@@ -39554,7 +39900,8 @@ ${contactProfileInjectedPanelRuntime}
         lastPrepareMessage: undefined,
         lastTranslationId: undefined,
         lastNativeReplaySuccess: undefined,
-        lastErrorMessage: undefined
+        lastErrorMessage: undefined,
+        ...buildWhatsAppQuoteDiagnosticsFields(input && input.quoteContext)
       });
 
       try {
@@ -39735,22 +40082,29 @@ ${contactProfileInjectedPanelRuntime}
         if (sent) {
           input.status = 'sent';
           releaseWhatsAppOutgoingSendDedupeLock(input, 'whatsapp_internal_sent');
+          if (input && input.quoteContext && (input.quoteContext.active || input.quoteContext.detected)) {
+            input.quoteContext.cleanupSuccess = await clearWhatsAppComposerQuotePreview(input.inputNode, 'whatsapp_internal_sent');
+          }
           clearWhatsAppManagedComposerDraft(prepareRequest.conversationId);
           scheduleWhatsAppPostSendScrollToBottom('whatsapp_internal_sent');
           scheduleWhatsAppPostSendObservationRefresh('whatsapp_internal_sent');
         } else {
+          const quoteBlocked = outgoingSendDiagnostics.quoteSendBlockedReason === 'quoted_message_unavailable' ||
+            input && input.quoteContext && input.quoteContext.blockedReason === 'quoted_message_unavailable';
+          const failureReason = quoteBlocked ? '引用消息暂不可发送，请取消引用后重试' : '发送未完成：未找到安全发送通道';
           input.status = 'send_failed';
           updateWhatsAppOutgoingSendDedupeLock(input, 'send_failed');
           setWhatsAppManagedComposerState('failed', 'whatsapp_internal_send_unavailable', {
             lastSendTextCharCount: sendText.length,
-            lastErrorMessage: 'native_send_invocation_unavailable'
+            lastErrorMessage: quoteBlocked ? 'quoted_message_unavailable' : 'native_send_invocation_unavailable'
           });
-          rememberWhatsAppOutgoingQueueFailure(input, prepareRequest, 'send_failed', '发送未完成：未找到安全发送通道');
+          rememberWhatsAppOutgoingQueueFailure(input, prepareRequest, 'send_failed', failureReason);
           await bridge.log('warn', 'whatsapp live outgoing internal send unavailable; composer writeback forbidden', {
             clientMessageId,
-            translationId: prepareResult.translationId
+            translationId: prepareResult.translationId,
+            quoteBlocked
           });
-          setWhatsAppOutgoingSendStatus(input.inputNode, '发送未完成，请重试', 'error', {
+          setWhatsAppOutgoingSendStatus(input.inputNode, quoteBlocked ? failureReason : '发送未完成，请重试', 'error', {
             conversationId: prepareRequest.conversationId,
             sendText,
             queueStatus: true
