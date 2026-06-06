@@ -33,7 +33,10 @@ import {
   createPrivateServiceClient,
   createRegistryClient,
   createDeviceRuntimeClient,
+  probeBusinessDnsProviders,
   sanitizeHttpHeaders,
+  setBusinessDnsProbeHostnames,
+  setBusinessDnsRuntimePreference,
   setCommunicationNetworkLogObserver,
   type AssetServiceAuthContext,
   type DeviceRuntimeCommandStatusReport,
@@ -75,6 +78,8 @@ import type {
   DesktopAuthSnapshotV1,
   DesktopAppUpdatePackageV1,
   DesktopAppUpdateStateV1,
+  DesktopBusinessDnsModeV1,
+  DesktopBusinessDnsProviderIdV1,
   DesktopSupportLocalAttachmentInputV1,
   DesktopDuplicateFanApplyDecisionRequestV1,
   DesktopDuplicateFanApplyDecisionResponseV1,
@@ -354,6 +359,7 @@ const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
   enabled: true
 };
 type DesktopWindowTheme = 'light' | 'dark';
+type ProxySettingsWindowPanel = 'login-proxy' | 'proxy' | 'business-dns';
 
 function normalizeIpcAuthErrorText(error: unknown) {
   const candidate = error as {
@@ -958,6 +964,7 @@ interface PlatformPortDialogWindowHandle {
 interface LoginProxySettingsWindowHandle {
   window: BrowserWindow;
   locale: DesktopBrandLocale;
+  panel: ProxySettingsWindowPanel;
 }
 
 interface AnnouncementsPanelWindowHandle {
@@ -1314,6 +1321,19 @@ const supportServiceBaseUrl =
   kt4BackendBaseUrl;
 const supportServiceConfigured = Boolean(supportServiceBaseUrl);
 const assetServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_ASSET_SERVICE_URL);
+setBusinessDnsProbeHostnames([
+  authBaseUrl,
+  kt4BackendBaseUrl,
+  deviceServiceBaseUrl,
+  pluginServiceBaseUrl,
+  gatewayBaseUrl,
+  contactProfileServiceBaseUrl,
+  duplicateFanServiceBaseUrl,
+  quickPhraseServiceBaseUrl,
+  announcementServiceBaseUrl,
+  supportServiceBaseUrl,
+  assetServiceBaseUrl
+]);
 const businessProbeTargetUrl = `${authBaseUrl.replace(/\/$/, '')}/healthz`;
 const NETWORK_PROBE_HTTP_TIMEOUT_MS = 2_500;
 const NETWORK_PROBE_DNS_TIMEOUT_MS = 1_800;
@@ -8662,6 +8682,7 @@ async function hydrateAuthenticatedDesktopState(
   await runStartupHydrationStep('恢复本地偏好', () => localPersistenceRuntime.restore({
     userId: snapshot.userId
   }), { timeoutMs: 5000 });
+  setBusinessDnsRuntimePreference(localPersistenceRuntime.snapshot().workspacePreference?.businessDns);
   await runStartupHydrationStep(
     '同步客户摘要显示设置',
     () => syncContactProfileSummaryVisibilityPreferenceFromServer(`desktop-${phase}`),
@@ -12397,6 +12418,13 @@ async function loadRendererWindow(targetWindow: BrowserWindow, query?: Record<st
 
 function resolveDesktopWindowTheme(value: string | null | undefined): DesktopWindowTheme {
   return value === 'light' ? 'light' : 'dark';
+}
+
+function resolveProxySettingsWindowPanel(value: string | null | undefined): ProxySettingsWindowPanel {
+  if (value === 'proxy' || value === 'business-dns') {
+    return value;
+  }
+  return 'login-proxy';
 }
 
 function buildThemedRendererQuery(query: Record<string, string>, theme?: DesktopWindowTheme): Record<string, string> {
@@ -21131,17 +21159,20 @@ async function openLanguagePickerWindow(
 }
 
 async function openLoginProxySettingsWindow(
-  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme; panel?: ProxySettingsWindowPanel },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
   if (!resolvedParent || resolvedParent.isDestroyed()) {
     throw new Error('main_window_unavailable');
   }
+  const panel = resolveProxySettingsWindowPanel(args.panel);
+  const isLoginProxyPanel = panel === 'login-proxy';
 
   if (loginProxySettingsWindowHandle) {
     if (
       loginProxySettingsWindowHandle.locale === args.locale &&
+      loginProxySettingsWindowHandle.panel === panel &&
       !loginProxySettingsWindowHandle.window.isDestroyed()
     ) {
       loginProxySettingsWindowHandle.window.show();
@@ -21155,7 +21186,7 @@ async function openLoginProxySettingsWindow(
   const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
   const proxyWindow = createThemedChildWindow({
     parent: resolvedParent,
-    modal: true,
+    modal: isLoginProxyPanel,
     frame: false,
     transparent: false,
     roundedCorners: true,
@@ -21165,9 +21196,9 @@ async function openLoginProxySettingsWindow(
     skipTaskbar: true,
     alwaysOnTop: false,
     width: 780,
-    height: 700,
+    height: panel === 'business-dns' ? 560 : 700,
     minWidth: 720,
-    minHeight: 640,
+    minHeight: panel === 'business-dns' ? 520 : 640,
     backgroundColor: windowBackgroundColor,
     maximizable: false,
     minimizable: false,
@@ -21177,7 +21208,8 @@ async function openLoginProxySettingsWindow(
 
   const handle: LoginProxySettingsWindowHandle = {
     window: proxyWindow,
-    locale: args.locale
+    locale: args.locale,
+    panel
   };
   loginProxySettingsWindowHandle = handle;
 
@@ -21197,7 +21229,8 @@ async function openLoginProxySettingsWindow(
 
   void loadRendererWindow(proxyWindow, buildThemedRendererQuery({
     modal: 'login-proxy-settings',
-    locale: args.locale
+    locale: args.locale,
+    panel
   }, theme)).catch((error) => {
     if (!proxyWindow.isDestroyed()) {
       proxyWindow.destroy();
@@ -24334,6 +24367,62 @@ ipcMain.handle('kt4-desktop:get-local-persistence-snapshot', async (): Promise<D
   return localPersistenceRuntime.snapshot();
 });
 
+async function persistBusinessDnsPreference(
+  businessDns: NonNullable<DesktopLocalPersistenceSnapshotV1['workspacePreference']>['businessDns']
+) {
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    throw new Error('auth_required');
+  }
+  const snapshot = await localPersistenceRuntime.setWorkspacePreference({
+    userId: authSnapshot.userId,
+    businessDns
+  });
+  setBusinessDnsRuntimePreference(snapshot.workspacePreference?.businessDns);
+  return snapshot;
+}
+
+ipcMain.handle('kt4-desktop:set-business-dns-mode', async (_event, mode: DesktopBusinessDnsModeV1) => {
+  const current = localPersistenceRuntime.snapshot().workspacePreference?.businessDns;
+  const selectedProviderId =
+    mode === 'enabled'
+      ? current?.selectedProviderId ?? current?.recommendedProviderId ?? 'cloudflare'
+      : current?.selectedProviderId ?? null;
+  return persistBusinessDnsPreference({
+    mode: mode === 'off' || mode === 'enabled' ? mode : 'auto',
+    selectedProviderId,
+    recommendedProviderId: current?.recommendedProviderId ?? null,
+    lastCheckedAt: current?.lastCheckedAt ?? null,
+    lastError: current?.lastError ?? null,
+    results: current?.results ?? []
+  });
+});
+
+ipcMain.handle('kt4-desktop:set-business-dns-provider', async (_event, providerId: DesktopBusinessDnsProviderIdV1) => {
+  const current = localPersistenceRuntime.snapshot().workspacePreference?.businessDns;
+  if (current?.mode !== 'enabled') {
+    throw new Error('business_dns_manual_selection_requires_enabled_mode');
+  }
+  const candidate = current.results.find((result) => result.providerId === providerId);
+  if (!candidate?.selectable || providerId === 'system') {
+    throw new Error('business_dns_provider_not_selectable');
+  }
+  return persistBusinessDnsPreference({
+    ...current,
+    selectedProviderId: providerId,
+    results: current.results.map((result) => ({
+      ...result,
+      selected: result.providerId === providerId
+    }))
+  });
+});
+
+ipcMain.handle('kt4-desktop:refresh-business-dns-probe', async () => {
+  setBusinessDnsRuntimePreference(localPersistenceRuntime.snapshot().workspacePreference?.businessDns);
+  const preference = await probeBusinessDnsProviders({ force: true });
+  return persistBusinessDnsPreference(preference);
+});
+
 ipcMain.handle(
   'kt4-desktop:quick-phrase-customer-send-state-list',
   async (
@@ -25064,6 +25153,7 @@ ipcMain.handle(
     args: {
       locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
+      panel?: ProxySettingsWindowPanel;
     }
   ) => {
     await openLoginProxySettingsWindow(args, BrowserWindow.fromWebContents(event.sender));
@@ -25456,37 +25546,53 @@ ipcMain.handle(
         .at(-1);
       selectedInstanceId = createdInstance?.instanceId ?? null;
     } else if (currentHandle.payload.dialog.type === 'edit') {
+      const instanceId = currentHandle.payload.dialog.instanceId!;
       const previousInstance = localPersistenceRuntime.resolvePlatformInstance({
         userId: authSnapshot.userId,
-        instanceId: currentHandle.payload.dialog.instanceId!
+        instanceId
       });
       const previousBinding = previousInstance
         ? createWorkspaceBrowserBinding({ userId: authSnapshot.userId, instance: previousInstance })
         : null;
+      const nextSourceUrl = args.draft.sourceUrl.trim() || null;
+      const nextManualProxyId = args.draft.proxyAssignmentMode === 'manual' ? args.draft.manualProxyId : null;
       const nextResolvedProxyId = resolveSocialProxyIdForAssignment(
         authSnapshot.userId,
         args.draft.proxyAssignmentMode,
         args.draft.manualProxyId,
-        currentHandle.payload.dialog.instanceId ?? null
+        instanceId
       );
+      const normalizeNullableText = (value: string | null | undefined) => {
+        const normalized = `${value ?? ''}`.trim();
+        return normalized || null;
+      };
       const proxyBindingChanged =
         !previousInstance ||
-        previousInstance.proxyMode !== args.draft.proxyMode ||
-        previousInstance.proxyAssignmentMode !== args.draft.proxyAssignmentMode ||
-        (previousInstance.manualProxyId ?? null) !== (args.draft.proxyAssignmentMode === 'manual' ? args.draft.manualProxyId : null) ||
-        (previousInstance.resolvedProxyId ?? null) !== nextResolvedProxyId;
+        normalizeNullableText(previousInstance.proxyMode) !== normalizeNullableText(args.draft.proxyMode) ||
+        normalizeNullableText(previousInstance.proxyAssignmentMode) !== normalizeNullableText(args.draft.proxyAssignmentMode) ||
+        normalizeNullableText(previousInstance.manualProxyId) !== normalizeNullableText(nextManualProxyId) ||
+        normalizeNullableText(previousInstance.resolvedProxyId) !== normalizeNullableText(nextResolvedProxyId);
+      const requiresWorkspaceRebuild =
+        normalizeNullableText(previousInstance?.sourceUrl) !== nextSourceUrl ||
+        normalizeNullableText(previousInstance?.proxyMode) !== normalizeNullableText(args.draft.proxyMode) ||
+        normalizeNullableText(previousInstance?.proxyAssignmentMode) !== normalizeNullableText(args.draft.proxyAssignmentMode) ||
+        normalizeNullableText(previousInstance?.manualProxyId) !== normalizeNullableText(nextManualProxyId) ||
+        normalizeNullableText(previousInstance?.resolvedProxyId) !== normalizeNullableText(nextResolvedProxyId) ||
+        normalizeNullableText(previousInstance?.userAgent) !== normalizeNullableText(args.draft.userAgent) ||
+        normalizeNullableText(previousInstance?.timezone) !== normalizeNullableText(args.draft.timezone) ||
+        normalizeNullableText(previousInstance?.geoLocation) !== normalizeNullableText(args.draft.geoLocation);
       localPersistence = await localPersistenceRuntime.updatePlatformInstance({
         userId: authSnapshot.userId,
-        instanceId: currentHandle.payload.dialog.instanceId!,
+        instanceId,
         displayName: previousInstance?.displayName ?? args.draft.displayName,
         remark: args.draft.remark.trim() || null,
         remarkColor: args.draft.remarkColor,
         accountLanguage: args.draft.accountLanguage || null,
         customerLanguage: args.draft.customerLanguage || null,
-        sourceUrl: args.draft.sourceUrl.trim() || null,
+        sourceUrl: nextSourceUrl,
         proxyMode: args.draft.proxyMode,
         proxyAssignmentMode: args.draft.proxyAssignmentMode,
-        manualProxyId: args.draft.proxyAssignmentMode === 'manual' ? args.draft.manualProxyId : null,
+        manualProxyId: nextManualProxyId,
         resolvedProxyId: nextResolvedProxyId,
         proxyBindingPending: proxyBindingChanged ? true : previousInstance?.proxyBindingPending ?? false,
         proxyLastApplyError: proxyBindingChanged ? null : previousInstance?.proxyLastApplyError ?? null,
@@ -25495,18 +25601,20 @@ ipcMain.handle(
         geoLocation: args.draft.geoLocation.trim() || null
       });
       const nextInstance = localPersistence.instances.find(
-        (instance) => instance.instanceId === currentHandle.payload.dialog.instanceId
+        (instance) => instance.instanceId === instanceId
       );
       const nextBinding = nextInstance
         ? createWorkspaceBrowserBinding({ userId: authSnapshot.userId, instance: nextInstance })
         : null;
-      await maybeRebuildWorkspaceBrowserForPlatformInstanceUpdate({
-        instanceId: currentHandle.payload.dialog.instanceId!,
-        previousBinding,
-        nextBinding,
-        source: 'platform_port_dialog_edit'
-      });
-      selectedInstanceId = currentHandle.payload.dialog.instanceId ?? null;
+      if (requiresWorkspaceRebuild) {
+        await maybeRebuildWorkspaceBrowserForPlatformInstanceUpdate({
+          instanceId,
+          previousBinding,
+          nextBinding,
+          source: 'platform_port_dialog_edit'
+        });
+      }
+      selectedInstanceId = instanceId;
     } else {
       const activeHandle = Array.from(runtimeWindowHandles.values()).find(
         (handle) => handle.binding.instanceId === currentHandle.payload.dialog.instanceId

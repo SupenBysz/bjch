@@ -6,8 +6,10 @@ import type {
   DebugSessionV1,
   DesktopAuthSnapshotV1,
   HostOsV1,
+  InstalledPluginStateV1,
   PluginTransportTapConfigV1,
   PluginTransportTapRuleV1,
+  RegistryRuntimePluginStateV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
   ResolvedPluginV1,
@@ -57,6 +59,8 @@ interface PreparedResolvedPluginArtifacts {
   runtime: string;
   styles?: string;
 }
+
+const PLUGIN_RESOLVE_CAPABILITIES = ['template-version.resolve', 'runtime-state.report'];
 
 export interface PluginResolutionRuntime {
   resolveOfficial(args?: ResolveOfficialArgs): Promise<RegistryResolveResponseV1>;
@@ -208,6 +212,8 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
   let preparedOfficialPlugins = new Map<string, PreparedResolvedPluginArtifacts>();
   let failedOfficialPlugins = new Map<string, string>();
   let inflightOfficialRequest: Promise<RegistryResolveResponseV1> | null = null;
+  let lastRuntimeStateReportedAt: string | undefined;
+  let lastRuntimeStateError: string | undefined;
 
   let debugSession: DebugSessionV1 | undefined;
   let lastDebugCorrelationId: string | undefined;
@@ -219,8 +225,31 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
   let debugInFlight = false;
   let inflightDebugAttach: Promise<DebugSessionV1 | undefined> | null = null;
 
+  function buildInstalledPluginStates(): InstalledPluginStateV1[] | undefined {
+    const plugins = lastOfficialResponse?.plugins ?? [];
+    if (plugins.length === 0) {
+      return undefined;
+    }
+
+    return plugins.map((plugin) => {
+      const pluginKey = buildResolvedPluginKey(plugin);
+      const prepared = preparedOfficialPlugins.get(pluginKey);
+      return {
+        pluginId: plugin.pluginId,
+        platform: plugin.platform,
+        version: plugin.version,
+        checksum: plugin.integrity?.runtime ?? plugin.manifest.checksums.runtime,
+        status: prepared ? 'active' : failedOfficialPlugins.has(pluginKey) ? 'failed' : 'resolved',
+        source: 'registry',
+        runtimeMode: options.runtimeMode,
+        lastActivatedAt: prepared?.preparedAt
+      };
+    });
+  }
+
   function buildResolveRequest(overrides: Partial<RegistryResolveRequestV1> = {}): RegistryResolveRequestV1 {
     const authSnapshot = options.getAuthSnapshot();
+    const installedPlugins = buildInstalledPluginStates();
 
     return {
       desktopVersion: options.desktopVersion,
@@ -234,6 +263,8 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
       deviceId: authSnapshot.deviceId,
       userId: authSnapshot.userId,
       workspaceSessionId: options.getWorkspaceSessionId?.(),
+      capabilities: PLUGIN_RESOLVE_CAPABILITIES,
+      installedPlugins,
       ...overrides
     };
   }
@@ -362,6 +393,61 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
     }
   }
 
+  async function reportOfficialRuntimeState(correlationId: string) {
+    const authSnapshot = options.getAuthSnapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.deviceId) {
+      return;
+    }
+
+    const plugins: RegistryRuntimePluginStateV1[] = (lastOfficialResponse?.plugins ?? []).map((plugin) => {
+      const pluginKey = buildResolvedPluginKey(plugin);
+      const prepared = preparedOfficialPlugins.get(pluginKey);
+      const failedReason = failedOfficialPlugins.get(pluginKey);
+      const templateVersion = lastOfficialResponse?.templateVersions?.find(
+        (template) => template.pluginId === plugin.pluginId && template.platform === plugin.platform
+      )?.version;
+
+      return {
+        pluginId: plugin.pluginId,
+        platform: plugin.platform,
+        installedVersion: plugin.version,
+        effectiveVersion: prepared ? plugin.version : undefined,
+        templateVersion,
+        status: prepared ? 'active' : failedReason ? 'failed' : 'resolved',
+        source: 'registry',
+        reason: failedReason,
+        lastError: failedReason,
+        cacheVersion: plugin.manifest.checksums.runtime,
+        sessionPreserved: true,
+        updatedAt: new Date().toISOString()
+      };
+    });
+
+    try {
+      const snapshot = await options.registryClient.reportRuntimeState(
+        {
+          deviceId: authSnapshot.deviceId,
+          userId: authSnapshot.userId,
+          username: authSnapshot.username,
+          tenantId: authSnapshot.activeContext?.institutionId ?? authSnapshot.activeContext?.tenant?.id,
+          teamId: authSnapshot.activeContext?.teamId,
+          workspaceSessionId: options.getWorkspaceSessionId?.(),
+          desktopVersion: options.desktopVersion,
+          pluginApiVersion: options.pluginApiVersion,
+          os: mapHostOs(process.platform),
+          arch: process.arch,
+          plugins,
+          reportedAt: new Date().toISOString()
+        },
+        correlationId
+      );
+      lastRuntimeStateReportedAt = snapshot.reportedAt;
+      lastRuntimeStateError = undefined;
+    } catch (error) {
+      lastRuntimeStateError = error instanceof Error ? error.message : 'plugin_runtime_state_report_failed';
+    }
+  }
+
   function getEffectivePlugins() {
     const revokedPluginIds = new Set(lastOfficialResponse?.revokedPlugins ?? []);
     const merged = new Map<string, ResolvedPluginV1>();
@@ -400,6 +486,7 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
           const response = await options.registryClient.resolve(lastOfficialRequest!, correlationId);
           lastOfficialResponse = response;
           await prepareResolvedPluginArtifacts(response.plugins, correlationId);
+          await reportOfficialRuntimeState(correlationId);
           return response;
         } catch (error) {
           lastOfficialError = error instanceof Error ? error.message : 'plugin_registry_resolve_failed';
@@ -584,6 +671,8 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
           artifactStatus: officialArtifactStatus,
           preparedPluginCount: preparedOfficialPlugins.size,
           failedPluginCount: failedOfficialPlugins.size,
+          runtimeStateReportedAt: lastRuntimeStateReportedAt,
+          runtimeStateLastError: lastRuntimeStateError,
           failedPlugins: (lastOfficialResponse?.plugins ?? []).reduce<
             Array<{
               pluginId: string;

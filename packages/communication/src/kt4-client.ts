@@ -4,6 +4,7 @@ import {
   headersToRecord,
   markNetworkLogSkipHostFetch
 } from './network-log';
+import { businessDnsFetch } from './business-dns';
 
 export type Kt4ContractMode = 'kt4';
 
@@ -167,7 +168,7 @@ export function createKt4Gateway(options: Kt4GatewayOptions): Kt4Gateway {
       const startedAt = Date.now();
 
       try {
-        const response = await fetch(url, markNetworkLogSkipHostFetch({
+        const response = await businessDnsFetch(url, markNetworkLogSkipHostFetch({
           method,
           headers,
           body,

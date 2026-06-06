@@ -24,6 +24,7 @@ import {
   Divider,
   Group,
   Indicator,
+  Menu,
   Modal,
   NavLink,
   Paper,
@@ -127,6 +128,9 @@ import type {
   DebugSessionV1,
   DesktopAuthSnapshotV1,
   DesktopAppUpdateStateV1,
+  DesktopBusinessDnsModeV1,
+  DesktopBusinessDnsPreferenceV1,
+  DesktopBusinessDnsProviderIdV1,
   Kt4BrandProfileV1,
   Kt4ClientThemeTokensV1,
   Kt4LocalizedTextV1,
@@ -735,6 +739,9 @@ type DesktopBridgeApi = {
   removeMyTeamMember(args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setDefaultProxyAssignmentMode(mode: 'direct' | 'auto'): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setBusinessDnsMode(mode: DesktopBusinessDnsModeV1): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setBusinessDnsProvider(providerId: DesktopBusinessDnsProviderIdV1): Promise<DesktopLocalPersistenceSnapshotV1>;
+  refreshBusinessDnsProbe(): Promise<DesktopLocalPersistenceSnapshotV1>;
   upsertSocialProxyConfig(args: {
     id?: string;
     name: string;
@@ -767,7 +774,11 @@ type DesktopBridgeApi = {
     selectedValue?: string | null;
     theme?: DesktopWindowTheme;
   }): Promise<string | null>;
-  openLoginProxySettingsWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openLoginProxySettingsWindow(args: {
+    locale: Locale;
+    theme?: DesktopWindowTheme;
+    panel?: 'login-proxy' | 'proxy' | 'business-dns';
+  }): Promise<void>;
   openRegisterAccountWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsPanel(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsList(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
@@ -1243,6 +1254,102 @@ function resolveNetworkLogSourceLabel(entry: NetworkLogEntryV1, locale: Locale) 
     'webcontents.cdp': isChineseDesktopUiLocale(locale) ? '页面 CDP' : 'Web CDP'
   };
   return entry.serviceName ? `${labels[entry.source]} · ${entry.serviceName}` : labels[entry.source];
+}
+
+function resolveClientPluginPlatformDisplayName(platform: string | undefined, locale: Locale) {
+  const normalized = String(platform ?? '').trim().toLowerCase();
+  const labels: Record<string, { zh: string; en: string }> = {
+    telegram: { zh: 'Telegram', en: 'Telegram' },
+    whatsapp: { zh: 'WhatsApp', en: 'WhatsApp' },
+    line: { zh: 'LINE', en: 'LINE' },
+    facebook: { zh: 'Facebook', en: 'Facebook' },
+    instagram: { zh: 'Instagram', en: 'Instagram' },
+    messenger: { zh: 'Messenger', en: 'Messenger' },
+    skype: { zh: 'Skype', en: 'Skype' },
+    tiktok: { zh: 'TikTok', en: 'TikTok' },
+    'google-voice': { zh: 'Google Voice', en: 'Google Voice' }
+  };
+  const matched = labels[normalized];
+  if (matched) {
+    return isChineseDesktopUiLocale(locale) ? matched.zh : matched.en;
+  }
+  return String(platform ?? '').trim() || (isChineseDesktopUiLocale(locale) ? '未知平台' : 'Unknown platform');
+}
+
+function resolveClientPluginDisplayName(pluginId: string | undefined, platform: string | undefined, locale: Locale) {
+  const normalized = String(pluginId ?? '').trim();
+  const labels: Record<string, { zh: string; en: string }> = {
+    'common-runtime-core': { zh: '通用运行核心', en: 'Common Runtime Core' },
+    'telegram-adapter': { zh: 'Telegram 平台插件', en: 'Telegram Adapter' },
+    'whatsapp-adapter': { zh: 'WhatsApp 平台插件', en: 'WhatsApp Adapter' },
+    'line-adapter': { zh: 'LINE 平台插件', en: 'LINE Adapter' },
+    'facebook-adapter': { zh: 'Facebook 平台插件', en: 'Facebook Adapter' },
+    'instagram-adapter': { zh: 'Instagram 平台插件', en: 'Instagram Adapter' },
+    'messenger-adapter': { zh: 'Messenger 平台插件', en: 'Messenger Adapter' },
+    'skype-adapter': { zh: 'Skype 平台插件', en: 'Skype Adapter' },
+    'tiktok-adapter': { zh: 'TikTok 平台插件', en: 'TikTok Adapter' },
+    'google-voice-adapter': { zh: 'Google Voice 平台插件', en: 'Google Voice Adapter' }
+  };
+  const matched = labels[normalized];
+  if (matched) {
+    return isChineseDesktopUiLocale(locale) ? matched.zh : matched.en;
+  }
+  if (normalized.endsWith('-adapter')) {
+    const platformLabel = resolveClientPluginPlatformDisplayName(platform || normalized.replace(/-adapter$/, ''), locale);
+    return isChineseDesktopUiLocale(locale) ? `${platformLabel} 平台插件` : `${platformLabel} Adapter`;
+  }
+  if (!normalized) {
+    return isChineseDesktopUiLocale(locale) ? '未知插件' : 'Unknown Plugin';
+  }
+  return normalized
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => part.slice(0, 1).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function formatClientPluginDisplayName(pluginId: string | undefined, platform: string | undefined, locale: Locale) {
+  const pluginName = resolveClientPluginDisplayName(pluginId, platform, locale);
+  const normalizedPluginId = String(pluginId ?? '').trim();
+  if (normalizedPluginId.endsWith('-adapter')) {
+    return pluginName;
+  }
+  const platformName = resolveClientPluginPlatformDisplayName(platform, locale);
+  return platformName ? `${pluginName} · ${platformName}` : pluginName;
+}
+
+function resolveClientPluginSourceLabel(source: string | undefined, locale: Locale) {
+  const normalized = String(source ?? '').trim().toLowerCase();
+  const labels: Record<string, { zh: string; en: string }> = {
+    'local-fallback': { zh: '本地内置', en: 'Local built-in' },
+    local: { zh: '本地内置', en: 'Local built-in' },
+    registry: { zh: '服务端下发', en: 'Server registry' },
+    remote: { zh: '服务端下发', en: 'Server registry' },
+    official: { zh: '正式通道', en: 'Official channel' },
+    debug: { zh: '调试覆盖', en: 'Debug override' },
+    override: { zh: '调试覆盖', en: 'Debug override' }
+  };
+  const matched = labels[normalized];
+  if (matched) {
+    return isChineseDesktopUiLocale(locale) ? matched.zh : matched.en;
+  }
+  return String(source ?? '').trim() || (isChineseDesktopUiLocale(locale) ? '未知来源' : 'Unknown source');
+}
+
+function resolveClientPluginActivationPolicyLabel(policy: string | undefined, locale: Locale) {
+  const normalized = String(policy ?? '').trim().toLowerCase();
+  const labels: Record<string, { zh: string; en: string }> = {
+    immediate: { zh: '立即生效', en: 'Immediate' },
+    'next-session': { zh: '下次会话生效', en: 'Next session' },
+    nextsession: { zh: '下次会话生效', en: 'Next session' },
+    restart: { zh: '重启后生效', en: 'After restart' },
+    manual: { zh: '手动启用', en: 'Manual' }
+  };
+  const matched = labels[normalized];
+  if (matched) {
+    return isChineseDesktopUiLocale(locale) ? matched.zh : matched.en;
+  }
+  return String(policy ?? '').trim() || (isChineseDesktopUiLocale(locale) ? '默认策略' : 'Default policy');
 }
 
 function isNetworkLogFailed(entry: NetworkLogEntryV1) {
@@ -2665,7 +2772,7 @@ const WORKBENCH_COPY: Record<
       'tag-center': '客户属性',
       'duplicate-fan': '重粉检测',
       'valid-contact-tickets': '加粉工单',
-      'proxy-management': '代理管理',
+      'proxy-management': '代理设置',
       'quick-phrase': '快捷话术',
       settings: '设置'
     },
@@ -2711,7 +2818,7 @@ const WORKBENCH_COPY: Record<
       'tag-center': 'Customer Attributes',
       'duplicate-fan': 'Duplicate Detection',
       'valid-contact-tickets': 'Contact Tickets',
-      'proxy-management': 'Proxy Management',
+      'proxy-management': 'Proxy Settings',
       'quick-phrase': 'Quick Phrases',
       settings: 'Settings'
     },
@@ -2756,7 +2863,7 @@ const WORKBENCH_COPY: Record<
       'tag-center': 'ဖောက်သည်၏ဂုဏ်ရည်',
       'duplicate-fan': 'လေးလံသောအမှုန့်ကိုရှာဖွေတွေ့ရှိ',
       'valid-contact-tickets': 'အဆက်အသွယ်အလုပ်စာ',
-      'proxy-management': 'အေဂျင်စီစီမံခန့်ခွဲမှု',
+      'proxy-management': 'အေးဂျင့် ဆက်တင်',
       'quick-phrase': 'အမြန်စကား',
       'settings': 'တည်ဆောက်သည်'
     },
@@ -3274,17 +3381,17 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
     'pt-BR': 'Tickets de contatos'
   },
   'proxy-management': {
-    'zh-CN': '代理管理',
-    'en-US': 'Proxy Management',
-    'zh-TW': '代理管理',
-    'ja-JP': 'プロキシ管理',
-    'ko-KR': '프록시 관리',
-    'th-TH': 'จัดการพร็อกซี',
-    'vi-VN': 'Quản lý proxy',
-    'id-ID': 'Manajemen proxy',
-        'my': 'အေဂျင်စီစီမံခန့်ခွဲမှု',
-'es-ES': 'Gestión de proxy',
-    'pt-BR': 'Gestão de proxy'
+    'zh-CN': '代理设置',
+    'en-US': 'Proxy Settings',
+    'zh-TW': '代理設定',
+    'ja-JP': 'プロキシ設定',
+    'ko-KR': '프록시 설정',
+    'th-TH': 'ตั้งค่าพร็อกซี',
+    'vi-VN': 'Cài đặt proxy',
+    'id-ID': 'Pengaturan proxy',
+        'my': 'အေးဂျင့် ဆက်တင်',
+'es-ES': 'Ajustes de proxy',
+    'pt-BR': 'Configurações de proxy'
   },
   'quick-phrase': {
     'zh-CN': '快捷话术',
@@ -3637,17 +3744,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': '{count} campos'
   },
   'home.card.proxy.lead': {
-    'zh-CN': '代理配置与端口绑定。',
-    'en-US': 'Proxy configs and port binding.',
-    'zh-TW': '代理設定與端口綁定。',
-    'ja-JP': 'プロキシ設定とポート紐付け。',
-    'ko-KR': '프록시 설정 및 포트 연결.',
-    'th-TH': 'ตั้งค่าพร็อกซีและผูกพอร์ต',
-    'vi-VN': 'Cấu hình proxy và gắn cổng.',
-    'id-ID': 'Konfigurasi proxy dan pengikatan port.',
-        'my': 'ပရောက်စီဖွဲ့စည်းပုံနှင့် ဆိပ်ကမ်းချိတ်ဆက်မှု။',
-'es-ES': 'Configuración de proxy y vinculación de puertos.',
-    'pt-BR': 'Configuração de proxy e vínculo de portas.'
+    'zh-CN': '社交代理与端口绑定。',
+    'en-US': 'Social proxies and port binding.',
+    'zh-TW': '社交代理與端口綁定。',
+    'ja-JP': 'ソーシャルプロキシとポート紐付け。',
+    'ko-KR': '소셜 프록시 및 포트 연결.',
+    'th-TH': 'พร็อกซีโซเชียลและการผูกพอร์ต',
+    'vi-VN': 'Proxy mạng xã hội và gắn cổng.',
+    'id-ID': 'Proxy sosial dan pengikatan port.',
+        'my': 'လူမှုကွန်ရက် ပရောက်စီနှင့် ဆိပ်ကမ်းချိတ်ဆက်မှု။',
+'es-ES': 'Proxies sociales y vinculación de puertos.',
+    'pt-BR': 'Proxies sociais e vínculo de portas.'
   },
   'home.card.proxy.badge': {
     'zh-CN': '{count} 个代理',
@@ -3962,17 +4069,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Ver idioma da interface e ajustar zoom da área.'
   },
   'settings.desc.network': {
-    'zh-CN': '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。',
-    'en-US': 'Configure proxy and connectivity checks for stable social-platform and KT4 access.',
-    'zh-TW': '設定代理和連線檢測，確保穩定存取社交平台與 KT4 服務。',
-    'ja-JP': 'プロキシと接続検査を設定し、ソーシャル平台とKT4へ安定接続します。',
-    'ko-KR': '프록시와 연결 검사를 설정해 소셜 플랫폼 및 KT4 접근을 안정화합니다.',
-    'th-TH': 'ตั้งค่าพร็อกซีและตรวจเชื่อมต่อเพื่อให้ใช้งานแพลตฟอร์มและ KT4 ได้เสถียร',
-    'vi-VN': 'Cấu hình proxy và kiểm tra kết nối để truy cập nền tảng xã hội và KT4 ổn định.',
-    'id-ID': 'Atur proxy dan pemeriksaan koneksi untuk akses sosial dan KT4 yang stabil.',
-        'my': 'သုံးစွဲသူများသည် လူမှုပလက်ဖောင်းများနှင့် KT4 ဝန်ဆောင်မှုများကို တည်ငြိမ်စွာဝင်ရောက်ကြည့်ရှုနိုင်စေရန် သေချာစေရန် ပရောက်စီနှင့် ချိတ်ဆက်မှုရှာဖွေခြင်းကို စီစဉ်သတ်မှတ်ပါ။',
-'es-ES': 'Configura proxy y conectividad para acceso estable a plataformas sociales y KT4.',
-    'pt-BR': 'Configure proxy e conectividade para acesso estável a plataformas sociais e KT4.'
+    'zh-CN': '查看当前网络状态、连接延时和业务 DNS 生效情况。',
+    'en-US': 'View network status, latency, and active business DNS.',
+    'zh-TW': '查看目前網路狀態、連線延時和業務 DNS 生效情況。',
+    'ja-JP': 'ネットワーク状態、遅延、有効な業務 DNS を確認します。',
+    'ko-KR': '네트워크 상태, 지연 시간 및 적용 중인 업무 DNS를 확인합니다.',
+    'th-TH': 'ดูสถานะเครือข่าย เวลาแฝง และ DNS ธุรกิจที่ใช้งานอยู่',
+    'vi-VN': 'Xem trạng thái mạng, độ trễ và DNS nghiệp vụ đang hiệu lực.',
+    'id-ID': 'Lihat status jaringan, latensi, dan DNS bisnis aktif.',
+        'my': 'ကွန်ရက်အခြေအနေ၊ နှောင့်နှေးမှုနှင့် လက်ရှိလုပ်ငန်း DNS ကို ကြည့်ပါ။',
+'es-ES': 'Consulta estado de red, latencia y DNS de negocio activo.',
+    'pt-BR': 'Veja status da rede, latência e DNS de negócio ativo.'
   },
   'settings.desc.translation': {
     'zh-CN': '查看当前翻译通道和发送前译文预览策略。',
@@ -4079,17 +4186,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Atualizar cota'
   },
   'settings.action.openProxyManagement': {
-    'zh-CN': '打开代理管理',
-    'en-US': 'Open Proxy Management',
-    'zh-TW': '開啟代理管理',
-    'ja-JP': 'プロキシ管理を開く',
-    'ko-KR': '프록시 관리 열기',
-    'th-TH': 'เปิดจัดการพร็อกซี',
-    'vi-VN': 'Mở quản lý proxy',
-    'id-ID': 'Buka manajemen proxy',
-        'my': 'အေးဂျင့်စီမံခန့်ခွဲမှုကိုဖွင့်ပါ။',
-'es-ES': 'Abrir gestión de proxy',
-    'pt-BR': 'Abrir gestão de proxy'
+    'zh-CN': '设置',
+    'en-US': 'Settings',
+    'zh-TW': '設定',
+    'ja-JP': '設定',
+    'ko-KR': '설정',
+    'th-TH': 'ตั้งค่า',
+    'vi-VN': 'Cài đặt',
+    'id-ID': 'Pengaturan',
+        'my': 'ဆက်တင်',
+'es-ES': 'Ajustes',
+    'pt-BR': 'Configurações'
   },
   'settings.action.refresh': {
     'zh-CN': '刷新',
@@ -4339,17 +4446,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Redefinir'
   },
   'settings.network.egress': {
-    'zh-CN': '网络出口',
-    'en-US': 'Network Egress',
-    'zh-TW': '網路出口',
-    'ja-JP': 'ネットワーク出口',
-    'ko-KR': '네트워크 출구',
-    'th-TH': 'ทางออกเครือข่าย',
-    'vi-VN': 'Đường ra mạng',
-    'id-ID': 'Egress jaringan',
-        'my': 'ကွန်ရက်ထွက်ပေါက်',
-'es-ES': 'Salida de red',
-    'pt-BR': 'Saída de rede'
+    'zh-CN': '网络信息',
+    'en-US': 'Network Information',
+    'zh-TW': '網路資訊',
+    'ja-JP': 'ネットワーク情報',
+    'ko-KR': '네트워크 정보',
+    'th-TH': 'ข้อมูลเครือข่าย',
+    'vi-VN': 'Thông tin mạng',
+    'id-ID': 'Informasi jaringan',
+        'my': 'ကွန်ရက်အချက်အလက်',
+'es-ES': 'Información de red',
+    'pt-BR': 'Informações de rede'
   },
   'settings.network.connectionStatus': {
     'zh-CN': '连接状态',
@@ -8077,17 +8184,17 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
   {
     id: 'network',
     label: {
-      'zh-CN': '网络与代理',
-      'en-US': 'Network & Proxy',
-      'zh-TW': '網路與代理',
-      'ja-JP': 'ネットワークとプロキシ',
-      'ko-KR': '네트워크 및 프록시',
-      'th-TH': 'เครือข่ายและพร็อกซี',
-      'vi-VN': 'Mạng và proxy',
-      'id-ID': 'Jaringan & proxy',
-            'my': 'ကွန်ရက်များနှင့် အေးဂျင့်များ',
-'es-ES': 'Red y proxy',
-      'pt-BR': 'Rede e proxy'
+      'zh-CN': '网络设置',
+      'en-US': 'Network Settings',
+      'zh-TW': '網路設定',
+      'ja-JP': 'ネットワーク設定',
+      'ko-KR': '네트워크 설정',
+      'th-TH': 'ตั้งค่าเครือข่าย',
+      'vi-VN': 'Cài đặt mạng',
+      'id-ID': 'Pengaturan jaringan',
+            'my': 'ကွန်ရက် ဆက်တင်များ',
+'es-ES': 'Configuración de red',
+      'pt-BR': 'Configurações de rede'
     }
   },
   {
@@ -8168,8 +8275,7 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
             'my': 'ပလပ်အင်စာရင်း',
 'es-ES': 'Plugins',
       'pt-BR': 'Plugins'
-    },
-    engineeringOnly: true
+    }
   },
   {
     id: 'about',
@@ -10171,6 +10277,24 @@ function formatNetworkSummary(system: DesktopSystemInfoV1 | null | undefined, lo
   return interfaceText ? `${typeLabel} · ${interfaceText}` : typeLabel;
 }
 
+const BUSINESS_DNS_PROVIDER_LABELS: Record<DesktopBusinessDnsProviderIdV1, string> = {
+  system: '系统 DNS',
+  cloudflare: 'Cloudflare',
+  google: 'Google',
+  ali: '阿里 DNS',
+  tencent: '腾讯 DNS'
+};
+
+function resolveBusinessDnsProviderLabel(
+  preference: DesktopBusinessDnsPreferenceV1 | null | undefined,
+  providerId: DesktopBusinessDnsProviderIdV1 | null | undefined
+) {
+  if (!providerId) {
+    return '';
+  }
+  return preference?.results.find((result) => result.providerId === providerId)?.providerName ?? BUSINESS_DNS_PROVIDER_LABELS[providerId];
+}
+
 function formatDiskSummary(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
   if (!system) {
     return '-';
@@ -11150,8 +11274,7 @@ export function App() {
       ? isEngineeringModeEnabled
         ? 'plugins'
         : 'general'
-      : (selectedSettingsSection === 'plugins' && !isEngineeringModeEnabled) ||
-    (selectedSettingsSection === 'translation' && !SHOW_TRANSLATION_SETTINGS)
+      : selectedSettingsSection === 'translation' && !SHOW_TRANSLATION_SETTINGS
       ? 'general'
       : selectedSettingsSection;
   const isNetworkSettingsActive =
@@ -12131,10 +12254,6 @@ export function App() {
   useEffect(() => {
     if (selectedSettingsSection === 'engineering') {
       setSelectedSettingsSection(isEngineeringModeEnabled ? 'plugins' : 'general');
-      return;
-    }
-    if (!isEngineeringModeEnabled && selectedSettingsSection === 'plugins') {
-      setSelectedSettingsSection('general');
     }
   }, [isEngineeringModeEnabled, selectedSettingsSection]);
 
@@ -14151,6 +14270,7 @@ export function App() {
     observedState: ObservedPluginPlatformState | null | undefined,
     effectiveStatus: DesktopPlatformInstanceV1['status']
   ) => {
+    const remark = firstMeaningfulAccountIdentityText(instance.platform, [instance.displayName]);
     const socialName = firstMeaningfulAccountIdentityText(instance.platform, [
       observedState?.identity?.displayName,
       observedState?.identity?.username,
@@ -14175,11 +14295,14 @@ export function App() {
     const socialUserId = firstMeaningfulAccountIdentityText(instance.platform, socialUserIdCandidates);
     const accountUsername = formatPlatformUsernameDisplay(instance.platform, socialUserId);
     const title = socialName ?? socialUserId ?? instance.instanceId;
-    const subtitle = accountUsername && accountUsername !== title ? accountUsername : resolveInstanceStatusLabel(effectiveStatus);
+    const accountLine = accountUsername && accountUsername !== title ? accountUsername : resolveInstanceStatusLabel(effectiveStatus);
+    const subtitle = accountLine;
 
     return {
       title,
       subtitle,
+      accountLine,
+      remark,
       socialName,
       socialUserId,
       accountUsername,
@@ -15644,6 +15767,7 @@ export function App() {
         activationPolicy?: string;
         targetPlatforms: string[];
         targetViewIds: string[];
+        loadedInstanceCount: number;
         effective: boolean;
         loaded: boolean;
       }
@@ -15660,6 +15784,7 @@ export function App() {
         activationPolicy: plugin.activationPolicy,
         targetPlatforms: [],
         targetViewIds: [],
+        loadedInstanceCount: 0,
         effective: true,
         loaded: false
       });
@@ -15676,6 +15801,7 @@ export function App() {
       if (plugin.targetViewId && !targetViewIds.includes(plugin.targetViewId)) {
         targetViewIds.push(plugin.targetViewId);
       }
+      const loadedInstanceCount = (existing?.loadedInstanceCount ?? 0) + 1;
       rows.set(key, {
         key,
         pluginId: plugin.pluginId,
@@ -15685,6 +15811,7 @@ export function App() {
         activationPolicy: existing?.activationPolicy ?? plugin.activationPolicy,
         targetPlatforms,
         targetViewIds,
+        loadedInstanceCount,
         effective: existing?.effective ?? false,
         loaded: true
       });
@@ -15698,6 +15825,9 @@ export function App() {
       return left.pluginId.localeCompare(right.pluginId);
     });
   })();
+  const pluginListPluginCount = pluginListRows.length;
+  const pluginListLoadedInstanceCount = summary?.plugins.length ?? 0;
+  const pluginListIssueCount = pluginExecution?.issueCount ?? 0;
   const entitlementModeLabel = formatConsumptionModeLabel(effectiveConsumptionMode, locale);
   const entitlementPrimaryLabel = resolveQuotaPrimaryLabel(
     effectiveConsumptionMode ?? quotaStatusBarSnapshot?.displayResourceType,
@@ -15832,6 +15962,63 @@ export function App() {
 
   const networkStatusDisplay = resolveProbeSignalDisplay(networkProbe, externalNetworkLatencyLabel);
   const businessStatusDisplay = resolveProbeSignalDisplay(businessProbe, businessLatencyLabel);
+  const businessDnsPreference = effectiveWorkspacePreference?.businessDns;
+  const businessDnsLatencyLabel = isChineseDesktopUiLocale(locale) ? '业务 DNS' : 'Business DNS';
+  const businessDnsLatencyResult = (() => {
+    if (!businessDnsPreference) {
+      return null;
+    }
+    const providerId =
+      businessDnsPreference.mode === 'off'
+        ? 'system'
+        : businessDnsPreference.mode === 'enabled'
+          ? businessDnsPreference.selectedProviderId ??
+            businessDnsPreference.results.find((result) => result.selected)?.providerId ??
+            businessDnsPreference.recommendedProviderId
+          : businessDnsPreference.recommendedProviderId ??
+            businessDnsPreference.results.find((result) => result.selected)?.providerId;
+    return businessDnsPreference.results.find((result) => result.providerId === providerId) ?? null;
+  })();
+  const businessDnsProviderLabel =
+    businessDnsLatencyResult?.providerName ??
+    resolveBusinessDnsProviderLabel(
+      businessDnsPreference,
+      businessDnsPreference?.mode === 'off'
+        ? 'system'
+        : businessDnsPreference?.mode === 'enabled'
+          ? businessDnsPreference.selectedProviderId ?? businessDnsPreference.recommendedProviderId
+          : businessDnsPreference?.recommendedProviderId
+    );
+  const businessDnsLatencyDisplay = (() => {
+    const pendingText = statusQuotaText(locale, 'unchecked');
+    if (businessDnsLatencyResult && typeof businessDnsLatencyResult.latencyMs === 'number') {
+      const baseDisplay = resolveProbeSignalDisplay(
+        { status: 'ok', latencyMs: businessDnsLatencyResult.latencyMs } as typeof networkProbe,
+        businessDnsLatencyLabel
+      );
+      return {
+        ...baseDisplay,
+        text: `${businessDnsProviderLabel ? `${businessDnsProviderLabel} · ` : ''}${businessDnsLatencyResult.latencyMs}ms`
+      };
+    }
+    if (businessDnsLatencyResult?.status === 'timeout') {
+      const baseDisplay = resolveProbeSignalDisplay({ status: 'timeout' } as typeof networkProbe, businessDnsLatencyLabel);
+      return {
+        ...baseDisplay,
+        text: `${businessDnsProviderLabel ? `${businessDnsProviderLabel} · ` : ''}${baseDisplay.text}`
+      };
+    }
+    return {
+      bars: 0,
+      tone: 'normal' as NetworkSignalTone,
+      showOffline: false,
+      animated: false,
+      text: `${businessDnsProviderLabel ? `${businessDnsProviderLabel} · ` : ''}${pendingText}`,
+      title: isChineseDesktopUiLocale(locale)
+        ? `${businessDnsLatencyLabel}暂未检测`
+        : `${businessDnsLatencyLabel} is not checked yet`
+    };
+  })();
   const externalReferenceDisplay =
     businessProbe?.status === 'ok' && networkProbe && networkProbe.status !== 'ok'
       ? {
@@ -15857,6 +16044,11 @@ export function App() {
       id: 'business',
       label: businessLatencyLabel,
       display: businessStatusDisplay
+    },
+    {
+      id: 'business-dns',
+      label: businessDnsLatencyLabel,
+      display: businessDnsLatencyDisplay
     }
   ];
   const networkTooltipLabel = (
@@ -17220,17 +17412,17 @@ export function App() {
   const proxyManagementNavLabel = workspaceCopy.tools['proxy-management'];
   const preferencesNavLabel = workspaceCopy.tools.settings;
   const proxyManagementNavTitle = resolveDesktopUiLocalizedText(locale, {
-    'zh-CN': '代理配置、检测与端口绑定',
-    'en-US': 'Proxy configs, checks, and port binding',
-    'zh-TW': '代理設定、檢測與端口綁定',
-    'ja-JP': 'プロキシ設定、検査、ポート紐付け',
-    'ko-KR': '프록시 설정, 검사 및 포트 연결',
-    'th-TH': 'ตั้งค่าพร็อกซี ตรวจสอบ และผูกพอร์ต',
-    'vi-VN': 'Cấu hình proxy, kiểm tra và gắn cổng',
-    'id-ID': 'Konfigurasi proxy, pemeriksaan, dan pengikatan port',
-        'my': 'ပရောက်စီဖွဲ့စည်းပုံ၊ ထောက်လှမ်းမှုနှင့် ဆိပ်ကမ်းချိတ်ဆက်မှု',
-'es-ES': 'Configuración de proxy, comprobaciones y vinculación de puertos',
-    'pt-BR': 'Configuração de proxy, verificações e vínculo de portas'
+    'zh-CN': '社交代理、检测与端口绑定',
+    'en-US': 'Social proxies, checks, and port binding',
+    'zh-TW': '社交代理、檢測與端口綁定',
+    'ja-JP': 'ソーシャルプロキシ、検査、ポート紐付け',
+    'ko-KR': '소셜 프록시, 검사 및 포트 연결',
+    'th-TH': 'พร็อกซีโซเชียล ตรวจสอบ และผูกพอร์ต',
+    'vi-VN': 'Proxy mạng xã hội, kiểm tra và gắn cổng',
+    'id-ID': 'Proxy sosial, pemeriksaan, dan pengikatan port',
+        'my': 'လူမှုကွန်ရက် ပရောက်စီ၊ စစ်ဆေးမှုနှင့် ဆိပ်ကမ်းချိတ်ဆက်မှု',
+'es-ES': 'Proxies sociales, comprobaciones y vinculación de puertos',
+    'pt-BR': 'Proxies sociais, verificações e vínculo de portas'
   });
   const primaryBottomNavItems = [
     {
@@ -23821,6 +24013,8 @@ export function App() {
                                 theme={colorMode}
                                 openAddProxySignal={homeProxyAddSignal}
                                 openDefaultStrategySignal={homeProxyStrategySignal}
+                                showBusinessDns={false}
+                                onLocalPersistenceChange={applyLocalPersistenceSnapshot}
                               />
                             </Suspense>
                           </Box>
@@ -23905,9 +24099,6 @@ export function App() {
                                     ) : null}
                                     {effectiveSelectedSettingsSection === 'network' ? (
                                       <>
-                                        <Button size="compact-sm" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
-                                          {workspaceText(locale, 'settings.action.openProxyManagement')}
-                                        </Button>
                                         <Button
                                           size="compact-sm"
                                           variant="light"
@@ -23917,6 +24108,42 @@ export function App() {
                                         >
                                           {workspaceText(locale, 'settings.action.refresh')}
                                         </Button>
+                                        <Menu shadow="md" width={180} position="bottom-end" withinPortal>
+                                          <Menu.Target>
+                                            <Button
+                                              size="compact-sm"
+                                              variant="light"
+                                              leftSection={<IconSettings size={14} stroke={1.9} />}
+                                              rightSection={<IconChevronDown size={14} stroke={1.9} />}
+                                            >
+                                              {workspaceText(locale, 'settings.action.openProxyManagement')}
+                                            </Button>
+                                          </Menu.Target>
+                                          <Menu.Dropdown className="home-settings-network-menu" data-window-theme={colorMode}>
+                                            <Menu.Item
+                                              className="home-settings-network-menu__item"
+                                              leftSection={<IconCloudNetwork size={14} stroke={1.9} />}
+                                              onClick={() => void bridge?.openLoginProxySettingsWindow({
+                                                locale,
+                                                theme: colorMode,
+                                                panel: 'proxy'
+                                              })}
+                                            >
+                                              {isChineseDesktopUiLocale(locale) ? '代理设置' : 'Proxy Settings'}
+                                            </Menu.Item>
+                                            <Menu.Item
+                                              className="home-settings-network-menu__item"
+                                              leftSection={<IconActivity size={14} stroke={1.9} />}
+                                              onClick={() => void bridge?.openLoginProxySettingsWindow({
+                                                locale,
+                                                theme: colorMode,
+                                                panel: 'business-dns'
+                                              })}
+                                            >
+                                              {isChineseDesktopUiLocale(locale) ? '业务 DNS 优化' : 'Business DNS Optimization'}
+                                            </Menu.Item>
+                                          </Menu.Dropdown>
+                                        </Menu>
                                       </>
                                     ) : null}
                                     {effectiveSelectedSettingsSection === 'translation' ? (
@@ -24250,77 +24477,67 @@ export function App() {
                                       </Group>
                                     </Stack>
                                   </Card>
-                                ) : effectiveSelectedSettingsSection === 'plugins' && isEngineeringModeEnabled ? (
+                                ) : effectiveSelectedSettingsSection === 'plugins' ? (
                                   <Stack gap="sm">
                                     <Group gap="xs" className="plugin-list-compact-summary">
-                                      <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'} {pluginResolution?.effective.plugins.length ?? 0}</Badge>
-                                      <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'} {summary?.plugins.length ?? 0}</Badge>
-                                      <Badge size="sm" variant="light" color={(pluginExecution?.issueCount ?? 0) > 0 ? 'orange' : 'gray'}>
-                                        {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginExecution?.issueCount ?? 0}
+                                      <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '插件' : 'Plugins'} {pluginListPluginCount}</Badge>
+                                      <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '运行实例' : 'Instances'} {pluginListLoadedInstanceCount}</Badge>
+                                      <Badge size="sm" variant="light" color={pluginListIssueCount > 0 ? 'orange' : 'gray'}>
+                                        {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginListIssueCount}
                                       </Badge>
                                     </Group>
-                                    <Card withBorder p="sm" className="plugin-debug-card plugin-list-compact-card">
-                                      <Stack gap="sm">
-                                        <Group justify="space-between" align="center">
-                                          <Box>
-                                            <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '插件列表' : 'Plugin List'}</Text>
-                                            <Text size="xs" c="dimmed" mt={2}>
-                                              {isChineseDesktopUiLocale(locale)
-                                                ? '当前解析生效与客户端加载状态。'
-                                                : 'Effective and loaded client plugins.'}
+                                    <Box className="plugin-list-compact-panel">
+                                      <Group justify="space-between" align="center" className="plugin-list-compact-header">
+                                        <Group gap={6} className="plugin-list-compact-title-tags">
+                                          <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '运行态' : 'Runtime'}</Badge>
+                                          <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '本地/服务端' : 'Local/Server'}</Badge>
+                                          <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '可刷新' : 'Refreshable'}</Badge>
+                                        </Group>
+                                        <Button size="compact-sm" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
+                                          {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
+                                        </Button>
+                                      </Group>
+                                      <Stack gap={0} className="plugin-list-compact-rows">
+                                        {pluginListRows.map((plugin) => (
+                                          <Box key={`plugin-list:${plugin.key}`} className="plugin-list-compact-row">
+                                            <Group gap={6} wrap="nowrap" align="center" className="plugin-list-compact-row__title-line">
+                                              <Text size="sm" fw={800} className="plugin-list-compact-row__title">
+                                                {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
+                                              </Text>
+                                              {plugin.effective ? (
+                                                <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
+                                              ) : null}
+                                              {plugin.loaded ? (
+                                                <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
+                                              ) : null}
+                                              {plugin.loadedInstanceCount > 1 ? (
+                                                <Badge size="xs" color="blue" variant="light">
+                                                  {isChineseDesktopUiLocale(locale) ? `实例 ${plugin.loadedInstanceCount}` : `${plugin.loadedInstanceCount} instances`}
+                                                </Badge>
+                                              ) : null}
+                                            </Group>
+                                            <Text size="xs" c="dimmed" className="plugin-list-compact-row__meta">
+                                              {isChineseDesktopUiLocale(locale) ? '版本' : 'Version'} {plugin.version}
+                                              {' · '}
+                                              {isChineseDesktopUiLocale(locale) ? '来源' : 'Source'} {resolveClientPluginSourceLabel(plugin.source, locale)}
+                                              {' · '}
+                                              {isChineseDesktopUiLocale(locale) ? '生效方式' : 'Activation'} {resolveClientPluginActivationPolicyLabel(plugin.activationPolicy, locale)}
+                                              {plugin.targetPlatforms.length ? (
+                                                <>
+                                                  {' · '}
+                                                  {isChineseDesktopUiLocale(locale) ? '应用平台' : 'Platforms'} {plugin.targetPlatforms.map((platform) => resolveClientPluginPlatformDisplayName(platform, locale)).join('、')}
+                                                </>
+                                              ) : null}
                                             </Text>
                                           </Box>
-                                          <Group gap="xs">
-                                            <Button size="compact-sm" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
-                                              {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
-                                            </Button>
-                                            <Button
-                                              size="compact-sm"
-                                              variant="subtle"
-                                              color="gray"
-                                              onClick={() => {
-                                                setEngineeringModePreference(false);
-                                                setSelectedSettingsSection('about');
-                                              }}
-                                            >
-                                              {isChineseDesktopUiLocale(locale) ? '关闭诊断模式' : 'Disable'}
-                                            </Button>
-                                          </Group>
-                                        </Group>
-                                        <Stack gap={4} className="plugin-list-compact-rows">
-                                          {pluginListRows.map((plugin) => (
-                                            <Group key={`plugin-list:${plugin.key}`} justify="space-between" className="plugin-debug-card__plugin-row plugin-list-compact-row">
-                                              <Box>
-                                                <Text size="xs" fw={800}>{plugin.pluginId} · {plugin.platform}</Text>
-                                                <Text size="xs" c="dimmed">
-                                                  {plugin.version} · {plugin.source}
-                                                  {plugin.activationPolicy ? ` · ${plugin.activationPolicy}` : ''}
-                                                  {plugin.targetPlatforms.length
-                                                    ? ` · ${isChineseDesktopUiLocale(locale) ? '应用于' : 'Used by'}: ${plugin.targetPlatforms.join(', ')}`
-                                                    : ''}
-                                                </Text>
-                                                {plugin.targetViewIds.length ? (
-                                                  <Text size="xs" c="dimmed">{plugin.targetViewIds.join(' · ')}</Text>
-                                                ) : null}
-                                              </Box>
-                                              <Group gap={4}>
-                                                {plugin.effective ? (
-                                                  <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
-                                                ) : null}
-                                                {plugin.loaded ? (
-                                                  <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
-                                                ) : null}
-                                              </Group>
-                                            </Group>
-                                          ))}
-                                          {!pluginListRows.length ? (
-                                            <Text size="sm" c="dimmed">
-                                              {isChineseDesktopUiLocale(locale) ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
-                                            </Text>
-                                          ) : null}
-                                        </Stack>
+                                        ))}
+                                        {!pluginListRows.length ? (
+                                          <Text size="sm" c="dimmed" className="plugin-list-compact-empty">
+                                            {isChineseDesktopUiLocale(locale) ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
+                                          </Text>
+                                        ) : null}
                                       </Stack>
-                                    </Card>
+                                    </Box>
                                   </Stack>
                                 ) : (
                                   <Card withBorder className="home-settings-action-card">
@@ -24664,9 +24881,6 @@ export function App() {
                                   ) : null}
                                   {effectiveSelectedSettingsSection === 'network' ? (
                                     <>
-                                      <Button size="xs" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
-                                        {workspaceText(locale, 'settings.action.openProxyManagement')}
-                                      </Button>
                                       <Button
                                         size="xs"
                                         variant="light"
@@ -24676,6 +24890,42 @@ export function App() {
                                       >
                                         {workspaceText(locale, 'settings.action.refresh')}
                                       </Button>
+                                      <Menu shadow="md" width={180} position="bottom-end" withinPortal>
+                                        <Menu.Target>
+                                          <Button
+                                            size="xs"
+                                            variant="light"
+                                            leftSection={<IconSettings size={13} stroke={1.9} />}
+                                            rightSection={<IconChevronDown size={13} stroke={1.9} />}
+                                          >
+                                            {workspaceText(locale, 'settings.action.openProxyManagement')}
+                                          </Button>
+                                        </Menu.Target>
+                                        <Menu.Dropdown className="home-settings-network-menu" data-window-theme={colorMode}>
+                                          <Menu.Item
+                                            className="home-settings-network-menu__item"
+                                            leftSection={<IconCloudNetwork size={14} stroke={1.9} />}
+                                            onClick={() => void bridge?.openLoginProxySettingsWindow({
+                                              locale,
+                                              theme: colorMode,
+                                              panel: 'proxy'
+                                            })}
+                                          >
+                                            {isChineseDesktopUiLocale(locale) ? '代理设置' : 'Proxy Settings'}
+                                          </Menu.Item>
+                                          <Menu.Item
+                                            className="home-settings-network-menu__item"
+                                            leftSection={<IconActivity size={14} stroke={1.9} />}
+                                            onClick={() => void bridge?.openLoginProxySettingsWindow({
+                                              locale,
+                                              theme: colorMode,
+                                              panel: 'business-dns'
+                                            })}
+                                          >
+                                            {isChineseDesktopUiLocale(locale) ? '业务 DNS 优化' : 'Business DNS Optimization'}
+                                          </Menu.Item>
+                                        </Menu.Dropdown>
+                                      </Menu>
                                     </>
                                   ) : null}
                                   {effectiveSelectedSettingsSection === 'translation' ? (
@@ -25054,77 +25304,67 @@ export function App() {
                                 </Stack>
                               </Card>
                             ) : null}
-                            {effectiveSelectedSettingsSection === 'plugins' && isEngineeringModeEnabled ? (
+                            {effectiveSelectedSettingsSection === 'plugins' ? (
                               <Stack gap="sm">
                                 <Group gap="xs" className="plugin-list-compact-summary">
-                                  <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'} {pluginResolution?.effective.plugins.length ?? 0}</Badge>
-                                  <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'} {summary?.plugins.length ?? 0}</Badge>
-                                  <Badge size="sm" variant="light" color={(pluginExecution?.issueCount ?? 0) > 0 ? 'orange' : 'gray'}>
-                                    {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginExecution?.issueCount ?? 0}
+                                  <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '插件' : 'Plugins'} {pluginListPluginCount}</Badge>
+                                  <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '运行实例' : 'Instances'} {pluginListLoadedInstanceCount}</Badge>
+                                  <Badge size="sm" variant="light" color={pluginListIssueCount > 0 ? 'orange' : 'gray'}>
+                                    {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginListIssueCount}
                                   </Badge>
                                 </Group>
-                                <Card withBorder p="sm" className="plugin-debug-card plugin-list-compact-card">
-                                  <Stack gap="sm">
-                                    <Group justify="space-between" align="center">
-                                      <Box>
-                                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '插件列表' : 'Plugin List'}</Text>
-                                        <Text size="xs" c="dimmed" mt={2}>
-                                          {isChineseDesktopUiLocale(locale)
-                                            ? '当前解析生效与客户端加载状态。'
-                                            : 'Effective and loaded client plugins.'}
+                                <Box className="plugin-list-compact-panel">
+                                  <Group justify="space-between" align="center" className="plugin-list-compact-header">
+                                    <Group gap={6} className="plugin-list-compact-title-tags">
+                                      <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '运行态' : 'Runtime'}</Badge>
+                                      <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '本地/服务端' : 'Local/Server'}</Badge>
+                                      <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '可刷新' : 'Refreshable'}</Badge>
+                                    </Group>
+                                    <Button size="xs" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
+                                      {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
+                                    </Button>
+                                  </Group>
+                                  <Stack gap={0} className="plugin-list-compact-rows">
+                                    {pluginListRows.map((plugin) => (
+                                      <Box key={`mobile-plugin-list:${plugin.key}`} className="plugin-list-compact-row">
+                                        <Group gap={6} wrap="nowrap" align="center" className="plugin-list-compact-row__title-line">
+                                          <Text size="sm" fw={800} className="plugin-list-compact-row__title">
+                                            {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
+                                          </Text>
+                                          {plugin.effective ? (
+                                            <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
+                                          ) : null}
+                                          {plugin.loaded ? (
+                                            <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
+                                          ) : null}
+                                          {plugin.loadedInstanceCount > 1 ? (
+                                            <Badge size="xs" color="blue" variant="light">
+                                              {isChineseDesktopUiLocale(locale) ? `实例 ${plugin.loadedInstanceCount}` : `${plugin.loadedInstanceCount} instances`}
+                                            </Badge>
+                                          ) : null}
+                                        </Group>
+                                        <Text size="xs" c="dimmed" className="plugin-list-compact-row__meta">
+                                          {isChineseDesktopUiLocale(locale) ? '版本' : 'Version'} {plugin.version}
+                                          {' · '}
+                                          {isChineseDesktopUiLocale(locale) ? '来源' : 'Source'} {resolveClientPluginSourceLabel(plugin.source, locale)}
+                                          {' · '}
+                                          {isChineseDesktopUiLocale(locale) ? '生效方式' : 'Activation'} {resolveClientPluginActivationPolicyLabel(plugin.activationPolicy, locale)}
+                                          {plugin.targetPlatforms.length ? (
+                                            <>
+                                              {' · '}
+                                              {isChineseDesktopUiLocale(locale) ? '应用平台' : 'Platforms'} {plugin.targetPlatforms.map((platform) => resolveClientPluginPlatformDisplayName(platform, locale)).join('、')}
+                                            </>
+                                          ) : null}
                                         </Text>
                                       </Box>
-                                      <Group gap="xs">
-                                        <Button size="xs" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
-                                          {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
-                                        </Button>
-                                        <Button
-                                          size="xs"
-                                          variant="subtle"
-                                          color="gray"
-                                          onClick={() => {
-                                            setEngineeringModePreference(false);
-                                            setSelectedSettingsSection('about');
-                                          }}
-                                        >
-                                          {isChineseDesktopUiLocale(locale) ? '关闭' : 'Disable'}
-                                        </Button>
-                                      </Group>
-                                    </Group>
-                                    <Stack gap={4} className="plugin-list-compact-rows">
-                                      {pluginListRows.map((plugin) => (
-                                        <Group key={`mobile-plugin-list:${plugin.key}`} justify="space-between" className="plugin-debug-card__plugin-row plugin-list-compact-row">
-                                          <Box>
-                                            <Text size="xs" fw={800}>{plugin.pluginId} · {plugin.platform}</Text>
-                                            <Text size="xs" c="dimmed">
-                                              {plugin.version} · {plugin.source}
-                                              {plugin.activationPolicy ? ` · ${plugin.activationPolicy}` : ''}
-                                              {plugin.targetPlatforms.length
-                                                ? ` · ${isChineseDesktopUiLocale(locale) ? '应用于' : 'Used by'}: ${plugin.targetPlatforms.join(', ')}`
-                                                : ''}
-                                            </Text>
-                                            {plugin.targetViewIds.length ? (
-                                              <Text size="xs" c="dimmed">{plugin.targetViewIds.join(' · ')}</Text>
-                                            ) : null}
-                                          </Box>
-                                          <Group gap={4}>
-                                            {plugin.effective ? (
-                                              <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
-                                            ) : null}
-                                            {plugin.loaded ? (
-                                              <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
-                                            ) : null}
-                                          </Group>
-                                        </Group>
-                                      ))}
-                                      {!pluginListRows.length ? (
-                                        <Text size="sm" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale) ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
-                                        </Text>
-                                      ) : null}
-                                    </Stack>
+                                    ))}
+                                    {!pluginListRows.length ? (
+                                      <Text size="sm" c="dimmed" className="plugin-list-compact-empty">
+                                        {isChineseDesktopUiLocale(locale) ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
+                                      </Text>
+                                    ) : null}
                                   </Stack>
-                                </Card>
+                                </Box>
                               </Stack>
                             ) : null}
                             {selectedSettingsSection === 'engineering' && isEngineeringModeEnabled ? (
@@ -25261,6 +25501,14 @@ export function App() {
                                         <Text span fw={700}>{pluginResolution?.official.revokedPluginCount ?? 0}</Text>
                                       </Text>
                                       <Text size="sm">
+                                        {isChineseDesktopUiLocale(locale) ? '运行态上报：' : 'Runtime report: '}
+                                        <Text span fw={700}>{pluginResolution?.official.runtimeStateReportedAt ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {isChineseDesktopUiLocale(locale) ? '上报错误：' : 'Report error: '}
+                                        <Text span fw={700}>{pluginResolution?.official.runtimeStateLastError ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
                                         {isChineseDesktopUiLocale(locale) ? '工作区会话：' : 'Workspace session: '}
                                         <Text span fw={700}>{pluginResolution?.official.lastRequest?.workspaceSessionId ?? '-'}</Text>
                                       </Text>
@@ -25284,7 +25532,7 @@ export function App() {
                                             size="xs"
                                             c="dimmed"
                                           >
-                                            {plugin.pluginId} · {plugin.platform} · {plugin.reason}
+                                            {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)} · {plugin.reason}
                                           </Text>
                                         ))}
                                       </Stack>
@@ -25305,7 +25553,11 @@ export function App() {
                                       </Text>
                                       <Text size="sm">
                                         {isChineseDesktopUiLocale(locale) ? '插件：' : 'Plugin: '}
-                                        <Text span fw={700}>{pluginResolution?.debug.pluginId ?? '-'}</Text>
+                                        <Text span fw={700}>
+                                          {pluginResolution?.debug.pluginId
+                                            ? formatClientPluginDisplayName(pluginResolution.debug.pluginId, pluginResolution.debug.platform, locale)
+                                            : '-'}
+                                        </Text>
                                       </Text>
                                       <Text size="sm">
                                         {isChineseDesktopUiLocale(locale) ? '平台：' : 'Platform: '}
@@ -25343,7 +25595,7 @@ export function App() {
                                         <Group key={`${plugin.pluginId}:${plugin.version}:${plugin.platform}`} justify="space-between" className="plugin-debug-card__plugin-row">
                                           <Box>
                                             <Text size="sm" fw={700}>
-                                              {plugin.pluginId} · {plugin.platform}
+                                              {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
                                             </Text>
                                             <Text size="xs" c="dimmed">
                                               {plugin.version} · {plugin.source} · {plugin.activationPolicy}
@@ -25466,7 +25718,9 @@ export function App() {
                                                 {platformState.targetPlatform}
                                               </Text>
                                               <Text size="xs" c="dimmed">
-                                                {platformState.pluginId ?? '-'}
+                                                {platformState.pluginId
+                                                  ? formatClientPluginDisplayName(platformState.pluginId, platformState.targetPlatform, locale)
+                                                  : '-'}
                                                 {platformState.source ? ` · ${platformState.source}` : ''}
                                                 {platformState.resolution ? ` · ${platformState.resolution}` : ''}
                                               </Text>
@@ -26135,10 +26389,10 @@ export function App() {
                                         >
                                           <Box>
                                             <Text size="sm" fw={700}>
-                                              {plan.pluginId} · {plan.targetPlatform}
+                                              {formatClientPluginDisplayName(plan.pluginId, plan.targetPlatform, locale)}
                                             </Text>
                                             <Text size="xs" c="dimmed">
-                                              {plan.platform}
+                                              {resolveClientPluginPlatformDisplayName(plan.platform, locale)}
                                               {' · '}
                                               {plan.source}
                                               {' · '}
@@ -26171,7 +26425,7 @@ export function App() {
                                             >
                                               <Box>
                                                 <Text size="sm" fw={700}>
-                                                  {issue.pluginId} · {issue.targetPlatform}
+                                                  {formatClientPluginDisplayName(issue.pluginId, issue.targetPlatform, locale)}
                                                 </Text>
                                                 <Text size="xs" c="dimmed">
                                                   {resolveExecutionIssueReasonLabel(issue.reason)}
@@ -26203,7 +26457,7 @@ export function App() {
                                         >
                                           <Box>
                                             <Text size="sm" fw={700}>
-                                              {plugin.pluginId} · {plugin.platform}
+                                              {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
                                             </Text>
                                             <Text size="xs" c="dimmed">
                                               {plugin.version}
@@ -26214,7 +26468,7 @@ export function App() {
                                               {' · '}
                                               {isChineseDesktopUiLocale(locale) ? '目标平台' : 'Target'}
                                               {': '}
-                                              {plugin.targetPlatform}
+                                              {resolveClientPluginPlatformDisplayName(plugin.targetPlatform, locale)}
                                             </Text>
                                             <Text size="xs" c="dimmed">
                                               {plugin.targetViewId}

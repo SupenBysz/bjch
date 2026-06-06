@@ -4,6 +4,7 @@ import {
   headersToRecord,
   markNetworkLogSkipHostFetch
 } from './network-log';
+import { businessDnsFetch } from './business-dns';
 
 export interface DeviceRuntimeHeartbeatRequest {
   sessionId: string;
@@ -241,7 +242,7 @@ async function sendDeviceRuntimeRequest<TPayload, TResponse>(args: {
   const startedAt = Date.now();
   const body = args.method === 'GET' || args.payload === undefined ? undefined : JSON.stringify(args.payload);
 
-  const response = await fetch(url, markNetworkLogSkipHostFetch({
+  const response = await businessDnsFetch(url, markNetworkLogSkipHostFetch({
     method: args.method,
     headers,
     body

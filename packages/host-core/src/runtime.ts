@@ -173,6 +173,8 @@ export interface HostPluginResolutionSnapshot {
     artifactStatus?: 'idle' | 'preparing' | 'ready' | 'partial' | 'failed';
     preparedPluginCount?: number;
     failedPluginCount?: number;
+    runtimeStateReportedAt?: string;
+    runtimeStateLastError?: string;
     failedPlugins?: Array<{
       pluginId: string;
       version: string;

@@ -110,6 +110,8 @@ import type {
 import type { HostPluginResolutionSnapshot, HostRuntimeSnapshot } from '@kt4/host-core';
 import type {
   DesktopAuthSnapshotV1,
+  DesktopBusinessDnsModeV1,
+  DesktopBusinessDnsProviderIdV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopNetworkEgressProbeV1,
@@ -160,6 +162,7 @@ type DesktopConsumptionModeSwitchResult = {
 };
 
 type DesktopWindowTheme = 'light' | 'dark';
+type DesktopProxySettingsWindowPanel = 'login-proxy' | 'proxy' | 'business-dns';
 
 export interface QuickPhraseEditWindowPayload {
   mode?: 'create' | 'edit';
@@ -754,6 +757,9 @@ export interface DesktopBridgeApi {
   removeMyTeamMember(args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   setDefaultProxyAssignmentMode(mode: 'direct' | 'auto'): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setBusinessDnsMode(mode: DesktopBusinessDnsModeV1): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setBusinessDnsProvider(providerId: DesktopBusinessDnsProviderIdV1): Promise<DesktopLocalPersistenceSnapshotV1>;
+  refreshBusinessDnsProbe(): Promise<DesktopLocalPersistenceSnapshotV1>;
   upsertSocialProxyConfig(args: {
     id?: string;
     name: string;
@@ -815,6 +821,7 @@ export interface DesktopBridgeApi {
   openLoginProxySettingsWindow(args: {
     locale: DesktopUiLocale;
     theme?: DesktopWindowTheme;
+    panel?: DesktopProxySettingsWindowPanel;
   }): Promise<void>;
   openRegisterAccountWindow(args: {
     locale: DesktopUiLocale;
@@ -1603,6 +1610,15 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setDefaultProxyAssignmentMode(mode) {
     return invokeDesktopChannel('set-default-proxy-assignment-mode', mode);
+  },
+  async setBusinessDnsMode(mode) {
+    return invokeDesktopChannel('set-business-dns-mode', mode);
+  },
+  async setBusinessDnsProvider(providerId) {
+    return invokeDesktopChannel('set-business-dns-provider', providerId);
+  },
+  async refreshBusinessDnsProbe() {
+    return invokeDesktopChannel('refresh-business-dns-probe');
   },
   async upsertSocialProxyConfig(args) {
     return invokeDesktopChannel('upsert-social-proxy-config', args);

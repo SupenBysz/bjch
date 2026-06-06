@@ -10,6 +10,28 @@ export type DesktopPlatformInstanceStatusV1 =
 export type DesktopSocialProxyProtocolV1 = 'http' | 'https' | 'socks5';
 export type DesktopSocialProxyCheckStatusV1 = 'unchecked' | 'checking' | 'ok' | 'failed' | 'unverified';
 export type DesktopSocialProxyAssignmentModeV1 = 'direct' | 'auto' | 'manual';
+export type DesktopBusinessDnsModeV1 = 'off' | 'auto' | 'enabled';
+export type DesktopBusinessDnsProviderIdV1 = 'system' | 'cloudflare' | 'google' | 'ali' | 'tencent';
+export type DesktopBusinessDnsProbeStatusV1 = 'ok' | 'recommended' | 'slow' | 'timeout' | 'unavailable';
+
+export interface DesktopBusinessDnsProbeResultV1 {
+  providerId: DesktopBusinessDnsProviderIdV1;
+  providerName: string;
+  latencyMs?: number | null;
+  status: DesktopBusinessDnsProbeStatusV1;
+  checkedAt: string;
+  selected: boolean;
+  selectable: boolean;
+}
+
+export interface DesktopBusinessDnsPreferenceV1 {
+  mode: DesktopBusinessDnsModeV1;
+  selectedProviderId?: DesktopBusinessDnsProviderIdV1 | null;
+  recommendedProviderId?: DesktopBusinessDnsProviderIdV1 | null;
+  lastCheckedAt?: string | null;
+  lastError?: string | null;
+  results: DesktopBusinessDnsProbeResultV1[];
+}
 
 export interface DesktopSocialProxyConfigV1 {
   id: string;
@@ -125,6 +147,7 @@ export interface DesktopWorkspacePreferenceSnapshotV1 {
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
   mainWindowAlwaysOnTop?: boolean;
   defaultProxyAssignmentMode?: Exclude<DesktopSocialProxyAssignmentModeV1, 'manual'>;
+  businessDns?: DesktopBusinessDnsPreferenceV1;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
