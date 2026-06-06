@@ -7417,6 +7417,49 @@ function canReuseWorkspaceBrowserViewHandle(
   );
 }
 
+function shouldRebuildWorkspaceBrowserForBindingChange(
+  previousBinding: WorkspaceBrowserBinding | null | undefined,
+  nextBinding: WorkspaceBrowserBinding | null | undefined
+) {
+  if (!previousBinding || !nextBinding) {
+    return Boolean(previousBinding || nextBinding);
+  }
+  return (
+    previousBinding.partitionKey !== nextBinding.partitionKey ||
+    previousBinding.sourceUrl !== nextBinding.sourceUrl ||
+    previousBinding.userAgent !== nextBinding.userAgent ||
+    previousBinding.proxyBindingSignature !== nextBinding.proxyBindingSignature ||
+    Boolean(previousBinding.runtimeBinding) !== Boolean(nextBinding.runtimeBinding) ||
+    previousBinding.runtimeSelectionSignature !== nextBinding.runtimeSelectionSignature
+  );
+}
+
+async function maybeRebuildWorkspaceBrowserForPlatformInstanceUpdate(args: {
+  instanceId: string;
+  previousBinding?: WorkspaceBrowserBinding | null;
+  nextBinding?: WorkspaceBrowserBinding | null;
+  source: string;
+}) {
+  if (!shouldRebuildWorkspaceBrowserForBindingChange(args.previousBinding, args.nextBinding)) {
+    return false;
+  }
+
+  const activeHandle = Array.from(runtimeWindowHandles.values()).find(
+    (handle) => handle.binding.instanceId === args.instanceId
+  );
+  if (activeHandle) {
+    await closeRuntimeWindow(activeHandle.binding.platform);
+  }
+  const workspaceHandle = workspaceBrowserViewHandles.get(args.instanceId);
+  if (workspaceHandle) {
+    destroyWorkspaceBrowserView(workspaceHandle, 'platform_instance_update_requires_rebuild', {
+      source: args.source,
+      instanceId: args.instanceId
+    });
+  }
+  return true;
+}
+
 function applyWorkspaceBrowserBindingToHandle(
   handle: WorkspaceBrowserViewHandle,
   binding: WorkspaceBrowserBinding
@@ -16052,6 +16095,7 @@ async function markWorkspaceProxyApplyResult(binding: WorkspaceBrowserBinding, e
     cachedAvatarUrl: instance.cachedAvatarUrl ?? null,
     cachedDisplayName: instance.cachedDisplayName ?? null,
     cachedUid: instance.cachedUid ?? null,
+    remark: instance.remark ?? null,
     remarkColor: instance.remarkColor ?? null,
     accountLanguage: instance.accountLanguage ?? null,
     customerLanguage: instance.customerLanguage ?? null,
@@ -25383,6 +25427,7 @@ ipcMain.handle(
         userId: authSnapshot.userId,
         platform: currentHandle.payload.dialog.platformId,
         displayName: args.draft.displayName,
+        remark: args.draft.remark.trim() || null,
         remarkColor: args.draft.remarkColor,
         accountLanguage: args.draft.accountLanguage || null,
         customerLanguage: args.draft.customerLanguage || null,
@@ -25411,10 +25456,30 @@ ipcMain.handle(
         .at(-1);
       selectedInstanceId = createdInstance?.instanceId ?? null;
     } else if (currentHandle.payload.dialog.type === 'edit') {
+      const previousInstance = localPersistenceRuntime.resolvePlatformInstance({
+        userId: authSnapshot.userId,
+        instanceId: currentHandle.payload.dialog.instanceId!
+      });
+      const previousBinding = previousInstance
+        ? createWorkspaceBrowserBinding({ userId: authSnapshot.userId, instance: previousInstance })
+        : null;
+      const nextResolvedProxyId = resolveSocialProxyIdForAssignment(
+        authSnapshot.userId,
+        args.draft.proxyAssignmentMode,
+        args.draft.manualProxyId,
+        currentHandle.payload.dialog.instanceId ?? null
+      );
+      const proxyBindingChanged =
+        !previousInstance ||
+        previousInstance.proxyMode !== args.draft.proxyMode ||
+        previousInstance.proxyAssignmentMode !== args.draft.proxyAssignmentMode ||
+        (previousInstance.manualProxyId ?? null) !== (args.draft.proxyAssignmentMode === 'manual' ? args.draft.manualProxyId : null) ||
+        (previousInstance.resolvedProxyId ?? null) !== nextResolvedProxyId;
       localPersistence = await localPersistenceRuntime.updatePlatformInstance({
         userId: authSnapshot.userId,
         instanceId: currentHandle.payload.dialog.instanceId!,
-        displayName: args.draft.displayName,
+        displayName: previousInstance?.displayName ?? args.draft.displayName,
+        remark: args.draft.remark.trim() || null,
         remarkColor: args.draft.remarkColor,
         accountLanguage: args.draft.accountLanguage || null,
         customerLanguage: args.draft.customerLanguage || null,
@@ -25422,31 +25487,25 @@ ipcMain.handle(
         proxyMode: args.draft.proxyMode,
         proxyAssignmentMode: args.draft.proxyAssignmentMode,
         manualProxyId: args.draft.proxyAssignmentMode === 'manual' ? args.draft.manualProxyId : null,
-        resolvedProxyId: resolveSocialProxyIdForAssignment(
-          authSnapshot.userId,
-          args.draft.proxyAssignmentMode,
-          args.draft.manualProxyId,
-          currentHandle.payload.dialog.instanceId ?? null
-        ),
-        proxyBindingPending: true,
-        proxyLastApplyError: null,
+        resolvedProxyId: nextResolvedProxyId,
+        proxyBindingPending: proxyBindingChanged ? true : previousInstance?.proxyBindingPending ?? false,
+        proxyLastApplyError: proxyBindingChanged ? null : previousInstance?.proxyLastApplyError ?? null,
         userAgent: args.draft.userAgent.trim() || null,
         timezone: args.draft.timezone || null,
         geoLocation: args.draft.geoLocation.trim() || null
       });
-      const activeHandle = Array.from(runtimeWindowHandles.values()).find(
-        (handle) => handle.binding.instanceId === currentHandle.payload.dialog.instanceId
+      const nextInstance = localPersistence.instances.find(
+        (instance) => instance.instanceId === currentHandle.payload.dialog.instanceId
       );
-      if (activeHandle) {
-        await closeRuntimeWindow(activeHandle.binding.platform);
-      }
-      const workspaceHandle = workspaceBrowserViewHandles.get(currentHandle.payload.dialog.instanceId!);
-      if (workspaceHandle) {
-        destroyWorkspaceBrowserView(workspaceHandle, 'platform_instance_update_requires_rebuild', {
-          source: 'platform_port_dialog_edit',
-          instanceId: currentHandle.payload.dialog.instanceId ?? null
-        });
-      }
+      const nextBinding = nextInstance
+        ? createWorkspaceBrowserBinding({ userId: authSnapshot.userId, instance: nextInstance })
+        : null;
+      await maybeRebuildWorkspaceBrowserForPlatformInstanceUpdate({
+        instanceId: currentHandle.payload.dialog.instanceId!,
+        previousBinding,
+        nextBinding,
+        source: 'platform_port_dialog_edit'
+      });
       selectedInstanceId = currentHandle.payload.dialog.instanceId ?? null;
     } else {
       const activeHandle = Array.from(runtimeWindowHandles.values()).find(
@@ -25503,6 +25562,7 @@ ipcMain.handle(
       platform: string;
       displayName?: string;
       navVisible?: boolean;
+      remark?: string | null;
       remarkColor?: string | null;
       accountLanguage?: string | null;
       customerLanguage?: string | null;
@@ -25524,6 +25584,7 @@ ipcMain.handle(
       platform: args.platform,
       displayName: args.displayName,
       navVisible: args.navVisible,
+      remark: args.remark,
       remarkColor: args.remarkColor,
       accountLanguage: args.accountLanguage,
       customerLanguage: args.customerLanguage,
@@ -25550,6 +25611,7 @@ ipcMain.handle(
       cachedAvatarUrl?: string | null;
       cachedDisplayName?: string | null;
       cachedUid?: string | null;
+      remark?: string | null;
       status?: 'placeholder' | 'initialized' | 'authenticated' | 'expired' | 'archived';
       remarkColor?: string | null;
       accountLanguage?: string | null;
@@ -25575,6 +25637,10 @@ ipcMain.handle(
         ? undefined
         : (await resolvePlatformIdentityAvatarUrl(instance?.platform ?? '', args.cachedAvatarUrl)) ?? null;
 
+    const previousBinding = instance
+      ? createWorkspaceBrowserBinding({ userId: authSnapshot.userId, instance })
+      : null;
+
     const snapshot = await localPersistenceRuntime.updatePlatformInstance({
       userId: authSnapshot.userId,
       instanceId: args.instanceId,
@@ -25583,6 +25649,7 @@ ipcMain.handle(
       cachedAvatarUrl: nextCachedAvatarUrl,
       cachedDisplayName: args.cachedDisplayName,
       cachedUid: args.cachedUid,
+      remark: args.remark,
       remarkColor: args.remarkColor,
       accountLanguage: args.accountLanguage,
       customerLanguage: args.customerLanguage,
@@ -25593,19 +25660,16 @@ ipcMain.handle(
       geoLocation: args.geoLocation
     });
 
-    const activeHandle = Array.from(runtimeWindowHandles.values()).find(
-      (handle) => handle.binding.instanceId === args.instanceId
-    );
-    if (activeHandle) {
-      await closeRuntimeWindow(activeHandle.binding.platform);
-    }
-    const workspaceHandle = workspaceBrowserViewHandles.get(args.instanceId);
-    if (workspaceHandle) {
-      destroyWorkspaceBrowserView(workspaceHandle, 'platform_instance_update_requires_rebuild', {
-        source: 'update_platform_instance',
-        instanceId: args.instanceId
-      });
-    }
+    const nextInstance = snapshot.instances.find((item) => item.instanceId === args.instanceId);
+    const nextBinding = nextInstance
+      ? createWorkspaceBrowserBinding({ userId: authSnapshot.userId, instance: nextInstance })
+      : null;
+    await maybeRebuildWorkspaceBrowserForPlatformInstanceUpdate({
+      instanceId: args.instanceId,
+      previousBinding,
+      nextBinding,
+      source: 'update_platform_instance'
+    });
 
     return snapshot;
   }

@@ -20,7 +20,7 @@ import type {
   ComposerTranslationChannelV1
 } from '@kt4/contracts';
 
-const STORAGE_VERSION = 6;
+const STORAGE_VERSION = 7;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');
 const PARTITION_PATTERN = 'persist:kt4.<userId>.<platform>.<instanceId>';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
@@ -80,6 +80,7 @@ interface CreatePlatformInstanceArgs {
   platform: string;
   displayName?: string;
   navVisible?: boolean;
+  remark?: string | null;
   remarkColor?: string | null;
   accountLanguage?: string | null;
   customerLanguage?: string | null;
@@ -105,6 +106,7 @@ interface UpdatePlatformInstanceArgs {
   cachedAvatarUrl?: string | null;
   cachedDisplayName?: string | null;
   cachedUid?: string | null;
+  remark?: string | null;
   remarkColor?: string | null;
   accountLanguage?: string | null;
   customerLanguage?: string | null;
@@ -186,6 +188,7 @@ interface PlatformInstanceRow {
   platform: string;
   display_name: string;
   nav_visible?: number | null;
+  remark?: string | null;
   remark_color?: string | null;
   account_language?: string | null;
   customer_language?: string | null;
@@ -463,6 +466,7 @@ function mapPlatformInstance(row: PlatformInstanceRow): DesktopPlatformInstanceV
     platform: row.platform,
     displayName: row.display_name,
     navVisible: Boolean(row.nav_visible),
+    remark: row.remark ?? null,
     remarkColor: row.remark_color ?? null,
     accountLanguage: row.account_language ?? null,
     customerLanguage: row.customer_language ?? null,
@@ -551,6 +555,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         platform TEXT NOT NULL,
         display_name TEXT NOT NULL,
         nav_visible INTEGER NOT NULL DEFAULT 0,
+        remark TEXT,
         remark_color TEXT,
         account_language TEXT,
         customer_language TEXT,
@@ -677,6 +682,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     );
     const requiredColumns: Array<[string, string]> = [
       ['nav_visible', 'INTEGER NOT NULL DEFAULT 0'],
+      ['remark', 'TEXT'],
       ['remark_color', 'TEXT'],
       ['account_language', 'TEXT'],
       ['customer_language', 'TEXT'],
@@ -807,6 +813,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           platform,
           display_name,
           nav_visible,
+          remark,
           remark_color,
           account_language,
           customer_language,
@@ -1468,6 +1475,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           platform,
           display_name,
           nav_visible,
+          remark,
           remark_color,
           account_language,
           customer_language,
@@ -1487,13 +1495,14 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           sort_order,
           created_at,
           updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         instanceId,
         args.userId,
         platform,
         displayName,
         navVisible ? 1 : 0,
+        args.remark?.trim() || null,
         args.remarkColor ?? null,
         args.accountLanguage ?? null,
         args.customerLanguage ?? null,
@@ -1523,6 +1532,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         platform,
         displayName,
         navVisible,
+        remark: args.remark?.trim() || null,
         remarkColor: args.remarkColor ?? null,
         accountLanguage: args.accountLanguage ?? null,
         customerLanguage: args.customerLanguage ?? null,
@@ -1561,6 +1571,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             cached_avatar_url,
             cached_display_name,
             cached_uid,
+            remark,
+            remark_color,
+            account_language,
+            customer_language,
+            source_url,
+            proxy_mode,
             status,
             proxy_assignment_mode,
             manual_proxy_id,
@@ -1568,6 +1584,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             proxy_binding_pending,
             proxy_last_applied_at,
             proxy_last_apply_error,
+            user_agent,
+            timezone,
+            geo_location,
             last_auth_at,
             last_offline_at
           FROM platform_instance
@@ -1578,6 +1597,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             cached_avatar_url?: string | null;
             cached_display_name?: string | null;
             cached_uid?: string | null;
+            remark?: string | null;
+            remark_color?: string | null;
+            account_language?: string | null;
+            customer_language?: string | null;
+            source_url?: string | null;
+            proxy_mode?: string | null;
             status?: DesktopPlatformInstanceStatusV1;
             proxy_assignment_mode?: string | null;
             manual_proxy_id?: string | null;
@@ -1585,6 +1610,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             proxy_binding_pending?: number | null;
             proxy_last_applied_at?: string | null;
             proxy_last_apply_error?: string | null;
+            user_agent?: string | null;
+            timezone?: string | null;
+            geo_location?: string | null;
             last_auth_at?: string | null;
             last_offline_at?: string | null;
           }
@@ -1607,6 +1635,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           cached_avatar_url = ?,
           cached_display_name = ?,
           cached_uid = ?,
+          remark = ?,
           remark_color = ?,
           account_language = ?,
           customer_language = ?,
@@ -1631,12 +1660,13 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         args.cachedAvatarUrl === undefined ? currentRow?.cached_avatar_url ?? null : args.cachedAvatarUrl,
         args.cachedDisplayName === undefined ? currentRow?.cached_display_name ?? null : args.cachedDisplayName,
         args.cachedUid === undefined ? currentRow?.cached_uid ?? null : args.cachedUid,
-        args.remarkColor ?? null,
-        args.accountLanguage ?? null,
-        args.customerLanguage ?? null,
-        args.sourceUrl ?? null,
-        args.proxyMode ?? null,
-        normalizeProxyAssignmentMode(args.proxyAssignmentMode ?? currentRow?.proxy_assignment_mode ?? args.proxyMode),
+        args.remark === undefined ? currentRow?.remark ?? null : args.remark?.trim() || null,
+        args.remarkColor === undefined ? currentRow?.remark_color ?? null : args.remarkColor,
+        args.accountLanguage === undefined ? currentRow?.account_language ?? null : args.accountLanguage,
+        args.customerLanguage === undefined ? currentRow?.customer_language ?? null : args.customerLanguage,
+        args.sourceUrl === undefined ? currentRow?.source_url ?? null : args.sourceUrl,
+        args.proxyMode === undefined ? currentRow?.proxy_mode ?? null : args.proxyMode,
+        normalizeProxyAssignmentMode(args.proxyAssignmentMode ?? currentRow?.proxy_assignment_mode ?? args.proxyMode ?? currentRow?.proxy_mode),
         args.manualProxyId === undefined ? currentRow?.manual_proxy_id ?? null : args.manualProxyId?.trim() || null,
         args.resolvedProxyId === undefined ? currentRow?.resolved_proxy_id ?? null : args.resolvedProxyId?.trim() || null,
         args.proxyBindingPending === undefined
@@ -1648,9 +1678,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             : 0,
         args.proxyLastAppliedAt === undefined ? currentRow?.proxy_last_applied_at ?? null : args.proxyLastAppliedAt,
         args.proxyLastApplyError === undefined ? currentRow?.proxy_last_apply_error ?? null : args.proxyLastApplyError,
-        args.userAgent ?? null,
-        args.timezone ?? null,
-        args.geoLocation ?? null,
+        args.userAgent === undefined ? currentRow?.user_agent ?? null : args.userAgent,
+        args.timezone === undefined ? currentRow?.timezone ?? null : args.timezone,
+        args.geoLocation === undefined ? currentRow?.geo_location ?? null : args.geoLocation,
         nextLastAuthAt,
         nextLastOfflineAt,
         now,

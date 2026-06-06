@@ -689,6 +689,7 @@ test('local telegram runtime reserves footer notch space for preview toolbar', (
   assert.match(source, /padding-right: 0 !important;/);
   assert.match(source, /#MiddleColumn \.middle-column-footer::before \{/);
   assert.match(source, /top: -2\.25rem !important;/);
+  assert.match(source, /#MiddleColumn \.middle-column-footer::before \{\n\s*top: -2\.25rem !important;\n\s*pointer-events: none !important;\n\s*\}/);
   assert.match(source, /#MiddleColumn \.messages-container \{/);
   assert.match(source, /max-width: none !important;/);
   assert.doesNotMatch(source, /\.middle-column-footer\.with-notch \{/);
@@ -921,8 +922,9 @@ test('local telegram runtime keeps translation preview language pill selectable 
     source,
     /translationPreviewLanguageSelectionPending = true;\n      translationPreviewActiveProvider = resolveTranslationPreviewEffectiveProvider\(translationPreviewContext\);/
   );
-  assert.match(source, /\.kt4-telegram-translation-preview-shell \{[\s\S]*pointer-events: auto !important;/);
-  assert.match(source, /\.kt4-telegram-translation-preview-toolbar \{[\s\S]*z-index: 2147483600;/);
+  assert.match(source, /\.kt4-telegram-translation-preview-shell \{[\s\S]*pointer-events: none !important;/);
+  assert.match(source, /\.kt4-telegram-translation-preview-toolbar \{[\s\S]*z-index: 2147483600;[\s\S]*pointer-events: none;/);
+  assert.match(source, /\.kt4-telegram-translation-preview-tab,\n\.kt4-telegram-translation-preview-pill \{[\s\S]*pointer-events: auto;/);
   assert.match(source, /\.composer-wrapper:has\(\.ComposerEmbeddedMessage\.open\.shown\) \.kt4-telegram-translation-preview-toolbar \{[\s\S]*top: -82px;/);
   assert.match(source, /body:has\(\.AttachMenu \.bubble\.menu-container\.open\) \.kt4-telegram-translation-preview-toolbar \{[\s\S]*visibility: hidden !important;/);
   assert.match(source, /firstVisibleMessageDate: snapshot\.firstVisibleMessageDate \|\| undefined/);
@@ -1080,6 +1082,7 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /--kt4-telegram-managed-send-top/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel \{/);
   assert.match(source, /grid-template-columns: 30px minmax\(0, 1fr\) 34px/);
+  assert.match(source, /\.kt4-telegram-translation-preview-panel \{[\s\S]*pointer-events: none;/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel-ai \{\n  grid-column: 3;\n  justify-self: end;/);
   assert.match(source, /\.kt4-telegram-translation-preview-content \{\n  grid-column: 2;/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel-provider,/);
@@ -1798,9 +1801,13 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(source, /\.message-content-wrapper\[data-kt4-message-display-active="true"\]/);
   assert.match(source, /data-kt4-message-display-direction="outgoing"/);
   assert.match(source, /\[data-kt4-message-display-provider="true"\]/);
+  assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[\s\S]*pointer-events: none !important;/);
+  assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[\s\S]*user-select: none !important;/);
   assert.match(source, /left: -28px !important;/);
   assert.match(source, /right: -28px !important;/);
   assert.match(source, /\[data-kt4-message-display-ai-action="true"\]/);
+  assert.match(source, /\[data-kt4-message-display-provider="true"\] \{[\s\S]*pointer-events: auto !important;/);
+  assert.match(source, /\[data-kt4-message-display-ai-action="true"\] \{[\s\S]*pointer-events: auto !important;/);
   assert.match(source, /width: var\(--kt4-message-display-width, auto\) !important;/);
   assert.match(source, /min-width: 200px !important;/);
   assert.match(source, /z-index: 1 !important;/);
@@ -2502,7 +2509,17 @@ test('local telegram runtime auto-scrolls after safe outgoing sends and opens me
   const processSnippet = source.slice(processStart, processStart + 2400);
   const successSnippet = source.slice(successStart - 260, successStart + 420);
   const linkSnippet = source.slice(linkHandlerStart, linkHandlerStart + 1800);
+  const telegramRuntimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  const telegramRuntimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(telegramRuntimeStart, -1);
+  assert.notEqual(telegramRuntimeEnd, -1);
+  const telegramRuntimeSnippet = source.slice(telegramRuntimeStart, telegramRuntimeEnd);
 
+  assert.match(telegramRuntimeSnippet, /let telegramPostSendScrollSession = null/);
+  assert.match(telegramRuntimeSnippet, /let telegramPostSendUserScrollAbortUntil = 0/);
+  assert.match(telegramRuntimeSnippet, /let telegramRecentOutgoingSendIntentUntil = 0/);
+  assert.doesNotMatch(telegramRuntimeSnippet, /let whatsAppPostSendScrollSession = null/);
+  assert.doesNotMatch(telegramRuntimeSnippet, /let whatsAppPostSendUserScrollAbortUntil = 0/);
   assert.match(source, /function scheduleTelegramPostSendScrollToBottom\(reason\)/);
   assert.match(source, /function scrollTelegramConversationToBottom\(reason\)/);
   assert.match(source, /function installTelegramPostSendAutoScrollGuards\(\)/);
@@ -2597,11 +2614,13 @@ test('local telegram conversation list sync carries current account identity', (
 
   assert.ok(requestSnippet.includes('const currentAccountIdentity = readTelegramCurrentAccountIdentitySnapshot()'));
   assert.ok(requestSnippet.includes('currentAccountDisplayName: currentAccountIdentity && currentAccountIdentity.displayName || undefined'));
-  assert.ok(requestSnippet.includes('currentAccountUid: currentAccountIdentity && (currentAccountIdentity.uid || currentAccountIdentity.username) || undefined'));
+  assert.ok(requestSnippet.includes('currentAccountUid: currentAccountIdentity && currentAccountIdentity.uid || undefined'));
+  assert.ok(requestSnippet.includes('currentAccountUsername: currentAccountIdentity && currentAccountIdentity.username || undefined'));
   assert.ok(requestSnippet.includes('currentAccountPhone: currentAccountIdentity && currentAccountIdentity.phone || undefined'));
   assert.ok(detailRefreshSnippet.includes('const currentAccountIdentity = readTelegramCurrentAccountIdentitySnapshot()'));
   assert.ok(detailRefreshSnippet.includes('currentAccountDisplayName: currentAccountIdentity && currentAccountIdentity.displayName || undefined'));
-  assert.ok(detailRefreshSnippet.includes('currentAccountUid: currentAccountIdentity && (currentAccountIdentity.uid || currentAccountIdentity.username) || undefined'));
+  assert.ok(detailRefreshSnippet.includes('currentAccountUid: currentAccountIdentity && currentAccountIdentity.uid || undefined'));
+  assert.ok(detailRefreshSnippet.includes('currentAccountUsername: currentAccountIdentity && currentAccountIdentity.username || undefined'));
   assert.ok(detailRefreshSnippet.includes('currentAccountPhone: currentAccountIdentity && currentAccountIdentity.phone || undefined'));
 });
 

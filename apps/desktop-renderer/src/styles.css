@@ -1857,6 +1857,20 @@ select {
   font-size: 12px;
   line-height: 1.2;
   color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-port-nav-item__remark {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.2;
+  font-weight: 650;
+  color: #f97316;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .workspace-port-nav-item__actions {
@@ -2183,6 +2197,7 @@ select {
 }
 
 .platform-home__instance-title,
+.platform-home__instance-remark,
 .platform-home__instance-subtitle,
 .platform-home__instance-meta {
   display: block;
@@ -2204,6 +2219,14 @@ select {
   font-size: 11px;
   line-height: 1.2;
   color: #64748b;
+}
+
+.platform-home__instance-remark {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 680;
+  color: #f97316;
 }
 
 .platform-home__instance-meta {
@@ -14945,6 +14968,13 @@ textarea.kt4-themed-field__input {
   color: var(--home-accent);
 }
 
+.workspace-shell-frame[data-inner-scene='true'] .platform-home__instance-remark {
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: #f97316;
+}
+
 .workspace-shell-frame[data-inner-scene='true'] .workspace-aside-shell {
   border-left: 1px solid var(--inner-divider);
   background: color-mix(in srgb, var(--inner-panel-bg) 92%, transparent);
@@ -15304,6 +15334,7 @@ textarea.kt4-themed-field__input {
 }
 
 .workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child__title,
+.workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child__remark,
 .workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child__subtitle {
   min-width: 0;
   display: block;
@@ -15324,6 +15355,13 @@ textarea.kt4-themed-field__input {
   line-height: 1.15;
   font-weight: 650;
   color: var(--home-text-subtle);
+}
+
+.workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child__remark {
+  font-size: 11px;
+  line-height: 1.15;
+  font-weight: 700;
+  color: #f97316;
 }
 
 .workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child__actions {

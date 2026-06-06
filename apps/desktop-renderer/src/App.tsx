@@ -810,6 +810,7 @@ type DesktopBridgeApi = {
     platform: string;
     displayName?: string;
     navVisible?: boolean;
+    remark?: string | null;
     remarkColor?: string | null;
     accountLanguage?: string | null;
     customerLanguage?: string | null;
@@ -826,6 +827,7 @@ type DesktopBridgeApi = {
     cachedAvatarUrl?: string | null;
     cachedDisplayName?: string | null;
     cachedUid?: string | null;
+    remark?: string | null;
     remarkColor?: string | null;
     accountLanguage?: string | null;
     customerLanguage?: string | null;
@@ -14134,6 +14136,16 @@ export function App() {
 
     return null;
   };
+  const formatPlatformUsernameDisplay = (platformId: string, value: string | null | undefined) => {
+    const normalized = normalizeAccountIdentityText(value);
+    if (!normalized) {
+      return null;
+    }
+    if ((platformId === 'telegram' || platformId === 'telegram-cn') && /^[A-Za-z0-9_]{5,32}$/.test(normalized)) {
+      return `@${normalized}`;
+    }
+    return normalized;
+  };
   const resolvePlatformAccountIdentityDisplay = (
     instance: DesktopPlatformInstanceV1,
     observedState: ObservedPluginPlatformState | null | undefined,
@@ -14147,28 +14159,30 @@ export function App() {
     const isTelegramPlatform = instance.platform === 'telegram' || instance.platform === 'telegram-cn';
     const socialUserIdCandidates = isTelegramPlatform
       ? [
-          observedState?.identity?.phone,
           observedState?.identity?.username,
           instance.cachedUid,
           observedState?.identity?.uid,
-          observedState?.identity?.accountId
+          observedState?.identity?.accountId,
+          observedState?.identity?.phone
         ]
       : [
-          observedState?.identity?.uid,
           observedState?.identity?.username,
           observedState?.identity?.phone,
+          observedState?.identity?.uid,
           instance.cachedUid,
           observedState?.identity?.accountId
         ];
     const socialUserId = firstMeaningfulAccountIdentityText(instance.platform, socialUserIdCandidates);
+    const accountUsername = formatPlatformUsernameDisplay(instance.platform, socialUserId);
     const title = socialName ?? socialUserId ?? instance.instanceId;
-    const subtitle = socialUserId && socialUserId !== title ? socialUserId : resolveInstanceStatusLabel(effectiveStatus);
+    const subtitle = accountUsername && accountUsername !== title ? accountUsername : resolveInstanceStatusLabel(effectiveStatus);
 
     return {
       title,
       subtitle,
       socialName,
       socialUserId,
+      accountUsername,
       avatarName: socialName ?? title,
       avatarLetters: buildUserAvatarLetters(socialName ?? observedState?.identity?.username ?? instance.cachedDisplayName ?? title),
       avatarUid: socialUserId ?? observedState?.identity?.uid ?? instance.cachedUid ?? instance.instanceId
@@ -20698,6 +20712,9 @@ export function App() {
                 const autoRestoreProgressValue = autoRestoreProgress
                   ? clampPlatformAutoRestoreProgress(autoRestoreProgress.progress)
                   : 0;
+                const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
+                const portRemark = instance.remark?.trim() || null;
+                const portUsername = identityDisplay.accountUsername ?? identityDisplay.subtitle;
 
                 return (
                   <UnstyledButton
@@ -20748,9 +20765,20 @@ export function App() {
                           {renderUnreadCountBadge(unreadCount, 'secondary')}
                         </Box>
                         <Box className="workspace-port-nav-item__copy">
-                          <Text className="workspace-port-nav-item__label">{identityDisplay.title}</Text>
-                          <Text className="workspace-port-nav-item__description">
-                            {identityDisplay.subtitle}
+                          <Text className="workspace-port-nav-item__label" title={portTitle}>
+                            {portTitle}
+                          </Text>
+                          {portRemark ? (
+                            <Text
+                              className="workspace-port-nav-item__remark"
+                              title={portRemark}
+                              style={{ color: instance.remarkColor ?? undefined }}
+                            >
+                              {portRemark}
+                            </Text>
+                          ) : null}
+                          <Text className="workspace-port-nav-item__description" title={portUsername}>
+                            {portUsername}
                           </Text>
                         </Box>
                       </Group>
@@ -21859,6 +21887,9 @@ export function App() {
                           const autoRestoreProgressValue = autoRestoreProgress
                             ? clampPlatformAutoRestoreProgress(autoRestoreProgress.progress)
                             : 0;
+                          const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
+                          const portRemark = instance.remark?.trim() || null;
+                          const portUsername = identityDisplay.accountUsername ?? identityDisplay.subtitle;
                           const selectInstance = () => {
                             openPlatformInstanceFromPrimary(instance);
                           };
@@ -21917,8 +21948,21 @@ export function App() {
                                 {renderUnreadCountBadge(unreadCount, 'primary-child')}
                               </span>
                               <span className="workspace-primary-platform-child__copy">
-                                <span className="workspace-primary-platform-child__title">{identityDisplay.title}</span>
-                                <span className="workspace-primary-platform-child__subtitle">{identityDisplay.subtitle}</span>
+                                <span className="workspace-primary-platform-child__title" title={portTitle}>
+                                  {portTitle}
+                                </span>
+                                {portRemark ? (
+                                  <span
+                                    className="workspace-primary-platform-child__remark"
+                                    title={portRemark}
+                                    style={{ color: instance.remarkColor ?? undefined }}
+                                  >
+                                    {portRemark}
+                                  </span>
+                                ) : null}
+                                <span className="workspace-primary-platform-child__subtitle" title={portUsername}>
+                                  {portUsername}
+                                </span>
                               </span>
                               <span className="workspace-primary-platform-child__actions">
                                 <ActionIcon
@@ -22238,7 +22282,11 @@ export function App() {
                                         );
                                         const identityName = identityDisplay.title;
                                         const identityUid =
-                                          identityDisplay.socialUserId ?? (isChineseDesktopUiLocale(locale) ? '暂无 UID' : 'UID unavailable');
+                                          identityDisplay.accountUsername ??
+                                          identityDisplay.socialUserId ??
+                                          (isChineseDesktopUiLocale(locale) ? '暂无账号' : 'Account unavailable');
+                                        const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
+                                        const portRemark = instance.remark?.trim() || null;
                                         const itemActionHint = isLoggedIn
                                           ? isChineseDesktopUiLocale(locale)
                                             ? '点击打开'
@@ -22278,8 +22326,18 @@ export function App() {
                                               })}
                                             </Box>
                                             <Box className="platform-home__instance-copy">
-                                              <Text className="platform-home__instance-title">{identityName}</Text>
-                                              <Text className="platform-home__instance-subtitle">{instance.displayName}</Text>
+                                              <Text className="platform-home__instance-title" title={portTitle}>
+                                                {portTitle}
+                                              </Text>
+                                              {portRemark ? (
+                                                <Text
+                                                  className="platform-home__instance-remark"
+                                                  title={portRemark}
+                                                  style={{ color: instance.remarkColor ?? undefined }}
+                                                >
+                                                  {portRemark}
+                                                </Text>
+                                              ) : null}
                                               <Text className="platform-home__instance-meta">{identityUid}</Text>
                                             </Box>
                                             <Box className="platform-home__instance-actions">

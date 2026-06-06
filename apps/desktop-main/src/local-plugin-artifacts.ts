@@ -2370,9 +2370,9 @@ KT4Runtime.define({
     let outgoingSendBoundButton = null;
     let outgoingSendBoundButtonClickHandler = null;
     let outgoingSendGlobalKeydownHandler = null;
-    let whatsAppPostSendScrollSession = null;
-    let whatsAppPostSendUserScrollAbortUntil = 0;
-    let whatsAppRecentOutgoingSendIntentUntil = 0;
+    let telegramPostSendScrollSession = null;
+    let telegramPostSendUserScrollAbortUntil = 0;
+    let telegramRecentOutgoingSendIntentUntil = 0;
     let whatsAppExternalMessageLinkLastOpenKey = '';
     let whatsAppExternalMessageLinkLastOpenAt = 0;
     let outgoingSendGlobalBeforeInputHandler = null;
@@ -22429,6 +22429,7 @@ const telegramAdapterStyles = String.raw`
 
 #MiddleColumn .middle-column-footer::before {
   top: -2.25rem !important;
+  pointer-events: none !important;
 }
 
 #MiddleColumn .messages-container {
@@ -22646,7 +22647,7 @@ const telegramAdapterStyles = String.raw`
   background-color: #333 !important;
   border-top-left-radius: 12px !important;
   border-top-right-radius: 12px !important;
-  pointer-events: auto !important;
+  pointer-events: none !important;
 }
 
 .kt4-telegram-translation-preview {
@@ -22669,7 +22670,7 @@ const telegramAdapterStyles = String.raw`
   display: flex;
   align-items: center;
   gap: 8px;
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 .kt4-telegram-translation-preview-shell[data-kt4-composer-translation-channel="source-original"] .kt4-telegram-translation-preview-toolbar {
@@ -22803,7 +22804,7 @@ body:has(.AttachMenu .bubble.menu-container.open) .kt4-telegram-translation-prev
 	  color: rgba(255, 255, 255, 0.98);
 	}
 
-	.kt4-telegram-translation-preview-source-toggle {
+.kt4-telegram-translation-preview-source-toggle {
 	  display: inline-flex;
 	  align-items: center;
 	  min-height: 26px;
@@ -22862,6 +22863,7 @@ body:has(.AttachMenu .bubble.menu-container.open) .kt4-telegram-translation-prev
   font-weight: 600;
   padding: 0 12px;
   cursor: pointer;
+  pointer-events: auto;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
   box-sizing: border-box;
 }
@@ -23091,7 +23093,7 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-outgoing-send-queue-popover {
   background-color: #333;
   border-radius: 12px 12px 0 0;
   box-shadow: none !important;
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 .kt4-telegram-translation-preview-panel-provider {
@@ -23668,8 +23670,8 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   white-space: pre-wrap !important;
   overflow-wrap: anywhere !important;
   word-break: break-word !important;
-  pointer-events: auto !important;
-  user-select: text !important;
+  pointer-events: none !important;
+  user-select: none !important;
   overflow: visible !important;
   z-index: 1 !important;
 }

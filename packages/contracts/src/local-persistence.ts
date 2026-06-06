@@ -86,6 +86,7 @@ export interface DesktopPlatformInstanceV1 {
   platform: string;
   displayName: string;
   navVisible: boolean;
+  remark?: string | null;
   remarkColor?: string | null;
   accountLanguage?: string | null;
   customerLanguage?: string | null;
