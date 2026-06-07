@@ -1045,6 +1045,7 @@ export interface DesktopBridgeApi {
   }): Promise<DebugSessionV1 | undefined>;
   clearPluginDebugOverride(): Promise<HostPluginResolutionSnapshot>;
   getPluginResolutionSnapshot(): Promise<HostPluginResolutionSnapshot>;
+  getPluginDiagnosticsReport(): Promise<unknown>;
   upsertContactProfileAccount(args: {
     accountId: string;
     payload: ContactProfileAccountSnapshotV1;
@@ -1244,6 +1245,7 @@ export interface DesktopBridgeApi {
   openSupportFeedbackWindow(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
   openAppUpdateWindow(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
   openAppUpdateWindowAndCheck(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<DesktopAppUpdateStateV1>;
+  openPluginDiagnosticsWindow(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
   setBetaAppUpdateEnabled(args: { enabled: boolean }): Promise<DesktopAppUpdateStateV1>;
@@ -1911,6 +1913,9 @@ const bridgeApi: DesktopBridgeApi = {
   async getPluginResolutionSnapshot() {
     return invokeDesktopChannel('get-plugin-resolution-snapshot');
   },
+  async getPluginDiagnosticsReport() {
+    return invokeDesktopChannel('get-plugin-diagnostics-report');
+  },
   async upsertContactProfileAccount(args) {
     return invokeDesktopChannel('contact-profile-upsert-account', args);
   },
@@ -2248,6 +2253,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async openAppUpdateWindowAndCheck(args) {
     return invokeDesktopChannel('open-app-update-window-and-check', args);
+  },
+  async openPluginDiagnosticsWindow(args) {
+    return invokeDesktopChannel('open-plugin-diagnostics-window', args);
   },
   async getAppUpdateState() {
     return invokeDesktopChannel('get-app-update-state');

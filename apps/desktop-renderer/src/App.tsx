@@ -785,6 +785,7 @@ type DesktopBridgeApi = {
   openAnnouncementsPanel(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsList(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementDetail(args: { announcementId: string; locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openPluginDiagnosticsWindow?(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementFirstModal(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<boolean>;
   consumeFirstModalAnnouncement(args: { locale: Locale }): Promise<ClientAnnouncementV1 | null>;
   getAnnouncementsSnapshot(args: { locale: Locale; forceRefresh?: boolean }): Promise<ClientAnnouncementSnapshotV1>;
@@ -884,6 +885,7 @@ type DesktopBridgeApi = {
   }): Promise<DebugSessionV1 | undefined>;
   clearPluginDebugOverride(): Promise<HostPluginResolutionSnapshot>;
   getPluginResolutionSnapshot(): Promise<HostPluginResolutionSnapshot>;
+  getPluginDiagnosticsReport?(): Promise<unknown>;
   upsertContactProfileAccount(args: {
     accountId: string;
     payload: ContactProfileAccountSnapshotV1;
@@ -21774,6 +21776,19 @@ export function App() {
           ) : null}
           <Box className="workspace-utility-controls window-no-drag">
             <Group gap={6} wrap="nowrap">
+              {typeof bridge?.openPluginDiagnosticsWindow === 'function' ? (
+                <ActionIcon
+                  size={42}
+                  variant="subtle"
+                  color="gray"
+                  aria-label={isChineseDesktopUiLocale(locale) ? '插件诊断' : 'Plugin diagnostics'}
+                  title={isChineseDesktopUiLocale(locale) ? '插件诊断' : 'Plugin diagnostics'}
+                  onClick={() => void bridge.openPluginDiagnosticsWindow?.({ locale, theme: colorMode })}
+                >
+                  <IconActivity size={24} stroke={1.45} />
+                </ActionIcon>
+              ) : null}
+
               {shouldShowTopBarDebugControls ? (
                 <>
                   <ActionIcon

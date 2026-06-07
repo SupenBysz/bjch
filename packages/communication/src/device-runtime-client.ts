@@ -174,6 +174,88 @@ export interface DeviceRuntimeCommandStatusReport {
   uploadedCount?: number;
 }
 
+export interface DeviceRuntimeDiagnosticItem {
+  key: string;
+  label: string;
+  status: string;
+  message?: string;
+  platform?: string;
+  pluginId?: string;
+  version?: string;
+  detail?: string;
+  updatedAt?: string;
+}
+
+export interface DeviceRuntimePlatformVersionInfo {
+  platform: string;
+  webVersion?: string;
+  pluginId?: string;
+  pluginName?: string;
+  version?: string;
+  status?: string;
+  message?: string;
+}
+
+export interface DeviceRuntimeProcessMetric {
+  processName: string;
+  pid?: number;
+  cpuPercent?: number;
+  memoryBytes?: number;
+  diskReadBytes?: number;
+  diskWriteBytes?: number;
+  networkRxBytes?: number;
+  networkTxBytes?: number;
+  sampleMethod?: string;
+  confidence?: string;
+}
+
+export interface DeviceRuntimeDiagnosticReportRequest {
+  reportId?: string;
+  type: 'plugin_diagnostics' | 'performance_metrics' | string;
+  commandId?: string;
+  deviceId: string;
+  userId?: string;
+  username?: string;
+  sessionId?: string;
+  clientVersion?: string;
+  os?: string;
+  arch?: string;
+  status: string;
+  summary?: string;
+  errorCode?: string;
+  message?: string;
+  durationSeconds?: number;
+  sampleIntervalSeconds?: number;
+  collectionMethod?: string;
+  items?: DeviceRuntimeDiagnosticItem[];
+  platformVersions?: DeviceRuntimePlatformVersionInfo[];
+  topCPU?: DeviceRuntimeProcessMetric[];
+  topMemory?: DeviceRuntimeProcessMetric[];
+  topDiskIO?: DeviceRuntimeProcessMetric[];
+  topNetworkIO?: DeviceRuntimeProcessMetric[];
+}
+
+export interface DeviceRuntimeDiagnosticReportView {
+  report_id: string;
+  type: string;
+  command_id?: string;
+  device_id: string;
+  user_id?: string;
+  username?: string;
+  session_id?: string;
+  client_version?: string;
+  os?: string;
+  arch?: string;
+  status: string;
+  summary?: string;
+  error_code?: string;
+  message?: string;
+  duration_seconds?: number;
+  sample_interval_seconds?: number;
+  collection_method?: string;
+  created_at: string;
+}
+
 export interface DeviceRuntimeClient extends ServiceClient {
   heartbeat(request: DeviceRuntimeHeartbeatRequest, correlationId: string): Promise<DeviceRuntimeHeartbeatResult>;
   listUserClients(userId: string, correlationId: string): Promise<DeviceRuntimeUserClientsResult>;
@@ -186,6 +268,10 @@ export interface DeviceRuntimeClient extends ServiceClient {
     request: DeviceRuntimeCommandStatusReport,
     correlationId: string
   ): Promise<DeviceRuntimeCommandView>;
+  reportDiagnostic(
+    request: DeviceRuntimeDiagnosticReportRequest,
+    correlationId: string
+  ): Promise<DeviceRuntimeDiagnosticReportView>;
 }
 
 export interface DeviceRuntimeClientOptions {
@@ -438,6 +524,165 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
         getDeviceId: options.getDeviceId,
         deviceId: request.deviceId
       });
+    },
+    async reportDiagnostic(request, correlationId) {
+      return sendDeviceRuntimeRequest<
+        {
+          report_id?: string;
+          type: string;
+          command_id?: string;
+          device_id: string;
+          user_id?: string;
+          username?: string;
+          session_id?: string;
+          client_version?: string;
+          os?: string;
+          arch?: string;
+          status: string;
+          summary?: string;
+          error_code?: string;
+          message?: string;
+          duration_seconds?: number;
+          sample_interval_seconds?: number;
+          collection_method?: string;
+          items?: Array<{
+            key: string;
+            label: string;
+            status: string;
+            message?: string;
+            platform?: string;
+            plugin_id?: string;
+            version?: string;
+            detail?: string;
+            updated_at?: string;
+          }>;
+          platform_versions?: Array<{
+            platform: string;
+            web_version?: string;
+            plugin_id?: string;
+            plugin_name?: string;
+            version?: string;
+            status?: string;
+            message?: string;
+          }>;
+          top_cpu?: Array<{
+            process_name: string;
+            pid?: number;
+            cpu_percent?: number;
+            memory_bytes?: number;
+            disk_read_bytes?: number;
+            disk_write_bytes?: number;
+            network_rx_bytes?: number;
+            network_tx_bytes?: number;
+            sample_method?: string;
+            confidence?: string;
+          }>;
+          top_memory?: Array<{
+            process_name: string;
+            pid?: number;
+            cpu_percent?: number;
+            memory_bytes?: number;
+            disk_read_bytes?: number;
+            disk_write_bytes?: number;
+            network_rx_bytes?: number;
+            network_tx_bytes?: number;
+            sample_method?: string;
+            confidence?: string;
+          }>;
+          top_disk_io?: Array<{
+            process_name: string;
+            pid?: number;
+            cpu_percent?: number;
+            memory_bytes?: number;
+            disk_read_bytes?: number;
+            disk_write_bytes?: number;
+            network_rx_bytes?: number;
+            network_tx_bytes?: number;
+            sample_method?: string;
+            confidence?: string;
+          }>;
+          top_network_io?: Array<{
+            process_name: string;
+            pid?: number;
+            cpu_percent?: number;
+            memory_bytes?: number;
+            disk_read_bytes?: number;
+            disk_write_bytes?: number;
+            network_rx_bytes?: number;
+            network_tx_bytes?: number;
+            sample_method?: string;
+            confidence?: string;
+          }>;
+        },
+        DeviceRuntimeDiagnosticReportView
+      >({
+        baseUrl: options.baseUrl,
+        endpoint: '/api/v1/device/runtime/diagnostic-reports',
+        method: 'POST',
+        correlationId,
+        payload: {
+          report_id: request.reportId,
+          type: request.type,
+          command_id: request.commandId,
+          device_id: request.deviceId,
+          user_id: request.userId,
+          username: request.username,
+          session_id: request.sessionId,
+          client_version: request.clientVersion,
+          os: request.os,
+          arch: request.arch,
+          status: request.status,
+          summary: request.summary,
+          error_code: request.errorCode,
+          message: request.message,
+          duration_seconds: request.durationSeconds,
+          sample_interval_seconds: request.sampleIntervalSeconds,
+          collection_method: request.collectionMethod,
+          items: request.items?.map((item) => ({
+            key: item.key,
+            label: item.label,
+            status: item.status,
+            message: item.message,
+            platform: item.platform,
+            plugin_id: item.pluginId,
+            version: item.version,
+            detail: item.detail,
+            updated_at: item.updatedAt
+          })),
+          platform_versions: request.platformVersions?.map((item) => ({
+            platform: item.platform,
+            web_version: item.webVersion,
+            plugin_id: item.pluginId,
+            plugin_name: item.pluginName,
+            version: item.version,
+            status: item.status,
+            message: item.message
+          })),
+          top_cpu: request.topCPU?.map(toRuntimeProcessMetricPayload),
+          top_memory: request.topMemory?.map(toRuntimeProcessMetricPayload),
+          top_disk_io: request.topDiskIO?.map(toRuntimeProcessMetricPayload),
+          top_network_io: request.topNetworkIO?.map(toRuntimeProcessMetricPayload)
+        },
+        getDeviceToken: options.getDeviceToken,
+        getAccessToken: options.getAccessToken,
+        getDeviceId: options.getDeviceId,
+        deviceId: request.deviceId
+      });
     }
+  };
+}
+
+function toRuntimeProcessMetricPayload(metric: DeviceRuntimeProcessMetric) {
+  return {
+    process_name: metric.processName,
+    pid: metric.pid,
+    cpu_percent: metric.cpuPercent,
+    memory_bytes: metric.memoryBytes,
+    disk_read_bytes: metric.diskReadBytes,
+    disk_write_bytes: metric.diskWriteBytes,
+    network_rx_bytes: metric.networkRxBytes,
+    network_tx_bytes: metric.networkTxBytes,
+    sample_method: metric.sampleMethod,
+    confidence: metric.confidence
   };
 }

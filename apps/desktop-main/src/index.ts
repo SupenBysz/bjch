@@ -44,6 +44,7 @@ import {
   setBusinessDnsRuntimePreference,
   setCommunicationNetworkLogObserver,
   type AssetServiceAuthContext,
+  type DeviceRuntimeDiagnosticReportRequest,
   type DeviceRuntimeCommandStatusReport,
   type DeviceRuntimeCommandView,
   type DeviceRuntimeEffectiveKeepAliveConfig,
@@ -996,6 +997,12 @@ interface NetworkLogWindowHandle {
 }
 
 interface AppUpdateWindowHandle {
+  window: BrowserWindow;
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+}
+
+interface PluginDiagnosticsWindowHandle {
   window: BrowserWindow;
   locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
@@ -6279,6 +6286,7 @@ let announcementDetailWindowHandle: AnnouncementDetailWindowHandle | null = null
 let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
 let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
 let appUpdateWindowHandle: AppUpdateWindowHandle | null = null;
+let pluginDiagnosticsWindowHandle: PluginDiagnosticsWindowHandle | null = null;
 let supportFeedbackWindowHandle: SupportFeedbackWindowHandle | null = null;
 let duplicateFanDetectionWindowHandle: DuplicateFanDetectionWindowHandle | null = null;
 let whatsAppDuplicateFanDetailWindowHandle: WhatsAppDuplicateFanDetailWindowHandle | null = null;
@@ -15440,6 +15448,341 @@ async function executeRuntimeContactSnapshotSyncCommand(
 	return { contactCount, uploadedCount, accounts, errors };
 }
 
+function normalizeRuntimeCommandNumber(value: unknown, fallback: number, min: number, max: number) {
+  const numberValue = Number(value);
+  if (!Number.isFinite(numberValue)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, Math.trunc(numberValue)));
+}
+
+function buildRuntimeDiagnosticBase(command?: DeviceRuntimeCommandView, context?: RuntimeControlCommandExecutionContext) {
+  const authSnapshot = authRuntime.snapshot();
+  return {
+    commandId: command?.id,
+    deviceId: context?.deviceId || authSnapshot.deviceId || runtimeIdentityRuntime.deviceId(),
+    userId: context?.userId || authSnapshot.userId,
+    username: authSnapshot.username || undefined,
+    sessionId: context?.sessionId || authSnapshot.session?.sessionId,
+    clientVersion: APP_VERSION,
+    os: process.platform,
+    arch: process.arch
+  };
+}
+
+function createRuntimeDiagnosticReportId(type: string) {
+  return `${type}:${Date.now()}:${Math.random().toString(16).slice(2, 10)}`;
+}
+
+async function collectPlatformWebVersionSnapshot() {
+  const results: Array<{
+    platform: string;
+    webVersion?: string;
+    message?: string;
+  }> = [];
+  const seen = new Set<string>();
+  const handles = [
+    ...Array.from(workspaceBrowserViewHandles.values()).map((handle) => ({
+      platform: handle.binding.platform,
+      webContents: handle.view.webContents
+    })),
+    ...Array.from(runtimeWindowHandles.values()).map((handle) => ({
+      platform: handle.binding.platform,
+      webContents: handle.window.webContents
+    }))
+  ];
+  for (const handle of handles) {
+    if (handle.platform !== 'telegram' && handle.platform !== 'whatsapp') {
+      continue;
+    }
+    if (seen.has(handle.platform) || !handle.webContents || handle.webContents.isDestroyed()) {
+      continue;
+    }
+    seen.add(handle.platform);
+    try {
+      const script =
+        handle.platform === 'whatsapp'
+          ? `(() => {
+              const normalize = (value) => typeof value === 'string' ? value.trim() : '';
+              return normalize(window.Debug && window.Debug.VERSION) ||
+                normalize(window.Debug && window.Debug.VERSION_STR) ||
+                normalize(window.Store && window.Store.Conn && window.Store.Conn.platformVersion) ||
+                normalize(document.querySelector('meta[name="version"]')?.getAttribute('content')) ||
+                '';
+            })();`
+          : `(() => {
+              const normalize = (value) => typeof value === 'string' ? value.trim() : '';
+              return normalize(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.version) ||
+                normalize(window.__VERSION__) ||
+                normalize(window.APP_VERSION) ||
+                normalize(document.querySelector('meta[name="version"]')?.getAttribute('content')) ||
+                '';
+            })();`;
+      const value = await handle.webContents.executeJavaScript(script, true);
+      results.push({
+        platform: handle.platform,
+        webVersion: typeof value === 'string' && value.trim() ? value.trim() : undefined,
+        message: typeof value === 'string' && value.trim() ? undefined : 'web_version_not_available'
+      });
+    } catch (error) {
+      results.push({
+        platform: handle.platform,
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+  return results;
+}
+
+async function buildPluginDiagnosticsReport(args: {
+  command?: DeviceRuntimeCommandView;
+  context?: RuntimeControlCommandExecutionContext;
+  manual?: boolean;
+}): Promise<DeviceRuntimeDiagnosticReportRequest> {
+  const resolutionSnapshot = pluginResolutionRuntime.snapshot();
+  const executionSnapshot = pluginExecutionSnapshot;
+  const webVersions = await collectPlatformWebVersionSnapshot();
+  const effectivePlugins = pluginResolutionRuntime.getEffectivePlugins();
+  const effectiveByPlatform = new Map(
+    effectivePlugins
+      .filter((plugin) => plugin.platform === 'telegram' || plugin.platform === 'whatsapp')
+      .map((plugin) => [plugin.platform, plugin])
+  );
+  const issueItems = (executionSnapshot.issues ?? []).map((issue, index) => ({
+    key: `execution-issue-${index}`,
+    label: `${issue.targetPlatform || issue.pluginId || '插件'} 注入`,
+    status: 'warning',
+    platform: issue.targetPlatform,
+    pluginId: issue.pluginId,
+    message: issue.reason,
+    detail: JSON.stringify(issue)
+  }));
+  const artifactItems = [
+    {
+      key: 'official-resolve',
+      label: '服务端插件解析',
+      status: resolutionSnapshot.official.status === 'failed' ? 'failed' : resolutionSnapshot.official.status === 'ready' ? 'ok' : 'warning',
+      message: `插件 ${resolutionSnapshot.official.pluginCount} 个，产物 ${resolutionSnapshot.official.artifactStatus}`
+    },
+    {
+      key: 'runtime-execution',
+      label: '插件运行计划',
+      status: executionSnapshot.status === 'ready' ? 'ok' : executionSnapshot.status === 'degraded' ? 'warning' : 'failed',
+      message: `计划 ${executionSnapshot.planCount} 个，问题 ${executionSnapshot.issueCount} 个`
+    },
+    {
+      key: 'runtime-state-report',
+      label: '运行态上报',
+      status: resolutionSnapshot.official.runtimeStateLastError ? 'warning' : 'ok',
+      message: resolutionSnapshot.official.runtimeStateLastError || resolutionSnapshot.official.runtimeStateReportedAt || '待下次心跳上报'
+    }
+  ];
+  const platformVersions = ['telegram', 'whatsapp'].map((platform) => {
+    const plugin = effectiveByPlatform.get(platform);
+    const webVersion = webVersions.find((item) => item.platform === platform);
+    return {
+      platform,
+      webVersion: webVersion?.webVersion,
+      pluginId: plugin?.pluginId,
+      pluginName: plugin?.manifest?.displayName ?? plugin?.pluginId,
+      version: plugin?.version,
+      status: plugin ? 'ok' : 'missing',
+      message: webVersion?.message
+    };
+  });
+  const status =
+    artifactItems.some((item) => item.status === 'failed') || issueItems.some((item) => item.status === 'failed')
+      ? 'failed'
+      : issueItems.length > 0 || artifactItems.some((item) => item.status === 'warning')
+        ? 'warning'
+        : 'ok';
+  return {
+    ...buildRuntimeDiagnosticBase(args.command, args.context),
+    reportId: createRuntimeDiagnosticReportId('plugin-diagnostics'),
+    type: 'plugin_diagnostics',
+    status,
+    summary: `插件 ${resolutionSnapshot.effective.plugins.length} 个，运行计划 ${executionSnapshot.planCount} 个，问题 ${executionSnapshot.issueCount} 个`,
+    collectionMethod: args.manual ? 'manual_local_view' : 'runtime_command',
+    items: [...artifactItems, ...issueItems],
+    platformVersions
+  };
+}
+
+function parseWindowsProcessMetricRows(stdout: string): Array<{
+  processName: string;
+  pid?: number;
+  cpuPercent?: number;
+  memoryBytes?: number;
+  diskReadBytes?: number;
+  diskWriteBytes?: number;
+  sampleMethod?: string;
+  confidence?: string;
+}> {
+  try {
+    const parsed = JSON.parse(stdout.trim());
+    const rows = Array.isArray(parsed) ? parsed : [parsed];
+    return rows
+      .filter((row) => row && typeof row === 'object')
+      .map((row) => {
+        const source = row as Record<string, unknown>;
+        return {
+          processName: String(source.ProcessName || source.process_name || '').trim(),
+          pid: Number.isFinite(Number(source.Id)) ? Number(source.Id) : undefined,
+          cpuPercent: Number.isFinite(Number(source.CPUPercent)) ? Number(source.CPUPercent) : undefined,
+          memoryBytes: Number.isFinite(Number(source.WorkingSet64)) ? Number(source.WorkingSet64) : undefined,
+          diskReadBytes: Number.isFinite(Number(source.DiskReadBytes)) ? Number(source.DiskReadBytes) : undefined,
+          diskWriteBytes: Number.isFinite(Number(source.DiskWriteBytes)) ? Number(source.DiskWriteBytes) : undefined,
+          sampleMethod: 'powershell-perfproc',
+          confidence: 'medium'
+        };
+      })
+      .filter((row) => row.processName);
+  } catch {
+    return [];
+  }
+}
+
+async function collectWindowsProcessTopMetrics(topLimit: number) {
+  const psScript = `
+    $rows = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object {
+      $_.IDProcess -gt 0 -and $_.Name -ne '_Total' -and $_.Name -ne 'Idle'
+    } | ForEach-Object {
+      [PSCustomObject]@{
+        ProcessName = $_.Name
+        Id = $_.IDProcess
+        CPUPercent = [double]$_.PercentProcessorTime
+        WorkingSet64 = [double]$_.WorkingSet
+        DiskReadBytes = [double]$_.IOReadBytesPersec
+        DiskWriteBytes = [double]$_.IOWriteBytesPersec
+      }
+    } | Sort-Object -Property CPUPercent -Descending | Select-Object -First ${topLimit}
+    $rows | ConvertTo-Json -Compress
+  `;
+  const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript], {
+    timeout: 15_000,
+    maxBuffer: 1024 * 1024
+  });
+  const topCPU = parseWindowsProcessMetricRows(stdout).slice(0, topLimit);
+  const topMemory = [...topCPU].sort((left, right) => (right.memoryBytes ?? 0) - (left.memoryBytes ?? 0)).slice(0, topLimit);
+  const topDiskIO = [...topCPU]
+    .sort(
+      (left, right) =>
+        ((right.diskReadBytes ?? 0) + (right.diskWriteBytes ?? 0)) -
+        ((left.diskReadBytes ?? 0) + (left.diskWriteBytes ?? 0))
+    )
+    .slice(0, topLimit);
+  return { topCPU, topMemory, topDiskIO };
+}
+
+async function buildPerformanceMetricsReport(args: {
+  command?: DeviceRuntimeCommandView;
+  context?: RuntimeControlCommandExecutionContext;
+}): Promise<DeviceRuntimeDiagnosticReportRequest> {
+  const payload = args.command?.payload ?? {};
+  const durationSeconds = normalizeRuntimeCommandNumber(payload.duration_seconds, 30, 1, 300);
+  const sampleIntervalSeconds = normalizeRuntimeCommandNumber(payload.sample_interval_seconds, 5, 1, 60);
+  const topLimit = normalizeRuntimeCommandNumber(payload.top_limit, 30, 1, 30);
+  const base = buildRuntimeDiagnosticBase(args.command, args.context);
+  if (process.platform !== 'win32') {
+    return {
+      ...base,
+      reportId: createRuntimeDiagnosticReportId('performance-metrics'),
+      type: 'performance_metrics',
+      status: 'unsupported',
+      summary: '当前系统暂不支持进程级性能采集',
+      message: '性能 Top 进程采集本期仅支持 Windows',
+      durationSeconds,
+      sampleIntervalSeconds,
+      collectionMethod: 'unsupported_platform',
+      items: [
+        {
+          key: 'platform',
+          label: '系统平台',
+          status: 'warning',
+          message: `${process.platform} 暂未启用性能 Top 采集`
+        }
+      ]
+    };
+  }
+
+  try {
+    const metrics = await collectWindowsProcessTopMetrics(topLimit);
+    return {
+      ...base,
+      reportId: createRuntimeDiagnosticReportId('performance-metrics'),
+      type: 'performance_metrics',
+      status: 'ok',
+      summary: `已采集 Windows 进程 Top ${topLimit}`,
+      durationSeconds,
+      sampleIntervalSeconds,
+      collectionMethod: 'powershell-get-process',
+      items: [
+        {
+          key: 'network-io',
+          label: '网络 IO',
+          status: 'warning',
+          message: '当前轻量采集暂不返回进程级网络 IO，后续通过更低开销指标源补齐'
+        }
+      ],
+      topCPU: metrics.topCPU,
+      topMemory: metrics.topMemory,
+      topDiskIO: metrics.topDiskIO,
+      topNetworkIO: []
+    };
+  } catch (error) {
+    return {
+      ...base,
+      reportId: createRuntimeDiagnosticReportId('performance-metrics'),
+      type: 'performance_metrics',
+      status: 'failed',
+      summary: 'Windows 性能采集失败',
+      errorCode: 'windows_performance_collect_failed',
+      message: error instanceof Error ? error.message : String(error),
+      durationSeconds,
+      sampleIntervalSeconds,
+      collectionMethod: 'powershell-get-process'
+    };
+  }
+}
+
+async function uploadRuntimeDiagnosticReport(
+  report: DeviceRuntimeDiagnosticReportRequest,
+  context: RuntimeControlCommandExecutionContext
+) {
+  await runtimeControlClient.reportDiagnostic(
+    report,
+    `${context.correlationId}-diagnostic-${report.type}-${report.reportId || Date.now()}`
+  );
+}
+
+async function executeRuntimePluginDiagnosticsCommand(
+  command: DeviceRuntimeCommandView,
+  context: RuntimeControlCommandExecutionContext
+) {
+  await context.reportStatus({ status: 'running', message: 'collecting_plugin_diagnostics' });
+  const report = await buildPluginDiagnosticsReport({ command, context });
+  await uploadRuntimeDiagnosticReport(report, context);
+  await context.reportStatus({
+    status: 'uploaded',
+    uploadedCount: report.items?.length ?? 0,
+    message: report.summary
+  });
+}
+
+async function executeRuntimePerformanceMetricsCommand(
+  command: DeviceRuntimeCommandView,
+  context: RuntimeControlCommandExecutionContext
+) {
+  await context.reportStatus({ status: 'running', message: 'collecting_performance_metrics' });
+  const report = await buildPerformanceMetricsReport({ command, context });
+  await uploadRuntimeDiagnosticReport(report, context);
+  await context.reportStatus({
+    status: report.status === 'unsupported' ? 'unsupported' : report.status === 'failed' ? 'failed' : 'uploaded',
+    errorCode: report.errorCode,
+    message: report.summary || report.message
+  });
+}
+
 async function syncRuntimeContactSnapshotsForValidContact(args?: {
 	platform?: RuntimePlatform | 'all' | string;
 	accountId?: string;
@@ -15486,15 +15829,23 @@ async function handleDeviceRuntimeCommand(
   command: DeviceRuntimeCommandView,
   context: RuntimeControlCommandExecutionContext
 ) {
-  if (command.type !== 'contact_snapshot_sync.requested') {
-    await context.reportStatus({
-      status: 'unsupported',
-      errorCode: 'unsupported_runtime_command',
-      message: command.type
-    });
-    return;
+  switch (command.type) {
+    case 'contact_snapshot_sync.requested':
+      await executeRuntimeContactSnapshotSyncCommand(command, context);
+      return;
+    case 'plugin_diagnostics.collect':
+      await executeRuntimePluginDiagnosticsCommand(command, context);
+      return;
+    case 'performance_metrics.collect':
+      await executeRuntimePerformanceMetricsCommand(command, context);
+      return;
+    default:
+      await context.reportStatus({
+        status: 'unsupported',
+        errorCode: 'unsupported_runtime_command',
+        message: command.type
+      });
   }
-  await executeRuntimeContactSnapshotSyncCommand(command, context);
 }
 
 type RuntimeConversationListDuplicateFanDecoration = NonNullable<
@@ -21831,6 +22182,90 @@ async function openAppUpdateWindowAndCheck(
   return getAppUpdateRuntime().checkForUpdates({ manual: true });
 }
 
+async function openPluginDiagnosticsWindow(
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+
+  if (pluginDiagnosticsWindowHandle) {
+    if (
+      pluginDiagnosticsWindowHandle.locale === args.locale &&
+      !pluginDiagnosticsWindowHandle.window.isDestroyed()
+    ) {
+      pluginDiagnosticsWindowHandle.window.show();
+      pluginDiagnosticsWindowHandle.window.focus();
+      return;
+    }
+    if (!pluginDiagnosticsWindowHandle.window.isDestroyed()) {
+      pluginDiagnosticsWindowHandle.window.close();
+    }
+    pluginDiagnosticsWindowHandle = null;
+  }
+
+  const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
+  const diagnosticsWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: false,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    resizable: true,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: false,
+    width: 760,
+    height: 620,
+    minWidth: 640,
+    minHeight: 520,
+    backgroundColor: windowBackgroundColor,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: isChineseDesktopUiLocale(args.locale) ? '插件诊断' : 'Plugin diagnostics'
+  });
+
+  const handle: PluginDiagnosticsWindowHandle = {
+    window: diagnosticsWindow,
+    locale: args.locale,
+    theme
+  };
+  pluginDiagnosticsWindowHandle = handle;
+
+  diagnosticsWindow.on('closed', () => {
+    if (pluginDiagnosticsWindowHandle === handle) {
+      pluginDiagnosticsWindowHandle = null;
+    }
+  });
+
+  diagnosticsWindow.once('ready-to-show', () => {
+    if (!diagnosticsWindow.isDestroyed() && !resolvedParent.isDestroyed()) {
+      centerChildWindowInParent(diagnosticsWindow, resolvedParent, 0);
+      diagnosticsWindow.show();
+      diagnosticsWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(diagnosticsWindow, buildThemedRendererQuery({
+    modal: 'plugin-diagnostics',
+    locale: args.locale
+  }, theme)).catch((error) => {
+    if (!diagnosticsWindow.isDestroyed()) {
+      diagnosticsWindow.destroy();
+    }
+    if (pluginDiagnosticsWindowHandle === handle) {
+      pluginDiagnosticsWindowHandle = null;
+    }
+    console.error('[plugin-diagnostics] failed to load diagnostics window', error);
+  });
+}
+
 async function openDuplicateFanDetectionWindow(
   args: {
     locale: DesktopBrandLocale;
@@ -25647,6 +26082,26 @@ ipcMain.handle(
     }
   ): Promise<DesktopAppUpdateStateV1> => {
     return openAppUpdateWindowAndCheck(args);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:open-plugin-diagnostics-window',
+  async (
+    event,
+    args: {
+      locale: DesktopBrandLocale;
+      theme?: DesktopWindowTheme;
+    }
+  ) => {
+    await openPluginDiagnosticsWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:get-plugin-diagnostics-report',
+  async (): Promise<DeviceRuntimeDiagnosticReportRequest> => {
+    return buildPluginDiagnosticsReport({ manual: true });
   }
 );
 
