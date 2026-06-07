@@ -733,6 +733,12 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /function collectWhatsAppStoredDisplayNameValues/);
   assert.match(runtimeSnippet, /function readWhatsAppPrimaryUnreadCount/);
   assert.match(runtimeSnippet, /function readWhatsAppUnreadCountFromElement/);
+  assert.match(runtimeSnippet, /function readWhatsAppDocumentTitleUnreadCount/);
+  assert.match(runtimeSnippet, /function readWhatsAppUnreadCountNearPrimaryButton/);
+  assert.match(runtimeSnippet, /function isWhatsAppUnreadBadgeInsideConversationList/);
+  assert.match(runtimeSnippet, /readWhatsAppUnreadCountNearPrimaryButton\(clickable\)/);
+  assert.match(runtimeSnippet, /readWhatsAppDocumentTitleUnreadCount\(\)/);
+  assert.match(runtimeSnippet, /\[data-testid="chat-list"\]/);
   assert.match(runtimeSnippet, /function emitWhatsAppUnreadCountState/);
   assert.match(runtimeSnippet, /function scheduleWhatsAppUnreadCountProbe/);
   assert.match(runtimeSnippet, /characterData: true/);

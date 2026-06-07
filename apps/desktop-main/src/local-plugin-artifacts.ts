@@ -29659,6 +29659,92 @@ ${contactProfileInjectedPanelRuntime}
       return null;
     }
 
+    function readWhatsAppDocumentTitleUnreadCount() {
+      const title = normalizeText(document.title || '').replace(/[,，]/g, '');
+      const match = title.match(/^\s*\((\d{1,5})\)\s+/);
+      if (!match) {
+        return null;
+      }
+      const count = Number.parseInt(match[1], 10);
+      return Number.isFinite(count) ? Math.max(0, count) : null;
+    }
+
+    function isWhatsAppUnreadBadgeInsideConversationList(node) {
+      return !!(
+        node instanceof HTMLElement &&
+        node.closest(
+          '#pane-side, [data-testid="chat-list"], [aria-label="聊天列表"], [aria-label*="Chat list"], [aria-label*="chat list"]'
+        )
+      );
+    }
+
+    function readWhatsAppUnreadCountNearPrimaryButton(primaryButton) {
+      if (!(primaryButton instanceof HTMLElement) || !isElementVisible(primaryButton)) {
+        return null;
+      }
+      const primaryRect = primaryButton.getBoundingClientRect();
+      const selectors = [
+        '[aria-label*="unread"]',
+        '[aria-label*="Unread"]',
+        '[aria-label*="未读"]',
+        '[aria-label*="未讀"]',
+        '[title*="unread"]',
+        '[title*="Unread"]',
+        '[title*="未读"]',
+        '[title*="未讀"]',
+        '[data-testid*="unread"]',
+        '[class*="unread"]',
+        '[class*="badge"]',
+        '[class*="counter"]',
+        'span',
+        'div'
+      ];
+      const candidates = [];
+      const seen = new Set();
+      selectors.forEach((selector) => {
+        document.querySelectorAll(selector).forEach((node) => {
+          if (!(node instanceof HTMLElement) || seen.has(node) || isKt4OwnedNode(node) || !isElementVisible(node)) {
+            return;
+          }
+          seen.add(node);
+          if (isWhatsAppUnreadBadgeInsideConversationList(node)) {
+            return;
+          }
+          const rect = node.getBoundingClientRect();
+          if (
+            rect.width < 6 ||
+            rect.height < 6 ||
+            rect.width > 38 ||
+            rect.height > 38
+          ) {
+            return;
+          }
+          const centerX = rect.left + rect.width / 2;
+          const centerY = rect.top + rect.height / 2;
+          const nearPrimaryTopRight =
+            centerX >= primaryRect.left + primaryRect.width * 0.45 &&
+            centerX <= primaryRect.right + 18 &&
+            centerY >= primaryRect.top - 18 &&
+            centerY <= primaryRect.top + primaryRect.height * 0.62;
+          if (!nearPrimaryTopRight) {
+            return;
+          }
+          const count = readWhatsAppUnreadCountFromElement(node);
+          if (typeof count !== 'number' || !Number.isFinite(count)) {
+            return;
+          }
+          candidates.push({
+            count: Math.max(0, count),
+            score:
+              Math.max(0, primaryRect.right + 18 - centerX) +
+              Math.max(0, primaryRect.top + primaryRect.height * 0.62 - centerY)
+          });
+        });
+      });
+      candidates.sort((a, b) => b.score - a.score);
+      return candidates[0] ? candidates[0].count : null;
+    }
+
     function readWhatsAppPrimaryUnreadCount() {
       const candidates = [];
       const seen = new Set();
@@ -29706,7 +29792,9 @@ ${contactProfileInjectedPanelRuntime}
             clickable.textContent || ''
           ].join(' ')
         ).toLowerCase();
-        const count = readWhatsAppUnreadCountFromElement(clickable);
+        const count =
+          readWhatsAppUnreadCountFromElement(clickable) ??
+          readWhatsAppUnreadCountNearPrimaryButton(clickable);
         candidates.push({
           node: clickable,
           count: typeof count === 'number' ? count : null,
@@ -29722,7 +29810,11 @@ ${contactProfileInjectedPanelRuntime}
       });
       candidates.sort((a, b) => b.score - a.score);
       const exact = candidates.find((candidate) => typeof candidate.count === 'number');
-      return exact && typeof exact.count === 'number' ? exact.count : 0;
+      if (exact && typeof exact.count === 'number') {
+        return exact.count;
+      }
+      const titleUnreadCount = readWhatsAppDocumentTitleUnreadCount();
+      return typeof titleUnreadCount === 'number' ? titleUnreadCount : 0;
     }
 
     function findWhatsAppPrimaryChatsButton() {
