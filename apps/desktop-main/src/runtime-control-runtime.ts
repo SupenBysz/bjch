@@ -17,6 +17,8 @@ export interface RuntimeControlRuntimeSnapshot {
   onlineCount?: number;
   currentSessionId?: string;
   currentSessionPresent?: boolean;
+  heartbeatAuthMode?: string;
+  heartbeatAuthFallback?: boolean;
   socialKeepAlive?: DeviceRuntimeEffectiveKeepAliveConfig;
   lastSyncAt?: string;
   lastError?: string;
@@ -289,7 +291,18 @@ export function createRuntimeControlRuntime(
     if (error instanceof DeviceRuntimeRequestError) {
       return error.status === 401;
     }
-    return `${error instanceof Error ? error.message : error ?? ''}`.toLowerCase().includes('401');
+    const text = `${error instanceof Error ? error.message : error ?? ''}`.toLowerCase();
+    return (
+      text.includes('401') ||
+      text.includes('auth_invalid_token') ||
+      text.includes('auth_session_expired') ||
+      text.includes('auth_session_replaced') ||
+      text.includes('authorization token is invalid') ||
+      text.includes('inactive session') ||
+      text.includes('inactive token') ||
+      text.includes('unauthorized') ||
+      text.includes('令牌无效')
+    );
   }
 
   function isAuthSessionInvalidError(error: unknown) {
@@ -305,7 +318,8 @@ export function createRuntimeControlRuntime(
       text.includes('authorization token is invalid') ||
       text.includes('inactive session') ||
       text.includes('inactive token') ||
-      text.includes('unauthorized')
+      text.includes('unauthorized') ||
+      text.includes('令牌无效')
     );
   }
 
@@ -492,6 +506,8 @@ export function createRuntimeControlRuntime(
       onlineCount: clients.online_count,
       currentSessionId,
       currentSessionPresent,
+      heartbeatAuthMode: heartbeat.auth_mode ?? heartbeat.session.auth_mode,
+      heartbeatAuthFallback: heartbeat.auth_fallback ?? heartbeat.session.auth_fallback,
       socialKeepAlive: heartbeat.social_keep_alive,
       lastSyncAt: new Date().toISOString(),
       lastError: undefined,

@@ -42,22 +42,18 @@ test('platform auto restore prompt uses selectable platform tree and in-window r
   assert.match(promptSource, /unconfirmedCount\?: number/);
   assert.match(promptSource, /selectedInstanceIds\?: string\[\]/);
   assert.match(promptSource, /warmPlatformInstance\(args: \{ platform: string; instanceId: string \}\)/);
-  assert.match(promptSource, /getRuntimeSummary\?\(\): Promise<HostRuntimeSnapshot>/);
   assert.match(promptSource, /const RESTORE_CONCURRENCY = 2/);
-  assert.match(promptSource, /const RESTORE_AUTH_CONFIRM_TIMEOUT_MS = 8_000/);
-  assert.match(promptSource, /waitForRestoreAccountLoginConfirmation/);
-  assert.match(promptSource, /platformState\.authState === 'logged_in'/);
   assert.match(promptSource, /const groups = useMemo<PlatformAutoRestoreGroup\[\]>/);
   assert.match(promptSource, /setSelectedInstanceIds\(new Set\(nextAccounts\.map\(\(account\) => account\.instanceId\)\)\)/);
   assert.match(promptSource, /indeterminate=\{indeterminate\}/);
   assert.match(promptSource, /togglePlatformSelection\(group, event\.currentTarget\.checked\)/);
   assert.match(promptSource, /toggleAccount\(account\.instanceId, event\.currentTarget\.checked\)/);
   assert.match(promptSource, /status: 'restoring'/);
-  assert.match(promptSource, /status: 'checking'/);
   assert.match(promptSource, /status: 'restored'/);
-  assert.match(promptSource, /status: 'unconfirmed'/);
   assert.match(promptSource, /status: 'failed'/);
   assert.match(promptSource, /status: 'skipped'/);
+  assert.match(promptSource, /updateAccountState\(account\.instanceId, \{ status: 'restored' \}\)/);
+  assert.match(promptSource, /unconfirmedCount: 0/);
   assert.match(promptSource, /根据系统性能评估，为保障流畅体验/);
   assert.match(promptSource, /建议本次选择不要超过 \$\{suggestedCount\} 个账号，当前已选择 \$\{selectedCount\} 个/);
 });
@@ -101,9 +97,8 @@ test('platform auto restore prompt window is larger and returns selected complet
 
   assert.match(rendererSource, /PlatformAutoRestorePromptWindowResult/);
   assert.match(rendererSource, /result\.completedInPrompt/);
-  assert.match(rendererSource, /result\.unconfirmedCount/);
-  assert.match(rendererSource, /PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_TIMEOUT_MS = 8_000/);
-  assert.match(rendererSource, /waitForLoginConfirmation/);
+  assert.match(rendererSource, /已恢复 \$\{successCount\} 个社交账号/);
+  assert.match(rendererSource, /setWorkspaceBrowserStateRefreshNonce/);
   assert.match(rendererSource, /PLATFORM_OBSERVED_LOGGED_OUT_GRACE_MS = 30_000/);
   assert.match(rendererSource, /function normalizeIdentityAvatarUrl/);
   assert.match(rendererSource, /const normalizeCrossWindowAvatarUrl/);

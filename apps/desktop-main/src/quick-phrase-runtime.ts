@@ -221,7 +221,7 @@ function resolveCapabilityFromError(error: unknown): QuickPhraseCapabilitySnapsh
     return buildCapabilitySnapshot('uninstalled', 'quick_phrase_capability_uninstalled', false);
   }
   if (normalizedCode.includes('quick_phrase_capability_disabled')) {
-    return buildCapabilitySnapshot('disabled', 'quick_phrase_capability_disabled', false);
+    return buildCapabilitySnapshot('disabled', 'quick_phrase_capability_disabled', true);
   }
   if (normalizedCode.includes('quick_phrase_capability_read_only')) {
     return buildCapabilitySnapshot('read_only', 'quick_phrase_capability_read_only', false);
@@ -403,7 +403,10 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
       ) {
         return capability;
       }
-      if (capability.status === 'uninstalled' || (capability.status === 'disabled' && !capability.retryable)) {
+      if (
+        !forceRefresh &&
+        (capability.status === 'uninstalled' || (capability.status === 'disabled' && !capability.retryable))
+      ) {
         return capability;
       }
 

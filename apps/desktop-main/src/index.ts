@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { Resolver, lookup } from 'node:dns/promises';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, statfs, unlink, writeFile } from 'node:fs/promises';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -33,8 +34,12 @@ import {
   createPrivateServiceClient,
   createRegistryClient,
   createDeviceRuntimeClient,
+  businessDnsFetch,
+  clearBusinessDnsAddressFamilyPreferences,
+  getBusinessDnsRuntimePreference,
   probeBusinessDnsProviders,
   sanitizeHttpHeaders,
+  setBusinessDnsAddressFamilyPreference,
   setBusinessDnsProbeHostnames,
   setBusinessDnsRuntimePreference,
   setCommunicationNetworkLogObserver,
@@ -80,6 +85,8 @@ import type {
   DesktopAppUpdateStateV1,
   DesktopBusinessDnsModeV1,
   DesktopBusinessDnsProviderIdV1,
+  DesktopLoginNetworkAddressFamilyV1,
+  DesktopLoginNetworkProbeErrorKindV1,
   DesktopSupportLocalAttachmentInputV1,
   DesktopDuplicateFanApplyDecisionRequestV1,
   DesktopDuplicateFanApplyDecisionResponseV1,
@@ -1342,6 +1349,8 @@ const NETWORK_PROBE_LAST_OK_TTL_MS = 60_000;
 const networkProbeHttpTargets = buildNetworkProbeHttpTargets(process.env.KT4_NETWORK_PROBE_HTTP_TARGETS, authBaseUrl);
 const networkProbeSystemLookupHosts = buildNetworkProbeSystemLookupHosts(authBaseUrl);
 const networkProbeDnsTargets = buildNetworkProbeDnsTargets(process.env.KT4_NETWORK_PROBE_DNS_TARGETS);
+const BUSINESS_ENDPOINT_PROBE_TIMEOUT_MS = 4_000;
+const BUSINESS_ENDPOINT_DNS_TIMEOUT_MS = 1_800;
 const PLATFORM_SOURCE_URLS: Record<string, string> = {
   whatsapp: 'https://web.whatsapp.com',
   facebook: 'https://www.facebook.com/messages',
@@ -1671,6 +1680,7 @@ function setDesktopBrandLocale(locale: DesktopBrandLocale) {
 const runtimeControlClient = createDeviceRuntimeClient({
   baseUrl: deviceServiceBaseUrl ?? 'https://device-runtime.example.invalid',
   getDeviceToken: () => authRuntime.ensureDeviceToken(),
+  getAccessToken: () => authRuntime.getAccessToken(),
   getDeviceId: () => authRuntime.snapshot().deviceId
 });
 
@@ -3566,18 +3576,119 @@ async function transitionConversationAssetUploadRuntime(args: {
   return transitioned;
 }
 
-async function measureEndpointLatency(
-  probeId: 'network' | 'business' | 'kt4-auth',
+function classifyBusinessProbeErrorKind(
+  error: unknown,
+  addressFamily?: DesktopLoginNetworkAddressFamilyV1
+): DesktopLoginNetworkProbeErrorKindV1 {
+  const message = error instanceof Error ? `${error.name}:${error.message}` : String(error ?? '');
+  const normalized = message.toLowerCase();
+  if (normalized.includes('dns_probe_timeout') || normalized.includes('business_dns_resolve_timeout')) {
+    return 'dns_timeout';
+  }
+  if (normalized.includes('enotfound') || normalized.includes('enodata') || normalized.includes('dns')) {
+    return 'dns_failed';
+  }
+  if (normalized.includes('abort') || normalized.includes('timeout') || normalized.includes('timed out')) {
+    if (addressFamily === 'ipv4') {
+      return 'ipv4_timeout';
+    }
+    if (addressFamily === 'ipv6') {
+      return 'ipv6_timeout';
+    }
+    return 'request_timeout';
+  }
+  if (normalized.includes('tls') || normalized.includes('ssl') || normalized.includes('certificate')) {
+    return 'tls_failed';
+  }
+  if (addressFamily === 'ipv4') {
+    return 'ipv4_failed';
+  }
+  if (addressFamily === 'ipv6') {
+    return 'ipv6_failed';
+  }
+  return 'unknown';
+}
+
+function timeoutError(message: string) {
+  const error = new Error(message);
+  error.name = 'AbortError';
+  return error;
+}
+
+function withBusinessProbeTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => reject(timeoutError(message)), timeoutMs);
+    promise.then(resolve, reject).finally(() => {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    });
+  });
+}
+
+function resolveBusinessDnsProviderDiagnostic() {
+  const preference = getBusinessDnsRuntimePreference();
+  const providerId =
+    preference.mode === 'off'
+      ? 'system'
+      : preference.mode === 'enabled'
+        ? preference.selectedProviderId ?? preference.recommendedProviderId ?? 'cloudflare'
+        : preference.recommendedProviderId ?? 'system';
+  const result = preference.results.find((item) => item.providerId === providerId);
+  return {
+    providerId,
+    providerName: result?.providerName ?? (
+      providerId === 'system'
+        ? '系统 DNS'
+        : providerId === 'cloudflare'
+          ? 'Cloudflare'
+          : providerId === 'google'
+            ? 'Google'
+            : providerId === 'ali'
+              ? '阿里 DNS'
+              : providerId === 'tencent'
+                ? '腾讯 DNS'
+                : undefined
+    )
+  };
+}
+
+function hasProxyEnvironmentHint() {
+  return Boolean(
+    process.env.HTTP_PROXY ||
+    process.env.HTTPS_PROXY ||
+    process.env.ALL_PROXY ||
+    process.env.http_proxy ||
+    process.env.https_proxy ||
+    process.env.all_proxy
+  );
+}
+
+async function detectProxyForBusinessUrl(targetUrl: string) {
+  const envProxyDetected = hasProxyEnvironmentHint();
+  try {
+    const proxyText = await withBusinessProbeTimeout(session.defaultSession.resolveProxy(targetUrl), 600, 'proxy_probe_timeout');
+    return envProxyDetected || !/^direct\b/i.test(proxyText.trim());
+  } catch {
+    return envProxyDetected;
+  }
+}
+
+async function measureBusinessDnsFetchLatency(
   label: string,
   targetUrl: string,
-  transformLatencyMs: (rttMs: number) => number = (rttMs) => rttMs
+  transformLatencyMs: (rttMs: number) => number,
+  proxyDetected: boolean,
+  vpnDetected: boolean
 ): Promise<DesktopLoginNetworkProbeV1> {
   const startedAt = Date.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4_000);
+  const timer = setTimeout(() => controller.abort(), BUSINESS_ENDPOINT_PROBE_TIMEOUT_MS);
+  const dnsProvider = resolveBusinessDnsProviderDiagnostic();
 
   try {
-    await fetch(targetUrl, {
+    const response = await businessDnsFetch(targetUrl, {
       method: 'GET',
       signal: controller.signal,
       redirect: 'follow',
@@ -3585,43 +3696,251 @@ async function measureEndpointLatency(
         'Cache-Control': 'no-cache'
       }
     });
+    await response.text().catch(() => '');
+    const latencyMs = Math.max(1, transformLatencyMs(Date.now() - startedAt));
+    const status: DesktopLoginNetworkProbeV1['status'] = response.ok ? 'ok' : 'failed';
+    const errorKind: DesktopLoginNetworkProbeErrorKindV1 | undefined = response.ok ? undefined : 'http_error';
 
     return {
-      probeId,
+      probeId: 'business',
       label,
-      latencyMs: Math.max(1, transformLatencyMs(Date.now() - startedAt)),
-      status: 'ok',
+      latencyMs,
+      status,
+      error: response.ok ? undefined : `business_probe_http_${response.status}`,
+      errorKind,
+      addressFamily: 'system',
+      dnsProviderId: dnsProvider.providerId,
+      dnsProviderName: dnsProvider.providerName,
+      proxyDetected,
+      vpnDetected,
       details: [
         {
           kind: 'business-http',
           target: targetUrl,
           label,
           latencyMs: Date.now() - startedAt,
-          status: 'ok'
+          status,
+          error: response.ok ? undefined : `business_probe_http_${response.status}`,
+          errorKind,
+          addressFamily: 'system',
+          dnsProviderId: dnsProvider.providerId,
+          dnsProviderName: dnsProvider.providerName,
+          proxyDetected,
+          vpnDetected
         }
       ]
     };
   } catch (error) {
+    const errorKind = classifyBusinessProbeErrorKind(error, 'system');
+    const status = errorKind === 'request_timeout' ? 'timeout' : 'failed';
     return {
-      probeId,
+      probeId: 'business',
       label,
       latencyMs: Date.now() - startedAt,
-      status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed',
+      status,
       error: error instanceof Error ? error.message : 'network_probe_failed',
+      errorKind,
+      addressFamily: 'system',
+      dnsProviderId: dnsProvider.providerId,
+      dnsProviderName: dnsProvider.providerName,
+      proxyDetected,
+      vpnDetected,
       details: [
         {
           kind: 'business-http',
           target: targetUrl,
           label,
           latencyMs: Date.now() - startedAt,
-          status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed',
-          error: error instanceof Error ? error.message : 'network_probe_failed'
+          status,
+          error: error instanceof Error ? error.message : 'network_probe_failed',
+          errorKind,
+          addressFamily: 'system',
+          dnsProviderId: dnsProvider.providerId,
+          dnsProviderName: dnsProvider.providerName,
+          proxyDetected,
+          vpnDetected
         }
       ]
     };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function measureBusinessAddressFamilyLatency(args: {
+  label: string;
+  targetUrl: string;
+  addressFamily: Exclude<DesktopLoginNetworkAddressFamilyV1, 'system'>;
+  proxyDetected: boolean;
+  vpnDetected: boolean;
+}): Promise<NonNullable<DesktopLoginNetworkProbeV1['details']>[number]> {
+  const startedAt = Date.now();
+  const url = new URL(args.targetUrl);
+  const family = args.addressFamily === 'ipv6' ? 6 : 4;
+  const detailBase = {
+    kind: 'business-http' as const,
+    target: `${url.origin}${url.pathname}#${args.addressFamily}`,
+    label: `${args.label} ${args.addressFamily.toUpperCase()}`,
+    addressFamily: args.addressFamily,
+    dnsProviderId: 'system',
+    dnsProviderName: '系统 DNS',
+    proxyDetected: args.proxyDetected,
+    vpnDetected: args.vpnDetected,
+    referenceOnly: true
+  };
+
+  try {
+    const lookupResult = await withBusinessProbeTimeout(
+      lookup(url.hostname, { family }),
+      BUSINESS_ENDPOINT_DNS_TIMEOUT_MS,
+      `dns_probe_timeout_${args.addressFamily}`
+    );
+
+    await withBusinessProbeTimeout(new Promise<void>((resolve, reject) => {
+      const request = https.request(
+        {
+          protocol: 'https:',
+          hostname: lookupResult.address,
+          port: url.port ? Number(url.port) : 443,
+          path: `${url.pathname}${url.search}`,
+          method: 'GET',
+          headers: {
+            Host: url.host,
+            'Cache-Control': 'no-cache'
+          },
+          servername: url.hostname,
+          rejectUnauthorized: true
+        },
+        (response) => {
+          response.resume();
+          response.on('end', () => {
+            if ((response.statusCode ?? 599) >= 200 && (response.statusCode ?? 599) < 400) {
+              resolve();
+            } else {
+              reject(new Error(`business_probe_http_${response.statusCode ?? 599}`));
+            }
+          });
+        }
+      );
+      request.setTimeout(BUSINESS_ENDPOINT_PROBE_TIMEOUT_MS, () => {
+        request.destroy(timeoutError(`business_probe_timeout_${args.addressFamily}`));
+      });
+      request.on('error', reject);
+      request.end();
+    }), BUSINESS_ENDPOINT_PROBE_TIMEOUT_MS, `business_probe_timeout_${args.addressFamily}`);
+
+    return {
+      ...detailBase,
+      latencyMs: Date.now() - startedAt,
+      status: 'ok'
+    };
+  } catch (error) {
+    const errorKind = classifyBusinessProbeErrorKind(error, args.addressFamily);
+    return {
+      ...detailBase,
+      latencyMs: Date.now() - startedAt,
+      status: errorKind === 'ipv4_timeout' || errorKind === 'ipv6_timeout' || errorKind === 'dns_timeout' ? 'timeout' : 'failed',
+      error: error instanceof Error ? error.message : 'business_family_probe_failed',
+      errorKind
+    };
+  }
+}
+
+function buildBusinessProbeFromAddressFamily(args: {
+  label: string;
+  transformLatencyMs: (rttMs: number) => number;
+  selected: NonNullable<DesktopLoginNetworkProbeV1['details']>[number];
+  details: NonNullable<DesktopLoginNetworkProbeV1['details']>;
+  proxyDetected: boolean;
+  vpnDetected: boolean;
+}) {
+  return {
+    probeId: 'business' as const,
+    label: args.label,
+    latencyMs: Math.max(1, args.transformLatencyMs(args.selected.latencyMs)),
+    status: 'ok' as const,
+    addressFamily: args.selected.addressFamily,
+    dnsProviderId: args.selected.dnsProviderId,
+    dnsProviderName: args.selected.dnsProviderName,
+    proxyDetected: args.proxyDetected,
+    vpnDetected: args.vpnDetected,
+    details: args.details
+  } satisfies DesktopLoginNetworkProbeV1;
+}
+
+async function measureBusinessEndpointLatency(
+  label: string,
+  targetUrl: string,
+  transformLatencyMs: (rttMs: number) => number = (rttMs) => rttMs
+): Promise<DesktopLoginNetworkProbeV1> {
+  const url = new URL(targetUrl);
+  const activeNetworkInterfaceNames = resolveActiveNetworkInterfaceNames();
+  const vpnDetected = activeNetworkInterfaceNames.some(isVpnNetworkInterfaceName);
+  const proxyDetected = await detectProxyForBusinessUrl(targetUrl);
+  const [businessDnsProbe, ipv4Probe, ipv6Probe] = await Promise.all([
+    measureBusinessDnsFetchLatency(label, targetUrl, transformLatencyMs, proxyDetected, vpnDetected),
+    measureBusinessAddressFamilyLatency({ label, targetUrl, addressFamily: 'ipv4', proxyDetected, vpnDetected }),
+    measureBusinessAddressFamilyLatency({ label, targetUrl, addressFamily: 'ipv6', proxyDetected, vpnDetected })
+  ]);
+  const details = [
+    ...(businessDnsProbe.details ?? []),
+    ipv4Probe,
+    ipv6Probe
+  ];
+
+  if (ipv4Probe.status === 'ok' && ipv6Probe.status !== 'ok') {
+    setBusinessDnsAddressFamilyPreference(url.hostname, 4, { reason: 'ipv6_unavailable' });
+    return buildBusinessProbeFromAddressFamily({
+      label,
+      transformLatencyMs,
+      selected: ipv4Probe,
+      details,
+      proxyDetected,
+      vpnDetected
+    });
+  }
+
+  if (ipv6Probe.status === 'ok' && ipv4Probe.status !== 'ok') {
+    setBusinessDnsAddressFamilyPreference(url.hostname, 6, { reason: 'ipv4_unavailable' });
+    return buildBusinessProbeFromAddressFamily({
+      label,
+      transformLatencyMs,
+      selected: ipv6Probe,
+      details,
+      proxyDetected,
+      vpnDetected
+    });
+  }
+
+  if (ipv4Probe.status === 'ok' && ipv6Probe.status === 'ok') {
+    clearBusinessDnsAddressFamilyPreferences(url.hostname);
+  }
+
+  if (businessDnsProbe.status === 'ok') {
+    return {
+      ...businessDnsProbe,
+      details
+    };
+  }
+
+  const bestAddressFamilyProbe = [ipv4Probe, ipv6Probe]
+    .filter((probe) => probe.status === 'ok')
+    .sort((left, right) => left.latencyMs - right.latencyMs)[0];
+  if (bestAddressFamilyProbe) {
+    return buildBusinessProbeFromAddressFamily({
+      label,
+      transformLatencyMs,
+      selected: bestAddressFamilyProbe,
+      details,
+      proxyDetected,
+      vpnDetected
+    });
+  }
+
+  return {
+    ...businessDnsProbe,
+    details
+  };
 }
 
 function parseCloudflareTrace(traceText: string) {
@@ -3655,7 +3974,7 @@ function resolveNetworkCountryLabel(countryCode?: string | null) {
 async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> {
   const checkedAt = new Date().toISOString();
   const startedAt = Date.now();
-  const businessProbe = await measureEndpointLatency('business', '业务连通', businessProbeTargetUrl);
+  const businessProbe = await measureBusinessEndpointLatency('业务连通', businessProbeTargetUrl);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5_000);
 
@@ -4197,7 +4516,7 @@ async function captureSupportFeedbackScreenshot(): Promise<DesktopSupportLocalAt
 async function measureLoginDiagnostics() {
   const [networkProbe, rawBusinessProbe, system] = await Promise.all([
     measureNetworkLatency('network', '公网出口参考'),
-    measureEndpointLatency('business', '业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2)),
+    measureBusinessEndpointLatency('业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2)),
     buildDesktopSystemInfo().catch((error) => {
       console.warn('[login-diagnostics] system probe failed', error);
       return undefined;
@@ -12260,8 +12579,83 @@ async function syncRuntimePluginPlans() {
   };
   await runtimeWithPluginReplace.replacePlugins(buildEffectivePilotLoadPlans());
   await refreshActiveRuntimeWindows();
+  await refreshWorkspacePageRuntimePlugins();
   const runtimeSnapshot = await runtime.snapshot();
   syncPluginExecutionLoadedState(runtimeSnapshot.plugins);
+}
+
+type PluginUpdatePendingTaskCleanupResult = {
+  ok: boolean;
+  platform: string;
+  instanceId: string;
+  force: boolean;
+  clearedCount: number;
+  remainingCount: number;
+  error?: string;
+};
+
+async function cleanupPluginUpdatePendingTasks(args?: {
+  force?: boolean;
+}): Promise<PluginUpdatePendingTaskCleanupResult[]> {
+  const force = args?.force === true;
+  const handles = listWorkspaceBrowserViewHandles().filter((handle) => {
+    if (handle.view.webContents.isDestroyed()) {
+      return false;
+    }
+    return handle.binding.platform === 'telegram' || handle.binding.platform === 'whatsapp';
+  });
+  const results: PluginUpdatePendingTaskCleanupResult[] = [];
+
+  for (const handle of handles) {
+    const platform = handle.binding.platform;
+    const cleanupFunctionName =
+      platform === 'telegram'
+        ? '__kt4CleanupTelegramPendingTasksForPluginUpdate'
+        : '__kt4CleanupWhatsAppPendingTasksForPluginUpdate';
+    try {
+      const rawResult = (await handle.view.webContents.executeJavaScript(
+        `(() => {
+          const cleanup = window.${cleanupFunctionName};
+          if (typeof cleanup !== 'function') {
+            return { ok: false, error: 'cleanup_bridge_unavailable' };
+          }
+          return cleanup({ force: ${force ? 'true' : 'false'} });
+        })();`,
+        true
+      )) as Partial<PluginUpdatePendingTaskCleanupResult> | undefined;
+      results.push({
+        ok: rawResult?.ok === true,
+        platform,
+        instanceId: handle.binding.instanceId,
+        force,
+        clearedCount: Number(rawResult?.clearedCount ?? 0),
+        remainingCount: Number(rawResult?.remainingCount ?? 0),
+        error: rawResult?.error
+      });
+    } catch (error) {
+      results.push({
+        ok: false,
+        platform,
+        instanceId: handle.binding.instanceId,
+        force,
+        clearedCount: 0,
+        remainingCount: 0,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+
+  return results;
+}
+
+function assertPluginUpdateCleanupReady(results: PluginUpdatePendingTaskCleanupResult[]) {
+  const blocked = results.filter((item) => item.remainingCount > 0);
+  if (!blocked.length) {
+    return;
+  }
+  const error = new Error('plugin_update_pending_tasks_blocked');
+  (error as Error & { details?: PluginUpdatePendingTaskCleanupResult[] }).details = blocked;
+  throw error;
 }
 
 function getRuntimeInjections() {
@@ -15827,6 +16221,25 @@ async function refreshActiveRuntimeWindows() {
   for (const binding of bindings) {
     await closeRuntimeWindow(binding.platform);
     await ensureRuntimeWindow(binding);
+  }
+}
+
+async function refreshWorkspacePageRuntimePlugins() {
+  for (const handle of workspaceBrowserViewHandles.values()) {
+    const platform = handle.binding.platform;
+    if (!isRuntimePlatform(platform) || !shouldUseWorkspacePageRuntime(platform)) {
+      continue;
+    }
+    if (!handle.binding.runtimeBinding || handle.view.webContents.isDestroyed()) {
+      continue;
+    }
+
+    handle.binding = {
+      ...handle.binding,
+      runtimeSelectionSignature: getRuntimePageSelectionSignature(platform)
+    };
+    syncWorkspaceRuntimeController(handle);
+    maybeInjectWorkspacePageRuntimeWithOptions(handle, true);
   }
 }
 
@@ -24009,6 +24422,43 @@ ipcMain.handle(
     const response = await pluginResolutionRuntime.resolveOfficial(args);
     await syncRuntimePluginPlans();
     return response;
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:plugin-apply-official-updates',
+  async (
+    _event,
+    args?: {
+      correlationId?: string;
+      overrides?: Partial<RegistryResolveRequestV1>;
+      forceCleanupPendingTasks?: boolean;
+    }
+  ): Promise<HostPluginResolutionSnapshot> => {
+    try {
+      const cleanupResults = await cleanupPluginUpdatePendingTasks({
+        force: args?.forceCleanupPendingTasks === true
+      });
+      assertPluginUpdateCleanupReady(cleanupResults);
+      await pluginResolutionRuntime.applyOfficialUpdate(args);
+      pluginResolutionRuntime.markOfficialUpdateReinjecting();
+      await syncRuntimePluginPlans();
+      pluginResolutionRuntime.markOfficialUpdateSucceeded('applied_and_reinjected');
+      return pluginResolutionRuntime.snapshot();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'plugin_update_apply_failed';
+      const rolledBack = pluginResolutionRuntime.rollbackOfficialUpdate(reason);
+      if (rolledBack) {
+        try {
+          await syncRuntimePluginPlans();
+        } catch (rollbackError) {
+          console.warn('[plugin-runtime] rollback plan sync failed', {
+            error: rollbackError instanceof Error ? rollbackError.message : String(rollbackError)
+          });
+        }
+      }
+      throw error;
+    }
   }
 );
 

@@ -720,6 +720,19 @@ test('local telegram runtime syncs All folder unread count to account badge stat
   assert.match(runtimeSnippet, /window\.__kt4ForceTelegramAccountUnreadProbe = \(\) => \{/);
 });
 
+test('local telegram runtime does not actively open account profile for identity capture', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  const runtimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(runtimeEnd, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeEnd);
+
+  assert.doesNotMatch(runtimeSnippet, /scheduleTelegramAccountProfileProbe/);
+  assert.doesNotMatch(runtimeSnippet, /findTelegramAccountProfileTrigger/);
+  assert.doesNotMatch(runtimeSnippet, /telegramAccountProfileProbe/);
+});
+
 test('local telegram shared contact profile panel uses complex field layout and dynamic toolbar offset', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
 
@@ -2049,6 +2062,10 @@ test('local telegram outgoing send queue exposes visible pill and compact popove
   assert.match(source, /pill\.textContent = '待发 ' \+ count/);
   assert.match(source, /function renderTelegramOutgoingSendQueuePopover\(anchor\) \{/);
   assert.match(source, /popover\.className = 'kt4-telegram-outgoing-send-queue-popover'/);
+  assert.match(source, /function cleanupTelegramPluginUpdatePendingTasks\(options\) \{/);
+  assert.match(source, /window\.__kt4CleanupTelegramPendingTasksForPluginUpdate = cleanupTelegramPluginUpdatePendingTasks/);
+  assert.match(source, /cancelled_by_user_force_cleanup/);
+  assert.match(source, /cancelled_by_plugin_update/);
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-item \{[\s\S]*border-bottom: 1px solid var\(--kt4-tg-preview-border/);
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-item \{[\s\S]*background: transparent;/);
   assert.match(source, /:root\[data-kt4-desktop-theme="light"\] \.kt4-telegram-outgoing-send-queue-popover/);

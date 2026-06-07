@@ -739,13 +739,21 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /unread_interval/);
   assert.match(runtimeSnippet, /function readWhatsAppAvatarCandidateFromElement/);
   assert.match(runtimeSnippet, /\[data-testid="navbar-item-me-tab-photo"\]/);
+  assert.match(runtimeSnippet, /\[data-testid="navbar-item-profile-photo"\]/);
   assert.match(runtimeSnippet, /account-navbar-photo/);
   assert.match(runtimeSnippet, /function scheduleWhatsAppAvatarBlobResolution/);
   assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_REFRESH_INTERVAL_MS/);
-  assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = false/);
+  assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = true/);
+  assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_MANUAL_CAPTURE_TTL_MS/);
   assert.match(runtimeSnippet, /isWhatsAppPlausibleStoredDisplayName/);
   assert.match(runtimeSnippet, /scheduleWhatsAppAccountProfileProbe\(account\)/);
   assert.match(runtimeSnippet, /if \(WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY\) \{\s*return;\s*\}/);
+  assert.match(runtimeSnippet, /function markWhatsAppAccountProfileManualCapture/);
+  assert.match(runtimeSnippet, /function isWhatsAppAccountProfileManualCaptureActive/);
+  assert.match(runtimeSnippet, /function maybeMarkWhatsAppAccountProfileManualCapture/);
+  assert.match(runtimeSnippet, /window\.__kt4WhatsAppAccountProfileManualCaptureHandlersInstalled/);
+  assert.match(runtimeSnippet, /if \(maybeMarkWhatsAppAccountProfileManualCapture\(event, 'manual_profile_click'\)\) \{\s*scheduleProbe\('manual_profile_click'\);/);
+  assert.match(runtimeSnippet, /manualProfileIdentity = isWhatsAppAccountProfileManualCaptureActive\(\) \? profileIdentity : null/);
   assert.match(runtimeSnippet, /function isWhatsAppAccountProfileProbeUnsafeNow/);
   assert.match(runtimeSnippet, /if \(isWhatsAppAccountProfileProbeUnsafeNow\(\)\) \{\s*return;\s*\}/);
   assert.match(runtimeSnippet, /account_profile_probe_opened/);
@@ -1165,6 +1173,10 @@ test('local whatsapp outgoing send queue popover follows desktop theme and uses 
 
   assert.match(source, /function renderWhatsAppOutgoingSendQueuePopover\(anchor\)/);
   assert.match(source, /popover\.className = 'kt4-whatsapp-outgoing-send-queue-popover'/);
+  assert.match(source, /function cleanupWhatsAppPluginUpdatePendingTasks\(options\) \{/);
+  assert.match(source, /window\.__kt4CleanupWhatsAppPendingTasksForPluginUpdate = cleanupWhatsAppPluginUpdatePendingTasks/);
+  assert.match(source, /cancelled_by_user_force_cleanup/);
+  assert.match(source, /cancelled_by_plugin_update/);
   assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-popover \{[\s\S]*background: var\(--kt4-wa-preview-menu-bg/);
   assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-popover \{[\s\S]*color: var\(--kt4-wa-preview-panel-fg/);
   assert.match(source, /:root\[data-kt4-desktop-theme="light"\] \.kt4-whatsapp-outgoing-send-queue-popover/);

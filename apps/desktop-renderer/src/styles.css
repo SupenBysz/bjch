@@ -5695,9 +5695,22 @@ select.workspace-contact-profile-inline-input {
   width: 100%;
 }
 
+.plugin-list-compact-feedback {
+  margin: 8px 0 0;
+}
+
 .plugin-list-compact-row {
   padding: 9px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--home-border, #e6edf5) 82%, transparent);
+}
+
+.plugin-list-compact-row__content {
+  min-width: 0;
+}
+
+.plugin-list-compact-row__main {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .plugin-list-compact-row__title-line {
@@ -5715,6 +5728,16 @@ select.workspace-contact-profile-inline-input {
   display: block;
   margin-top: 3px;
   line-height: 1.45;
+}
+
+.plugin-list-compact-row__version {
+  flex: 0 0 auto;
+  max-width: 88px;
+  padding-top: 2px;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .plugin-list-compact-empty {
@@ -6893,6 +6916,22 @@ body.startup-splash-page[data-startup-theme='light'],
 }
 
 .error-message--compact {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.success-message {
+  margin: 16px 0 0;
+  padding: 12px 14px;
+  border: 1px solid #b8d9c4;
+  border-radius: 8px;
+  background: #e9f7ef;
+  color: #107c41;
+  font-weight: 600;
+}
+
+.success-message--compact {
   margin: 0;
   padding: 10px 12px;
   font-size: 13px;

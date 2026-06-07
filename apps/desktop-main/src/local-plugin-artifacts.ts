@@ -2916,6 +2916,75 @@ KT4Runtime.define({
       };
     }
 
+    function cleanupTelegramPluginUpdatePendingTasks(options) {
+      const force = !!(options && options.force);
+      const reason = force ? 'cancelled_by_user_force_cleanup' : 'cancelled_by_plugin_update';
+      const beforeQueuedCount = outgoingSendQueue.length;
+      const beforeFailedCount = outgoingSendQueueFailures.length;
+      const beforeActiveCount = outgoingSendActiveQueueItem &&
+        outgoingSendActiveQueueItem.status !== 'sent' &&
+        outgoingSendActiveQueueItem.status !== 'cancelled' &&
+        outgoingSendActiveQueueItem.status !== 'echo_confirmed'
+        ? 1
+        : 0;
+      let clearedCount = 0;
+
+      if (force) {
+        outgoingSendQueue.forEach((item) => {
+          if (item && item.status !== 'sent' && item.status !== 'echo_confirmed') {
+            item.status = 'cancelled';
+            item.cancelReason = reason;
+            clearedCount += 1;
+          }
+        });
+        outgoingSendQueue.splice(0, outgoingSendQueue.length);
+        if (
+          outgoingSendActiveQueueItem &&
+          outgoingSendActiveQueueItem.status !== 'sent' &&
+          outgoingSendActiveQueueItem.status !== 'echo_confirmed'
+        ) {
+          outgoingSendActiveQueueItem.status = 'cancelled';
+          outgoingSendActiveQueueItem.cancelReason = reason;
+          clearedCount += 1;
+        }
+      }
+
+      outgoingSendQueueFailures.forEach((item) => {
+        if (item && item.status !== 'sent' && item.status !== 'echo_confirmed') {
+          item.status = 'cancelled';
+          item.cancelReason = reason;
+          clearedCount += 1;
+        }
+      });
+      outgoingSendQueueFailures.splice(0, outgoingSendQueueFailures.length);
+      closeTelegramOutgoingSendQueuePopover();
+      updateTelegramOutgoingSendQueueControls(force ? 'plugin_update_force_cleanup' : 'plugin_update_cleanup');
+      const snapshot = publishOutgoingSendDiagnostics(force ? 'plugin_update_force_cleanup' : 'plugin_update_cleanup');
+      const remainingCount = getTelegramOutgoingSendQueueVisibleItems().length;
+      return {
+        ok: true,
+        platform: 'telegram',
+        force,
+        reason,
+        clearedCount,
+        remainingCount,
+        before: {
+          queuedCount: beforeQueuedCount,
+          failedCount: beforeFailedCount,
+          activeCount: beforeActiveCount,
+          pendingEchoCount: snapshot.pendingEchoCount || 0
+        },
+        after: {
+          visibleCount: remainingCount,
+          queuedCount: outgoingSendQueue.length,
+          failedCount: outgoingSendQueueFailures.length,
+          pendingEchoCount: snapshot.pendingEchoCount || 0
+        }
+      };
+    }
+
+    window.__kt4CleanupTelegramPendingTasksForPluginUpdate = cleanupTelegramPluginUpdatePendingTasks;
+
     function publishOutgoingSendDiagnostics(reason) {
       outgoingSendDiagnostics.lastReason = reason || outgoingSendDiagnostics.lastReason || 'update';
       outgoingSendDiagnostics.lastUpdatedAt = new Date().toISOString();
@@ -24823,10 +24892,13 @@ KT4Runtime.define({
     let accountProfileProbeAttempts = 0;
     let accountProfileProbeLastAt = 0;
     let accountProfileProbeLastCompletedAt = 0;
+    let accountProfileManualCaptureUntil = 0;
+    let accountProfileManualCaptureSource = '';
     const WHATSAPP_ACCOUNT_PROFILE_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
     const WHATSAPP_ACCOUNT_PROFILE_MISSING_RETRY_LIMIT = 2;
     const WHATSAPP_ACCOUNT_PROFILE_PROBE_MIN_INTERVAL_MS = 8000;
-    const WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = false;
+    const WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = true;
+    const WHATSAPP_ACCOUNT_PROFILE_MANUAL_CAPTURE_TTL_MS = 45 * 1000;
     const WHATSAPP_ACCOUNT_SNAPSHOT_TTL_MS = 5000;
     const WHATSAPP_MUTATION_PROBE_MIN_INTERVAL_MS = 750;
     const WHATSAPP_ACCOUNT_AVATAR_BLOB_MAX_BYTES = 2 * 1024 * 1024;
@@ -25960,6 +26032,75 @@ ${contactProfileInjectedPanelRuntime}
         lastErrorMessage: outgoingSendDiagnostics.lastErrorMessage
       };
     }
+
+    function cleanupWhatsAppPluginUpdatePendingTasks(options) {
+      const force = !!(options && options.force);
+      const reason = force ? 'cancelled_by_user_force_cleanup' : 'cancelled_by_plugin_update';
+      const beforeQueuedCount = outgoingSendQueue.length;
+      const beforeFailedCount = outgoingSendQueueFailures.length;
+      const beforeActiveCount = outgoingSendActiveQueueItem &&
+        outgoingSendActiveQueueItem.status !== 'sent' &&
+        outgoingSendActiveQueueItem.status !== 'cancelled' &&
+        outgoingSendActiveQueueItem.status !== 'echo_confirmed'
+        ? 1
+        : 0;
+      let clearedCount = 0;
+
+      if (force) {
+        outgoingSendQueue.forEach((item) => {
+          if (item && item.status !== 'sent' && item.status !== 'echo_confirmed') {
+            item.status = 'cancelled';
+            item.cancelReason = reason;
+            clearedCount += 1;
+          }
+        });
+        outgoingSendQueue.splice(0, outgoingSendQueue.length);
+        if (
+          outgoingSendActiveQueueItem &&
+          outgoingSendActiveQueueItem.status !== 'sent' &&
+          outgoingSendActiveQueueItem.status !== 'echo_confirmed'
+        ) {
+          outgoingSendActiveQueueItem.status = 'cancelled';
+          outgoingSendActiveQueueItem.cancelReason = reason;
+          clearedCount += 1;
+        }
+      }
+
+      outgoingSendQueueFailures.forEach((item) => {
+        if (item && item.status !== 'sent' && item.status !== 'echo_confirmed') {
+          item.status = 'cancelled';
+          item.cancelReason = reason;
+          clearedCount += 1;
+        }
+      });
+      outgoingSendQueueFailures.splice(0, outgoingSendQueueFailures.length);
+      closeWhatsAppOutgoingSendQueuePopover();
+      updateWhatsAppOutgoingSendQueueControls(force ? 'plugin_update_force_cleanup' : 'plugin_update_cleanup');
+      const snapshot = updateOutgoingSendDiagnostics(force ? 'plugin_update_force_cleanup' : 'plugin_update_cleanup');
+      const remainingCount = getWhatsAppOutgoingSendQueueVisibleItems().length;
+      return {
+        ok: true,
+        platform: 'whatsapp',
+        force,
+        reason,
+        clearedCount,
+        remainingCount,
+        before: {
+          queuedCount: beforeQueuedCount,
+          failedCount: beforeFailedCount,
+          activeCount: beforeActiveCount,
+          pendingEchoCount: snapshot.pendingEchoCount || 0
+        },
+        after: {
+          visibleCount: remainingCount,
+          queuedCount: outgoingSendQueue.length,
+          failedCount: outgoingSendQueueFailures.length,
+          pendingEchoCount: snapshot.pendingEchoCount || 0
+        }
+      };
+    }
+
+    window.__kt4CleanupWhatsAppPendingTasksForPluginUpdate = cleanupWhatsAppPluginUpdatePendingTasks;
 
     function scheduleOutgoingSendStateEmit(reason) {
       outgoingSendStateEmitReason = reason || outgoingSendStateEmitReason || 'update';
@@ -27652,10 +27793,16 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function readWhatsAppVisibleAccountAvatarCandidate() {
-      const navbarPhoto = document.querySelector('[data-testid="navbar-item-me-tab-photo"]');
-      const navbarAvatar = readWhatsAppAvatarCandidateFromElement(navbarPhoto, 'account-navbar-photo');
-      if (navbarAvatar && navbarAvatar.avatarUrl) {
-        return navbarAvatar;
+      const navbarPhotoSelectors = [
+        '[data-testid="navbar-item-me-tab-photo"]',
+        '[data-testid="navbar-item-profile-photo"]'
+      ];
+      for (const selector of navbarPhotoSelectors) {
+        const navbarPhoto = document.querySelector(selector);
+        const navbarAvatar = readWhatsAppAvatarCandidateFromElement(navbarPhoto, 'account-navbar-photo');
+        if (navbarAvatar && navbarAvatar.avatarUrl) {
+          return navbarAvatar;
+        }
       }
       const trigger = findWhatsAppAccountProfileTrigger();
       if (!trigger) {
@@ -27900,6 +28047,49 @@ ${contactProfileInjectedPanelRuntime}
         return false;
       }
       return dispatchWhatsAppElementClick(trigger);
+    }
+
+    function markWhatsAppAccountProfileManualCapture(source) {
+      accountProfileManualCaptureUntil = Date.now() + WHATSAPP_ACCOUNT_PROFILE_MANUAL_CAPTURE_TTL_MS;
+      accountProfileManualCaptureSource = normalizeText(source || 'manual_profile_open') || 'manual_profile_open';
+      accountProfileProbeLastCompletedAt = Date.now();
+    }
+
+    function isWhatsAppAccountProfileManualCaptureActive() {
+      return accountProfileManualCaptureUntil > Date.now();
+    }
+
+    function isSameOrContainedWhatsAppElement(targetElement, candidateElement) {
+      return (
+        targetElement === candidateElement ||
+        targetElement.contains(candidateElement) ||
+        candidateElement.contains(targetElement)
+      );
+    }
+
+    function maybeMarkWhatsAppAccountProfileManualCapture(event, source) {
+      if (!event || event.isTrusted === false) {
+        return false;
+      }
+      const targetElement = resolveEventTargetElement(event.target);
+      if (!(targetElement instanceof HTMLElement) || isKt4OwnedNode(targetElement)) {
+        return false;
+      }
+      const clickable = targetElement.closest('button, [role="button"], [tabindex="0"], a') || targetElement;
+      if (!(clickable instanceof HTMLElement) || isKt4OwnedNode(clickable)) {
+        return false;
+      }
+      const accountTrigger = findWhatsAppAccountProfileTrigger();
+      if (accountTrigger && isSameOrContainedWhatsAppElement(clickable, accountTrigger)) {
+        markWhatsAppAccountProfileManualCapture(source || 'manual_account_profile_trigger');
+        return true;
+      }
+      const personalProfileTrigger = findWhatsAppPersonalProfileHomeTrigger();
+      if (personalProfileTrigger && isSameOrContainedWhatsAppElement(clickable, personalProfileTrigger)) {
+        markWhatsAppAccountProfileManualCapture(source || 'manual_personal_profile_home');
+        return true;
+      }
+      return false;
     }
 
     function closeWhatsAppAccountProfilePanel() {
@@ -28169,7 +28359,8 @@ ${contactProfileInjectedPanelRuntime}
       const visibleAvatarIdentity = readWhatsAppVisibleAccountAvatarCandidate();
       const storageIdentity = readWhatsAppLocalStorageIdentityCandidate();
       const storageDisplayNameIdentity = readWhatsAppLocalStorageDisplayNameCandidate();
-      const trustedProfileIdentity = accountProfileProbeInFlight ? profileIdentity : null;
+      const manualProfileIdentity = isWhatsAppAccountProfileManualCaptureActive() ? profileIdentity : null;
+      const trustedProfileIdentity = accountProfileProbeInFlight ? profileIdentity : manualProfileIdentity;
       const avatarIdentity =
         (storeIdentity && storeIdentity.avatarUrl ? storeIdentity : null) ||
         (trustedProfileIdentity && trustedProfileIdentity.avatarUrl ? trustedProfileIdentity : null) ||
@@ -28230,7 +28421,7 @@ ${contactProfileInjectedPanelRuntime}
           ...account,
           profileFingerprint: buildWhatsAppAccountProfileFingerprint(account),
           source: trustedProfileIdentity && (trustedProfileIdentity.displayName || trustedProfileIdentity.phone || trustedProfileIdentity.avatarUrl)
-            ? trustedProfileIdentity.source
+            ? (accountProfileProbeInFlight ? trustedProfileIdentity.source : accountProfileManualCaptureSource || trustedProfileIdentity.source)
             : storeIdentity && (storeIdentity.displayName || storeIdentity.phone || storeIdentity.avatarUrl)
               ? storeIdentity.source
             : storageDisplayNameIdentity && storageDisplayNameIdentity.displayName
@@ -34356,7 +34547,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       const rowHost = normalizeWhatsAppConversationRowNode(row.node);
       const renderedDecoration = extractRenderedWhatsAppConversationDecoration(rowHost);
-      if (!isRenderableConversationDecoration(renderedDecoration)) {
+      if (!hasRenderableWhatsAppConversationDecoration(renderedDecoration)) {
         return false;
       }
       if (doesRenderedWhatsAppConversationDecorationBelongToRow(row, renderedDecoration)) {
@@ -44775,6 +44966,18 @@ ${contactProfileInjectedPanelRuntime}
           scheduleProbe('visibility_identity_refresh');
         }
       });
+    }
+
+    if (!window.__kt4WhatsAppAccountProfileManualCaptureHandlersInstalled) {
+      window.__kt4WhatsAppAccountProfileManualCaptureHandlersInstalled = true;
+      window.addEventListener('pointerdown', (event) => {
+        maybeMarkWhatsAppAccountProfileManualCapture(event, 'manual_profile_pointerdown');
+      }, true);
+      window.addEventListener('click', (event) => {
+        if (maybeMarkWhatsAppAccountProfileManualCapture(event, 'manual_profile_click')) {
+          scheduleProbe('manual_profile_click');
+        }
+      }, true);
     }
 
     window.setInterval(() => {

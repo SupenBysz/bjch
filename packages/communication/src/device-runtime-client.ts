@@ -29,6 +29,9 @@ export interface DeviceRuntimeSessionView {
   device_id: string;
   client_version: string;
   platform: string;
+  auth_mode?: string;
+  auth_fallback?: boolean;
+  last_auth_fallback_at?: string;
   status: string;
   first_seen_at: string;
   last_heartbeat_at: string;
@@ -107,6 +110,8 @@ export interface DeviceRuntimeHeartbeatResult {
   username: string;
   online_count: number;
   session: DeviceRuntimeSessionView;
+  auth_mode?: string;
+  auth_fallback?: boolean;
   pending_commands?: DeviceRuntimeCommandView[];
   social_keep_alive?: DeviceRuntimeEffectiveKeepAliveConfig;
   as_of: string;
@@ -186,6 +191,7 @@ export interface DeviceRuntimeClient extends ServiceClient {
 export interface DeviceRuntimeClientOptions {
   baseUrl: string;
   getDeviceToken?: () => string | Promise<string | undefined> | undefined;
+  getAccessToken?: () => string | Promise<string | undefined> | undefined;
   getDeviceId?: () => string | Promise<string | undefined> | undefined;
 }
 
@@ -211,6 +217,47 @@ function buildUrl(baseUrl: string, endpoint: string) {
   return new URL(endpoint, baseUrl);
 }
 
+function isRecoverableDeviceTokenError(error: unknown) {
+  const text = `${error instanceof Error ? error.message : error ?? ''}`.toLowerCase();
+  return (
+    text.includes('401') ||
+    text.includes('unauthorized') ||
+    text.includes('auth_invalid_token') ||
+    text.includes('auth_session_expired') ||
+    text.includes('auth_session_replaced') ||
+    text.includes('authorization token is invalid') ||
+    text.includes('inactive session') ||
+    text.includes('inactive token') ||
+    text.includes('令牌无效') ||
+    text.includes('kt4_device_token_missing')
+  );
+}
+
+async function resolveRuntimeAuthorization(args: {
+  getDeviceToken?: () => string | Promise<string | undefined> | undefined;
+  getAccessToken?: () => string | Promise<string | undefined> | undefined;
+}) {
+  let deviceTokenError: unknown;
+  try {
+    const deviceToken = args.getDeviceToken ? await args.getDeviceToken() : undefined;
+    if (typeof deviceToken === 'string' && deviceToken.trim()) {
+      return { token: deviceToken.trim(), authMode: 'device_token' as const };
+    }
+    deviceTokenError = new Error('kt4_device_token_missing');
+  } catch (error) {
+    deviceTokenError = error;
+  }
+
+  if (args.getAccessToken && isRecoverableDeviceTokenError(deviceTokenError)) {
+    const accessToken = await args.getAccessToken();
+    if (typeof accessToken === 'string' && accessToken.trim()) {
+      return { token: accessToken.trim(), authMode: 'access_token_fallback' as const };
+    }
+  }
+
+  throw deviceTokenError instanceof Error ? deviceTokenError : new Error('kt4_device_token_missing');
+}
+
 async function sendDeviceRuntimeRequest<TPayload, TResponse>(args: {
   baseUrl: string;
   endpoint: string;
@@ -218,13 +265,11 @@ async function sendDeviceRuntimeRequest<TPayload, TResponse>(args: {
   correlationId: string;
   payload?: TPayload;
   getDeviceToken?: () => string | Promise<string | undefined> | undefined;
+  getAccessToken?: () => string | Promise<string | undefined> | undefined;
   getDeviceId?: () => string | Promise<string | undefined> | undefined;
   deviceId?: string;
 }): Promise<TResponse> {
-  const token = args.getDeviceToken ? await args.getDeviceToken() : undefined;
-  if (!token) {
-    throw new Error('kt4_device_token_missing');
-  }
+  const authorization = await resolveRuntimeAuthorization(args);
   const deviceId = args.deviceId ?? (args.getDeviceId ? await args.getDeviceId() : undefined);
 
   const url = buildUrl(args.baseUrl, args.endpoint);
@@ -235,7 +280,8 @@ async function sendDeviceRuntimeRequest<TPayload, TResponse>(args: {
         'X-Trace-ID': args.correlationId,
         'X-Correlation-Id': args.correlationId,
         'X-KTC-Device-Id': deviceId,
-        Authorization: `Bearer ${token}`
+        'X-KT4-Device-Auth-Mode': authorization.authMode,
+        Authorization: `Bearer ${authorization.token}`
       }).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].trim().length > 0)
     )
   );
@@ -320,6 +366,7 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
           resource_usage: request.resourceUsage
         },
         getDeviceToken: options.getDeviceToken,
+        getAccessToken: options.getAccessToken,
         getDeviceId: options.getDeviceId,
         deviceId: request.deviceId
       });
@@ -331,6 +378,7 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
         method: 'GET',
         correlationId,
         getDeviceToken: options.getDeviceToken,
+        getAccessToken: options.getAccessToken,
         getDeviceId: options.getDeviceId
       });
     },
@@ -352,6 +400,7 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
         method: 'GET',
         correlationId,
         getDeviceToken: options.getDeviceToken,
+        getAccessToken: options.getAccessToken,
         getDeviceId: options.getDeviceId,
         deviceId: request.deviceId
       });
@@ -385,6 +434,7 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
           uploaded_count: request.uploadedCount
         },
         getDeviceToken: options.getDeviceToken,
+        getAccessToken: options.getAccessToken,
         getDeviceId: options.getDeviceId,
         deviceId: request.deviceId
       });

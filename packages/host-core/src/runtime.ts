@@ -161,6 +161,32 @@ export interface HostPluginResolutionRequestSnapshot {
 
 export interface HostPluginResolutionSnapshot {
   status: 'idle' | 'ready' | 'failed';
+  update?: {
+    phase:
+      | 'idle'
+      | 'checking'
+      | 'downloading'
+      | 'verifying'
+      | 'ready_to_apply'
+      | 'applying'
+      | 'reinjecting'
+      | 'succeeded'
+      | 'failed'
+      | 'rollback_pending'
+      | 'rolled_back'
+      | 'interrupted';
+    inFlight: boolean;
+    pendingUpdateCount: number;
+    rollbackAvailable: boolean;
+    lastCorrelationId?: string;
+    startedAt?: string;
+    checkedAt?: string;
+    readyAt?: string;
+    appliedAt?: string;
+    rolledBackAt?: string;
+    lastError?: string;
+    lastResult?: string;
+  };
   official: {
     status: 'idle' | 'resolving' | 'ready' | 'failed';
     inFlight: boolean;

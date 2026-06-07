@@ -16,12 +16,22 @@ test('whatsapp account avatar only persists from trusted account identity source
   const runtimeSource = readRepoFile('apps/desktop-main/src/whatsapp-runtime-injection.ts');
   const mainSource = readRepoFile('apps/desktop-main/src/index.ts');
 
-  assert.match(artifactSource, /const trustedProfileIdentity = accountProfileProbeInFlight \? profileIdentity : null;/);
+  assert.match(
+    artifactSource,
+    /const manualProfileIdentity = isWhatsAppAccountProfileManualCaptureActive\(\) \? profileIdentity : null;/
+  );
+  assert.match(
+    artifactSource,
+    /const trustedProfileIdentity = accountProfileProbeInFlight \? profileIdentity : manualProfileIdentity;/
+  );
+  assert.match(artifactSource, /const WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = true;/);
+  assert.match(artifactSource, /function maybeMarkWhatsAppAccountProfileManualCapture/);
   assert.match(
     artifactSource,
     /const avatarIdentity =\s*\n\s*\(storeIdentity && storeIdentity\.avatarUrl \? storeIdentity : null\) \|\|\s*\n\s*\(trustedProfileIdentity && trustedProfileIdentity\.avatarUrl \? trustedProfileIdentity : null\) \|\|\s*\n\s*\(visibleAvatarIdentity && visibleAvatarIdentity\.avatarUrl \? visibleAvatarIdentity : null\);/
   );
   assert.match(artifactSource, /\[data-testid="navbar-item-me-tab-photo"\]/);
+  assert.match(artifactSource, /\[data-testid="navbar-item-profile-photo"\]/);
   assert.match(artifactSource, /account-navbar-photo/);
   assert.match(artifactSource, /account\.avatarSource = avatarSource;/);
   assert.match(artifactSource, /account\.avatarTrusted = true;/);
@@ -39,6 +49,7 @@ test('whatsapp account avatar only persists from trusted account identity source
   assert.match(mainSource, /source !== 'whatsapp-auth-state' \|\| raw\?\.avatarTrusted !== true/);
   assert.match(mainSource, /avatarSource === 'whatsapp-store'/);
   assert.match(mainSource, /avatarSource === 'account-navbar-photo'/);
+  assert.doesNotMatch(mainSource, /avatarSource === 'account-trigger'/);
   assert.match(mainSource, /function uploadPlatformIdentityAvatarAsset/);
   assert.match(mainSource, /businessRefType: 'platform_account_avatar'/);
   assert.match(mainSource, /identityPatch\.avatarAssetId = avatarAssetId;/);

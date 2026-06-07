@@ -19,13 +19,23 @@ interface BusinessDnsResolvedAddress {
   expiresAt: number;
 }
 
+export type BusinessDnsAddressFamily = 4 | 6;
+
+interface BusinessDnsAddressFamilyPreference {
+  family: BusinessDnsAddressFamily;
+  expiresAt: number;
+  reason?: string;
+}
+
 interface BusinessDnsRuntimeState {
   preference: DesktopBusinessDnsPreferenceV1;
   probeHostnames: string[];
   cache: Map<string, BusinessDnsResolvedAddress>;
+  addressFamilyPreferences: Map<string, BusinessDnsAddressFamilyPreference>;
 }
 
 const BUSINESS_DNS_CACHE_TTL_MS = 10 * 60_000;
+const BUSINESS_DNS_ADDRESS_FAMILY_PREFERENCE_TTL_MS = 10 * 60_000;
 const BUSINESS_DNS_PROBE_TIMEOUT_MS = 3000;
 const BUSINESS_DNS_REFRESH_THROTTLE_MS = 10_000;
 const BUSINESS_DNS_SLOW_THRESHOLD_MS = 120;
@@ -52,7 +62,8 @@ const DEFAULT_BUSINESS_DNS_PREFERENCE: DesktopBusinessDnsPreferenceV1 = {
 let state: BusinessDnsRuntimeState = {
   preference: DEFAULT_BUSINESS_DNS_PREFERENCE,
   probeHostnames: [BUSINESS_DNS_DEFAULT_HOSTNAME],
-  cache: new Map()
+  cache: new Map(),
+  addressFamilyPreferences: new Map()
 };
 
 function normalizeProviderId(value: unknown): DesktopBusinessDnsProviderIdV1 | null {
@@ -100,15 +111,17 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, timeoutMessage: 
   });
 }
 
-async function resolveWithProvider(provider: BusinessDnsProvider, hostname: string) {
+async function resolveWithProvider(provider: BusinessDnsProvider, hostname: string, family: BusinessDnsAddressFamily = 4) {
   if (provider.id === 'system') {
-    const result = await lookup(hostname, { family: 4 });
+    const result = await lookup(hostname, { family });
     return result.address;
   }
 
   const resolver = new Resolver();
   resolver.setServers(provider.servers);
-  const addresses = await resolver.resolve4(hostname);
+  const addresses = family === 6
+    ? await resolver.resolve6(hostname)
+    : await resolver.resolve4(hostname);
   const address = addresses[0]?.trim();
   if (!address) {
     throw new Error('business_dns_empty_result');
@@ -231,6 +244,34 @@ export function getBusinessDnsRuntimePreference() {
   return state.preference;
 }
 
+export function setBusinessDnsAddressFamilyPreference(
+  hostname: string,
+  family: BusinessDnsAddressFamily,
+  options?: { ttlMs?: number; reason?: string }
+) {
+  const normalizedHostname = hostname.trim().toLowerCase();
+  try {
+    if (!normalizedHostname || !isBusinessDnsEligibleUrl(new URL(`https://${normalizedHostname}`))) {
+      return;
+    }
+  } catch {
+    return;
+  }
+  state.addressFamilyPreferences.set(normalizedHostname, {
+    family,
+    expiresAt: Date.now() + Math.max(1_000, options?.ttlMs ?? BUSINESS_DNS_ADDRESS_FAMILY_PREFERENCE_TTL_MS),
+    reason: options?.reason
+  });
+}
+
+export function clearBusinessDnsAddressFamilyPreferences(hostname?: string) {
+  if (hostname) {
+    state.addressFamilyPreferences.delete(hostname.trim().toLowerCase());
+    return;
+  }
+  state.addressFamilyPreferences.clear();
+}
+
 export async function probeBusinessDnsProviders(options?: { force?: boolean; hostnames?: string[] }) {
   const hostnames = uniqueHostnames(options?.hostnames ?? state.probeHostnames);
   const lastCheckedAt = state.preference.lastCheckedAt ? Date.parse(state.preference.lastCheckedAt) : 0;
@@ -274,14 +315,27 @@ function resolveEffectiveProviderId() {
   return normalizeProviderId(preference.recommendedProviderId);
 }
 
-async function resolveCachedAddress(provider: BusinessDnsProvider, hostname: string) {
-  const key = `${provider.id}:${hostname}`;
+function resolvePreferredAddressFamily(hostname: string): BusinessDnsAddressFamily | null {
+  const normalizedHostname = hostname.trim().toLowerCase();
+  const preference = state.addressFamilyPreferences.get(normalizedHostname);
+  if (!preference) {
+    return null;
+  }
+  if (preference.expiresAt <= Date.now()) {
+    state.addressFamilyPreferences.delete(normalizedHostname);
+    return null;
+  }
+  return preference.family;
+}
+
+async function resolveCachedAddress(provider: BusinessDnsProvider, hostname: string, family: BusinessDnsAddressFamily = 4) {
+  const key = `${provider.id}:${family}:${hostname}`;
   const cached = state.cache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.address;
   }
   const address = await withTimeout(
-    resolveWithProvider(provider, hostname),
+    resolveWithProvider(provider, hostname, family),
     BUSINESS_DNS_PROBE_TIMEOUT_MS,
     'business_dns_resolve_timeout'
   );
@@ -347,10 +401,15 @@ function responseHeadersToRecord(headers: Record<string, string | string[] | und
   return result;
 }
 
-async function businessDnsHttpsFetch(url: URL, init: RequestInit, provider: BusinessDnsProvider): Promise<Response> {
+async function businessDnsHttpsFetch(
+  url: URL,
+  init: RequestInit,
+  provider: BusinessDnsProvider,
+  family: BusinessDnsAddressFamily = 4
+): Promise<Response> {
   const body = bodyToRequestPayload(init.body);
   const headers = headersToObject(init.headers);
-  const address = await resolveCachedAddress(provider, url.hostname);
+  const address = await resolveCachedAddress(provider, url.hostname, family);
   const method = init.method ?? 'GET';
 
   return new Promise<Response>((resolve, reject) => {
@@ -414,6 +473,17 @@ export async function businessDnsFetch(input: RequestInfo | URL, init?: RequestI
 
   const providerId = resolveEffectiveProviderId();
   const provider = providerById(providerId);
+  const preferredAddressFamily = resolvePreferredAddressFamily(url.hostname);
+  if (preferredAddressFamily) {
+    const preferredProvider = provider ?? providerById('system');
+    if (preferredProvider) {
+      try {
+        return await businessDnsHttpsFetch(url, requestInit, preferredProvider, preferredAddressFamily);
+      } catch {
+        // Continue with the normal DNS strategy below if the cached address-family preference is stale.
+      }
+    }
+  }
   if (!provider || provider.id === 'system') {
     try {
       return await fetch(input, init);

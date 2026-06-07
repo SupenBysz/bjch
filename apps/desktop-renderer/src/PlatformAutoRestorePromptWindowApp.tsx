@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActionIcon, Badge, Box, Button, Checkbox, Group, ScrollArea, Stack, Text, ThemeIcon, Title } from '@mantine/core';
 import { IconChevronDown, IconChevronRight, IconRefresh, IconUsers, IconX } from '@tabler/icons-react';
-import type { HostRuntimeSnapshot } from '@kt4/host-core';
 import { buildReadableAvatarLetters } from '../../../packages/contracts/src/avatar-initials';
 import facebookIcon from './assets/platform-icons/figma/facebook.png';
 import googleVoiceIcon from './assets/platform-icons/figma/google-voice.png';
@@ -73,7 +72,6 @@ interface PlatformAutoRestorePromptWindowBridge {
   submitPlatformAutoRestorePromptWindow(args: PlatformAutoRestorePromptWindowResult): Promise<void>;
   closePlatformAutoRestorePromptWindow(): Promise<void>;
   warmPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopPlatformInstanceWarmResult>;
-  getRuntimeSummary?(): Promise<HostRuntimeSnapshot>;
   onPlatformAutoRestorePromptWindowThemeChanged(listener: (payload: { theme: DesktopWindowTheme }) => void): () => void;
 }
 
@@ -89,8 +87,6 @@ interface PlatformAutoRestoreAccountState {
 }
 
 const RESTORE_CONCURRENCY = 2;
-const RESTORE_AUTH_CONFIRM_TIMEOUT_MS = 8_000;
-const RESTORE_AUTH_CONFIRM_POLL_MS = 500;
 const USER_AVATAR_COLOR_PALETTE = [
   '#2563eb',
   '#0891b2',
@@ -141,11 +137,11 @@ function resolveStatusLabel(status: PlatformAutoRestoreAccountStatus, isZh: bool
       case 'restoring':
         return '恢复中';
       case 'checking':
-        return '确认登录';
+        return '恢复中';
       case 'restored':
         return '已恢复';
       case 'unconfirmed':
-        return '待确认';
+        return '已恢复';
       case 'failed':
         return '恢复失败';
       case 'skipped':
@@ -160,11 +156,11 @@ function resolveStatusLabel(status: PlatformAutoRestoreAccountStatus, isZh: bool
     case 'restoring':
       return 'Restoring';
     case 'checking':
-      return 'Checking sign-in';
+      return 'Restoring';
     case 'restored':
       return 'Restored';
     case 'unconfirmed':
-      return 'Needs confirmation';
+      return 'Restored';
     case 'failed':
       return 'Failed';
     case 'skipped':
@@ -179,46 +175,6 @@ function normalizeRestoreError(error: unknown) {
     return error.message;
   }
   return String(error || 'restore_failed');
-}
-
-function waitForRestoreAuthPoll(delayMs: number) {
-  return new Promise<void>((resolve) => {
-    window.setTimeout(resolve, delayMs);
-  });
-}
-
-function isRestoreAccountLoggedIn(
-  runtimeSummary: HostRuntimeSnapshot | null | undefined,
-  account: PlatformAutoRestorePromptAccountPayload
-) {
-  return Boolean(
-    runtimeSummary?.pluginObserved?.platforms.some(
-      (platformState) =>
-        platformState.targetPlatform === account.platform &&
-        platformState.accountId === account.instanceId &&
-        platformState.authState === 'logged_in'
-    )
-  );
-}
-
-async function waitForRestoreAccountLoginConfirmation(
-  bridge: Partial<PlatformAutoRestorePromptWindowBridge>,
-  account: PlatformAutoRestorePromptAccountPayload
-) {
-  if (typeof bridge.getRuntimeSummary !== 'function') {
-    return false;
-  }
-  const deadline = Date.now() + RESTORE_AUTH_CONFIRM_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const runtimeSummary = await bridge.getRuntimeSummary().catch(() => null);
-    if (isRestoreAccountLoggedIn(runtimeSummary, account)) {
-      return true;
-    }
-    await waitForRestoreAuthPoll(
-      Math.min(RESTORE_AUTH_CONFIRM_POLL_MS, Math.max(0, deadline - Date.now()))
-    );
-  }
-  return false;
 }
 
 function normalizeAvatarUrl(input?: string | null) {
@@ -482,7 +438,6 @@ export function PlatformAutoRestorePromptWindowApp() {
     let successCount = 0;
     let failedCount = 0;
     let skippedCount = accounts.length - selectedAccounts.length;
-    let unconfirmedCount = 0;
     const queue = [...selectedAccounts];
     const workerCount = Math.min(RESTORE_CONCURRENCY, queue.length);
 
@@ -506,16 +461,6 @@ export function PlatformAutoRestorePromptWindowApp() {
             });
             continue;
           }
-          updateAccountState(account.instanceId, { status: 'checking' });
-          const confirmed = await waitForRestoreAccountLoginConfirmation(bridge, account);
-          if (!confirmed) {
-            unconfirmedCount += 1;
-            updateAccountState(account.instanceId, {
-              status: 'unconfirmed',
-              message: isZh ? '登录态待确认，请稍后点开账号确认。' : 'Sign-in state needs confirmation.'
-            });
-            continue;
-          }
           successCount += 1;
           updateAccountState(account.instanceId, { status: 'restored' });
         } catch (error) {
@@ -531,7 +476,7 @@ export function PlatformAutoRestorePromptWindowApp() {
     await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
     setRestoreRunning(false);
     setRestoreCompleted(true);
-    setRestoreSummary({ successCount, failedCount, skippedCount, unconfirmedCount });
+    setRestoreSummary({ successCount, failedCount, skippedCount, unconfirmedCount: 0 });
   }
 
   const restoreDisabled = restoreRunning || selectedCount === 0;
@@ -685,8 +630,8 @@ export function PlatformAutoRestorePromptWindowApp() {
             {restoreSummary ? (
               <Text size="xs" c="dimmed" ta="right">
                 {isZh
-                  ? `已恢复 ${restoreSummary.successCount} 个，待确认 ${restoreSummary.unconfirmedCount} 个，失败 ${restoreSummary.failedCount} 个，跳过 ${restoreSummary.skippedCount} 个。`
-                  : `${restoreSummary.successCount} restored, ${restoreSummary.unconfirmedCount} need confirmation, ${restoreSummary.failedCount} failed, ${restoreSummary.skippedCount} skipped.`}
+                  ? `已恢复 ${restoreSummary.successCount} 个，失败 ${restoreSummary.failedCount} 个，跳过 ${restoreSummary.skippedCount} 个。`
+                  : `${restoreSummary.successCount} restored, ${restoreSummary.failedCount} failed, ${restoreSummary.skippedCount} skipped.`}
               </Text>
             ) : null}
           </Group>

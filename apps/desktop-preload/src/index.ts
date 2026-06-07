@@ -1025,6 +1025,11 @@ export interface DesktopBridgeApi {
     correlationId?: string;
     overrides?: Partial<RegistryResolveRequestV1>;
   }): Promise<RegistryResolveResponseV1>;
+  applyPluginUpdates(args?: {
+    correlationId?: string;
+    overrides?: Partial<RegistryResolveRequestV1>;
+    forceCleanupPendingTasks?: boolean;
+  }): Promise<HostPluginResolutionSnapshot>;
   createAndAttachPluginDebugOverride(args: {
     pluginId: string;
     platform?: string;
@@ -1886,6 +1891,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async resolvePluginRegistry(args) {
     return invokeDesktopChannel('plugin-resolve-official', args);
+  },
+  async applyPluginUpdates(args) {
+    return invokeDesktopChannel('plugin-apply-official-updates', args);
   },
   async createAndAttachPluginDebugOverride(args) {
     return invokeDesktopChannel('plugin-create-debug-session', args);

@@ -864,6 +864,11 @@ type DesktopBridgeApi = {
     correlationId?: string;
     overrides?: Record<string, unknown>;
   }): Promise<unknown>;
+  applyPluginUpdates(args?: {
+    correlationId?: string;
+    overrides?: Record<string, unknown>;
+    forceCleanupPendingTasks?: boolean;
+  }): Promise<HostPluginResolutionSnapshot>;
   createAndAttachPluginDebugOverride(args: {
     pluginId: string;
     platform?: string;
@@ -1350,6 +1355,29 @@ function resolveClientPluginActivationPolicyLabel(policy: string | undefined, lo
     return isChineseDesktopUiLocale(locale) ? matched.zh : matched.en;
   }
   return String(policy ?? '').trim() || (isChineseDesktopUiLocale(locale) ? '默认策略' : 'Default policy');
+}
+
+function resolveClientPluginUpdatePhaseLabel(phase: string | undefined, locale: Locale) {
+  const normalized = String(phase ?? 'idle').trim().toLowerCase();
+  const labels: Record<string, { zh: string; en: string }> = {
+    idle: { zh: '待检查', en: 'Idle' },
+    checking: { zh: '检查中', en: 'Checking' },
+    downloading: { zh: '下载中', en: 'Downloading' },
+    verifying: { zh: '校验中', en: 'Verifying' },
+    ready_to_apply: { zh: '待应用', en: 'Ready' },
+    applying: { zh: '应用中', en: 'Applying' },
+    reinjecting: { zh: '重注入中', en: 'Reinjecting' },
+    succeeded: { zh: '已生效', en: 'Applied' },
+    failed: { zh: '失败', en: 'Failed' },
+    rollback_pending: { zh: '回滚中', en: 'Rolling back' },
+    rolled_back: { zh: '已回滚', en: 'Rolled back' },
+    interrupted: { zh: '已中断', en: 'Interrupted' }
+  };
+  const matched = labels[normalized];
+  if (matched) {
+    return isChineseDesktopUiLocale(locale) ? matched.zh : matched.en;
+  }
+  return String(phase ?? '').trim() || (isChineseDesktopUiLocale(locale) ? '未知状态' : 'Unknown');
 }
 
 function isNetworkLogFailed(entry: NetworkLogEntryV1) {
@@ -10727,8 +10755,6 @@ function buildHomeWorkspaceToolTabId(tool: WorkbenchTool): HomeWorkspaceTabID {
 const PLATFORM_AUTO_RESTORE_CONCURRENCY = 2;
 const PLATFORM_AUTO_RESTORE_READY_CLEAR_MS = 1800;
 const PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS = 9000;
-const PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_TIMEOUT_MS = 8_000;
-const PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_POLL_MS = 500;
 const PLATFORM_OBSERVED_LOGGED_OUT_GRACE_MS = 30_000;
 
 function clampPlatformAutoRestoreProgress(value: number) {
@@ -10759,11 +10785,11 @@ function resolvePlatformAutoRestoreStatusLabel(status: PlatformAutoRestoreStatus
     case 'loading':
       return zh ? '加载账号' : 'Loading';
     case 'checking':
-      return zh ? '确认状态' : 'Checking';
+      return zh ? '恢复中' : 'Restoring';
     case 'ready':
       return zh ? '已恢复' : 'Ready';
     case 'unconfirmed':
-      return zh ? '待确认' : 'Needs confirmation';
+      return zh ? '已恢复' : 'Restored';
     case 'skipped':
       return zh ? '已跳过' : 'Skipped';
     default:
@@ -10899,7 +10925,7 @@ export function App() {
   const [pluginDebugSessionId, setPluginDebugSessionId] = useState('');
   const [pluginDebugReason, setPluginDebugReason] = useState('');
   const [pluginCorrelationId, setPluginCorrelationId] = useState('');
-  const [pluginActionState, setPluginActionState] = useState<'idle' | 'refreshing' | 'resolving' | 'creating' | 'attaching' | 'clearing'>('idle');
+  const [pluginActionState, setPluginActionState] = useState<'idle' | 'refreshing' | 'resolving' | 'updating' | 'creating' | 'attaching' | 'clearing'>('idle');
   const [pluginActionError, setPluginActionError] = useState<string | null>(null);
   const [pluginActionResult, setPluginActionResult] = useState<string | null>(null);
   const [conversationArchiveReadback, setConversationArchiveReadback] =
@@ -13165,6 +13191,56 @@ export function App() {
     }
   }
 
+  async function handleApplyPluginUpdates(options?: { forceCleanupPendingTasks?: boolean }) {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    setPluginActionState('updating');
+    setPluginActionError(null);
+    setPluginActionResult(null);
+    try {
+      const snapshot = await bridge.applyPluginUpdates({
+        ...(pluginCorrelationId.trim()
+          ? {
+              correlationId: pluginCorrelationId.trim()
+            }
+          : {}),
+        forceCleanupPendingTasks: options?.forceCleanupPendingTasks === true
+      });
+      commitPluginResolutionSnapshot(snapshot);
+      const runtimeSummary = await bridge.getRuntimeSummary().catch(() => null);
+      if (runtimeSummary) {
+        commitSummary(runtimeSummary);
+      }
+      showAppMessage(
+        snapshot.update?.pendingUpdateCount
+          ? isChineseDesktopUiLocale(locale)
+            ? '插件更新已应用并重新注入'
+            : 'Plugin updates applied and reinjected'
+          : isChineseDesktopUiLocale(locale)
+            ? '已检查插件版本，当前无需更新'
+            : 'Plugin versions checked; no update required',
+        'success'
+      );
+    } catch (actionError) {
+      const message = actionError instanceof Error ? actionError.message : 'plugin_update_apply_failed';
+      setPluginActionError(
+        message === 'plugin_update_pending_tasks_blocked'
+          ? isChineseDesktopUiLocale(locale)
+            ? '仍有待发送或翻译中的任务，请稍后重试，或使用强制清理后更新。'
+            : 'Pending send or translation tasks remain. Try later, or force cleanup before updating.'
+          : message
+      );
+      const snapshot = await bridge.getPluginResolutionSnapshot().catch(() => null);
+      if (snapshot) {
+        commitPluginResolutionSnapshot(snapshot);
+      }
+    } finally {
+      setPluginActionState('idle');
+    }
+  }
+
   async function handleAttachPluginDebugOverride() {
     if (!bridge || !isAuthenticated) {
       return;
@@ -13684,16 +13760,6 @@ export function App() {
       });
     };
 
-    const isRuntimeSummaryAccountLoggedIn = (runtimeSummary: RuntimeSummary | null | undefined) =>
-      Boolean(
-        runtimeSummary?.pluginObserved?.platforms.some(
-          (platformState) =>
-            platformState.targetPlatform === instance.platform &&
-            platformState.accountId === instance.instanceId &&
-            platformState.authState === 'logged_in'
-        )
-      );
-
     const refreshRuntimeSummaryForAutoRestore = async () => {
       if (!bridge?.getRuntimeSummary) {
         return null;
@@ -13705,26 +13771,6 @@ export function App() {
       } catch {
         return null;
       }
-    };
-
-    const waitForLoginConfirmation = async () => {
-      if (isRuntimeSummaryAccountLoggedIn(summary)) {
-        return true;
-      }
-      const deadline = Date.now() + PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_TIMEOUT_MS;
-      while (Date.now() < deadline && autoRestoreRunIdRef.current === runId) {
-        const elapsed = PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_TIMEOUT_MS - Math.max(0, deadline - Date.now());
-        const progress = 88 + Math.min(10, Math.floor((elapsed / PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_TIMEOUT_MS) * 10));
-        applyProgress('checking', progress);
-        const runtimeSummary = await refreshRuntimeSummaryForAutoRestore();
-        if (isRuntimeSummaryAccountLoggedIn(runtimeSummary)) {
-          return true;
-        }
-        await waitForPlatformAutoRestoreStage(
-          Math.min(PLATFORM_AUTO_RESTORE_AUTH_CONFIRM_POLL_MS, Math.max(0, deadline - Date.now()))
-        );
-      }
-      return false;
     };
 
     applyProgress('creating', 18);
@@ -13747,16 +13793,7 @@ export function App() {
       }
       applyProgress('checking', 88);
       await waitForPlatformAutoRestoreStage(120);
-      const confirmed = await waitForLoginConfirmation();
-      if (!confirmed) {
-        applyProgress(
-          'unconfirmed',
-          100,
-          isChineseDesktopUiLocale(locale) ? '登录态待确认，请稍后点开账号确认。' : 'Sign-in state needs confirmation.'
-        );
-        schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS);
-        return 'unconfirmed' as const;
-      }
+      void refreshRuntimeSummaryForAutoRestore();
       applyProgress('ready', 100);
       schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
       return 'ready' as const;
@@ -13804,7 +13841,6 @@ export function App() {
     let successCount = 0;
     let failedCount = 0;
     let skippedCount = 0;
-    let unconfirmedCount = 0;
     const queue = [...candidates];
     const workerCount = Math.min(PLATFORM_AUTO_RESTORE_CONCURRENCY, queue.length);
 
@@ -13818,8 +13854,6 @@ export function App() {
           const outcome = await warmOnePlatformInstanceForAutoRestore(instance, runId);
           if (outcome === 'skipped') {
             skippedCount += 1;
-          } else if (outcome === 'unconfirmed') {
-            unconfirmedCount += 1;
           } else {
             successCount += 1;
           }
@@ -13835,11 +13869,11 @@ export function App() {
     }
 
     setAutoRestoreRunning(false);
-    if (failedCount > 0 || unconfirmedCount > 0) {
+    if (failedCount > 0) {
       showAppMessage(
         isChineseDesktopUiLocale(locale)
-          ? `已恢复 ${successCount} 个账号，${unconfirmedCount} 个待确认，${failedCount} 个需要手动打开。`
-          : `${successCount} account(s) restored; ${unconfirmedCount} need confirmation; ${failedCount} need manual opening.`,
+          ? `已恢复 ${successCount} 个账号，${failedCount} 个需要手动打开。`
+          : `${successCount} account(s) restored; ${failedCount} need manual opening.`,
         'error'
       );
       return;
@@ -15828,6 +15862,10 @@ export function App() {
   const pluginListPluginCount = pluginListRows.length;
   const pluginListLoadedInstanceCount = summary?.plugins.length ?? 0;
   const pluginListIssueCount = pluginExecution?.issueCount ?? 0;
+  const pluginUpdateState = pluginResolution?.update ?? null;
+  const pluginUpdatePhaseLabel = resolveClientPluginUpdatePhaseLabel(pluginUpdateState?.phase, locale);
+  const pluginUpdatePendingCount = pluginUpdateState?.pendingUpdateCount ?? 0;
+  const pluginUpdateHasError = Boolean(pluginUpdateState?.lastError);
   const entitlementModeLabel = formatConsumptionModeLabel(effectiveConsumptionMode, locale);
   const entitlementPrimaryLabel = resolveQuotaPrimaryLabel(
     effectiveConsumptionMode ?? quotaStatusBarSnapshot?.displayResourceType,
@@ -16414,7 +16452,6 @@ export function App() {
             const successCount = typeof result.successCount === 'number' ? result.successCount : 0;
             const failedCount = typeof result.failedCount === 'number' ? result.failedCount : 0;
             const skippedCount = typeof result.skippedCount === 'number' ? result.skippedCount : 0;
-            const unconfirmedCount = typeof result.unconfirmedCount === 'number' ? result.unconfirmedCount : 0;
             setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
             if (bridge?.getRuntimeSummary) {
               void bridge.getRuntimeSummary()
@@ -16424,14 +16461,14 @@ export function App() {
                 .catch(() => undefined);
             }
             showAppMessage(
-              failedCount > 0 || unconfirmedCount > 0
+              failedCount > 0
                 ? isChineseDesktopUiLocale(locale)
-                  ? `已恢复 ${successCount} 个账号，${unconfirmedCount} 个待确认，${failedCount} 个需要手动打开。`
-                  : `${successCount} account(s) restored; ${unconfirmedCount} need confirmation; ${failedCount} need manual opening.`
+                  ? `已恢复 ${successCount} 个账号，${failedCount} 个需要手动打开。`
+                  : `${successCount} account(s) restored; ${failedCount} need manual opening.`
                 : isChineseDesktopUiLocale(locale)
                   ? `已恢复 ${successCount} 个社交账号${skippedCount > 0 ? `，跳过 ${skippedCount} 个` : ''}。`
                   : `${successCount} social account(s) restored${skippedCount > 0 ? `; ${skippedCount} skipped` : ''}.`,
-              failedCount > 0 || unconfirmedCount > 0 ? 'error' : 'success'
+              failedCount > 0 ? 'error' : 'success'
             );
             return;
           }
@@ -24479,56 +24516,95 @@ export function App() {
                                   </Card>
                                 ) : effectiveSelectedSettingsSection === 'plugins' ? (
                                   <Stack gap="sm">
-                                    <Group gap="xs" className="plugin-list-compact-summary">
-                                      <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '插件' : 'Plugins'} {pluginListPluginCount}</Badge>
-                                      <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '运行实例' : 'Instances'} {pluginListLoadedInstanceCount}</Badge>
-                                      <Badge size="sm" variant="light" color={pluginListIssueCount > 0 ? 'orange' : 'gray'}>
-                                        {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginListIssueCount}
-                                      </Badge>
-                                    </Group>
                                     <Box className="plugin-list-compact-panel">
                                       <Group justify="space-between" align="center" className="plugin-list-compact-header">
                                         <Group gap={6} className="plugin-list-compact-title-tags">
-                                          <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '运行态' : 'Runtime'}</Badge>
-                                          <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '本地/服务端' : 'Local/Server'}</Badge>
-                                          <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '可刷新' : 'Refreshable'}</Badge>
+                                          <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '插件' : 'Plugins'} {pluginListPluginCount}</Badge>
+                                          <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '运行实例' : 'Instances'} {pluginListLoadedInstanceCount}</Badge>
+                                          <Badge size="sm" variant="light" color={pluginListIssueCount > 0 ? 'orange' : 'gray'}>
+                                            {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginListIssueCount}
+                                          </Badge>
                                         </Group>
-                                        <Button size="compact-sm" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
-                                          {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
-                                        </Button>
+                                        <Group gap={6} wrap="nowrap">
+                                          <Badge
+                                            size="sm"
+                                            variant="light"
+                                            color={pluginUpdateHasError ? 'red' : pluginUpdatePendingCount > 0 ? 'blue' : 'gray'}
+                                          >
+                                            {pluginUpdatePhaseLabel}
+                                            {pluginUpdatePendingCount > 0 ? ` ${pluginUpdatePendingCount}` : ''}
+                                          </Badge>
+                                          <Button
+                                            size="compact-sm"
+                                            variant="subtle"
+                                            disabled={pluginActionState !== 'idle'}
+                                            onClick={() => void refreshPluginResolutionSnapshot()}
+                                          >
+                                            {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
+                                          </Button>
+                                          <Button
+                                            size="compact-sm"
+                                            variant="light"
+                                            loading={pluginActionState === 'updating'}
+                                            disabled={pluginActionState !== 'idle' && pluginActionState !== 'updating'}
+                                            onClick={() => void handleApplyPluginUpdates()}
+                                          >
+                                            {isChineseDesktopUiLocale(locale) ? '检查更新' : 'Check updates'}
+                                          </Button>
+                                          <Button
+                                            size="compact-sm"
+                                            variant="subtle"
+                                            color="red"
+                                            loading={pluginActionState === 'updating'}
+                                            disabled={pluginActionState !== 'idle' && pluginActionState !== 'updating'}
+                                            onClick={() => void handleApplyPluginUpdates({ forceCleanupPendingTasks: true })}
+                                          >
+                                            {isChineseDesktopUiLocale(locale) ? '清理并更新' : 'Clean and update'}
+                                          </Button>
+                                        </Group>
                                       </Group>
+                                      {pluginActionError || pluginUpdateState?.lastError ? (
+                                        <Box className="error-message error-message--compact plugin-list-compact-feedback">
+                                          {pluginActionError ?? pluginUpdateState?.lastError}
+                                        </Box>
+                                      ) : null}
                                       <Stack gap={0} className="plugin-list-compact-rows">
                                         {pluginListRows.map((plugin) => (
                                           <Box key={`plugin-list:${plugin.key}`} className="plugin-list-compact-row">
-                                            <Group gap={6} wrap="nowrap" align="center" className="plugin-list-compact-row__title-line">
-                                              <Text size="sm" fw={800} className="plugin-list-compact-row__title">
-                                                {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
-                                              </Text>
-                                              {plugin.effective ? (
-                                                <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
-                                              ) : null}
-                                              {plugin.loaded ? (
-                                                <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
-                                              ) : null}
-                                              {plugin.loadedInstanceCount > 1 ? (
-                                                <Badge size="xs" color="blue" variant="light">
-                                                  {isChineseDesktopUiLocale(locale) ? `实例 ${plugin.loadedInstanceCount}` : `${plugin.loadedInstanceCount} instances`}
-                                                </Badge>
-                                              ) : null}
-                                            </Group>
-                                            <Text size="xs" c="dimmed" className="plugin-list-compact-row__meta">
-                                              {isChineseDesktopUiLocale(locale) ? '版本' : 'Version'} {plugin.version}
-                                              {' · '}
-                                              {isChineseDesktopUiLocale(locale) ? '来源' : 'Source'} {resolveClientPluginSourceLabel(plugin.source, locale)}
-                                              {' · '}
-                                              {isChineseDesktopUiLocale(locale) ? '生效方式' : 'Activation'} {resolveClientPluginActivationPolicyLabel(plugin.activationPolicy, locale)}
-                                              {plugin.targetPlatforms.length ? (
-                                                <>
+                                            <Group justify="space-between" align="flex-start" wrap="nowrap" className="plugin-list-compact-row__content">
+                                              <Box className="plugin-list-compact-row__main">
+                                                <Group gap={6} wrap="nowrap" align="center" className="plugin-list-compact-row__title-line">
+                                                  <Text size="sm" fw={800} className="plugin-list-compact-row__title">
+                                                    {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
+                                                  </Text>
+                                                  {plugin.effective ? (
+                                                    <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
+                                                  ) : null}
+                                                  {plugin.loaded ? (
+                                                    <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
+                                                  ) : null}
+                                                  {plugin.loadedInstanceCount > 1 ? (
+                                                    <Badge size="xs" color="blue" variant="light">
+                                                      {isChineseDesktopUiLocale(locale) ? `实例 ${plugin.loadedInstanceCount}` : `${plugin.loadedInstanceCount} instances`}
+                                                    </Badge>
+                                                  ) : null}
+                                                </Group>
+                                                <Text size="xs" c="dimmed" className="plugin-list-compact-row__meta">
+                                                  {isChineseDesktopUiLocale(locale) ? '来源' : 'Source'} {resolveClientPluginSourceLabel(plugin.source, locale)}
                                                   {' · '}
-                                                  {isChineseDesktopUiLocale(locale) ? '应用平台' : 'Platforms'} {plugin.targetPlatforms.map((platform) => resolveClientPluginPlatformDisplayName(platform, locale)).join('、')}
-                                                </>
-                                              ) : null}
-                                            </Text>
+                                                  {isChineseDesktopUiLocale(locale) ? '生效方式' : 'Activation'} {resolveClientPluginActivationPolicyLabel(plugin.activationPolicy, locale)}
+                                                  {plugin.targetPlatforms.length ? (
+                                                    <>
+                                                      {' · '}
+                                                      {isChineseDesktopUiLocale(locale) ? '应用平台' : 'Platforms'} {plugin.targetPlatforms.map((platform) => resolveClientPluginPlatformDisplayName(platform, locale)).join('、')}
+                                                    </>
+                                                  ) : null}
+                                                </Text>
+                                              </Box>
+                                              <Text size="xs" fw={700} c="dimmed" className="plugin-list-compact-row__version">
+                                                {plugin.version}
+                                              </Text>
+                                            </Group>
                                           </Box>
                                         ))}
                                         {!pluginListRows.length ? (
@@ -25306,56 +25382,85 @@ export function App() {
                             ) : null}
                             {effectiveSelectedSettingsSection === 'plugins' ? (
                               <Stack gap="sm">
-                                <Group gap="xs" className="plugin-list-compact-summary">
-                                  <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '插件' : 'Plugins'} {pluginListPluginCount}</Badge>
-                                  <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '运行实例' : 'Instances'} {pluginListLoadedInstanceCount}</Badge>
-                                  <Badge size="sm" variant="light" color={pluginListIssueCount > 0 ? 'orange' : 'gray'}>
-                                    {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginListIssueCount}
-                                  </Badge>
-                                </Group>
                                 <Box className="plugin-list-compact-panel">
                                   <Group justify="space-between" align="center" className="plugin-list-compact-header">
                                     <Group gap={6} className="plugin-list-compact-title-tags">
-                                      <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '运行态' : 'Runtime'}</Badge>
-                                      <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '本地/服务端' : 'Local/Server'}</Badge>
-                                      <Badge size="xs" variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? '可刷新' : 'Refreshable'}</Badge>
+                                      <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '插件' : 'Plugins'} {pluginListPluginCount}</Badge>
+                                      <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '运行实例' : 'Instances'} {pluginListLoadedInstanceCount}</Badge>
+                                      <Badge size="sm" variant="light" color={pluginListIssueCount > 0 ? 'orange' : 'gray'}>
+                                        {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginListIssueCount}
+                                      </Badge>
                                     </Group>
-                                    <Button size="xs" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
-                                      {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
-                                    </Button>
+                                    <Group gap={6} wrap="nowrap">
+                                      <Badge
+                                        size="sm"
+                                        variant="light"
+                                        color={pluginUpdateHasError ? 'red' : pluginUpdatePendingCount > 0 ? 'blue' : 'gray'}
+                                      >
+                                        {pluginUpdatePhaseLabel}
+                                        {pluginUpdatePendingCount > 0 ? ` ${pluginUpdatePendingCount}` : ''}
+                                      </Badge>
+                                      <Button
+                                        size="xs"
+                                        variant="subtle"
+                                        disabled={pluginActionState !== 'idle'}
+                                        onClick={() => void refreshPluginResolutionSnapshot()}
+                                      >
+                                        {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
+                                      </Button>
+                                      <Button
+                                        size="xs"
+                                        variant="light"
+                                        loading={pluginActionState === 'updating'}
+                                        disabled={pluginActionState !== 'idle' && pluginActionState !== 'updating'}
+                                        onClick={() => void handleApplyPluginUpdates()}
+                                      >
+                                        {isChineseDesktopUiLocale(locale) ? '检查更新' : 'Check'}
+                                      </Button>
+                                    </Group>
                                   </Group>
+                                  {pluginActionError || pluginUpdateState?.lastError ? (
+                                    <Box className="error-message error-message--compact plugin-list-compact-feedback">
+                                      {pluginActionError ?? pluginUpdateState?.lastError}
+                                    </Box>
+                                  ) : null}
                                   <Stack gap={0} className="plugin-list-compact-rows">
                                     {pluginListRows.map((plugin) => (
                                       <Box key={`mobile-plugin-list:${plugin.key}`} className="plugin-list-compact-row">
-                                        <Group gap={6} wrap="nowrap" align="center" className="plugin-list-compact-row__title-line">
-                                          <Text size="sm" fw={800} className="plugin-list-compact-row__title">
-                                            {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
-                                          </Text>
-                                          {plugin.effective ? (
-                                            <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
-                                          ) : null}
-                                          {plugin.loaded ? (
-                                            <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
-                                          ) : null}
-                                          {plugin.loadedInstanceCount > 1 ? (
-                                            <Badge size="xs" color="blue" variant="light">
-                                              {isChineseDesktopUiLocale(locale) ? `实例 ${plugin.loadedInstanceCount}` : `${plugin.loadedInstanceCount} instances`}
-                                            </Badge>
-                                          ) : null}
-                                        </Group>
-                                        <Text size="xs" c="dimmed" className="plugin-list-compact-row__meta">
-                                          {isChineseDesktopUiLocale(locale) ? '版本' : 'Version'} {plugin.version}
-                                          {' · '}
-                                          {isChineseDesktopUiLocale(locale) ? '来源' : 'Source'} {resolveClientPluginSourceLabel(plugin.source, locale)}
-                                          {' · '}
-                                          {isChineseDesktopUiLocale(locale) ? '生效方式' : 'Activation'} {resolveClientPluginActivationPolicyLabel(plugin.activationPolicy, locale)}
-                                          {plugin.targetPlatforms.length ? (
-                                            <>
+                                        <Group justify="space-between" align="flex-start" wrap="nowrap" className="plugin-list-compact-row__content">
+                                          <Box className="plugin-list-compact-row__main">
+                                            <Group gap={6} wrap="nowrap" align="center" className="plugin-list-compact-row__title-line">
+                                              <Text size="sm" fw={800} className="plugin-list-compact-row__title">
+                                                {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
+                                              </Text>
+                                              {plugin.effective ? (
+                                                <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
+                                              ) : null}
+                                              {plugin.loaded ? (
+                                                <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
+                                              ) : null}
+                                              {plugin.loadedInstanceCount > 1 ? (
+                                                <Badge size="xs" color="blue" variant="light">
+                                                  {isChineseDesktopUiLocale(locale) ? `实例 ${plugin.loadedInstanceCount}` : `${plugin.loadedInstanceCount} instances`}
+                                                </Badge>
+                                              ) : null}
+                                            </Group>
+                                            <Text size="xs" c="dimmed" className="plugin-list-compact-row__meta">
+                                              {isChineseDesktopUiLocale(locale) ? '来源' : 'Source'} {resolveClientPluginSourceLabel(plugin.source, locale)}
                                               {' · '}
-                                              {isChineseDesktopUiLocale(locale) ? '应用平台' : 'Platforms'} {plugin.targetPlatforms.map((platform) => resolveClientPluginPlatformDisplayName(platform, locale)).join('、')}
-                                            </>
-                                          ) : null}
-                                        </Text>
+                                              {isChineseDesktopUiLocale(locale) ? '生效方式' : 'Activation'} {resolveClientPluginActivationPolicyLabel(plugin.activationPolicy, locale)}
+                                              {plugin.targetPlatforms.length ? (
+                                                <>
+                                                  {' · '}
+                                                  {isChineseDesktopUiLocale(locale) ? '应用平台' : 'Platforms'} {plugin.targetPlatforms.map((platform) => resolveClientPluginPlatformDisplayName(platform, locale)).join('、')}
+                                                </>
+                                              ) : null}
+                                            </Text>
+                                          </Box>
+                                          <Text size="xs" fw={700} c="dimmed" className="plugin-list-compact-row__version">
+                                            {plugin.version}
+                                          </Text>
+                                        </Group>
                                       </Box>
                                     ))}
                                     {!pluginListRows.length ? (

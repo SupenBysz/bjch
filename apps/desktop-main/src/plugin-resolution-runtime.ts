@@ -60,10 +60,53 @@ interface PreparedResolvedPluginArtifacts {
   styles?: string;
 }
 
+type OfficialArtifactStatus = 'idle' | 'preparing' | 'ready' | 'partial' | 'failed';
+type PluginUpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'downloading'
+  | 'verifying'
+  | 'ready_to_apply'
+  | 'applying'
+  | 'reinjecting'
+  | 'succeeded'
+  | 'failed'
+  | 'rollback_pending'
+  | 'rolled_back'
+  | 'interrupted';
+
+interface OfficialResolutionState {
+  request?: RegistryResolveRequestV1;
+  response?: RegistryResolveResponseV1;
+  correlationId?: string;
+  error?: string;
+  requestedAt?: string;
+  artifactStatus: OfficialArtifactStatus;
+  preparedPlugins: Map<string, PreparedResolvedPluginArtifacts>;
+  failedPlugins: Map<string, string>;
+}
+
+interface PluginUpdateRuntimeState {
+  phase: PluginUpdatePhase;
+  inFlight: boolean;
+  lastCorrelationId?: string;
+  startedAt?: string;
+  checkedAt?: string;
+  readyAt?: string;
+  appliedAt?: string;
+  rolledBackAt?: string;
+  lastError?: string;
+  lastResult?: string;
+}
+
 const PLUGIN_RESOLVE_CAPABILITIES = ['template-version.resolve', 'runtime-state.report'];
 
 export interface PluginResolutionRuntime {
   resolveOfficial(args?: ResolveOfficialArgs): Promise<RegistryResolveResponseV1>;
+  applyOfficialUpdate(args?: ResolveOfficialArgs): Promise<RegistryResolveResponseV1>;
+  markOfficialUpdateReinjecting(): void;
+  markOfficialUpdateSucceeded(result?: string): void;
+  rollbackOfficialUpdate(reason?: string): boolean;
   createAndAttachDebugOverride(args: CreateAndAttachDebugOverrideArgs): Promise<DebugSessionV1>;
   attachDebugOverride(sessionId: string, correlationId?: string): Promise<DebugSessionV1 | undefined>;
   clearDebugOverride(): void;
@@ -208,12 +251,17 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
   let lastOfficialError: string | undefined;
   let lastOfficialRequestedAt: string | undefined;
   let officialInFlight = false;
-  let officialArtifactStatus: 'idle' | 'preparing' | 'ready' | 'partial' | 'failed' = 'idle';
+  let officialArtifactStatus: OfficialArtifactStatus = 'idle';
   let preparedOfficialPlugins = new Map<string, PreparedResolvedPluginArtifacts>();
   let failedOfficialPlugins = new Map<string, string>();
   let inflightOfficialRequest: Promise<RegistryResolveResponseV1> | null = null;
   let lastRuntimeStateReportedAt: string | undefined;
   let lastRuntimeStateError: string | undefined;
+  let previousOfficialState: OfficialResolutionState | undefined;
+  let updateState: PluginUpdateRuntimeState = {
+    phase: 'idle',
+    inFlight: false
+  };
 
   let debugSession: DebugSessionV1 | undefined;
   let lastDebugCorrelationId: string | undefined;
@@ -271,6 +319,53 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
 
   function buildResolvedPluginKey(plugin: ResolvedPluginV1) {
     return `${plugin.pluginId}@${plugin.version}`;
+  }
+
+  function captureOfficialState(): OfficialResolutionState {
+    return {
+      request: lastOfficialRequest,
+      response: lastOfficialResponse,
+      correlationId: lastOfficialCorrelationId,
+      error: lastOfficialError,
+      requestedAt: lastOfficialRequestedAt,
+      artifactStatus: officialArtifactStatus,
+      preparedPlugins: new Map(preparedOfficialPlugins),
+      failedPlugins: new Map(failedOfficialPlugins)
+    };
+  }
+
+  function restoreOfficialState(state: OfficialResolutionState) {
+    lastOfficialRequest = state.request;
+    lastOfficialResponse = state.response;
+    lastOfficialCorrelationId = state.correlationId;
+    lastOfficialError = state.error;
+    lastOfficialRequestedAt = state.requestedAt;
+    officialArtifactStatus = state.artifactStatus;
+    preparedOfficialPlugins = new Map(state.preparedPlugins);
+    failedOfficialPlugins = new Map(state.failedPlugins);
+  }
+
+  function setUpdatePhase(phase: PluginUpdatePhase, patch: Partial<PluginUpdateRuntimeState> = {}) {
+    updateState = {
+      ...updateState,
+      ...patch,
+      phase,
+      inFlight:
+        patch.inFlight ??
+        (
+          phase === 'checking' ||
+          phase === 'downloading' ||
+          phase === 'verifying' ||
+          phase === 'ready_to_apply' ||
+          phase === 'applying' ||
+          phase === 'reinjecting' ||
+          phase === 'rollback_pending'
+        )
+    };
+  }
+
+  function countPendingPluginUpdates(response = lastOfficialResponse) {
+    return (response?.plugins ?? []).filter((plugin) => plugin.updateAction && plugin.updateAction !== 'none').length;
   }
 
   function getActiveDebugSession() {
@@ -334,7 +429,13 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
     debugArtifactStatus = 'ready';
   }
 
-  async function prepareResolvedPluginArtifacts(plugins: ResolvedPluginV1[], correlationId: string) {
+  async function prepareResolvedPluginArtifacts(
+    plugins: ResolvedPluginV1[],
+    correlationId: string,
+    optionsPatch: {
+      trackUpdatePhase?: boolean;
+    } = {}
+  ) {
     officialArtifactStatus = 'preparing';
     preparedOfficialPlugins = new Map();
     failedOfficialPlugins = new Map();
@@ -348,7 +449,13 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
           throw new Error('registry_runtime_artifact_missing');
         }
 
+        if (optionsPatch.trackUpdatePhase) {
+          setUpdatePhase('downloading');
+        }
         const runtimeText = await options.registryClient.getArtifact(runtimeArtifact.url, correlationId);
+        if (optionsPatch.trackUpdatePhase) {
+          setUpdatePhase('verifying');
+        }
         const runtimeChecksum = sha256Hex(runtimeText);
         if (runtimeChecksum !== plugin.manifest.checksums.runtime) {
           throw new Error('registry_runtime_checksum_mismatch');
@@ -361,7 +468,13 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
           if (!styleArtifact) {
             throw new Error('registry_styles_artifact_missing');
           }
+          if (optionsPatch.trackUpdatePhase) {
+            setUpdatePhase('downloading');
+          }
           stylesText = await options.registryClient.getArtifact(styleArtifact.url, correlationId);
+          if (optionsPatch.trackUpdatePhase) {
+            setUpdatePhase('verifying');
+          }
           const stylesChecksum = sha256Hex(stylesText);
           if (stylesChecksum !== plugin.manifest.checksums.styles) {
             throw new Error('registry_styles_checksum_mismatch');
@@ -468,37 +581,148 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
     return Array.from(merged.values()).sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0));
   }
 
+  async function resolveOfficialInternal(
+    args: ResolveOfficialArgs = {},
+    optionsPatch: {
+      trackUpdatePhase?: boolean;
+    } = {}
+  ) {
+    if (inflightOfficialRequest) {
+      return inflightOfficialRequest;
+    }
+
+    const correlationId = args.correlationId ?? buildCorrelationId('plugin-resolve');
+    lastOfficialCorrelationId = correlationId;
+    lastOfficialRequest = buildResolveRequest(args.overrides);
+    lastOfficialRequestedAt = new Date().toISOString();
+    lastOfficialError = undefined;
+    officialInFlight = true;
+    if (optionsPatch.trackUpdatePhase) {
+      setUpdatePhase('checking', {
+        lastCorrelationId: correlationId,
+        startedAt: updateState.startedAt ?? new Date().toISOString(),
+        checkedAt: undefined,
+        readyAt: undefined,
+        appliedAt: undefined,
+        rolledBackAt: undefined,
+        lastError: undefined,
+        lastResult: undefined
+      });
+    }
+
+    inflightOfficialRequest = (async () => {
+      try {
+        const response = await options.registryClient.resolve(lastOfficialRequest!, correlationId);
+        if (optionsPatch.trackUpdatePhase) {
+          setUpdatePhase('downloading', {
+            checkedAt: new Date().toISOString()
+          });
+        }
+        lastOfficialResponse = response;
+        await prepareResolvedPluginArtifacts(response.plugins, correlationId, {
+          trackUpdatePhase: optionsPatch.trackUpdatePhase
+        });
+        await reportOfficialRuntimeState(correlationId);
+        return response;
+      } catch (error) {
+        lastOfficialError = error instanceof Error ? error.message : 'plugin_registry_resolve_failed';
+        officialArtifactStatus = 'failed';
+        if (optionsPatch.trackUpdatePhase) {
+          setUpdatePhase('failed', {
+            inFlight: false,
+            lastError: lastOfficialError
+          });
+        }
+        throw error;
+      } finally {
+        officialInFlight = false;
+        inflightOfficialRequest = null;
+      }
+    })();
+
+    return inflightOfficialRequest;
+  }
+
   return {
     async resolveOfficial(args = {}) {
+      return resolveOfficialInternal(args);
+    },
+    async applyOfficialUpdate(args = {}) {
       if (inflightOfficialRequest) {
-        return inflightOfficialRequest;
+        throw new Error('plugin_update_already_in_progress');
       }
 
-      const correlationId = args.correlationId ?? buildCorrelationId('plugin-resolve');
-      lastOfficialCorrelationId = correlationId;
-      lastOfficialRequest = buildResolveRequest(args.overrides);
-      lastOfficialRequestedAt = new Date().toISOString();
-      lastOfficialError = undefined;
-      officialInFlight = true;
+      previousOfficialState = captureOfficialState();
+      updateState = {
+        phase: 'checking',
+        inFlight: true,
+        lastCorrelationId: args.correlationId,
+        startedAt: new Date().toISOString()
+      };
 
-      inflightOfficialRequest = (async () => {
-        try {
-          const response = await options.registryClient.resolve(lastOfficialRequest!, correlationId);
-          lastOfficialResponse = response;
-          await prepareResolvedPluginArtifacts(response.plugins, correlationId);
-          await reportOfficialRuntimeState(correlationId);
-          return response;
-        } catch (error) {
-          lastOfficialError = error instanceof Error ? error.message : 'plugin_registry_resolve_failed';
-          officialArtifactStatus = 'failed';
-          throw error;
-        } finally {
-          officialInFlight = false;
-          inflightOfficialRequest = null;
+      try {
+        const response = await resolveOfficialInternal(args, {
+          trackUpdatePhase: true
+        });
+        if (officialArtifactStatus === 'failed') {
+          throw new Error('plugin_update_artifact_prepare_failed');
         }
-      })();
-
-      return inflightOfficialRequest;
+        setUpdatePhase('ready_to_apply', {
+          readyAt: new Date().toISOString(),
+          lastResult: countPendingPluginUpdates(response) > 0 ? 'updates_ready' : 'no_updates'
+        });
+        return response;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'plugin_update_failed';
+        if (previousOfficialState) {
+          restoreOfficialState(previousOfficialState);
+          setUpdatePhase('rolled_back', {
+            inFlight: false,
+            rolledBackAt: new Date().toISOString(),
+            lastError: message,
+            lastResult: 'rolled_back_before_apply'
+          });
+        } else {
+          setUpdatePhase('failed', {
+            inFlight: false,
+            lastError: message
+          });
+        }
+        throw error;
+      }
+    },
+    markOfficialUpdateReinjecting() {
+      setUpdatePhase('reinjecting');
+    },
+    markOfficialUpdateSucceeded(result = 'applied') {
+      previousOfficialState = undefined;
+      setUpdatePhase('succeeded', {
+        inFlight: false,
+        appliedAt: new Date().toISOString(),
+        lastError: undefined,
+        lastResult: result
+      });
+    },
+    rollbackOfficialUpdate(reason = 'plugin_update_rollback') {
+      if (!previousOfficialState) {
+        setUpdatePhase('failed', {
+          inFlight: false,
+          lastError: reason
+        });
+        return false;
+      }
+      setUpdatePhase('rollback_pending', {
+        lastError: reason
+      });
+      restoreOfficialState(previousOfficialState);
+      previousOfficialState = undefined;
+      setUpdatePhase('rolled_back', {
+        inFlight: false,
+        rolledBackAt: new Date().toISOString(),
+        lastError: reason,
+        lastResult: 'rolled_back_after_apply_failure'
+      });
+      return true;
     },
     async createAndAttachDebugOverride(args) {
       if (inflightDebugAttach) {
@@ -654,6 +878,20 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
 
       return {
         status: officialStatus === 'failed' ? 'failed' : officialStatus === 'ready' ? 'ready' : 'idle',
+        update: {
+          phase: updateState.phase,
+          inFlight: updateState.inFlight,
+          pendingUpdateCount: countPendingPluginUpdates(),
+          rollbackAvailable: Boolean(previousOfficialState),
+          lastCorrelationId: updateState.lastCorrelationId,
+          startedAt: updateState.startedAt,
+          checkedAt: updateState.checkedAt,
+          readyAt: updateState.readyAt,
+          appliedAt: updateState.appliedAt,
+          rolledBackAt: updateState.rolledBackAt,
+          lastError: updateState.lastError,
+          lastResult: updateState.lastResult
+        },
         official: {
           status: officialStatus,
           inFlight: officialInFlight,
