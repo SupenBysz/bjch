@@ -43,6 +43,8 @@ import {
 } from '@tabler/icons-react';
 import type {
   CreateQuickPhraseRequestV1,
+  QuickPhraseBatchDeleteRequestV1,
+  QuickPhraseBatchDeleteResultV1,
   QuickPhraseCapabilitySnapshotV1,
   QuickPhraseCategoryV1,
   QuickPhraseImportPreviewV1,
@@ -101,6 +103,13 @@ interface QuickPhraseEditWindowPayload {
 interface QuickPhraseWindowBridge {
   openQuickPhraseEditWindow(args: QuickPhraseEditWindowPayload): Promise<void>;
   onQuickPhraseSaved(listener: (payload: { phrase: QuickPhraseV1 }) => void): () => void;
+}
+
+interface QuickPhraseBatchDeleteDraft {
+  mode: 'selected' | 'filter';
+  request: QuickPhraseBatchDeleteRequestV1;
+  preview: QuickPhraseBatchDeleteResultV1;
+  confirmText: string;
 }
 
 function getQuickPhraseWindowBridge(): Partial<QuickPhraseWindowBridge> {
@@ -1433,6 +1442,27 @@ function summarizePhraseContent(phrase: QuickPhraseV1) {
   return phrase.content;
 }
 
+function formatQuickPhraseBatchDeleteMode(mode: 'selected' | 'filter') {
+  return mode === 'filter' ? '当前筛选' : '已选话术';
+}
+
+function requiresQuickPhraseBatchDeleteConfirm(preview: QuickPhraseBatchDeleteResultV1) {
+  return preview.mode === 'filter' || preview.matched >= 20;
+}
+
+function hasEffectiveQuickPhraseBatchFilter(request: QuickPhraseBatchDeleteRequestV1) {
+  const filter = request.filter ?? {};
+  return Boolean(
+    filter.q?.trim() ||
+      filter.categoryId?.trim() ||
+      filter.platform?.trim() ||
+      filter.replyType ||
+      filter.tag?.trim() ||
+      filter.ownerQuery?.trim() ||
+      filter.status === 'disabled'
+  );
+}
+
 export function buildEmptyDraft(categoryId = '', replyType: QuickPhraseReplyTypeV1 = 'text'): QuickPhraseDraft {
   return {
     replyType,
@@ -2036,6 +2066,8 @@ export function QuickPhraseWorkspace({
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [categoryNameDraft, setCategoryNameDraft] = useState('');
   const [importPreview, setImportPreview] = useState<QuickPhraseImportPreviewV1 | null>(null);
+  const [selectedPhraseIds, setSelectedPhraseIds] = useState<Set<string>>(() => new Set());
+  const [batchDeleteDraft, setBatchDeleteDraft] = useState<QuickPhraseBatchDeleteDraft | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const requestSeqRef = useRef(0);
@@ -2052,6 +2084,12 @@ export function QuickPhraseWorkspace({
   const cachedView = shouldUseQuickPhraseCachedView(capability);
   const writeActionsDisabled = !writable || saving;
   const phrases = phraseList?.items ?? [];
+  const visiblePhraseIds = useMemo(() => phrases.map((phrase) => phrase.id), [phrases]);
+  const visiblePhraseIdSet = useMemo(() => new Set(visiblePhraseIds), [visiblePhraseIds]);
+  const visibleSelectedCount = visiblePhraseIds.filter((phraseId) => selectedPhraseIds.has(phraseId)).length;
+  const selectedPhraseCount = selectedPhraseIds.size;
+  const allVisibleSelected = visiblePhraseIds.length > 0 && visibleSelectedCount === visiblePhraseIds.length;
+  const someVisibleSelected = visibleSelectedCount > 0 && !allVisibleSelected;
   const treeSections = useMemo(
     () => buildTreeSections(categories, phrases, locale, { searching: Boolean(searchQuery) }),
     [categories, locale, phrases, searchQuery]
@@ -2064,6 +2102,22 @@ export function QuickPhraseWorkspace({
       setCapability(outerCapability);
     }
   }, [outerCapability]);
+
+  useEffect(() => {
+    setBatchDeleteDraft(null);
+  }, [searchQuery, statusFilter, replyTypeFilter, tagFilter, platformFilter]);
+
+  useEffect(() => {
+    setSelectedPhraseIds((current) => {
+      const next = new Set<string>();
+      current.forEach((phraseId) => {
+        if (visiblePhraseIdSet.has(phraseId)) {
+          next.add(phraseId);
+        }
+      });
+      return next.size === current.size ? current : next;
+    });
+  }, [visiblePhraseIdSet]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -2399,6 +2453,116 @@ export function QuickPhraseWorkspace({
     }
   }
 
+  function buildBatchDeleteRequest(mode: 'selected' | 'filter'): QuickPhraseBatchDeleteRequestV1 {
+    if (mode === 'selected') {
+      return {
+        mode,
+        ids: [...selectedPhraseIds].sort()
+      };
+    }
+    return {
+      mode,
+      filter: {
+        q: searchQuery || undefined,
+        status: statusFilter === 'all' ? undefined : statusFilter,
+        replyType: replyTypeFilter === 'all' ? undefined : replyTypeFilter,
+        tag: tagFilter.trim() || undefined,
+        platform: platformFilter || undefined
+      }
+    };
+  }
+
+  function setPhraseSelected(phraseId: string, checked: boolean) {
+    setBatchDeleteDraft(null);
+    setSelectedPhraseIds((current) => {
+      const next = new Set(current);
+      if (checked) {
+        next.add(phraseId);
+      } else {
+        next.delete(phraseId);
+      }
+      return next;
+    });
+  }
+
+  function setPhraseGroupSelected(phraseIds: string[], checked: boolean) {
+    setBatchDeleteDraft(null);
+    setSelectedPhraseIds((current) => {
+      const next = new Set(current);
+      phraseIds.forEach((phraseId) => {
+        if (checked) {
+          next.add(phraseId);
+        } else {
+          next.delete(phraseId);
+        }
+      });
+      return next;
+    });
+  }
+
+  function setVisiblePhrasesSelected(checked: boolean) {
+    setPhraseGroupSelected(visiblePhraseIds, checked);
+  }
+
+  async function handlePreviewBatchDelete(mode: 'selected' | 'filter') {
+    if (!writable) {
+      setError(formatCapabilityHint(capability, locale));
+      return;
+    }
+    const request = buildBatchDeleteRequest(mode);
+    if (mode === 'selected' && !request.ids?.length) {
+      setError('请先选择要删除的话术');
+      return;
+    }
+    if (mode === 'filter' && !hasEffectiveQuickPhraseBatchFilter(request)) {
+      setError('请先设置搜索、标签、平台、类型或停用状态等筛选条件后再批量删除');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const preview = await quickPhraseClient.previewBatchDelete(request);
+      setBatchDeleteDraft({
+        mode,
+        request,
+        preview,
+        confirmText: ''
+      });
+    } catch (batchError) {
+      setError(normalizeQuickPhraseError(batchError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCommitBatchDelete() {
+    if (!writable || !batchDeleteDraft?.preview.previewToken) {
+      return;
+    }
+    const requireConfirm = requiresQuickPhraseBatchDeleteConfirm(batchDeleteDraft.preview);
+    if (requireConfirm && batchDeleteDraft.confirmText.trim() !== '确认删除') {
+      setError('请输入“确认删除”后再提交');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await quickPhraseClient.batchDelete({
+        ...batchDeleteDraft.request,
+        previewToken: batchDeleteDraft.preview.previewToken,
+        requestId: `desktop-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`,
+        confirmText: batchDeleteDraft.confirmText.trim() || undefined
+      });
+      setBatchDeleteDraft(null);
+      setSelectedPhraseIds(new Set());
+      await loadData('batch-delete');
+    } catch (batchError) {
+      setError(normalizeQuickPhraseError(batchError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleMovePhrase(section: TreeSection, phrase: QuickPhraseV1, delta: -1 | 1) {
     if (!canReorder || !phraseList) {
       return;
@@ -2608,6 +2772,30 @@ export function QuickPhraseWorkspace({
               </Group>
               <Divider orientation="vertical" className="quick-phrase-toolbar-divider" />
               <Group gap={6} wrap="nowrap" className="quick-phrase-toolbar-action-group">
+                <Badge size="sm" variant="light" color={selectedPhraseCount > 0 ? 'red' : 'gray'}>
+                  已选 {selectedPhraseCount}
+                </Badge>
+                <Button
+                  size="xs"
+                  variant="light"
+                  color="red"
+                  disabled={writeActionsDisabled || selectedPhraseCount === 0}
+                  onClick={() => void handlePreviewBatchDelete('selected')}
+                >
+                  删除所选
+                </Button>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  color="red"
+                  disabled={writeActionsDisabled}
+                  onClick={() => void handlePreviewBatchDelete('filter')}
+                >
+                  删除筛选
+                </Button>
+              </Group>
+              <Divider orientation="vertical" className="quick-phrase-toolbar-divider" />
+              <Group gap={6} wrap="nowrap" className="quick-phrase-toolbar-action-group">
                 <Button size="xs" variant="light" disabled={!readable || cachedView || saving} leftSection={<IconFileExport size={14} />} onClick={() => void handleExport('json')}>
                   JSON
                 </Button>
@@ -2649,7 +2837,65 @@ export function QuickPhraseWorkspace({
             </Group>
           </Group>
 
+          {batchDeleteDraft ? (
+            <Box className="quick-phrase-bulk-confirm">
+              <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap">
+                <Stack gap={4}>
+                  <Text fw={760}>
+                    准备删除{formatQuickPhraseBatchDeleteMode(batchDeleteDraft.mode)}：匹配 {batchDeleteDraft.preview.matched} 条，跳过 {batchDeleteDraft.preview.skipped} 条
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    删除后不可恢复。提交前会校验预览令牌，若筛选条件或匹配结果变化，需要重新预览。
+                  </Text>
+                  {batchDeleteDraft.preview.reasons?.length ? (
+                    <Group gap={6} wrap="wrap">
+                      {batchDeleteDraft.preview.reasons.map((item) => (
+                        <Badge key={item.code} size="xs" variant="light" color="yellow">
+                          {item.message} {item.count}
+                        </Badge>
+                      ))}
+                    </Group>
+                  ) : null}
+                </Stack>
+                <Group gap={8} wrap="nowrap">
+                  {requiresQuickPhraseBatchDeleteConfirm(batchDeleteDraft.preview) ? (
+                    <TextInput
+                      classNames={themedFieldClassNames}
+                      size="xs"
+                      w={132}
+                      placeholder="输入确认删除"
+                      value={batchDeleteDraft.confirmText}
+                      onChange={(event) => setBatchDeleteDraft((current) => current ? { ...current, confirmText: event.currentTarget.value } : current)}
+                    />
+                  ) : null}
+                  <Button
+                    size="xs"
+                    color="red"
+                    disabled={
+                      saving ||
+                      batchDeleteDraft.preview.matched <= 0 ||
+                      (requiresQuickPhraseBatchDeleteConfirm(batchDeleteDraft.preview) && batchDeleteDraft.confirmText.trim() !== '确认删除')
+                    }
+                    onClick={() => void handleCommitBatchDelete()}
+                  >
+                    确认删除
+                  </Button>
+                  <Button size="xs" variant="subtle" disabled={saving} onClick={() => setBatchDeleteDraft(null)}>
+                    取消
+                  </Button>
+                </Group>
+              </Group>
+            </Box>
+          ) : null}
+
           <Box className="quick-phrase-tree-head" role="row">
+            <Checkbox
+              size="xs"
+              checked={allVisibleSelected}
+              indeterminate={someVisibleSelected}
+              disabled={writeActionsDisabled || visiblePhraseIds.length === 0}
+              onChange={(event) => setVisiblePhrasesSelected(event.currentTarget.checked)}
+            />
             <Text>{quickPhraseText(locale, 'table.nameContent')}</Text>
             <Text>{quickPhraseText(locale, 'table.type')}</Text>
             <Text>{quickPhraseText(locale, 'table.platform')}</Text>
@@ -2670,20 +2916,33 @@ export function QuickPhraseWorkspace({
               ) : treeSections.length ? (
                 treeSections.map((section) => {
                   const expanded = expandedCategoryIds.has(section.key);
+                  const sectionPhraseIds = section.phrases.map((phrase) => phrase.id);
+                  const sectionSelectedCount = sectionPhraseIds.filter((phraseId) => selectedPhraseIds.has(phraseId)).length;
+                  const sectionSelected = sectionPhraseIds.length > 0 && sectionSelectedCount === sectionPhraseIds.length;
+                  const sectionPartiallySelected = sectionSelectedCount > 0 && !sectionSelected;
                   return (
                     <Box key={section.key} className="quick-phrase-tree-section">
                       <Box className="quick-phrase-tree-category-row">
-                        <UnstyledButton
-                          type="button"
-                          className="quick-phrase-tree-category-main"
-                          onClick={() => toggleCategory(section.key)}
-                        >
-                          {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
-                          <Text fw={760} truncate>{section.label}</Text>
-                          <Badge variant="light" color="teal">
-                            {quickPhraseText(locale, 'itemCount', { count: section.phrases.length })}
-                          </Badge>
-                        </UnstyledButton>
+                        <Group gap={10} wrap="nowrap" className="quick-phrase-tree-category-meta">
+                          <Checkbox
+                            size="xs"
+                            checked={sectionSelected}
+                            indeterminate={sectionPartiallySelected}
+                            disabled={writeActionsDisabled || sectionPhraseIds.length === 0}
+                            onChange={(event) => setPhraseGroupSelected(sectionPhraseIds, event.currentTarget.checked)}
+                          />
+                          <UnstyledButton
+                            type="button"
+                            className="quick-phrase-tree-category-main"
+                            onClick={() => toggleCategory(section.key)}
+                          >
+                            {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
+                            <Text fw={760} truncate>{section.label}</Text>
+                            <Badge variant="light" color="teal">
+                              {quickPhraseText(locale, 'itemCount', { count: section.phrases.length })}
+                            </Badge>
+                          </UnstyledButton>
+                        </Group>
                         <Group gap={4} justify="flex-end" wrap="nowrap">
                           <Button
                             size="compact-xs"
@@ -2710,6 +2969,14 @@ export function QuickPhraseWorkspace({
                           {section.phrases.length ? (
                             section.phrases.map((phrase, index) => (
                               <Box key={phrase.id} className="quick-phrase-tree-phrase-row">
+                                <Box className="quick-phrase-tree-select-cell">
+                                  <Checkbox
+                                    size="xs"
+                                    checked={selectedPhraseIds.has(phrase.id)}
+                                    disabled={writeActionsDisabled}
+                                    onChange={(event) => setPhraseSelected(phrase.id, event.currentTarget.checked)}
+                                  />
+                                </Box>
                                 <Box
                                   className="quick-phrase-tree-phrase-copy"
                                   role="button"

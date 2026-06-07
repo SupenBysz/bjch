@@ -3101,9 +3101,15 @@ select {
   opacity: 0.82;
 }
 
+.quick-phrase-bulk-confirm {
+  padding: 10px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--kt4-window-accent-border) 62%, var(--kt4-window-divider));
+  background: color-mix(in srgb, var(--kt4-window-warning-soft, var(--kt4-window-accent-soft)) 34%, var(--kt4-window-surface));
+}
+
 .quick-phrase-tree-head {
   display: grid;
-  grid-template-columns: minmax(280px, 1.55fr) 116px minmax(110px, 0.5fr) minmax(110px, 0.5fr) 82px 150px;
+  grid-template-columns: 28px minmax(280px, 1.55fr) 116px minmax(110px, 0.5fr) minmax(110px, 0.5fr) 82px 150px;
   gap: 12px;
   padding: 8px 14px;
   border: 0;
@@ -3167,6 +3173,10 @@ select {
   color: var(--kt4-window-accent);
 }
 
+.quick-phrase-tree-category-meta {
+  min-width: 0;
+}
+
 .quick-phrase-tree-children {
   position: relative;
   padding: 0 0 0 30px;
@@ -3184,7 +3194,7 @@ select {
 
 .quick-phrase-tree-phrase-row {
   display: grid;
-  grid-template-columns: minmax(260px, 1.55fr) 116px minmax(110px, 0.5fr) minmax(110px, 0.5fr) 82px 150px;
+  grid-template-columns: 28px minmax(260px, 1.55fr) 116px minmax(110px, 0.5fr) minmax(110px, 0.5fr) 82px 150px;
   gap: 12px;
   align-items: center;
   min-height: 64px;
@@ -3210,11 +3220,17 @@ select {
 }
 
 .quick-phrase-tree-phrase-copy,
+.quick-phrase-tree-select-cell,
 .quick-phrase-tree-cell,
 .quick-phrase-tree-actions {
   position: relative;
   z-index: 1;
   min-width: 0;
+}
+
+.quick-phrase-tree-select-cell {
+  display: flex;
+  justify-content: center;
 }
 
 .quick-phrase-tree-phrase-copy {

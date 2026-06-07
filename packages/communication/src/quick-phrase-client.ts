@@ -3,6 +3,8 @@ import type {
   CreateQuickPhraseRequestV1,
   DeleteQuickPhraseCategoryResponseV1,
   DeleteQuickPhraseResponseV1,
+  QuickPhraseBatchDeleteRequestV1,
+  QuickPhraseBatchDeleteResultV1,
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
   QuickPhraseExportResultV1,
@@ -96,6 +98,16 @@ export interface QuickPhraseClient extends ServiceClient {
     auth: QuickPhraseAuthContext,
     correlationId: string
   ): Promise<DeleteQuickPhraseResponseV1>;
+  previewBatchDelete(
+    payload: QuickPhraseBatchDeleteRequestV1,
+    auth: QuickPhraseAuthContext,
+    correlationId: string
+  ): Promise<QuickPhraseBatchDeleteResultV1>;
+  batchDelete(
+    payload: QuickPhraseBatchDeleteRequestV1,
+    auth: QuickPhraseAuthContext,
+    correlationId: string
+  ): Promise<QuickPhraseBatchDeleteResultV1>;
   reorderPhrases(
     payload: ReorderQuickPhrasesRequestV1,
     auth: QuickPhraseAuthContext,
@@ -317,6 +329,34 @@ export function createQuickPhraseClient(options: QuickPhraseClientOptions): Quic
         response,
         phraseId,
         'quick_phrase_delete_failed'
+      );
+    },
+    async previewBatchDelete(payload, auth, correlationId) {
+      const response = await send<QuickPhraseBatchDeleteRequestV1, QuickPhraseBatchDeleteResultV1>({
+        method: 'POST',
+        endpoint: `${QUICK_PHRASE_API_PREFIX}/batch-delete/preview`,
+        payload,
+        auth,
+        correlationId,
+        timeoutMs: LONG_RUNNING_TIMEOUT_MS
+      });
+      return ensureQuickPhraseData<QuickPhraseBatchDeleteResultV1>(
+        response,
+        'quick_phrase_batch_delete_preview_failed'
+      );
+    },
+    async batchDelete(payload, auth, correlationId) {
+      const response = await send<QuickPhraseBatchDeleteRequestV1, QuickPhraseBatchDeleteResultV1>({
+        method: 'POST',
+        endpoint: `${QUICK_PHRASE_API_PREFIX}/batch-delete`,
+        payload,
+        auth,
+        correlationId,
+        timeoutMs: LONG_RUNNING_TIMEOUT_MS
+      });
+      return ensureQuickPhraseData<QuickPhraseBatchDeleteResultV1>(
+        response,
+        'quick_phrase_batch_delete_failed'
       );
     },
     async reorderPhrases(payload, auth, correlationId) {

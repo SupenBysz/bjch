@@ -3,6 +3,8 @@ import type {
   CreateQuickPhraseRequestV1,
   DeleteQuickPhraseCategoryResponseV1,
   DeleteQuickPhraseResponseV1,
+  QuickPhraseBatchDeleteRequestV1,
+  QuickPhraseBatchDeleteResultV1,
   QuickPhraseCapabilitySnapshotV1,
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
@@ -116,6 +118,22 @@ export function registerQuickPhraseIpcHandlers(
     'kt4-desktop:quick-phrase-delete',
     async (_event, args: { phraseId: string }): Promise<DeleteQuickPhraseResponseV1> => {
       return runtime.deletePhrase(args.phraseId);
+    }
+  );
+
+  registerQuickPhraseHandle(
+    ipcMain,
+    'kt4-desktop:quick-phrase-batch-delete-preview',
+    async (_event, args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1> => {
+      return runtime.previewBatchDelete(args);
+    }
+  );
+
+  registerQuickPhraseHandle(
+    ipcMain,
+    'kt4-desktop:quick-phrase-batch-delete',
+    async (_event, args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1> => {
+      return runtime.batchDelete(args);
     }
   );
 

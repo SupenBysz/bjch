@@ -3119,6 +3119,7 @@ const pluginResolutionRuntime = createPluginResolutionRuntime({
   pluginApiVersion: '1.0',
   releaseChannel: (process.env.KT4_RELEASE_CHANNEL as 'stable' | 'beta' | 'alpha' | 'debug' | undefined) ?? 'stable',
   runtimeMode: runtimeContext.options.runtimeMode,
+  artifactCacheDir: path.join(app.getPath('userData'), 'plugin-cache'),
   getAuthSnapshot: () => authRuntime.snapshot(),
   getWorkspaceSessionId: () => {
     const authSnapshot = authRuntime.snapshot();

@@ -1,5 +1,7 @@
 import type { PluginControlClient, RegistryClient } from '@kt4/communication';
 import { createHash } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import type {
   DebugPluginOverrideV1,
   DebugSessionCreateRequestV1,
@@ -24,6 +26,7 @@ interface PluginResolutionRuntimeOptions {
   pluginApiVersion: string;
   releaseChannel: 'stable' | 'beta' | 'alpha' | 'debug';
   runtimeMode: RuntimeModeV1;
+  artifactCacheDir?: string;
   getAuthSnapshot: () => DesktopAuthSnapshotV1;
   getPlatforms?: () => string[];
   getWorkspaceSessionId?: () => string | undefined;
@@ -51,6 +54,8 @@ interface PreparedDebugOverrideArtifacts {
   styles?: string;
 }
 
+type PreparedArtifactSource = 'network' | 'cache';
+
 interface PreparedResolvedPluginArtifacts {
   pluginKey: string;
   preparedAt: string;
@@ -58,6 +63,7 @@ interface PreparedResolvedPluginArtifacts {
   stylesBytes?: number;
   runtime: string;
   styles?: string;
+  source?: PreparedArtifactSource;
 }
 
 type OfficialArtifactStatus = 'idle' | 'preparing' | 'ready' | 'partial' | 'failed';
@@ -100,6 +106,9 @@ interface PluginUpdateRuntimeState {
 }
 
 const PLUGIN_RESOLVE_CAPABILITIES = ['template-version.resolve', 'runtime-state.report'];
+const PLUGIN_RUNTIME_ARTIFACT_MAX_BYTES = 2 * 1024 * 1024;
+const PLUGIN_STYLES_ARTIFACT_MAX_BYTES = 512 * 1024;
+type OfficialArtifactKind = 'script' | 'style';
 
 export interface PluginResolutionRuntime {
   resolveOfficial(args?: ResolveOfficialArgs): Promise<RegistryResolveResponseV1>;
@@ -244,6 +253,126 @@ function sha256Hex(input: string) {
   return createHash('sha256').update(input).digest('hex');
 }
 
+function sanitizePluginCacheSegment(value: string) {
+  return value.trim().replace(/[^a-zA-Z0-9._-]/g, '_') || 'unknown';
+}
+
+function getOfficialArtifactChecksum(plugin: ResolvedPluginV1, kind: OfficialArtifactKind) {
+  if (kind === 'script') {
+    return plugin.integrity?.runtime || plugin.manifest.checksums.runtime;
+  }
+  return plugin.integrity?.styles || plugin.manifest.checksums.styles;
+}
+
+function getOfficialArtifactLimit(kind: OfficialArtifactKind) {
+  return kind === 'script' ? PLUGIN_RUNTIME_ARTIFACT_MAX_BYTES : PLUGIN_STYLES_ARTIFACT_MAX_BYTES;
+}
+
+function getOfficialArtifactLabel(kind: OfficialArtifactKind) {
+  return kind === 'script' ? 'runtime' : 'styles';
+}
+
+function assertOfficialArtifactDescriptor(
+  artifact: ResolvedPluginV1['artifacts'][number] | undefined,
+  kind: OfficialArtifactKind
+) {
+  const label = getOfficialArtifactLabel(kind);
+  if (!artifact) {
+    throw new Error(`registry_${label}_artifact_missing`);
+  }
+  if (artifact.kind !== kind) {
+    throw new Error(`registry_${label}_artifact_kind_invalid`);
+  }
+  if (!artifact.url?.trim()) {
+    throw new Error(`registry_${label}_artifact_url_missing`);
+  }
+  const parsedUrl = new URL(artifact.url, 'https://kt4-plugin-artifact.local');
+  if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+    throw new Error(`registry_${label}_artifact_protocol_invalid`);
+  }
+  const pathname = parsedUrl.pathname.toLowerCase();
+  if (kind === 'script' && !pathname.endsWith('.js')) {
+    throw new Error('registry_runtime_artifact_extension_invalid');
+  }
+  if (kind === 'style' && !pathname.endsWith('.css')) {
+    throw new Error('registry_styles_artifact_extension_invalid');
+  }
+}
+
+function validateOfficialArtifactText(kind: OfficialArtifactKind, text: string, expectedChecksum?: string) {
+  const label = getOfficialArtifactLabel(kind);
+  const bytes = Buffer.byteLength(text, 'utf8');
+  if (kind === 'script' && text.trim().length === 0) {
+    throw new Error('registry_runtime_artifact_empty');
+  }
+  if (bytes > getOfficialArtifactLimit(kind)) {
+    throw new Error(`registry_${label}_artifact_too_large`);
+  }
+  if (expectedChecksum && sha256Hex(text) !== expectedChecksum) {
+    throw new Error(`registry_${label}_checksum_mismatch`);
+  }
+  return bytes;
+}
+
+function buildOfficialArtifactCachePath(
+  cacheDir: string,
+  plugin: ResolvedPluginV1,
+  kind: OfficialArtifactKind,
+  checksum: string
+) {
+  const extension = kind === 'script' ? 'js' : 'css';
+  return path.join(
+    cacheDir,
+    'official',
+    sanitizePluginCacheSegment(plugin.pluginId),
+    sanitizePluginCacheSegment(plugin.platform),
+    sanitizePluginCacheSegment(plugin.version),
+    sanitizePluginCacheSegment(checksum),
+    `${kind}.${extension}`
+  );
+}
+
+async function readOfficialArtifactCache(
+  cacheDir: string | undefined,
+  plugin: ResolvedPluginV1,
+  kind: OfficialArtifactKind,
+  checksum?: string
+) {
+  if (!cacheDir || !checksum) {
+    return undefined;
+  }
+  const cachePath = buildOfficialArtifactCachePath(cacheDir, plugin, kind, checksum);
+  const cachedText = await readFile(cachePath, 'utf8');
+  const bytes = validateOfficialArtifactText(kind, cachedText, checksum);
+  return {
+    text: cachedText,
+    bytes,
+    source: 'cache' as const
+  };
+}
+
+async function writeOfficialArtifactCache(
+  cacheDir: string | undefined,
+  plugin: ResolvedPluginV1,
+  kind: OfficialArtifactKind,
+  text: string,
+  checksum?: string
+) {
+  if (!cacheDir || !checksum) {
+    return;
+  }
+  const cachePath = buildOfficialArtifactCachePath(cacheDir, plugin, kind, checksum);
+  const temporaryPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
+  await mkdir(path.dirname(cachePath), { recursive: true });
+  await writeFile(temporaryPath, text, 'utf8');
+  try {
+    await rename(temporaryPath, cachePath);
+  } catch (error) {
+    await rm(temporaryPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
 export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOptions): PluginResolutionRuntime {
   let lastOfficialRequest: RegistryResolveRequestV1 | undefined;
   let lastOfficialResponse: RegistryResolveResponseV1 | undefined;
@@ -288,7 +417,7 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
         version: plugin.version,
         checksum: plugin.integrity?.runtime ?? plugin.manifest.checksums.runtime,
         status: prepared ? 'active' : failedOfficialPlugins.has(pluginKey) ? 'failed' : 'resolved',
-        source: 'registry',
+        source: prepared?.source === 'cache' ? 'registry-cache' : 'registry',
         runtimeMode: options.runtimeMode,
         lastActivatedAt: prepared?.preparedAt
       };
@@ -429,6 +558,37 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
     debugArtifactStatus = 'ready';
   }
 
+  async function loadOfficialArtifact(
+    plugin: ResolvedPluginV1,
+    artifact: ResolvedPluginV1['artifacts'][number] | undefined,
+    kind: OfficialArtifactKind,
+    correlationId: string
+  ) {
+    const checksum = getOfficialArtifactChecksum(plugin, kind);
+    assertOfficialArtifactDescriptor(artifact, kind);
+
+    try {
+      const artifactText = await options.registryClient.getArtifact(artifact!.url, correlationId);
+      const bytes = validateOfficialArtifactText(kind, artifactText, checksum);
+      await writeOfficialArtifactCache(options.artifactCacheDir, plugin, kind, artifactText, checksum).catch(() => undefined);
+      return {
+        text: artifactText,
+        bytes,
+        source: 'network' as const
+      };
+    } catch (downloadError) {
+      try {
+        const cachedArtifact = await readOfficialArtifactCache(options.artifactCacheDir, plugin, kind, checksum);
+        if (cachedArtifact) {
+          return cachedArtifact;
+        }
+      } catch {
+        // Preserve the original network or verification failure as the visible reason.
+      }
+      throw downloadError;
+    }
+  }
+
   async function prepareResolvedPluginArtifacts(
     plugins: ResolvedPluginV1[],
     correlationId: string,
@@ -445,50 +605,42 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
 
       try {
         const runtimeArtifact = plugin.artifacts.find((artifact) => artifact.kind === 'script');
-        if (!runtimeArtifact) {
-          throw new Error('registry_runtime_artifact_missing');
-        }
 
         if (optionsPatch.trackUpdatePhase) {
           setUpdatePhase('downloading');
         }
-        const runtimeText = await options.registryClient.getArtifact(runtimeArtifact.url, correlationId);
+        const runtimeArtifactPayload = await loadOfficialArtifact(plugin, runtimeArtifact, 'script', correlationId);
         if (optionsPatch.trackUpdatePhase) {
           setUpdatePhase('verifying');
-        }
-        const runtimeChecksum = sha256Hex(runtimeText);
-        if (runtimeChecksum !== plugin.manifest.checksums.runtime) {
-          throw new Error('registry_runtime_checksum_mismatch');
         }
 
         let stylesText: string | undefined;
         let stylesBytes: number | undefined;
+        let artifactSource = runtimeArtifactPayload.source;
         const styleArtifact = plugin.artifacts.find((artifact) => artifact.kind === 'style');
         if (plugin.manifest.entry.styles && plugin.manifest.checksums.styles) {
-          if (!styleArtifact) {
-            throw new Error('registry_styles_artifact_missing');
-          }
           if (optionsPatch.trackUpdatePhase) {
             setUpdatePhase('downloading');
           }
-          stylesText = await options.registryClient.getArtifact(styleArtifact.url, correlationId);
+          const styleArtifactPayload = await loadOfficialArtifact(plugin, styleArtifact, 'style', correlationId);
           if (optionsPatch.trackUpdatePhase) {
             setUpdatePhase('verifying');
           }
-          const stylesChecksum = sha256Hex(stylesText);
-          if (stylesChecksum !== plugin.manifest.checksums.styles) {
-            throw new Error('registry_styles_checksum_mismatch');
+          stylesText = styleArtifactPayload.text;
+          stylesBytes = styleArtifactPayload.bytes;
+          if (artifactSource !== styleArtifactPayload.source) {
+            artifactSource = 'network';
           }
-          stylesBytes = Buffer.byteLength(stylesText, 'utf8');
         }
 
         preparedOfficialPlugins.set(pluginKey, {
           pluginKey,
           preparedAt: new Date().toISOString(),
-          runtimeBytes: Buffer.byteLength(runtimeText, 'utf8'),
+          runtimeBytes: runtimeArtifactPayload.bytes,
           stylesBytes,
-          runtime: runtimeText,
-          styles: stylesText
+          runtime: runtimeArtifactPayload.text,
+          styles: stylesText,
+          source: artifactSource
         });
       } catch (error) {
         failedOfficialPlugins.set(pluginKey, error instanceof Error ? error.message : 'registry_artifact_prepare_failed');
@@ -527,7 +679,7 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
         effectiveVersion: prepared ? plugin.version : undefined,
         templateVersion,
         status: prepared ? 'active' : failedReason ? 'failed' : 'resolved',
-        source: 'registry',
+        source: prepared?.source === 'cache' ? 'registry-cache' : 'registry',
         reason: failedReason,
         lastError: failedReason,
         cacheVersion: plugin.manifest.checksums.runtime,

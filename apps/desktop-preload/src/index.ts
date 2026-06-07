@@ -83,6 +83,8 @@ import type {
   PatchContactTagsRequestV1,
   CreateQuickPhraseCategoryRequestV1,
   CreateQuickPhraseRequestV1,
+  QuickPhraseBatchDeleteRequestV1,
+  QuickPhraseBatchDeleteResultV1,
   QuickPhraseCapabilitySnapshotV1,
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
@@ -1123,6 +1125,8 @@ export interface DesktopBridgeApi {
     payload: UpdateQuickPhraseRequestV1;
   }): Promise<QuickPhraseV1>;
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
+  previewQuickPhraseBatchDelete(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
+  batchDeleteQuickPhrase(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
   selectQuickPhraseMedia(args: {
@@ -2015,6 +2019,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async deleteQuickPhrase(args) {
     return invokeDesktopChannel('quick-phrase-delete', args);
+  },
+  async previewQuickPhraseBatchDelete(args) {
+    return invokeDesktopChannel('quick-phrase-batch-delete-preview', args);
+  },
+  async batchDeleteQuickPhrase(args) {
+    return invokeDesktopChannel('quick-phrase-batch-delete', args);
   },
   async reorderQuickPhrases(args) {
     return invokeDesktopChannel('quick-phrase-reorder', args);

@@ -1272,7 +1272,8 @@ test('local whatsapp runtime places clickable AI badge at the translated message
   assert.notEqual(stylesStart, -1);
   const stylesSnippet = source.slice(stylesStart, stylesStart + 14000);
 
-  assert.match(source, /#side \[role="button"\] \{\n  display: none !important;\n\}/);
+  assert.doesNotMatch(source, /#(?:side|pane-side)\s+\[role="button"\]\s*\{\s*display:\s*none\s*!important;?\s*\}/);
+  assert.doesNotMatch(source, /(?:see-archived|all-chats-archived|chatlist-panel-archived-button)[\s\S]{0,160}display:\s*none/i);
   assert.match(stylesSnippet, /position: relative !important;/);
   assert.match(stylesSnippet, /overflow: visible !important;/);
   assert.match(stylesSnippet, /padding: 6px 40px 6px 10px !important;/);

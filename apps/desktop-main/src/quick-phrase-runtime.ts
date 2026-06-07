@@ -7,6 +7,8 @@ import type {
   QuickPhraseReplyTypeV1,
   QuickPhraseCapabilitySnapshotV1,
   QuickPhraseCapabilityStatusV1,
+  QuickPhraseBatchDeleteRequestV1,
+  QuickPhraseBatchDeleteResultV1,
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
   QuickPhraseExportResultV1,
@@ -41,6 +43,8 @@ export interface QuickPhraseRuntime {
   createPhrase(payload: CreateQuickPhraseRequestV1): Promise<QuickPhraseV1>;
   updatePhrase(phraseId: string, payload: UpdateQuickPhraseRequestV1): Promise<QuickPhraseV1>;
   deletePhrase(phraseId: string): Promise<DeleteQuickPhraseResponseV1>;
+  previewBatchDelete(payload: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
+  batchDelete(payload: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   reorderPhrases(payload: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markUsage(phraseId: string): Promise<QuickPhraseV1>;
   previewImport(payload: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
@@ -530,6 +534,28 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
         const deleted = await options.client.deletePhrase(phraseId, auth, buildCorrelationId('quick-phrase-delete'));
         invalidatePhraseListCache();
         return deleted;
+      });
+    },
+    async previewBatchDelete(payload) {
+      return requestWrite(async () => {
+        const auth = await buildAuthContext();
+        return options.client.previewBatchDelete(
+          payload,
+          auth,
+          buildCorrelationId('quick-phrase-batch-delete-preview')
+        );
+      });
+    },
+    async batchDelete(payload) {
+      return requestWrite(async () => {
+        const auth = await buildAuthContext();
+        const result = await options.client.batchDelete(
+          payload,
+          auth,
+          buildCorrelationId('quick-phrase-batch-delete')
+        );
+        invalidatePhraseListCache();
+        return result;
       });
     },
     async reorderPhrases(payload) {

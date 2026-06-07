@@ -173,6 +173,47 @@ export interface DeleteQuickPhraseResponseV1 {
   id: string;
 }
 
+export type QuickPhraseBatchDeleteModeV1 = 'selected' | 'filter';
+
+export interface QuickPhraseBatchDeleteFilterV1 {
+  q?: string;
+  categoryId?: string;
+  status?: QuickPhraseStatusV1;
+  platform?: string;
+  replyType?: QuickPhraseReplyTypeV1;
+  tag?: string;
+  ownerQuery?: string;
+}
+
+export interface QuickPhraseBatchDeleteRequestV1 {
+  mode: QuickPhraseBatchDeleteModeV1;
+  ids?: string[];
+  filter?: QuickPhraseBatchDeleteFilterV1;
+  previewToken?: string;
+  requestId?: string;
+  confirmText?: string;
+}
+
+export interface QuickPhraseBatchDeleteReasonV1 {
+  code: string;
+  count: number;
+  message: string;
+}
+
+export interface QuickPhraseBatchDeleteResultV1 {
+  mode: QuickPhraseBatchDeleteModeV1;
+  matched: number;
+  deleted: number;
+  skipped: number;
+  failed: number;
+  previewToken?: string;
+  requestId?: string;
+  deleteBatchId?: string;
+  phraseIds?: string[];
+  reasons?: QuickPhraseBatchDeleteReasonV1[];
+  createdAt: string;
+}
+
 export interface ReorderQuickPhrasesRequestV1 {
   phraseIds: string[];
 }

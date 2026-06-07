@@ -178,6 +178,8 @@ import type {
   PatchContactProfileRequestV1,
   PatchContactTagsRequestV1,
   PluginAuthStateV1,
+  QuickPhraseBatchDeleteRequestV1,
+  QuickPhraseBatchDeleteResultV1,
   QuickPhraseCapabilitySnapshotV1,
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
@@ -947,6 +949,8 @@ type DesktopBridgeApi = {
     payload: UpdateQuickPhraseRequestV1;
   }): Promise<QuickPhraseV1>;
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
+  previewQuickPhraseBatchDelete(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
+  batchDeleteQuickPhrase(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
   getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;

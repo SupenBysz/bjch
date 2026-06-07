@@ -45098,10 +45098,6 @@ const whatsappAdapterStyles = String.raw`
   display: contents;
 }
 
-#side [role="button"] {
-  display: none !important;
-}
-
 .kt4-whatsapp-side-panel-resizable {
   position: relative !important;
   transition: none !important;
