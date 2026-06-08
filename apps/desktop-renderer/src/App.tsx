@@ -21781,8 +21781,8 @@ export function App() {
                   size={42}
                   variant="subtle"
                   color="gray"
-                  aria-label={isChineseDesktopUiLocale(locale) ? '插件诊断' : 'Plugin diagnostics'}
-                  title={isChineseDesktopUiLocale(locale) ? '插件诊断' : 'Plugin diagnostics'}
+                  aria-label={isChineseDesktopUiLocale(locale) ? '插件自检' : 'Plugin self-check'}
+                  title={isChineseDesktopUiLocale(locale) ? '插件自检' : 'Plugin self-check'}
                   onClick={() => void bridge.openPluginDiagnosticsWindow?.({ locale, theme: colorMode })}
                 >
                   <IconActivity size={24} stroke={1.45} />

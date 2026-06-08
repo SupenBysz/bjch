@@ -24552,6 +24552,25 @@ KT4Runtime.define({
     let whatsAppConversationRowDecorationReactComponent = null;
     let whatsAppConversationRowDecorationReactComponentOwner = null;
     const whatsAppConversationDecorationReactSubscribers = new Set();
+    const WHATSAPP_CONVERSATION_THEME_STABLE_REQUIRED_COUNT = 2;
+    const WHATSAPP_CONVERSATION_THEME_RECHECK_INTERVAL_MS = 420;
+    const WHATSAPP_CONVERSATION_THEME_FALLBACK_MS = 3000;
+    const whatsAppConversationThemeState =
+      window.__kt4WhatsAppConversationThemeState && typeof window.__kt4WhatsAppConversationThemeState === 'object'
+        ? window.__kt4WhatsAppConversationThemeState
+        : {
+            signature: '',
+            status: 'unknown',
+            stableCount: 0,
+            unstableSince: 0,
+            fallbackActive: false,
+            ready: false,
+            lastCheckedAt: 0,
+            lastReason: '',
+            recheckTimer: 0,
+            lastReadyNotifiedAt: 0
+          };
+    window.__kt4WhatsAppConversationThemeState = whatsAppConversationThemeState;
     const seenMessageKeys = window.__kt4WhatsAppArtifactSeenMessageKeys || {};
     window.__kt4WhatsAppArtifactSeenMessageKeys = seenMessageKeys;
     const deletedMessageKeys = window.__kt4WhatsAppArtifactDeletedMessageKeys || {};
@@ -26718,6 +26737,247 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
+    function parseWhatsAppConversationThemeColor(color) {
+      const normalized = normalizeText(color).toLowerCase();
+      if (!normalized || normalized === 'transparent') {
+        return null;
+      }
+      const rgbaMatch = /^rgba?\(([^)]+)\)$/.exec(normalized);
+      if (!rgbaMatch || !rgbaMatch[1]) {
+        return null;
+      }
+      const parts = rgbaMatch[1].split(',').map((part) => Number(String(part).trim()));
+      if (parts.length < 3 || parts.slice(0, 3).some((part) => !Number.isFinite(part))) {
+        return null;
+      }
+      const alpha = parts.length >= 4 && Number.isFinite(parts[3]) ? parts[3] : 1;
+      if (alpha <= 0.02) {
+        return null;
+      }
+      const [red, green, blue] = parts;
+      const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      if (luminance <= 70) {
+        return 'dark';
+      }
+      if (luminance >= 190) {
+        return 'light';
+      }
+      return 'neutral';
+    }
+
+    function readWhatsAppConversationThemeElementSnapshot(element) {
+      if (!(element instanceof HTMLElement) || !isElementVisible(element)) {
+        return null;
+      }
+      const style = getComputedStyle(element);
+      return {
+        background: style.backgroundColor,
+        foreground: style.color,
+        backgroundTone: parseWhatsAppConversationThemeColor(style.backgroundColor),
+        foregroundTone: parseWhatsAppConversationThemeColor(style.color)
+      };
+    }
+
+    function collectWhatsAppConversationThemeProbe() {
+      const side = document.querySelector('#side');
+      const paneSide = document.querySelector('#pane-side');
+      const search = document.querySelector('#side [data-testid="chat-list-search-container"]');
+      const tablist = document.querySelector('#side [role="tablist"]');
+      const cells = Array.from(document.querySelectorAll('#pane-side [data-testid="cell-frame-container"]'))
+        .filter((node) => node instanceof HTMLElement && isElementVisible(node))
+        .slice(0, 6);
+      return {
+        side: readWhatsAppConversationThemeElementSnapshot(side),
+        paneSide: readWhatsAppConversationThemeElementSnapshot(paneSide),
+        search: readWhatsAppConversationThemeElementSnapshot(search),
+        tablist: readWhatsAppConversationThemeElementSnapshot(tablist),
+        cells: cells.map((node) => readWhatsAppConversationThemeElementSnapshot(node)).filter(Boolean)
+      };
+    }
+
+    function buildWhatsAppConversationThemeSignature(probe) {
+      if (!probe) {
+        return 'missing';
+      }
+      const cellToneSummary = Array.isArray(probe.cells)
+        ? probe.cells.map((item) => item && item.backgroundTone || 'none').join(',')
+        : '';
+      return [
+        probe.side && probe.side.backgroundTone || 'none',
+        probe.paneSide && probe.paneSide.backgroundTone || 'none',
+        probe.search && probe.search.backgroundTone || 'none',
+        probe.tablist && probe.tablist.backgroundTone || 'none',
+        cellToneSummary || 'no-cells'
+      ].join('|');
+    }
+
+    function analyzeWhatsAppConversationThemeProbe(probe) {
+      if (!probe || !probe.side || !probe.paneSide) {
+        return {
+          status: 'waiting',
+          mixedKind: '',
+          parentTone: '',
+          childTone: '',
+          hasCells: false
+        };
+      }
+      const parentTones = [
+        probe.side.backgroundTone,
+        probe.paneSide.backgroundTone
+      ].filter(Boolean);
+      const childTones = [
+        probe.search && probe.search.backgroundTone,
+        probe.tablist && probe.tablist.backgroundTone,
+        ...(Array.isArray(probe.cells) ? probe.cells.map((item) => item && item.backgroundTone) : [])
+      ].filter(Boolean);
+      const hasParentDark = parentTones.includes('dark');
+      const hasParentLight = parentTones.includes('light');
+      const hasChildDark = childTones.includes('dark');
+      const hasChildLight = childTones.includes('light');
+      if (hasParentDark && hasChildLight) {
+        return {
+          status: 'mixed',
+          mixedKind: 'dark-parent',
+          parentTone: 'dark',
+          childTone: 'light',
+          hasCells: Array.isArray(probe.cells) && probe.cells.length > 0
+        };
+      }
+      if (hasParentLight && hasChildDark) {
+        return {
+          status: 'mixed',
+          mixedKind: 'light-parent',
+          parentTone: 'light',
+          childTone: 'dark',
+          hasCells: Array.isArray(probe.cells) && probe.cells.length > 0
+        };
+      }
+      return {
+        status: 'stable',
+        mixedKind: '',
+        parentTone: hasParentDark ? 'dark' : hasParentLight ? 'light' : 'neutral',
+        childTone: hasChildDark ? 'dark' : hasChildLight ? 'light' : 'neutral',
+        hasCells: Array.isArray(probe.cells) && probe.cells.length > 0
+      };
+    }
+
+    function applyWhatsAppConversationThemeStateClass() {
+      const root = document.documentElement;
+      if (!(root instanceof HTMLElement)) {
+        return;
+      }
+      const isMixed = whatsAppConversationThemeState.status === 'mixed';
+      root.classList.toggle('kt4-whatsapp-conversation-theme-mixed', isMixed);
+      root.classList.toggle('kt4-whatsapp-conversation-theme-mixed--dark-parent', isMixed && whatsAppConversationThemeState.mixedKind === 'dark-parent');
+      root.classList.toggle('kt4-whatsapp-conversation-theme-mixed--light-parent', isMixed && whatsAppConversationThemeState.mixedKind === 'light-parent');
+      root.classList.toggle('kt4-whatsapp-conversation-theme-fallback', Boolean(whatsAppConversationThemeState.fallbackActive));
+      if (isMixed) {
+        root.dataset.kt4WhatsappConversationTheme = whatsAppConversationThemeState.mixedKind || 'mixed';
+      } else {
+        delete root.dataset.kt4WhatsappConversationTheme;
+      }
+    }
+
+    function snapshotWhatsAppConversationThemeDiagnostics() {
+      return {
+        status: whatsAppConversationThemeState.status || 'unknown',
+        ready: Boolean(whatsAppConversationThemeState.ready),
+        mixedKind: whatsAppConversationThemeState.mixedKind || '',
+        stableCount: Number(whatsAppConversationThemeState.stableCount || 0),
+        fallbackActive: Boolean(whatsAppConversationThemeState.fallbackActive),
+        lastCheckedAt: whatsAppConversationThemeState.lastCheckedAt
+          ? new Date(whatsAppConversationThemeState.lastCheckedAt).toISOString()
+          : '',
+        lastReason: whatsAppConversationThemeState.lastReason || '',
+        signature: whatsAppConversationThemeState.signature || '',
+        parentTone: whatsAppConversationThemeState.parentTone || '',
+        childTone: whatsAppConversationThemeState.childTone || ''
+      };
+    }
+
+    function probeWhatsAppConversationThemeStability(reason) {
+      const nowMs = Date.now();
+      const probe = collectWhatsAppConversationThemeProbe();
+      const analysis = analyzeWhatsAppConversationThemeProbe(probe);
+      const signature = buildWhatsAppConversationThemeSignature(probe);
+      const previousReady = Boolean(whatsAppConversationThemeState.ready);
+      if (analysis.status === 'stable') {
+        whatsAppConversationThemeState.stableCount =
+          whatsAppConversationThemeState.status === 'stable' && whatsAppConversationThemeState.signature === signature
+            ? Number(whatsAppConversationThemeState.stableCount || 0) + 1
+            : 1;
+        whatsAppConversationThemeState.unstableSince = 0;
+        whatsAppConversationThemeState.fallbackActive = false;
+      } else if (analysis.status === 'mixed') {
+        whatsAppConversationThemeState.stableCount = 0;
+        if (!whatsAppConversationThemeState.unstableSince) {
+          whatsAppConversationThemeState.unstableSince = nowMs;
+        }
+        whatsAppConversationThemeState.fallbackActive =
+          nowMs - Number(whatsAppConversationThemeState.unstableSince || nowMs) >= WHATSAPP_CONVERSATION_THEME_FALLBACK_MS;
+      } else {
+        whatsAppConversationThemeState.stableCount = 0;
+        whatsAppConversationThemeState.unstableSince = 0;
+        whatsAppConversationThemeState.fallbackActive = false;
+      }
+      whatsAppConversationThemeState.status = analysis.status;
+      whatsAppConversationThemeState.mixedKind = analysis.mixedKind || '';
+      whatsAppConversationThemeState.parentTone = analysis.parentTone || '';
+      whatsAppConversationThemeState.childTone = analysis.childTone || '';
+      whatsAppConversationThemeState.hasCells = Boolean(analysis.hasCells);
+      whatsAppConversationThemeState.signature = signature;
+      whatsAppConversationThemeState.lastCheckedAt = nowMs;
+      whatsAppConversationThemeState.lastReason = reason || whatsAppConversationThemeState.lastReason || 'probe';
+      whatsAppConversationThemeState.ready =
+        analysis.status === 'stable'
+          ? Number(whatsAppConversationThemeState.stableCount || 0) >= WHATSAPP_CONVERSATION_THEME_STABLE_REQUIRED_COUNT
+          : analysis.status === 'waiting'
+            ? true
+            : Boolean(whatsAppConversationThemeState.fallbackActive);
+      applyWhatsAppConversationThemeStateClass();
+      if (!previousReady && whatsAppConversationThemeState.ready) {
+        whatsAppConversationThemeState.lastReadyNotifiedAt = nowMs;
+      }
+      return whatsAppConversationThemeState;
+    }
+
+    function scheduleWhatsAppConversationThemeRecheck(reason) {
+      if (whatsAppConversationThemeState.recheckTimer) {
+        return;
+      }
+      whatsAppConversationThemeState.recheckTimer = window.setTimeout(() => {
+        whatsAppConversationThemeState.recheckTimer = 0;
+        const wasReady = Boolean(whatsAppConversationThemeState.ready);
+        const nextState = probeWhatsAppConversationThemeStability(reason || 'theme-recheck');
+        if (!nextState.ready) {
+          scheduleWhatsAppConversationThemeRecheck(reason || 'theme-recheck');
+          return;
+        }
+        if (!wasReady) {
+          notifyWhatsAppConversationDecorationReactSubscribers('theme-stable');
+          scheduleWhatsAppConversationDecorationUpdate();
+        } else {
+          scheduleWhatsAppConversationDecorationImmediateRender('theme-stable');
+        }
+      }, WHATSAPP_CONVERSATION_THEME_RECHECK_INTERVAL_MS);
+    }
+
+    function isWhatsAppConversationThemeReadyForDecoration(reason) {
+      const state = probeWhatsAppConversationThemeStability(reason || 'decoration');
+      if (state.ready) {
+        return true;
+      }
+      scheduleWhatsAppConversationThemeRecheck(reason || 'decoration-wait');
+      return false;
+    }
+
+    window.__kt4GetWhatsAppThemeConsistencyDiagnostics = () => {
+      try {
+        probeWhatsAppConversationThemeStability('manual-diagnostics');
+      } catch (_error) {}
+      return snapshotWhatsAppConversationThemeDiagnostics();
+    };
+
     function openWhatsAppConversationContactProfile(row, source) {
       if (!row) {
         return;
@@ -26985,6 +27245,9 @@ ${contactProfileInjectedPanelRuntime}
           if (!row) {
             return null;
           }
+          if (!isWhatsAppConversationThemeReadyForDecoration('react-row-decoration')) {
+            return null;
+          }
           const decoration = getCachedWhatsAppConversationDecoration(row);
           const hasDuplicateFan = hasWhatsAppDuplicateFanDecoration(decoration);
           const part = (name) => React.createElement('div', {
@@ -27033,6 +27296,9 @@ ${contactProfileInjectedPanelRuntime}
       const data = props && props.data && typeof props.data === 'object' ? props.data : {};
       const row = buildWhatsAppConversationRowFromListItemData(data);
       if (!row) {
+        return null;
+      }
+      if (!isWhatsAppConversationThemeReadyForDecoration('react-row-anchor')) {
         return null;
       }
       const rowIndex = Number.isFinite(Number(data.index)) ? String(Number(data.index)) : '';
@@ -37085,6 +37351,9 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function applyWhatsAppConversationDecorationsFromCache(rows, activeConversation) {
+      if (!isWhatsAppConversationThemeReadyForDecoration('apply-cache')) {
+        return;
+      }
       for (const row of Array.isArray(rows) ? rows : []) {
         const cachedDecoration = getCachedWhatsAppConversationDecoration(row);
         rememberWhatsAppConversationRowStableIdentity(row);
@@ -37132,6 +37401,9 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function renderVisibleWhatsAppConversationDecorationsFromCache() {
+      if (!isWhatsAppConversationThemeReadyForDecoration('render-visible')) {
+        return;
+      }
       const rows = collectVisibleWhatsAppConversationRows(80);
       const activeConversation = readConversationSnapshot();
       if (!rows.length && !activeConversation) {
@@ -37185,6 +37457,9 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       if (!bridge || typeof bridge.requestConversationListDecorations !== 'function') {
+        return;
+      }
+      if (!isWhatsAppConversationThemeReadyForDecoration('duplicate-fan-refresh')) {
         return;
       }
       const requestRows = Array.isArray(whatsAppDuplicateFanDecorationPendingRows)
@@ -37459,6 +37734,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!bridge || typeof bridge.requestConversationListDecorations !== 'function') {
         return;
       }
+      if (!isWhatsAppConversationThemeReadyForDecoration('refresh-decorations')) {
+        return;
+      }
 
       const rows = collectVisibleWhatsAppConversationRows(80);
       const activeConversation = readConversationSnapshot();
@@ -37589,6 +37867,9 @@ ${contactProfileInjectedPanelRuntime}
     function scheduleWhatsAppConversationDecorationUpdate(force) {
       if (force) {
         conversationListDecorationForceRefresh = true;
+      }
+      if (!isWhatsAppConversationThemeReadyForDecoration(force ? 'schedule-force' : 'schedule')) {
+        return;
       }
       if (conversationListDecorationScheduled) {
         return;
@@ -45144,6 +45425,42 @@ const whatsappAdapterStyles = String.raw`
 .kt4-whatsapp-empty-passive-drawer-boundary [data-testid="drawer-left"],
 .kt4-whatsapp-empty-passive-drawer-boundary [data-testid="drawer-middle"] {
   border-left-color: transparent !important;
+}
+
+html.kt4-whatsapp-conversation-theme-mixed--dark-parent #side,
+html.kt4-whatsapp-conversation-theme-mixed--dark-parent #pane-side,
+html.kt4-whatsapp-conversation-theme-mixed--dark-parent #pane-side [data-testid="chat-list"],
+html.kt4-whatsapp-conversation-theme-mixed--dark-parent #pane-side [role="grid"],
+html.kt4-whatsapp-conversation-theme-mixed--dark-parent #side [data-testid="chat-list-search-container"],
+html.kt4-whatsapp-conversation-theme-mixed--dark-parent #side [role="tablist"] {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  color: #0a0a0a !important;
+  color-scheme: light !important;
+}
+
+html.kt4-whatsapp-conversation-theme-mixed--dark-parent #pane-side [data-testid="cell-frame-container"] {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  color: #0a0a0a !important;
+}
+
+html.kt4-whatsapp-conversation-theme-mixed--light-parent #side,
+html.kt4-whatsapp-conversation-theme-mixed--light-parent #pane-side,
+html.kt4-whatsapp-conversation-theme-mixed--light-parent #pane-side [data-testid="chat-list"],
+html.kt4-whatsapp-conversation-theme-mixed--light-parent #pane-side [role="grid"],
+html.kt4-whatsapp-conversation-theme-mixed--light-parent #side [data-testid="chat-list-search-container"],
+html.kt4-whatsapp-conversation-theme-mixed--light-parent #side [role="tablist"] {
+  background: #161717 !important;
+  background-color: #161717 !important;
+  color: #fafafa !important;
+  color-scheme: dark !important;
+}
+
+html.kt4-whatsapp-conversation-theme-mixed--light-parent #pane-side [data-testid="cell-frame-container"] {
+  background: #202c33 !important;
+  background-color: #202c33 !important;
+  color: #fafafa !important;
 }
 
 .kt4-whatsapp-message-display-translation {

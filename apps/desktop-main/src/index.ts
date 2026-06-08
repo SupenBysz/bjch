@@ -15534,6 +15534,106 @@ async function collectPlatformWebVersionSnapshot() {
   return results;
 }
 
+async function collectPluginRuntimeDiagnosticItemsSnapshot() {
+  const items: Array<{
+    key: string;
+    label: string;
+    status: string;
+    message?: string;
+    platform?: string;
+    detail?: string;
+    updatedAt?: string;
+  }> = [];
+  const handles = [
+    ...Array.from(workspaceBrowserViewHandles.values()).map((handle) => ({
+      platform: handle.binding.platform,
+      webContents: handle.view.webContents
+    })),
+    ...Array.from(runtimeWindowHandles.values()).map((handle) => ({
+      platform: handle.binding.platform,
+      webContents: handle.window.webContents
+    }))
+  ];
+
+  let whatsappIndex = 0;
+  for (const handle of handles) {
+    if (handle.platform !== 'whatsapp') {
+      continue;
+    }
+    if (!handle.webContents || handle.webContents.isDestroyed()) {
+      continue;
+    }
+    whatsappIndex += 1;
+    try {
+      const value = await handle.webContents.executeJavaScript(
+        `(() => {
+          if (typeof window.__kt4GetWhatsAppThemeConsistencyDiagnostics !== 'function') {
+            return null;
+          }
+          return window.__kt4GetWhatsAppThemeConsistencyDiagnostics();
+        })();`,
+        true
+      );
+      const snapshot = value && typeof value === 'object' ? value as Record<string, unknown> : null;
+      if (!snapshot) {
+        items.push({
+          key: `whatsapp-theme-consistency-${whatsappIndex}`,
+          label: '客户列表主题一致性',
+          status: 'skipped',
+          platform: 'whatsapp',
+          message: '客户列表主题自检暂不可用，请确认 WhatsApp 插件已加载。',
+          detail: 'theme_diagnostics_unavailable',
+          updatedAt: new Date().toISOString()
+        });
+        continue;
+      }
+      const status = typeof snapshot?.status === 'string' ? snapshot.status : '';
+      const fallbackActive = snapshot?.fallbackActive === true;
+      const ready = snapshot?.ready === true;
+      const stableCount = Number(snapshot?.stableCount ?? 0);
+      const parentTone = typeof snapshot.parentTone === 'string' ? snapshot.parentTone.trim() : '';
+      const childTone = typeof snapshot.childTone === 'string' ? snapshot.childTone.trim() : '';
+      const message =
+        status === 'waiting'
+          ? '未检测到客户列表，登录后可执行完整自检。'
+          : status === 'mixed' && fallbackActive
+            ? '主题同步时间较长，已启用临时兜底样式。'
+            : status === 'mixed'
+              ? '登录界面样式同步中，已暂缓外挂显示。'
+              : ready
+                ? `主题一致，已稳定 ${stableCount} 次。`
+                : '正在确认客户列表主题状态。';
+      items.push({
+        key: `whatsapp-theme-consistency-${whatsappIndex}`,
+        label: '客户列表主题一致性',
+        status:
+          status === 'waiting'
+            ? 'skipped'
+            : status === 'mixed'
+              ? 'warning'
+              : ready
+                ? 'ok'
+                : 'warning',
+        platform: 'whatsapp',
+        message,
+        detail: `父级：${parentTone || '-'}，子级：${childTone || '-'}，兜底：${fallbackActive ? '已启用' : '未启用'}`,
+        updatedAt: new Date().toISOString()
+      });
+    } catch (error) {
+      items.push({
+        key: `whatsapp-theme-consistency-${whatsappIndex}`,
+        label: '客户列表主题一致性',
+        status: 'warning',
+        platform: 'whatsapp',
+        message: '读取客户列表主题状态失败。',
+        detail: error instanceof Error ? error.message : String(error),
+        updatedAt: new Date().toISOString()
+      });
+    }
+  }
+  return items;
+}
+
 async function buildPluginDiagnosticsReport(args: {
   command?: DeviceRuntimeCommandView;
   context?: RuntimeControlCommandExecutionContext;
@@ -15542,6 +15642,7 @@ async function buildPluginDiagnosticsReport(args: {
   const resolutionSnapshot = pluginResolutionRuntime.snapshot();
   const executionSnapshot = pluginExecutionSnapshot;
   const webVersions = await collectPlatformWebVersionSnapshot();
+  const runtimeDiagnosticItems = await collectPluginRuntimeDiagnosticItemsSnapshot();
   const effectivePlugins = pluginResolutionRuntime.getEffectivePlugins();
   const effectiveByPlatform = new Map(
     effectivePlugins
@@ -15591,9 +15692,13 @@ async function buildPluginDiagnosticsReport(args: {
     };
   });
   const status =
-    artifactItems.some((item) => item.status === 'failed') || issueItems.some((item) => item.status === 'failed')
+    artifactItems.some((item) => item.status === 'failed') ||
+    issueItems.some((item) => item.status === 'failed') ||
+    runtimeDiagnosticItems.some((item) => item.status === 'failed')
       ? 'failed'
-      : issueItems.length > 0 || artifactItems.some((item) => item.status === 'warning')
+      : issueItems.length > 0 ||
+          artifactItems.some((item) => item.status === 'warning') ||
+          runtimeDiagnosticItems.some((item) => item.status === 'warning')
         ? 'warning'
         : 'ok';
   return {
@@ -15603,7 +15708,7 @@ async function buildPluginDiagnosticsReport(args: {
     status,
     summary: `插件 ${resolutionSnapshot.effective.plugins.length} 个，运行计划 ${executionSnapshot.planCount} 个，问题 ${executionSnapshot.issueCount} 个`,
     collectionMethod: args.manual ? 'manual_local_view' : 'runtime_command',
-    items: [...artifactItems, ...issueItems],
+    items: [...artifactItems, ...runtimeDiagnosticItems, ...issueItems],
     platformVersions
   };
 }
@@ -22198,6 +22303,10 @@ async function openPluginDiagnosticsWindow(
       pluginDiagnosticsWindowHandle.locale === args.locale &&
       !pluginDiagnosticsWindowHandle.window.isDestroyed()
     ) {
+      if (pluginDiagnosticsWindowHandle.theme !== theme) {
+        pluginDiagnosticsWindowHandle.theme = theme;
+        pluginDiagnosticsWindowHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
+      }
       pluginDiagnosticsWindowHandle.window.show();
       pluginDiagnosticsWindowHandle.window.focus();
       return;
@@ -22228,7 +22337,7 @@ async function openPluginDiagnosticsWindow(
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    title: isChineseDesktopUiLocale(args.locale) ? '插件诊断' : 'Plugin diagnostics'
+    title: isChineseDesktopUiLocale(args.locale) ? '插件自检' : 'Plugin self-check'
   });
 
   const handle: PluginDiagnosticsWindowHandle = {
