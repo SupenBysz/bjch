@@ -5130,6 +5130,33 @@ ${contactProfileInjectedPanelRuntime}
       return normalizeMessageDisplayText(value);
     }
 
+    function resolveTelegramConversationPreviewConversationId(rowHost) {
+      const row = normalizeConversationRowNode(rowHost);
+      if (!(row instanceof HTMLElement)) {
+        return '';
+      }
+      const title = extractTitleFromNode(row);
+      return extractConversationIdentity(row, title) || '';
+    }
+
+    function clearTelegramConversationPreviewState(rowHost) {
+      const summaryNode = findTelegramConversationPreviewSummaryNode(rowHost);
+      if (!(summaryNode instanceof HTMLElement)) {
+        return false;
+      }
+      delete summaryNode.dataset.kt4PreviewSourceText;
+      delete summaryNode.dataset.kt4PreviewConversationId;
+      delete summaryNode.dataset.kt4PreviewSourceHash;
+      delete summaryNode.dataset.kt4PreviewState;
+      delete summaryNode.dataset.kt4PreviewFingerprint;
+      delete summaryNode.dataset.kt4PreviewTargetLang;
+      delete summaryNode.dataset.kt4PreviewDisplayText;
+      delete summaryNode.dataset.kt4PreviewRequestedAt;
+      delete summaryNode.dataset.kt4PreviewReady;
+      summaryNode.removeAttribute('aria-busy');
+      return true;
+    }
+
     function findTelegramConversationPreviewSummaryNode(rowHost) {
       const row = normalizeConversationRowNode(rowHost);
       if (!(row instanceof HTMLElement)) {
@@ -5204,6 +5231,19 @@ ${contactProfileInjectedPanelRuntime}
       const currentText = normalizeTelegramConversationPreviewText(summaryNode.textContent || '');
       const storedDisplayText = normalizeTelegramConversationPreviewText(summaryNode.dataset.kt4PreviewDisplayText || '');
       const storedSourceText = normalizeTelegramConversationPreviewText(summaryNode.dataset.kt4PreviewSourceText || '');
+      const rowConversationId = resolveTelegramConversationPreviewConversationId(rowHost);
+      const storedConversationId = normalizeText(summaryNode.dataset.kt4PreviewConversationId || '');
+      if (storedSourceText && storedConversationId && rowConversationId && storedConversationId !== rowConversationId) {
+        clearTelegramConversationPreviewState(rowHost);
+        if (
+          currentText &&
+          currentText !== TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT &&
+          currentText !== storedDisplayText
+        ) {
+          return currentText;
+        }
+        return '';
+      }
       if (storedSourceText && currentText === TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT) {
         return storedSourceText;
       }
@@ -5265,6 +5305,8 @@ ${contactProfileInjectedPanelRuntime}
         setElementTextContent(summaryNode, sourceText);
       }
       delete summaryNode.dataset.kt4PreviewSourceText;
+      delete summaryNode.dataset.kt4PreviewConversationId;
+      delete summaryNode.dataset.kt4PreviewSourceHash;
       delete summaryNode.dataset.kt4PreviewState;
       delete summaryNode.dataset.kt4PreviewFingerprint;
       delete summaryNode.dataset.kt4PreviewTargetLang;
@@ -5352,7 +5394,10 @@ ${contactProfileInjectedPanelRuntime}
         restoreTelegramConversationPreviewText(row.node);
         return false;
       }
+      const conversationId = resolveTelegramConversationPreviewConversationId(row.node);
       summaryNode.dataset.kt4PreviewSourceText = sourceText;
+      summaryNode.dataset.kt4PreviewConversationId = conversationId || normalizeText(row && row.conversationId);
+      summaryNode.dataset.kt4PreviewSourceHash = buildTelegramConversationPreviewHash(sourceText);
       summaryNode.dataset.kt4PreviewState = state;
       summaryNode.dataset.kt4PreviewFingerprint = normalizeText(metadata && metadata.fingerprint);
       summaryNode.dataset.kt4PreviewTargetLang = normalizeText(metadata && metadata.targetLang);
@@ -5509,6 +5554,11 @@ ${contactProfileInjectedPanelRuntime}
         return false;
       }
       if (record.localeGeneration !== resolveMessageDisplayTranslationLocaleGeneration()) {
+        return false;
+      }
+      const rowConversationId = resolveTelegramConversationPreviewConversationId(record.row.node);
+      const recordConversationId = normalizeText(record.row && record.row.conversationId);
+      if (rowConversationId && recordConversationId && rowConversationId !== recordConversationId) {
         return false;
       }
       return readTelegramConversationPreviewSourceText(record.row.node) === record.sourceText;
@@ -24462,6 +24512,11 @@ KT4Runtime.define({
     let probeInFlight = false;
     let probeRerunRequested = false;
     let probePendingReason = '';
+    let receiveObservationScheduled = false;
+    let receiveObservationInFlight = false;
+    let receiveObservationRerunRequested = false;
+    let receiveObservationPendingReason = '';
+    let receiveObservationLastScheduledAt = 0;
     let mutationProbeLastScheduledAt = 0;
     let whatsAppMutationObserver = null;
     let whatsAppMutationObserverScopeFingerprint = '';
@@ -24949,6 +25004,7 @@ KT4Runtime.define({
     const WHATSAPP_ACCOUNT_PROFILE_MANUAL_CAPTURE_TTL_MS = 45 * 1000;
     const WHATSAPP_ACCOUNT_SNAPSHOT_TTL_MS = 5000;
     const WHATSAPP_MUTATION_PROBE_MIN_INTERVAL_MS = 750;
+    const WHATSAPP_RECEIVE_OBSERVATION_MIN_INTERVAL_MS = 180;
     const WHATSAPP_ACCOUNT_AVATAR_BLOB_MAX_BYTES = 2 * 1024 * 1024;
     const whatsAppReceiveRuntimeDiagnostics =
       window.__kt4WhatsAppReceiveRuntimeDiagnostics &&
@@ -37278,6 +37334,29 @@ ${contactProfileInjectedPanelRuntime}
       return /^草稿\s*[:：]/.test(text) || /^draft\s*[:：]/i.test(text);
     }
 
+    function resolveWhatsAppConversationPreviewConversationId(rowHost) {
+      const chatId = normalizeWhatsAppChatId(readWhatsAppConversationRowRawChatId(rowHost));
+      return chatId ? 'whatsapp:' + chatId : '';
+    }
+
+    function clearWhatsAppConversationPreviewState(rowHost) {
+      const statusNode = findWhatsAppConversationRowPreviewStatusNode(rowHost);
+      if (!(statusNode instanceof HTMLElement)) {
+        return false;
+      }
+      delete statusNode.dataset.kt4PreviewSourceText;
+      delete statusNode.dataset.kt4PreviewConversationId;
+      delete statusNode.dataset.kt4PreviewSourceHash;
+      delete statusNode.dataset.kt4PreviewState;
+      delete statusNode.dataset.kt4PreviewFingerprint;
+      delete statusNode.dataset.kt4PreviewTargetLang;
+      delete statusNode.dataset.kt4PreviewDisplayText;
+      delete statusNode.dataset.kt4PreviewPreviousDisplayText;
+      delete statusNode.dataset.kt4PreviewRequestedAt;
+      statusNode.removeAttribute('aria-busy');
+      return true;
+    }
+
     function findWhatsAppConversationRowPreviewStatusNode(rowHost) {
       if (!(rowHost instanceof HTMLElement)) {
         return null;
@@ -37348,10 +37427,26 @@ ${contactProfileInjectedPanelRuntime}
       const titledText = normalizeWhatsAppConversationPreviewText(statusNode.getAttribute('title') || '');
       const storedDisplayText = normalizeWhatsAppConversationPreviewText(statusNode.dataset.kt4PreviewDisplayText || '');
       const storedSourceText = normalizeWhatsAppConversationPreviewText(statusNode.dataset.kt4PreviewSourceText || '');
+      const rowConversationId = resolveWhatsAppConversationPreviewConversationId(rowHost);
+      const storedConversationId = normalizeText(statusNode.dataset.kt4PreviewConversationId || '');
+      if (storedSourceText && storedConversationId && rowConversationId && storedConversationId !== rowConversationId) {
+        clearWhatsAppConversationPreviewState(rowHost);
+        if (titledText && !isWhatsAppConversationPreviewDraftText(titledText)) {
+          return titledText;
+        }
+        if (
+          currentText &&
+          currentText !== WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT &&
+          currentText !== storedDisplayText &&
+          !isWhatsAppConversationPreviewDraftText(currentText)
+        ) {
+          return currentText;
+        }
+        return '';
+      }
       if (
         storedSourceText &&
         (
-          statusNode.dataset.kt4PreviewState ||
           currentText === WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT ||
           (storedDisplayText && currentText === storedDisplayText)
         )
@@ -37421,6 +37516,9 @@ ${contactProfileInjectedPanelRuntime}
         textNode.nodeValue = sourceText;
       }
       delete statusNode.dataset.kt4PreviewState;
+      delete statusNode.dataset.kt4PreviewSourceText;
+      delete statusNode.dataset.kt4PreviewConversationId;
+      delete statusNode.dataset.kt4PreviewSourceHash;
       delete statusNode.dataset.kt4PreviewFingerprint;
       delete statusNode.dataset.kt4PreviewTargetLang;
       delete statusNode.dataset.kt4PreviewDisplayText;
@@ -37492,7 +37590,10 @@ ${contactProfileInjectedPanelRuntime}
         restoreWhatsAppConversationPreviewText(row.node);
         return false;
       }
+      const conversationId = resolveWhatsAppConversationPreviewConversationId(row.node);
       statusNode.dataset.kt4PreviewSourceText = sourceText;
+      statusNode.dataset.kt4PreviewConversationId = conversationId || normalizeText(row && row.conversationId);
+      statusNode.dataset.kt4PreviewSourceHash = buildWhatsAppConversationPreviewHash(sourceText);
       statusNode.dataset.kt4PreviewState = state;
       statusNode.dataset.kt4PreviewFingerprint = normalizeText(metadata && metadata.fingerprint);
       statusNode.dataset.kt4PreviewTargetLang = normalizeText(metadata && metadata.targetLang);
@@ -37668,6 +37769,11 @@ ${contactProfileInjectedPanelRuntime}
         return false;
       }
       if (record.localeGeneration !== resolveWhatsAppMessageDisplayTranslationLocaleGeneration()) {
+        return false;
+      }
+      const rowConversationId = resolveWhatsAppConversationPreviewConversationId(record.row.node);
+      const recordConversationId = normalizeText(record.row && record.row.conversationId);
+      if (rowConversationId && recordConversationId && rowConversationId !== recordConversationId) {
         return false;
       }
       return readWhatsAppConversationRowPreviewSourceText(record.row.node) === record.sourceText;
@@ -46160,6 +46266,86 @@ ${contactProfileInjectedPanelRuntime}
       });
     }
 
+    async function runWhatsAppReceiveObservation(reason) {
+      const startedAt = readWhatsAppPerformanceNow();
+      receiveObservationInFlight = true;
+      try {
+        const snapshot = readConversationSnapshot();
+        if (!snapshot) {
+          updateWhatsAppReceiveRuntimeDiagnostics({
+            lastReceiveObservationReason: reason || 'receive_observation',
+            lastReceiveObservationSkipped: 'conversation_unavailable'
+          });
+          return;
+        }
+        await observeMessages(snapshot);
+        updateWhatsAppReceiveRuntimeDiagnostics({
+          receiveObservationCount: Number(whatsAppReceiveRuntimeDiagnostics.receiveObservationCount || 0) + 1,
+          lastReceiveObservationReason: reason || 'receive_observation',
+          lastReceiveObservationConversationId: snapshot.conversationId
+        });
+      } catch (error) {
+        await bridge.log('warn', 'whatsapp receive observation failed', {
+          reason,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      } finally {
+        receiveObservationInFlight = false;
+        recordWhatsAppTimedDiagnostic('lastReceiveObservationDurationMs', startedAt, {
+          lastReceiveObservationRerunRequested: receiveObservationRerunRequested
+        });
+        if (receiveObservationRerunRequested) {
+          const rerunReason = receiveObservationPendingReason || 'receive_observation_rerun';
+          receiveObservationRerunRequested = false;
+          receiveObservationPendingReason = '';
+          scheduleWhatsAppReceiveObservation(rerunReason);
+        }
+      }
+    }
+
+    function scheduleWhatsAppReceiveObservation(reason) {
+      const nowMs = Date.now();
+      const elapsedMs = receiveObservationLastScheduledAt > 0 ? nowMs - receiveObservationLastScheduledAt : Number.POSITIVE_INFINITY;
+      if (
+        elapsedMs >= 0 &&
+        elapsedMs < WHATSAPP_RECEIVE_OBSERVATION_MIN_INTERVAL_MS
+      ) {
+        receiveObservationRerunRequested = true;
+        receiveObservationPendingReason = reason || receiveObservationPendingReason || 'receive_observation_throttled';
+        updateWhatsAppReceiveRuntimeDiagnostics({
+          receiveObservationThrottledCount: Number(whatsAppReceiveRuntimeDiagnostics.receiveObservationThrottledCount || 0) + 1,
+          lastThrottledReceiveObservationReason: reason || 'receive_observation_throttled'
+        });
+        if (!receiveObservationScheduled && !receiveObservationInFlight) {
+          receiveObservationScheduled = true;
+          window.setTimeout(() => {
+            receiveObservationScheduled = false;
+            const throttledReason = receiveObservationPendingReason || reason || 'receive_observation_throttled';
+            receiveObservationRerunRequested = false;
+            receiveObservationPendingReason = '';
+            receiveObservationLastScheduledAt = Date.now();
+            void runWhatsAppReceiveObservation(throttledReason);
+          }, Math.max(20, WHATSAPP_RECEIVE_OBSERVATION_MIN_INTERVAL_MS - elapsedMs));
+        }
+        return;
+      }
+      if (receiveObservationScheduled || receiveObservationInFlight) {
+        receiveObservationRerunRequested = true;
+        receiveObservationPendingReason = reason || receiveObservationPendingReason || 'receive_observation_rerun';
+        updateWhatsAppReceiveRuntimeDiagnostics({
+          receiveObservationCoalescedCount: Number(whatsAppReceiveRuntimeDiagnostics.receiveObservationCoalescedCount || 0) + 1,
+          lastCoalescedReceiveObservationReason: reason || 'receive_observation_rerun'
+        });
+        return;
+      }
+      receiveObservationScheduled = true;
+      receiveObservationLastScheduledAt = nowMs;
+      window.setTimeout(() => {
+        receiveObservationScheduled = false;
+        void runWhatsAppReceiveObservation(reason || 'receive_observation');
+      }, 20);
+    }
+
     async function runProbe(reason) {
       const probeStartedAt = readWhatsAppPerformanceNow();
       probeInFlight = true;
@@ -46329,13 +46515,19 @@ ${contactProfileInjectedPanelRuntime}
 
     function handleWhatsAppMutationRecords(records) {
       const mutationStartedAt = readWhatsAppPerformanceNow();
+      const hasMessageAreaMutation = records.some(isWhatsAppMessageAreaMutationRecord);
       if (records.some(isWhatsAppPrimaryUnreadMutationRecord)) {
         scheduleWhatsAppUnreadCountProbe('unread_mutation');
       }
-      if (records.some(isWhatsAppMessageAreaMutationRecord)) {
-        scheduleWhatsAppMessageDisplayTranslationWarmup('message_area_mutation');
+      if (hasMessageAreaMutation) {
+        scheduleWhatsAppReceiveObservation('message_area_mutation');
+        scheduleWhatsAppMessageDisplayTranslationOverlay(420, 'message_area_mutation');
       }
-      if (records.some((record) => record.type !== 'characterData' && record.attributeName !== 'class')) {
+      if (records.some((record) => (
+        !isWhatsAppMessageAreaMutationRecord(record) &&
+        record.type !== 'characterData' &&
+        record.attributeName !== 'class'
+      ))) {
         scheduleWhatsAppArchivedDrawerChromeSync('mutation');
         scheduleWhatsAppConversationDecorationImmediateRender('mutation');
         scheduleWhatsAppMutationProbe('mutation');
@@ -46492,8 +46684,12 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     window.setInterval(() => {
-      scheduleProbe('interval');
+      scheduleWhatsAppReceiveObservation('receive_interval');
     }, 3000);
+
+    window.setInterval(() => {
+      scheduleProbe('fallback_interval');
+    }, 15000);
 
     window.setInterval(() => {
       scheduleWhatsAppUnreadCountProbe('unread_interval');

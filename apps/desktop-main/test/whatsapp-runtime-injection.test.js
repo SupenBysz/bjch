@@ -609,7 +609,9 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   assert.match(source, /scheduleWhatsAppMessageDisplayTranslationWarmup\('outgoing_realtime_observation'\)/);
   assert.match(mutationSnippet, /target\.closest\('#main'\)/);
   assert.match(source, /records\.some\(isWhatsAppMessageAreaMutationRecord\)/);
-  assert.match(source, /scheduleWhatsAppMessageDisplayTranslationWarmup\('message_area_mutation'\)/);
+  assert.match(source, /scheduleWhatsAppReceiveObservation\('message_area_mutation'\)/);
+  assert.match(source, /scheduleWhatsAppMessageDisplayTranslationOverlay\(420, 'message_area_mutation'\)/);
+  assert.doesNotMatch(source, /scheduleWhatsAppMessageDisplayTranslationWarmup\('message_area_mutation'\)/);
 });
 
 test('local whatsapp native composer mode disables proxy input by default', () => {
@@ -741,6 +743,14 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /\[data-testid="chat-list"\]/);
   assert.match(runtimeSnippet, /function emitWhatsAppUnreadCountState/);
   assert.match(runtimeSnippet, /function scheduleWhatsAppUnreadCountProbe/);
+  assert.match(runtimeSnippet, /function runWhatsAppReceiveObservation\(reason\)/);
+  assert.match(runtimeSnippet, /function scheduleWhatsAppReceiveObservation\(reason\)/);
+  assert.match(runtimeSnippet, /const WHATSAPP_RECEIVE_OBSERVATION_MIN_INTERVAL_MS = 180/);
+  assert.match(runtimeSnippet, /receiveObservationThrottledCount/);
+  assert.match(runtimeSnippet, /scheduleWhatsAppReceiveObservation\('message_area_mutation'\)/);
+  assert.match(runtimeSnippet, /scheduleWhatsAppReceiveObservation\('receive_interval'\)/);
+  assert.match(runtimeSnippet, /scheduleProbe\('fallback_interval'\)/);
+  assert.doesNotMatch(runtimeSnippet, /scheduleProbe\('interval'\)/);
   assert.match(runtimeSnippet, /characterData: true/);
   assert.match(runtimeSnippet, /unread_interval/);
   assert.match(runtimeSnippet, /function readWhatsAppAvatarCandidateFromElement/);
@@ -1181,6 +1191,12 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /min-width: 200px !important;/);
   assert.match(runtimeSnippet, /function findWhatsAppConversationRowPreviewStatusNode\(rowHost\)/);
   assert.match(runtimeSnippet, /\[data-testid="cell-frame-secondary"\] \[data-testid="last-msg-status"\]/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppConversationPreviewConversationId\(rowHost\)/);
+  assert.match(runtimeSnippet, /function clearWhatsAppConversationPreviewState\(rowHost\)/);
+  assert.match(runtimeSnippet, /storedConversationId && rowConversationId && storedConversationId !== rowConversationId/);
+  assert.match(runtimeSnippet, /delete statusNode\.dataset\.kt4PreviewSourceText/);
+  assert.match(runtimeSnippet, /statusNode\.dataset\.kt4PreviewConversationId = conversationId \|\| normalizeText\(row && row\.conversationId\)/);
+  assert.match(runtimeSnippet, /rowConversationId && recordConversationId && rowConversationId !== recordConversationId/);
   assert.match(runtimeSnippet, /const WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT = '翻译中…'/);
   assert.match(runtimeSnippet, /currentText === WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT/);
   assert.match(runtimeSnippet, /textNode\.nodeValue = WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT/);

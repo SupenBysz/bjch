@@ -848,9 +848,15 @@ test('local telegram runtime translates visible conversation list last-message s
   assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.scheduled = false/);
   assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.scheduledAt = undefined/);
   assert.match(runtimeSnippet, /function findTelegramConversationPreviewSummaryNode\(rowHost\) \{/);
+  assert.match(runtimeSnippet, /function resolveTelegramConversationPreviewConversationId\(rowHost\) \{/);
+  assert.match(runtimeSnippet, /function clearTelegramConversationPreviewState\(rowHost\) \{/);
   assert.match(runtimeSnippet, /function collectTelegramConversationPreviewRowsFromSummaryNodes\(\) \{/);
   assert.match(runtimeSnippet, /\.ListItem-button\[href\] \.subtitle \.last-message \.last-message-summary/);
   assert.match(runtimeSnippet, /const rowNode = normalizeConversationRowNode\(summaryNode\)/);
+  assert.match(runtimeSnippet, /storedConversationId && rowConversationId && storedConversationId !== rowConversationId/);
+  assert.match(runtimeSnippet, /delete summaryNode\.dataset\.kt4PreviewSourceText/);
+  assert.match(runtimeSnippet, /summaryNode\.dataset\.kt4PreviewConversationId = conversationId \|\| normalizeText\(row && row\.conversationId\)/);
+  assert.match(runtimeSnippet, /rowConversationId && recordConversationId && rowConversationId !== recordConversationId/);
   assert.match(runtimeSnippet, /currentText === TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT/);
   assert.match(runtimeSnippet, /function restoreStaleTelegramConversationPreviewPendingNodes\(maxAgeMs\) \{/);
   assert.match(runtimeSnippet, /summaryNode\.getAttribute\('aria-busy'\) === 'true'/);
