@@ -1230,7 +1230,13 @@ export function createWhatsAppRuntimeInjectionController(
     };
 
     await options.hostApi.emitConversationEvent(event);
-    await publishMessageObservationSummary(true);
+    void publishMessageObservationSummary(true).catch((error) => {
+      void options.hostApi.log('warn', 'whatsapp message observation summary publish failed', {
+        conversationId: message.conversationId,
+        messageId: message.messageId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
 
     if (!isDeleted && message.direction === 'incoming' && message.text?.trim()) {
       const translationRequest = {
@@ -1243,15 +1249,13 @@ export function createWhatsAppRuntimeInjectionController(
         text: message.text,
         contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`, '渠道：WhatsApp']
       } satisfies TranslationRequestV1 & { messageId?: string; clientMessageId?: string };
-      try {
-        await options.hostApi.requestTranslation(translationRequest);
-      } catch (error) {
-        await options.hostApi.log('warn', 'whatsapp incoming translation request failed', {
+      void options.hostApi.requestTranslation(translationRequest).catch((error) => {
+        void options.hostApi.log('warn', 'whatsapp incoming translation request failed', {
           conversationId: message.conversationId,
           messageId: message.messageId,
           error: error instanceof Error ? error.message : String(error)
         });
-      }
+      });
     }
 
     refreshOverallStatus();

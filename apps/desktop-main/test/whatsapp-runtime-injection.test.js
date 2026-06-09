@@ -607,7 +607,7 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   assert.match(observeSnippet, /writePendingOutgoingSentEchoDataset\(root, resolvedEcho, text\)/);
   assert.match(source, /scheduleWhatsAppMessageDisplayTranslationWarmup\('session_snapshot'\)/);
   assert.match(source, /scheduleWhatsAppMessageDisplayTranslationWarmup\('outgoing_realtime_observation'\)/);
-  assert.match(mutationSnippet, /target\.closest\('#main'\)/);
+  assert.match(mutationSnippet, /node\.querySelector\?\.\('\[data-id\]/);
   assert.match(source, /records\.some\(isWhatsAppMessageAreaMutationRecord\)/);
   assert.match(source, /scheduleWhatsAppReceiveObservation\('message_area_mutation'\)/);
   assert.match(source, /scheduleWhatsAppMessageDisplayTranslationOverlay\(420, 'message_area_mutation'\)/);
@@ -1199,7 +1199,12 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(runtimeSnippet, /rowConversationId && recordConversationId && rowConversationId !== recordConversationId/);
   assert.match(runtimeSnippet, /const WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT = '翻译中…'/);
   assert.match(runtimeSnippet, /currentText === WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT/);
-  assert.match(runtimeSnippet, /textNode\.nodeValue = WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT/);
+  assert.match(runtimeSnippet, /function renderWhatsAppConversationPreviewSidecar\(statusNode, state, displayText, metadata\)/);
+  assert.match(runtimeSnippet, /kt4-whatsapp-conversation-preview-sidecar/);
+  assert.match(runtimeSnippet, /renderWhatsAppConversationPreviewSidecar\(statusNode, 'ready', nextText/);
+  assert.match(runtimeSnippet, /renderWhatsAppConversationPreviewSidecar\(statusNode, 'pending', ''/);
+  assert.doesNotMatch(runtimeSnippet, /textNode\.nodeValue = WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT/);
+  assert.doesNotMatch(runtimeSnippet, /textNode\.nodeValue = nextText/);
   assert.match(runtimeSnippet, /statusNode\.setAttribute\('aria-busy', 'true'\)/);
   assert.match(runtimeSnippet, /statusNode\.removeAttribute\('aria-busy'\)/);
   assert.match(runtimeSnippet, /function restoreStaleWhatsAppConversationPreviewPendingNodes\(maxAgeMs\)/);
@@ -1396,7 +1401,7 @@ test('local whatsapp runtime supports persisted side panel resizing', () => {
   assert.match(runtimeSnippet, /syncWhatsAppNormalSidePanelWidthBehindArchivedDrawer\(archivedDrawer, width\)/);
   assert.match(runtimeSnippet, /window\.addEventListener\('pointerdown', handleWhatsAppArchivedDrawerIntentEvent, true\)/);
   assert.match(runtimeSnippet, /window\.addEventListener\('click', handleWhatsAppArchivedDrawerIntentEvent, true\)/);
-  assert.match(runtimeSnippet, /scheduleWhatsAppArchivedDrawerChromeSync\('mutation'\)/);
+  assert.match(runtimeSnippet, /scheduleWhatsAppArchivedDrawerChromeSync\('list_mutation'\)/);
   assert.match(runtimeSnippet, /syncWhatsAppArchivedDrawerChrome\(reason \|\| 'probe'\);\s*ensureWhatsAppSidePanelResizer\(\);\s*scheduleWhatsAppArchivedDrawerChromeSync\(reason \|\| 'probe'\)/);
   assert.match(runtimeSnippet, /shellTarget: shell\.id \|\| shell\.getAttribute\('data-testid'\)/);
   assert.match(runtimeSnippet, /shellWidth: Math\.round\(shell\.getBoundingClientRect\(\)\.width \|\| 0\)/);
@@ -2026,14 +2031,23 @@ test('local whatsapp runtime keeps receive observation ahead of heavy whatsapp p
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const observeStart = source.indexOf('async function observeMessages(snapshot) {');
   const runProbeStart = source.indexOf('async function runProbe(reason) {');
-  const observerStart = source.indexOf('function collectWhatsAppMutationObservationRoots()');
+  const messageObserverStart = source.indexOf('function collectWhatsAppMessageMutationObservationRoots()');
+  const listObserverStart = source.indexOf('function collectWhatsAppListMutationObservationRoots()');
+  const messageRefreshStart = source.indexOf('function refreshWhatsAppMessageMutationObserverRoots(reason)');
+  const listRefreshStart = source.indexOf('function refreshWhatsAppListMutationObserverRoots(reason)');
   assert.notEqual(observeStart, -1);
   assert.notEqual(runProbeStart, -1);
-  assert.notEqual(observerStart, -1);
+  assert.notEqual(messageObserverStart, -1);
+  assert.notEqual(listObserverStart, -1);
+  assert.notEqual(messageRefreshStart, -1);
+  assert.notEqual(listRefreshStart, -1);
 
   const observeSnippet = source.slice(observeStart, observeStart + 3600);
   const runProbeSnippet = source.slice(runProbeStart, runProbeStart + 2600);
-  const observerSnippet = source.slice(observerStart, observerStart + 2400);
+  const messageObserverSnippet = source.slice(messageObserverStart, listObserverStart);
+  const listObserverSnippet = source.slice(listObserverStart, messageRefreshStart);
+  const messageRefreshSnippet = source.slice(messageRefreshStart, listRefreshStart);
+  const listRefreshSnippet = source.slice(listRefreshStart, source.indexOf('function refreshWhatsAppMutationObserverRoots()'));
 
   assert.match(source, /window\.__kt4WhatsAppReceiveRuntimeDiagnostics = whatsAppReceiveRuntimeDiagnostics/);
   assert.match(source, /let probeInFlight = false/);
@@ -2043,10 +2057,17 @@ test('local whatsapp runtime keeps receive observation ahead of heavy whatsapp p
   assert.match(runProbeSnippet, /await observeMessages\(snapshot\);[\s\S]*await installWhatsAppConversationRowAnchorPatch/);
   assert.match(observeSnippet, /scheduleWhatsAppVoiceMessageObservation\(root, snapshot, messageId, payload\)/);
   assert.doesNotMatch(observeSnippet, /await buildWhatsAppVoiceMessageAttachments/);
-  assert.match(observerSnippet, /'#main'/);
-  assert.match(observerSnippet, /'#pane-side'/);
-  assert.match(observerSnippet, /return document\.documentElement \? \[document\.documentElement\] : \[\]/);
-  assert.match(source, /new MutationObserver\(handleWhatsAppMutationRecords\)/);
+  assert.match(messageObserverSnippet, /'#main'/);
+  assert.doesNotMatch(messageObserverSnippet, /'#pane-side'/);
+  assert.match(messageRefreshSnippet, /new MutationObserver\(handleWhatsAppMessageMutationRecords\)/);
+  assert.match(messageRefreshSnippet, /childList: true/);
+  assert.doesNotMatch(messageRefreshSnippet, /attributes: true/);
+  assert.match(listObserverSnippet, /'#pane-side'/);
+  assert.doesNotMatch(listObserverSnippet, /'#main'/);
+  assert.match(listRefreshSnippet, /new MutationObserver\(handleWhatsAppListMutationRecords\)/);
+  assert.doesNotMatch(source, /return document\.documentElement \? \[document\.documentElement\] : \[\]/);
+  assert.match(source, /activateWhatsAppRuntimePerformanceProtection\('probe_slow'/);
+  assert.match(source, /lowPriorityProbeSkippedDecorationCount/);
 });
 
 test('whatsapp duplicate fan lookup keeps lid separate from phone and preserves cached records', () => {

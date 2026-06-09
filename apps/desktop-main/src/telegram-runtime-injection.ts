@@ -903,7 +903,13 @@ export function createTelegramRuntimeInjectionController(
     };
 
     await options.hostApi.emitConversationEvent(event);
-    await publishMessageObservationSummary(true);
+    void publishMessageObservationSummary(true).catch((error) => {
+      void options.hostApi.log('warn', 'telegram message observation summary publish failed', {
+        conversationId: message.conversationId,
+        messageId: message.messageId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
 
     if (!isDeleted && !isAttachmentEnrichment && message.direction === 'incoming' && message.text?.trim()) {
       const translationRequest = {
@@ -916,15 +922,13 @@ export function createTelegramRuntimeInjectionController(
         text: message.text,
         contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`, '渠道：Telegram']
       } satisfies TranslationRequestV1 & { messageId?: string; clientMessageId?: string };
-      try {
-        await options.hostApi.requestTranslation(translationRequest);
-      } catch (error) {
-        await options.hostApi.log('warn', 'telegram incoming translation request failed', {
+      void options.hostApi.requestTranslation(translationRequest).catch((error) => {
+        void options.hostApi.log('warn', 'telegram incoming translation request failed', {
           conversationId: message.conversationId,
           messageId: message.messageId,
           error: error instanceof Error ? error.message : String(error)
         });
-      }
+      });
     }
 
     refreshOverallStatus();

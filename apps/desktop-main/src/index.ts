@@ -10294,6 +10294,108 @@ async function processConversationEvent(event: ConversationEventV1) {
   }
 }
 
+const CONVERSATION_EVENT_BACKGROUND_DEDUPE_TTL_MS = 10 * 60 * 1000;
+const conversationEventBackgroundChains = new Map<string, Promise<void>>();
+const conversationEventBackgroundDedupeKeys = new Map<string, number>();
+let conversationEventBackgroundEnqueuedCount = 0;
+let conversationEventBackgroundDuplicateCount = 0;
+let conversationEventBackgroundFailedCount = 0;
+
+function buildConversationEventBackgroundQueueKey(event: ConversationEventV1) {
+  return [
+    event.platform,
+    event.accountId,
+    event.conversationId
+  ].join('|');
+}
+
+function buildConversationEventBackgroundDedupeKey(event: ConversationEventV1) {
+  return [
+    event.platform,
+    event.accountId,
+    event.conversationId,
+    event.messageId ?? event.clientMessageId ?? event.eventId,
+    event.eventType
+  ].join('|');
+}
+
+function pruneConversationEventBackgroundDedupeKeys(nowMs = Date.now()) {
+  for (const [key, createdAt] of conversationEventBackgroundDedupeKeys.entries()) {
+    if (nowMs - createdAt >= CONVERSATION_EVENT_BACKGROUND_DEDUPE_TTL_MS) {
+      conversationEventBackgroundDedupeKeys.delete(key);
+    }
+  }
+}
+
+function enqueueConversationEventForBackgroundProcessing(
+  event: ConversationEventV1,
+  source: string
+) {
+  const nowMs = Date.now();
+  pruneConversationEventBackgroundDedupeKeys(nowMs);
+  const dedupeKey = buildConversationEventBackgroundDedupeKey(event);
+  if (conversationEventBackgroundDedupeKeys.has(dedupeKey)) {
+    conversationEventBackgroundDuplicateCount += 1;
+    return {
+      accepted: false,
+      reason: 'duplicate',
+      enqueuedCount: conversationEventBackgroundEnqueuedCount,
+      duplicateCount: conversationEventBackgroundDuplicateCount,
+      failedCount: conversationEventBackgroundFailedCount
+    };
+  }
+
+  conversationEventBackgroundDedupeKeys.set(dedupeKey, nowMs);
+  conversationEventBackgroundEnqueuedCount += 1;
+
+  const queueKey = buildConversationEventBackgroundQueueKey(event);
+  const previous = conversationEventBackgroundChains.get(queueKey) ?? Promise.resolve();
+  const task = previous
+    .catch(() => undefined)
+    .then(async () => {
+      const startedAt = Date.now();
+      await processConversationEvent(event);
+      const durationMs = Date.now() - startedAt;
+      if (durationMs >= 750) {
+        console.warn('[kt4-desktop-client] conversation-event-background-slow', {
+          source,
+          eventType: event.eventType,
+          platform: event.platform,
+          accountId: event.accountId,
+          conversationId: event.conversationId,
+          messageId: event.messageId ?? null,
+          durationMs
+        });
+      }
+    })
+    .catch((error) => {
+      conversationEventBackgroundFailedCount += 1;
+      console.error('[kt4-desktop-client] conversation-event-background-failed', {
+        source,
+        eventType: event.eventType,
+        platform: event.platform,
+        accountId: event.accountId,
+        conversationId: event.conversationId,
+        messageId: event.messageId ?? null,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    })
+    .finally(() => {
+      if (conversationEventBackgroundChains.get(queueKey) === task) {
+        conversationEventBackgroundChains.delete(queueKey);
+      }
+    });
+
+  conversationEventBackgroundChains.set(queueKey, task);
+  return {
+    accepted: true,
+    reason: 'queued',
+    enqueuedCount: conversationEventBackgroundEnqueuedCount,
+    duplicateCount: conversationEventBackgroundDuplicateCount,
+    failedCount: conversationEventBackgroundFailedCount
+  };
+}
+
 async function requestTranslationWithPipeline(request: TranslationArchiveAwareRequest, binding: PilotHostBinding) {
   const sourceText = `${request.text ?? ''}`.trim();
   const hydrationKey = buildConversationArchiveHydrationStateKey({
@@ -11260,8 +11362,19 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
   }
 
   async function emitConversationEvent(event: ConversationEventV1) {
-    await processConversationEvent(event);
-    console.info('[kt4-desktop-client] conversation-event', event.eventType, event.conversationId);
+    const result = enqueueConversationEventForBackgroundProcessing(event, 'runtime-emit');
+    console.info('[kt4-desktop-client] conversation-event-queued', {
+      eventType: event.eventType,
+      platform: event.platform,
+      accountId: event.accountId,
+      conversationId: event.conversationId,
+      messageId: event.messageId ?? null,
+      accepted: result.accepted,
+      reason: result.reason,
+      enqueuedCount: result.enqueuedCount,
+      duplicateCount: result.duplicateCount,
+      failedCount: result.failedCount
+    });
   }
 
   async function requestTranslation(request: TranslationRequestV1) {

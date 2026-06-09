@@ -866,7 +866,11 @@ test('local telegram runtime translates visible conversation list last-message s
   assert.match(runtimeSnippet, /\^@\[\\w\.\]\{2,\}\$/);
   assert.match(runtimeSnippet, /\[A-Za-z0-9\._%\+-\]\+@\[A-Za-z0-9\._%\+-\]\*/);
   assert.doesNotMatch(runtimeSnippet, /setElementTextContent\(summaryNode, TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT\)/);
-  assert.match(runtimeSnippet, /setElementTextContent\(summaryNode, nextText\)/);
+  assert.match(runtimeSnippet, /function renderTelegramConversationPreviewSidecar\(summaryNode, state, displayText, metadata\)/);
+  assert.match(runtimeSnippet, /kt4-telegram-conversation-preview-sidecar/);
+  assert.match(runtimeSnippet, /renderTelegramConversationPreviewSidecar\(summaryNode, 'ready', nextText/);
+  assert.match(runtimeSnippet, /renderTelegramConversationPreviewSidecar\(summaryNode, 'pending', ''/);
+  assert.doesNotMatch(runtimeSnippet, /setElementTextContent\(summaryNode, nextText\)/);
   assert.match(runtimeSnippet, /summaryNode\.dataset\.kt4PreviewReady = 'true'/);
   assert.match(runtimeSnippet, /applyTelegramConversationPreviewTranslationsFromCache\(rows\)/);
   assert.match(runtimeSnippet, /restoreStaleTelegramConversationPreviewPendingNodes\(8000\)/);
