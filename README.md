@@ -6,7 +6,7 @@
 
 - 仓库名称：`kt4-desktop-client`。
 - 仓库类型：Electron + React 桌面客户端。
-- 当前版本：`4.6.5`。
+- 当前版本：`4.7.0-beta.2`。
 - 版本来源：`package.json`，打包前由 `sync:desktop-version` 同步到桌面应用元信息。
 - 产品名称：`宝金出海`。
 - 解决方案职责：承载客服/业务员桌面工作台、社交平台运行时、翻译预览、快捷话术、客户信息侧栏和本地桌面打包发布。
@@ -21,6 +21,8 @@
 - 客户附加信息侧栏、客户画像/标签相关 IPC、全局侧滑单例控制和会话上下文联动。
 - 桌面端多语言与翻译语言选择，Windows/macOS 打包、版本同步、更新 manifest 生成和 MinIO 发布脚本。
 - 支持稳定版与 Beta 更新检测开关，启用 Beta 时优先检查 Beta 更新并可回退稳定版。
+- 支持客户端插件治理、插件版本兼容检查、插件自检和运行时重新注入，降低平台插件更新后必须重启客户端的概率。
+- 支持业务 DNS 优化诊断和 IPv4 / IPv6 分项业务延时检测，便于定位业务链路超时。
 - 支持服务端配额消费模式读取，客户端按服务端策略控制可用消费类型。
 - 支持设备运行时心跳与服务端终端保活策略读取，社交账号页面保活池可按后台配置动态调整。
 - 快捷话术支持独立编辑窗口、侧边栏快捷新增/编辑和按内容自动生成标题。
@@ -103,7 +105,7 @@ kt4-desktop-client/
 
 ## 版本兼容规则
 
-- 推荐配套版本：当前 README 按 `4.6.5` 版本事实编写。
+- 推荐配套版本：当前 README 按 `4.7.0-beta.2` 版本事实编写。
 - 最低版本：依赖表中的版本为当前可验证的服务协作版本；无法确认时应标注 `待确认`。
 - 同步升级：桌面版本、打包脚本、平台适配、IPC 契约、语言包、发布脚本或服务接口变化时，需要同步 README 与 CHANGELOG。
 - 发布规则：Windows MSI 必须在 Windows 构建机打包；macOS 包在 macOS 源头工作站打包；真实发布凭据只放本地环境文件。
@@ -129,8 +131,8 @@ kt4-desktop-client/
 
 ## 运行环境与配置
 
-- 运行依赖：`@mantine/core@^8.3.18`、`@mantine/hooks@^8.3.18`、`@tabler/icons-react@^3.34.1`。
-- 开发依赖：`@electron/packager@^18.4.4`、`@types/node@^24.5.2`、`@types/react@^19.1.13`、`@types/react-dom@^19.1.9`、`@vitejs/plugin-react@^5.0.2`、`electron@^38.1.0`、`react@^19.1.1`、`react-dom@^19.1.1`、`typescript@^5.9.2`、`vite@^7.1.5`。
+- 运行依赖：`@mantine/core@^8.3.18`、`@mantine/hooks@^8.3.18`、`@tabler/icons-react@^3.44.0`。
+- 开发依赖：`@electron/packager@^20.0.0`、`@types/node@^24.12.4`、`@types/react@^19.2.15`、`@types/react-dom@^19.1.9`、`@vitejs/plugin-react@^5.0.2`、`electron@42.2.0`、`react@^19.2.6`、`react-dom@^19.2.6`、`typescript@^5.9.2`、`vite@^7.3.3`。
 - Windows MSI：按工作空间规范在 `bjch-win-builder` 构建，使用用户级安装到 `%LocalAppData%\Programs\BJCH`，桌面快捷方式名称为 `宝金出海`。
 - macOS：源头仓库为 `local-mac:/Volumes/CodeSpace/BJGROUP/bjch`，图标同步脚本依赖 macOS 环境。
 
