@@ -182,6 +182,49 @@ function isLikelyPureMediaMessageText(value: unknown) {
   return /^(photo|image|picture|pic|video|gif|sticker|voice message|audio|file|document|照片|图片|图像|视频|动图|贴纸|表情|语音消息|语音|音频|文件|文档)$/.test(normalized);
 }
 
+function buildLikelyMediaAttachmentFileNameTextCandidates(value: unknown) {
+  const normalized = normalizeText(value)
+    .replace(/[\u202a-\u202e\u2066-\u2069]/g, '')
+    .trim();
+  if (!normalized) {
+    return [];
+  }
+  const candidates = [normalized];
+  const separators = [normalized.lastIndexOf(':'), normalized.lastIndexOf('：')].filter(
+    (index) => index > 0 && index < 64
+  );
+  const separatorIndex = separators.length > 0 ? Math.max(...separators) : -1;
+  if (separatorIndex > 0) {
+    const withoutSender = normalized.slice(separatorIndex + 1).trim();
+    if (withoutSender) {
+      candidates.push(withoutSender);
+    }
+  }
+  return candidates;
+}
+
+function isLikelyMediaAttachmentFileNameTextCandidate(value: unknown) {
+  const lower = normalizeText(value).toLocaleLowerCase();
+  const mediaExtension = /\.(?:png|jpe?g|webp|gif|bmp|heic|heif|mp4|mov|m4v|webm|avi|mkv|ogg|oga|opus|mp3|wav|m4a|aac|pdf|docx?|xlsx?|pptx?|txt|zip|rar|7z)$/i;
+  if (!mediaExtension.test(lower)) {
+    return false;
+  }
+  if (/^(?:tg_)?(?:image|photo|video|audio|voice|sticker|gif|file|document)[-_]?[a-z0-9_. -]*\./i.test(lower)) {
+    return true;
+  }
+  if (/^(?:img|vid|aud|ptt|stk|doc)-[a-z0-9_. -]+\./i.test(lower)) {
+    return true;
+  }
+  if (/^whatsapp (?:image|video|audio|voice message|document) .+\./i.test(lower)) {
+    return true;
+  }
+  return /^[^\s]+\.[a-z0-9]{2,8}$/i.test(lower);
+}
+
+function isLikelyMediaAttachmentFileNameText(value: unknown) {
+  return buildLikelyMediaAttachmentFileNameTextCandidates(value).some(isLikelyMediaAttachmentFileNameTextCandidate);
+}
+
 function isSupportedVoicePlatform(value: unknown): value is 'whatsapp' | 'telegram' {
   return value === 'whatsapp' || value === 'telegram';
 }
@@ -295,6 +338,9 @@ function resolveNonLinguisticDisplaySkipReason(value: unknown) {
   }
   if (isLikelyPureMediaMessageText(text)) {
     return 'pure_media_message';
+  }
+  if (isLikelyMediaAttachmentFileNameText(text)) {
+    return 'media_file_name';
   }
   const compact = text.replace(/\s+/g, '');
   if (!compact) {

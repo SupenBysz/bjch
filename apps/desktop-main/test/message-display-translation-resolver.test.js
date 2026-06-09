@@ -40,6 +40,58 @@ function createTranslationResult(request, translatedText) {
   };
 }
 
+test('message display resolver skips pure media attachment filenames before translation', async () => {
+  const translateCalls = [];
+  const resolver = createMessageDisplayTranslationResolver({
+    archiveRuntime: {
+      findCurrentMessage: async () => null,
+      findReusableTranslation: async () => null,
+      queryConversationAttachments: async () => ({ items: [], total: 0 })
+    },
+    appendEvent: async () => {
+      throw new Error('appendEvent should not be called for media filename skips');
+    },
+    provider: 'google-local',
+    translate: async (request) => {
+      translateCalls.push(request);
+      return createTranslationResult(request, '不应翻译');
+    }
+  });
+
+  const result = await resolver.resolve({
+    platform: 'whatsapp',
+    viewId: 'media-filename-view',
+    accountId: 'media-filename-account',
+    occurredAt: '2026-06-09T15:30:00.000Z',
+    conversationId: 'media-filename-conversation',
+    targetLang: 'zh-CN',
+    mode: 'translate',
+    items: [
+      {
+        messageId: 'telegram-media-filename',
+        direction: 'incoming',
+        observedText: 'tg_image_2859813530.png'
+      },
+      {
+        messageId: 'whatsapp-image-filename-with-sender',
+        direction: 'incoming',
+        observedText: 'Alice: IMG-20260609-WA0001.jpg'
+      },
+      {
+        messageId: 'whatsapp-video-filename',
+        direction: 'incoming',
+        observedText: 'WhatsApp Video 2026-06-09 at 20.18.00.mp4'
+      }
+    ]
+  }, { awaitQueued: true });
+
+  assert.equal(translateCalls.length, 0);
+  assert.equal(result.summary.skippedCount, 3);
+  assert.equal(result.summary.pendingCount, 0);
+  assert.deepEqual(result.items.map((item) => item.status), ['skipped', 'skipped', 'skipped']);
+  assert.deepEqual(result.items.map((item) => item.reasonCode), ['media_file_name', 'media_file_name', 'media_file_name']);
+});
+
 test('message display resolver queues incoming translations and reuses persisted display rows', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

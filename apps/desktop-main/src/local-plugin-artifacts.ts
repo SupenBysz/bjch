@@ -5551,6 +5551,10 @@ ${contactProfileInjectedPanelRuntime}
           });
           continue;
         }
+        if (cached && cached.status === 'skipped') {
+          restoreTelegramConversationPreviewText(row.node);
+          continue;
+        }
         if (cached && cached.status === 'failed' && nowMs - Number(cached.requestedAt || 0) < 10000) {
           restoreTelegramConversationPreviewText(row.node);
           continue;
@@ -5594,6 +5598,10 @@ ${contactProfileInjectedPanelRuntime}
             targetLang,
             requestedAt: cached.requestedAt || nowMs
           });
+          continue;
+        }
+        if (cached && cached.status === 'skipped') {
+          restoreTelegramConversationPreviewText(row.node);
           continue;
         }
         if (cached && cached.status === 'failed' && nowMs - Number(cached.requestedAt || 0) < 10000) {
@@ -21467,6 +21475,45 @@ ${contactProfileInjectedPanelRuntime}
       return /^(photo|image|picture|pic|video|gif|sticker|voice message|audio|file|document|照片|图片|图像|视频|动图|贴纸|表情|语音消息|语音|音频|文件|文档)$/.test(normalized);
     }
 
+    function buildLikelyMediaAttachmentFileNameTextCandidates(text) {
+      const normalized = normalizeWhitespace(text || '').replace(/[\u202a-\u202e\u2066-\u2069]/g, '').trim();
+      if (!normalized) {
+        return [];
+      }
+      const candidates = [normalized];
+      const separators = [normalized.lastIndexOf(':'), normalized.lastIndexOf('：')].filter((index) => index > 0 && index < 64);
+      const separatorIndex = separators.length > 0 ? Math.max(...separators) : -1;
+      if (separatorIndex > 0) {
+        const withoutSender = normalized.slice(separatorIndex + 1).trim();
+        if (withoutSender) {
+          candidates.push(withoutSender);
+        }
+      }
+      return candidates;
+    }
+
+    function isLikelyMediaAttachmentFileNameTextCandidate(text) {
+      const lower = normalizeWhitespace(text || '').toLowerCase();
+      const mediaExtension = /\.(?:png|jpe?g|webp|gif|bmp|heic|heif|mp4|mov|m4v|webm|avi|mkv|ogg|oga|opus|mp3|wav|m4a|aac|pdf|docx?|xlsx?|pptx?|txt|zip|rar|7z)$/i;
+      if (!mediaExtension.test(lower)) {
+        return false;
+      }
+      if (/^(?:tg_)?(?:image|photo|video|audio|voice|sticker|gif|file|document)[-_]?[a-z0-9_. -]*\./i.test(lower)) {
+        return true;
+      }
+      if (/^(?:img|vid|aud|ptt|stk|doc)-[a-z0-9_. -]+\./i.test(lower)) {
+        return true;
+      }
+      if (/^whatsapp (?:image|video|audio|voice message|document) .+\./i.test(lower)) {
+        return true;
+      }
+      return /^[^\s]+\.[a-z0-9]{2,8}$/i.test(lower);
+    }
+
+    function isLikelyMediaAttachmentFileNameText(text) {
+      return buildLikelyMediaAttachmentFileNameTextCandidates(text).some(isLikelyMediaAttachmentFileNameTextCandidate);
+    }
+
     function isTelegramMessageDisplayEvmWalletAddressText(text) {
       return /^0x[a-fA-F0-9]{40}$/.test(normalizeWhitespace(text || ''));
     }
@@ -21496,6 +21543,9 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (isLikelyPureMediaMessageText(normalized)) {
         return 'pure_media_message';
+      }
+      if (isLikelyMediaAttachmentFileNameText(normalized)) {
+        return 'media_file_name';
       }
       const compact = normalized.replace(/\s+/g, '');
       if (!compact) {
@@ -27151,6 +27201,9 @@ KT4Runtime.define({
     }
 
     function shouldSkipWhatsAppMessageDisplayTranslationForText(text, targetLang, sourceLang) {
+      if (resolveWhatsAppMessageDisplayNonLinguisticSkipReason(text)) {
+        return true;
+      }
       const targetFamily = normalizeWhatsAppMessageDisplayLanguageFamily(targetLang);
       const sourceFamily = normalizeWhatsAppMessageDisplayLanguageFamily(sourceLang);
       if (sourceFamily && sourceFamily === targetFamily) {
@@ -27165,6 +27218,45 @@ KT4Runtime.define({
     function isLikelyWhatsAppPureMediaMessageText(text) {
       const normalized = normalizeWhatsAppMessageDisplayText(text || '').toLowerCase();
       return /^(photo|image|picture|pic|video|gif|sticker|voice message|audio|file|document|照片|图片|图像|视频|动图|贴纸|表情|语音消息|语音|音频|文件|文档)$/.test(normalized);
+    }
+
+    function buildLikelyWhatsAppMediaAttachmentFileNameTextCandidates(text) {
+      const normalized = normalizeWhatsAppMessageDisplayText(text || '').replace(/[\u202a-\u202e\u2066-\u2069]/g, '').trim();
+      if (!normalized) {
+        return [];
+      }
+      const candidates = [normalized];
+      const separators = [normalized.lastIndexOf(':'), normalized.lastIndexOf('：')].filter((index) => index > 0 && index < 64);
+      const separatorIndex = separators.length > 0 ? Math.max(...separators) : -1;
+      if (separatorIndex > 0) {
+        const withoutSender = normalized.slice(separatorIndex + 1).trim();
+        if (withoutSender) {
+          candidates.push(withoutSender);
+        }
+      }
+      return candidates;
+    }
+
+    function isLikelyWhatsAppMediaAttachmentFileNameTextCandidate(text) {
+      const lower = normalizeWhatsAppMessageDisplayText(text || '').toLowerCase();
+      const mediaExtension = /\.(?:png|jpe?g|webp|gif|bmp|heic|heif|mp4|mov|m4v|webm|avi|mkv|ogg|oga|opus|mp3|wav|m4a|aac|pdf|docx?|xlsx?|pptx?|txt|zip|rar|7z)$/i;
+      if (!mediaExtension.test(lower)) {
+        return false;
+      }
+      if (/^(?:tg_)?(?:image|photo|video|audio|voice|sticker|gif|file|document)[-_]?[a-z0-9_. -]*\./i.test(lower)) {
+        return true;
+      }
+      if (/^(?:img|vid|aud|ptt|stk|doc)-[a-z0-9_. -]+\./i.test(lower)) {
+        return true;
+      }
+      if (/^whatsapp (?:image|video|audio|voice message|document) .+\./i.test(lower)) {
+        return true;
+      }
+      return /^[^\s]+\.[a-z0-9]{2,8}$/i.test(lower);
+    }
+
+    function isLikelyWhatsAppMediaAttachmentFileNameText(text) {
+      return buildLikelyWhatsAppMediaAttachmentFileNameTextCandidates(text).some(isLikelyWhatsAppMediaAttachmentFileNameTextCandidate);
     }
 
     function isLikelyWhatsAppPureMediaMessage(root, text) {
@@ -27217,6 +27309,9 @@ KT4Runtime.define({
       }
       if (isLikelyWhatsAppPureMediaMessageText(normalized)) {
         return 'pure_media_message';
+      }
+      if (isLikelyWhatsAppMediaAttachmentFileNameText(normalized)) {
+        return 'media_file_name';
       }
       const compact = normalized.replace(/\s+/g, '');
       if (!compact) {

@@ -1165,8 +1165,12 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /setWhatsAppDatasetValue\(slot, 'kt4MessageDisplayTranslation', 'true'\)/);
   assert.match(source, /function normalizeWhatsAppMessageDisplayText\(value\) \{/);
   assert.match(source, /function isLikelyChineseWhatsAppMessageDisplayText\(text\) \{/);
+  assert.match(source, /function isLikelyWhatsAppMediaAttachmentFileNameText\(text\) \{/);
+  assert.match(source, /media_file_name/);
+  assert.match(source, /\(\?:img\|vid\|aud\|ptt\|stk\|doc/);
   assert.match(source, /Script=Hiragana/);
   assert.match(source, /targetFamily === 'zh'/);
+  assert.match(source, /function shouldSkipWhatsAppMessageDisplayTranslationForText\(text, targetLang, sourceLang\) \{[\s\S]*resolveWhatsAppMessageDisplayNonLinguisticSkipReason\(text\)/);
   assert.match(runtimeSnippet, /function normalizeWhatsAppMessageDisplayTranslationTargetLangForCompare\(value\) \{/);
   assert.match(runtimeSnippet, /const currentTargetLangKey = normalizeWhatsAppMessageDisplayTranslationTargetLangForCompare\(currentTargetLang\)/);
   assert.match(runtimeSnippet, /const requestedTargetLangKey = normalizeWhatsAppMessageDisplayTranslationTargetLangForCompare\(itemTargetLang \|\| record\.targetLang \|\| ''\)/);
@@ -2105,9 +2109,11 @@ test('message display translation skips pure media placeholder messages', () => 
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
 
   assert.match(source, /function isLikelyPureMediaMessageText/);
+  assert.match(source, /function isLikelyMediaAttachmentFileNameText/);
   assert.match(source, /function isLikelyTelegramPureMediaMessage/);
   assert.match(source, /removeMessageDisplayTranslationSlot\(existingSlot, 'pure_media_message'\)/);
   assert.match(source, /function isLikelyWhatsAppPureMediaMessageText/);
+  assert.match(source, /function isLikelyWhatsAppMediaAttachmentFileNameText/);
   assert.match(source, /function isLikelyWhatsAppPureMediaMessage/);
   assert.match(source, /if \(isLikelyWhatsAppPureMediaMessage\(root, text\) && !isVoiceMessageRoot\) \{\n\s*removeWhatsAppMessageDisplayTranslationSlot\(root\);\n\s*continue;/);
 });

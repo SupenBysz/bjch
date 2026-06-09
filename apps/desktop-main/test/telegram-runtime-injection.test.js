@@ -863,6 +863,9 @@ test('local telegram runtime translates visible conversation list last-message s
   assert.match(runtimeSnippet, /nodeTargetLangKey && nodeTargetLangKey !== targetLangKey/);
   assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.restoredStaleCount/);
   assert.match(runtimeSnippet, /function shouldSkipTelegramConversationPreviewTranslationForText\(sourceText, targetLang\) \{/);
+  assert.match(runtimeSnippet, /function isLikelyMediaAttachmentFileNameText\(text\) \{/);
+  assert.match(runtimeSnippet, /media_file_name/);
+  assert.match(runtimeSnippet, /\(\?:tg_\)\?\(\?:image\|photo\|video\|audio\|voice\|sticker\|gif\|file\|document/);
   assert.match(runtimeSnippet, /\^@\[\\w\.\]\{2,\}\$/);
   assert.match(runtimeSnippet, /\[A-Za-z0-9\._%\+-\]\+@\[A-Za-z0-9\._%\+-\]\*/);
   assert.doesNotMatch(runtimeSnippet, /setElementTextContent\(summaryNode, TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT\)/);
@@ -875,6 +878,7 @@ test('local telegram runtime translates visible conversation list last-message s
   assert.match(runtimeSnippet, /applyTelegramConversationPreviewTranslationsFromCache\(rows\)/);
   assert.match(runtimeSnippet, /restoreStaleTelegramConversationPreviewPendingNodes\(8000\)/);
   assert.match(runtimeSnippet, /restoreStaleTelegramConversationPreviewPendingNodes\(0\)/);
+  assert.match(runtimeSnippet, /cached && cached\.status === 'skipped'/);
   assert.match(runtimeSnippet, /const fallbackRows = collectTelegramConversationPreviewRowsFromSummaryNodes\(\)/);
   assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.lastFallbackRowCount = fallbackRows\.length/);
   assert.match(runtimeSnippet, /conversation preview translation skipped: conversation id unavailable/);
