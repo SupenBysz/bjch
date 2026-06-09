@@ -112,4 +112,16 @@ test('whatsapp runtime exposes in-page direct chat opener', () => {
   assert.match(source, /WAWebCmd\.Cmd/);
   assert.match(source, /openChatAt/);
   assert.match(source, /resolveWhatsAppDirectChatModel\(store, chatId\)/);
+  assert.match(source, /function resolveWhatsAppActiveChatModel\(store\)/);
+  assert.match(source, /getActive/);
+  assert.match(source, /function rememberWhatsAppDirectChatResolvedChat\(phone, resolvedChatId, title, source\)/);
+  assert.match(source, /__kt4WhatsAppDirectChatResolvedChatMap/);
+  assert.match(source, /directOpenTargetChatId/);
+  assert.match(source, /directOpenActiveChatId/);
+  assert.match(source, /directOpenResolvedChatId/);
+  assert.match(source, /function buildWhatsAppActiveChatSessionSnapshot\(visibleTitle\)/);
+  assert.match(source, /function resolveWhatsAppInternalSendTargetChat\(store, input, conversationId, chatId\)/);
+  assert.match(source, /sendResolvedChatId/);
+  assert.match(source, /sendResolveSource/);
+  assert.match(source, /sendResolveFailureReason/);
 });
