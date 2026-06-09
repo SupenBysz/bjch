@@ -932,6 +932,14 @@ interface WorkspaceRuntimePreferredColorSchemeState {
   skippedReason?: 'unsupported_social_platform' | 'webcontents_destroyed';
   debuggerAttachState?: 'attached' | 'already_attached' | 'failed';
   ownsDebugger?: boolean;
+  whatsappThemeSyncStatus?: 'applied' | 'skipped' | 'failed';
+  whatsappThemeSyncAt?: string;
+  whatsappThemeSyncReason?: string;
+  whatsappThemeLocalStorageBefore?: string | null;
+  whatsappThemeBodyDarkBefore?: boolean | null;
+  whatsappThemeLocalStorageAfter?: string | null;
+  whatsappThemeBodyDarkAfter?: boolean | null;
+  whatsappThemeError?: string | null;
   lastError?: string | null;
 }
 
@@ -5681,6 +5689,7 @@ const workspaceBrowserRuntimeValidationTimers = new Map<string, NodeJS.Timeout[]
 const workspaceBrowserRuntimeValidationRetryCounts = new Map<string, number>();
 const workspaceTelegramIdentityProbeTimers = new Map<string, NodeJS.Timeout[]>();
 const workspaceTelegramConversationProbeTimers = new Map<string, NodeJS.Timeout[]>();
+const WHATSAPP_RUNTIME_THEME_COMPENSATION_DELAYS_MS = [300, 1000, 2500] as const;
 
 function buildWorkspaceRuntimeThemeScript(theme: DesktopWindowTheme) {
   const serializedTheme = JSON.stringify(theme);
@@ -5712,6 +5721,94 @@ function buildWorkspaceRuntimeThemeScript(theme: DesktopWindowTheme) {
       return true;
     } catch (_error) {
       return false;
+    }
+  })()`;
+}
+
+function buildWhatsAppRuntimeInternalThemeSyncScript(theme: DesktopWindowTheme, reason: string) {
+  const serializedPayload = JSON.stringify({ theme, reason });
+  return `(() => {
+    try {
+      const payload = ${serializedPayload};
+      const targetTheme = payload.theme === 'light' ? 'light' : 'dark';
+      const isDark = targetTheme === 'dark';
+      const expectedStoredTheme = JSON.stringify(targetTheme);
+      const result = {
+        ok: true,
+        reason: payload.reason || 'unknown',
+        changed: false,
+        beforeTheme: null,
+        afterTheme: null,
+        beforeBodyDark: null,
+        afterBodyDark: null,
+        storageError: null
+      };
+
+      const normalizeStoredTheme = (value) => {
+        if (value === 'light' || value === 'dark') {
+          return value;
+        }
+        try {
+          const parsed = JSON.parse(value);
+          return parsed === 'light' || parsed === 'dark' ? parsed : null;
+        } catch (_error) {
+          return null;
+        }
+      };
+
+      window.__kt4DesktopTheme = targetTheme;
+      window.__kt4WorkspaceTheme = targetTheme;
+      if (document && document.documentElement) {
+        document.documentElement.setAttribute('data-kt4-desktop-theme', targetTheme);
+      }
+      if (document && document.body) {
+        result.beforeBodyDark = document.body.classList.contains('dark');
+        document.body.setAttribute('data-kt4-desktop-theme', targetTheme);
+        document.body.classList.add('color-refresh');
+        document.body.classList.toggle('dark', isDark);
+        result.afterBodyDark = document.body.classList.contains('dark');
+        if (result.beforeBodyDark !== result.afterBodyDark) {
+          result.changed = true;
+        }
+      }
+
+      try {
+        result.beforeTheme = localStorage.getItem('theme');
+        if (normalizeStoredTheme(result.beforeTheme) !== targetTheme) {
+          localStorage.setItem('theme', expectedStoredTheme);
+          result.changed = true;
+        }
+        result.afterTheme = localStorage.getItem('theme');
+      } catch (error) {
+        result.storageError = error instanceof Error ? error.message : String(error);
+      }
+
+      if (typeof window.__kt4SetDesktopTheme === 'function') {
+        window.__kt4SetDesktopTheme(targetTheme);
+      }
+      if (typeof CustomEvent === 'function') {
+        const themeEvent = new CustomEvent('kt4-desktop-theme-change', { detail: { theme: targetTheme } });
+        document.dispatchEvent(themeEvent);
+        window.dispatchEvent(new CustomEvent('kt4-desktop-theme-change', { detail: { theme: targetTheme } }));
+      }
+      try {
+        window.dispatchEvent(new StorageEvent('storage', {
+          key: 'theme',
+          oldValue: result.beforeTheme,
+          newValue: expectedStoredTheme,
+          storageArea: localStorage
+        }));
+      } catch (_error) {
+        window.dispatchEvent(new Event('storage'));
+      }
+      window.dispatchEvent(new Event('resize'));
+      return result;
+    } catch (error) {
+      return {
+        ok: false,
+        reason: ${JSON.stringify(reason)},
+        error: error instanceof Error ? error.message : String(error)
+      };
     }
   })()`;
 }
@@ -5768,11 +5865,12 @@ async function applyWorkspaceRuntimeUiLocaleToHandle(
   handle: WorkspaceBrowserViewHandle,
   locale: DesktopUiLocale = resolveDesktopBrandLocale()
 ) {
-  if (handle.view.webContents.isDestroyed()) {
+  const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+  if (!targetWebContents) {
     return;
   }
   try {
-    await applyWorkspaceRuntimeUiLocaleToWebContents(handle.view.webContents, locale);
+    await applyWorkspaceRuntimeUiLocaleToWebContents(targetWebContents, locale);
   } catch (error) {
     console.warn('[workspace-browser] apply runtime ui locale failed', {
       instanceId: handle.binding.instanceId,
@@ -5800,11 +5898,136 @@ async function applyWorkspaceRuntimeUiLocaleToAll(locale: DesktopUiLocale = reso
   ]);
 }
 
+function mergeWorkspaceRuntimeThemeState(
+  instanceId: string,
+  patch: Partial<WorkspaceRuntimePreferredColorSchemeState> & {
+    platform: string;
+    targetTheme: DesktopWindowTheme;
+  }
+) {
+  const previous = workspaceRuntimePreferredColorSchemeStates.get(instanceId);
+  workspaceRuntimePreferredColorSchemeStates.set(instanceId, {
+    ...previous,
+    attemptedAt: previous?.attemptedAt ?? new Date().toISOString(),
+    ...patch
+  });
+}
+
+function getLiveWorkspaceBrowserWebContents(handle: WorkspaceBrowserViewHandle): WebContents | null {
+  const targetWebContents = handle.view?.webContents;
+  if (!targetWebContents || targetWebContents.isDestroyed()) {
+    return null;
+  }
+  return targetWebContents;
+}
+
+async function applyWhatsAppRuntimeInternalThemeSyncToHandle(
+  handle: WorkspaceBrowserViewHandle,
+  theme: DesktopWindowTheme = workspaceRuntimeTheme,
+  reason = 'theme_apply'
+) {
+  const instanceId = handle.binding.instanceId;
+  const platform = handle.binding.platform;
+  if (platform !== 'whatsapp') {
+    return;
+  }
+  const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+  if (!targetWebContents) {
+    mergeWorkspaceRuntimeThemeState(instanceId, {
+      platform,
+      targetTheme: theme,
+      whatsappThemeSyncStatus: 'skipped',
+      whatsappThemeSyncAt: new Date().toISOString(),
+      whatsappThemeSyncReason: reason,
+      whatsappThemeError: 'webcontents_destroyed'
+    });
+    return;
+  }
+
+  try {
+    const result = (await targetWebContents.executeJavaScript(
+      buildWhatsAppRuntimeInternalThemeSyncScript(theme, reason),
+      true
+    )) as
+      | {
+          ok?: boolean;
+          changed?: boolean;
+          beforeTheme?: string | null;
+          afterTheme?: string | null;
+          beforeBodyDark?: boolean | null;
+          afterBodyDark?: boolean | null;
+          storageError?: string | null;
+          error?: string | null;
+        }
+      | null;
+    const failed = result?.ok === false || Boolean(result?.storageError);
+    mergeWorkspaceRuntimeThemeState(instanceId, {
+      platform,
+      targetTheme: theme,
+      whatsappThemeSyncStatus: failed ? 'failed' : result?.changed ? 'applied' : 'skipped',
+      whatsappThemeSyncAt: new Date().toISOString(),
+      whatsappThemeSyncReason: reason,
+      whatsappThemeLocalStorageBefore: result?.beforeTheme ?? null,
+      whatsappThemeBodyDarkBefore: result?.beforeBodyDark ?? null,
+      whatsappThemeLocalStorageAfter: result?.afterTheme ?? null,
+      whatsappThemeBodyDarkAfter: result?.afterBodyDark ?? null,
+      whatsappThemeError: result?.storageError ?? result?.error ?? null
+    });
+    if (failed) {
+      console.warn('[workspace-browser] whatsapp internal theme sync failed', {
+        instanceId,
+        platform,
+        theme,
+        reason,
+        error: result?.storageError ?? result?.error ?? 'unknown'
+      });
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    mergeWorkspaceRuntimeThemeState(instanceId, {
+      platform,
+      targetTheme: theme,
+      whatsappThemeSyncStatus: 'failed',
+      whatsappThemeSyncAt: new Date().toISOString(),
+      whatsappThemeSyncReason: reason,
+      whatsappThemeError: message
+    });
+    console.warn('[workspace-browser] whatsapp internal theme sync failed', {
+      instanceId,
+      platform,
+      theme,
+      reason,
+      error: message
+    });
+  }
+}
+
+function scheduleWhatsAppRuntimeInternalThemeCompensation(
+  handle: WorkspaceBrowserViewHandle,
+  theme: DesktopWindowTheme = workspaceRuntimeTheme,
+  reason = 'theme_apply'
+) {
+  if (handle.binding.platform !== 'whatsapp') {
+    return;
+  }
+  for (const delayMs of WHATSAPP_RUNTIME_THEME_COMPENSATION_DELAYS_MS) {
+    const timer = setTimeout(() => {
+      const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+      if (workspaceRuntimeTheme !== theme || !targetWebContents) {
+        return;
+      }
+      void applyWhatsAppRuntimeInternalThemeSyncToHandle(handle, theme, `${reason}_${delayMs}ms`);
+    }, delayMs);
+    timer.unref?.();
+  }
+}
+
 async function applyWorkspaceRuntimeThemeToHandle(
   handle: WorkspaceBrowserViewHandle,
   theme: DesktopWindowTheme = workspaceRuntimeTheme
 ) {
-  if (handle.view.webContents.isDestroyed()) {
+  const initialWebContents = getLiveWorkspaceBrowserWebContents(handle);
+  if (!initialWebContents) {
     return;
   }
 
@@ -5820,12 +6043,13 @@ async function applyWorkspaceRuntimeThemeToHandle(
       handle.runtimeThemeApplyTarget = targetTheme;
       handle.runtimeThemePendingTarget = null;
 
-      if (handle.view.webContents.isDestroyed()) {
+      const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+      if (!targetWebContents) {
         return;
       }
 
       try {
-        await handle.view.webContents.executeJavaScript(buildWorkspaceRuntimeThemeScript(targetTheme), true);
+        await targetWebContents.executeJavaScript(buildWorkspaceRuntimeThemeScript(targetTheme), true);
       } catch (error) {
         console.warn('[workspace-browser] apply runtime theme failed', {
           instanceId: handle.binding.instanceId,
@@ -5836,6 +6060,8 @@ async function applyWorkspaceRuntimeThemeToHandle(
       }
 
       await applyWorkspaceRuntimePreferredColorSchemeToHandle(handle, targetTheme);
+      await applyWhatsAppRuntimeInternalThemeSyncToHandle(handle, targetTheme, 'theme_apply');
+      scheduleWhatsAppRuntimeInternalThemeCompensation(handle, targetTheme, 'theme_apply');
       if (handle.runtimeThemePendingTarget && handle.runtimeThemePendingTarget !== targetTheme) {
         nextTheme = handle.runtimeThemePendingTarget;
         continue;
@@ -5881,7 +6107,8 @@ async function applyWorkspaceRuntimePreferredColorSchemeToHandle(
     return;
   }
 
-  if (handle.view.webContents.isDestroyed()) {
+  const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+  if (!targetWebContents) {
     workspaceRuntimePreferredColorSchemeStates.set(instanceId, {
       platform,
       targetTheme: theme,
@@ -5899,7 +6126,7 @@ async function applyWorkspaceRuntimePreferredColorSchemeToHandle(
     : 'already_attached';
 
   try {
-    const debuggerApi = handle.view.webContents.debugger;
+    const debuggerApi = targetWebContents.debugger;
 
     if (!debuggerApi.isAttached()) {
       debuggerApi.attach('1.3');
@@ -5948,12 +6175,13 @@ function clearWorkspaceRuntimePreferredColorSchemeState(handle: WorkspaceBrowser
   const state = workspaceRuntimePreferredColorSchemeStates.get(handle.binding.instanceId);
   workspaceRuntimePreferredColorSchemeStates.delete(handle.binding.instanceId);
 
-  if (!state?.ownsDebugger || handle.view.webContents.isDestroyed()) {
+  const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+  if (!state?.ownsDebugger || !targetWebContents) {
     return;
   }
 
   try {
-    const debuggerApi = handle.view.webContents.debugger;
+    const debuggerApi = targetWebContents.debugger;
     if (debuggerApi.isAttached()) {
       debuggerApi.detach();
     }
