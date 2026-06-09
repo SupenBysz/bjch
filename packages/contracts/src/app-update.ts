@@ -30,8 +30,17 @@ export interface DesktopAppUpdatePackageV1 {
   arch: DesktopAppUpdateArchV1;
   fileName: string;
   downloadUrl: string;
+  downloadSources?: DesktopAppUpdateDownloadSourceV1[];
   sha256: string;
   size: number;
+}
+
+export interface DesktopAppUpdateDownloadSourceV1 {
+  role: 'accelerated' | 'fallback';
+  type: 'github' | 'cdn' | 'oss' | 'asset' | 'default' | 'other';
+  region?: string | null;
+  label: string;
+  url: string;
 }
 
 export interface DesktopAppUpdateManifestV1 {

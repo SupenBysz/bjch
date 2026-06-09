@@ -75,6 +75,26 @@ const publicPrefixUrl = normalizePublicPrefixUrl(
       prefix
     })
 );
+const githubReleaseBaseUrl = normalizePublicPrefixUrl(
+  getArgValue('--github-release-base-url') ||
+    getEnv('KT4_DESKTOP_UPDATE_GITHUB_RELEASE_BASE_URL') ||
+    `https://github.com/SupenBysz/bjch/releases/download/v${version}`
+);
+const kysionCdnBaseUrl = normalizePublicPrefixUrl(
+  getArgValue('--kysion-base-url') ||
+    getEnv('KT4_DESKTOP_UPDATE_KYSION_BASE_URL') ||
+    replacePublicPrefixHost(publicPrefixUrl, 'download.kysion.net')
+);
+const aliOssBaseUrl = normalizePublicPrefixUrl(
+  getArgValue('--ali-oss-base-url') ||
+    getEnv('KT4_DESKTOP_UPDATE_ALI_OSS_BASE_URL') ||
+    'https://bjch-sz.oss-cn-shenzhen.aliyuncs.com/bjch/public/desktop-updates/' + channel
+);
+const fallbackBaseUrl = normalizePublicPrefixUrl(
+  getArgValue('--fallback-base-url') ||
+    getEnv('KT4_DESKTOP_UPDATE_FALLBACK_BASE_URL') ||
+    replacePublicPrefixHost(publicPrefixUrl, 'asset.entai.im')
+);
 const releaseAnnouncementServiceUrl = normalizeServiceBaseUrl(
   getArgValue('--announcement-service-url') ||
     getEnv('KT4_DESKTOP_RELEASE_ANNOUNCEMENT_SERVICE_URL') ||
@@ -459,10 +479,51 @@ function buildInstallerUpload({ filePath, fileName, platform, arch, extension })
       arch,
       fileName,
       downloadUrl: `${publicPrefixUrl}/${encodePathSegment(version)}/${encodePathSegment(fileName)}`,
+      downloadSources: buildDownloadSources(fileName),
       sha256: sha256File(filePath),
       size: stat.size
     }
   };
+}
+
+function buildDownloadSources(fileName) {
+  const encodedVersion = encodePathSegment(version);
+  const encodedFileName = encodePathSegment(fileName);
+  return [
+    {
+      role: 'accelerated',
+      type: 'github',
+      label: 'GitHub',
+      url: `${githubReleaseBaseUrl}/${encodedFileName}`
+    },
+    {
+      role: 'accelerated',
+      type: 'cdn',
+      region: 'overseas',
+      label: '国外下载',
+      url: `${publicPrefixUrl}/${encodedVersion}/${encodedFileName}`
+    },
+    {
+      role: 'accelerated',
+      type: 'cdn',
+      region: 'china',
+      label: '国内加速',
+      url: `${kysionCdnBaseUrl}/${encodedVersion}/${encodedFileName}`
+    },
+    {
+      role: 'accelerated',
+      type: 'oss',
+      region: 'china',
+      label: '国内 OSS',
+      url: `${aliOssBaseUrl}/${encodedVersion}/${encodedFileName}`
+    },
+    {
+      role: 'fallback',
+      type: 'asset',
+      label: '兜底下载',
+      url: `${fallbackBaseUrl}/${encodedVersion}/${encodedFileName}`
+    }
+  ];
 }
 
 async function uploadS3Object(upload) {
@@ -945,6 +1006,16 @@ function derivePublicPrefixUrl({ assetPublicBaseUrl, bucket, prefix }) {
   }
   const root = normalizePublicPrefixUrl(assetPublicBaseUrl);
   return `${root}/${encodePathSegment(bucket)}/${prefix.split('/').map(encodePathSegment).join('/')}`;
+}
+
+function replacePublicPrefixHost(value, host) {
+  if (!value || !host) {
+    return '';
+  }
+  const url = new URL(value);
+  url.host = host;
+  url.protocol = 'https:';
+  return url.toString().replace(/\/+$/, '');
 }
 
 function joinObjectKey(...parts) {

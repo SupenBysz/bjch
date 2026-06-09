@@ -10,6 +10,7 @@ import type {
   DesktopAppUpdateHistoryEntryV1,
   DesktopAppUpdateHistoryManifestV1,
   DesktopAppUpdateManifestV1,
+  DesktopAppUpdateDownloadSourceV1,
   DesktopAppUpdatePackageV1,
   DesktopAppUpdatePlatformV1,
   DesktopAppUpdateProgressV1,
@@ -62,6 +63,11 @@ interface UpdateRangeCapability {
   etag?: string | null;
   lastModified?: string | null;
   reason?: string;
+}
+
+interface UpdateDownloadSourceProbe {
+  source: DesktopAppUpdateDownloadSourceV1;
+  rangeCapability: UpdateRangeCapability;
 }
 
 interface UpdateDownloadChunk {
@@ -878,26 +884,74 @@ export function createDesktopAppUpdateRuntime(
     await rm(targetFilePath, { force: true }).catch(() => undefined);
     await ensureDownloadDiskSpace(targetDir, packageInfo.size);
 
-    const rangeCapability = await probeRangeCapability(packageInfo.downloadUrl, signal);
-    const rangeSize = rangeCapability.size ?? packageInfo.size;
-    if (rangeSize !== packageInfo.size) {
-      throw createUpdateError('download_failed', 'Download package size does not match manifest.');
+    const acceleratedSources = resolvePackageDownloadSources(packageInfo, 'accelerated');
+    const acceleratedProbes = await probePackageDownloadSources(packageInfo, acceleratedSources, signal);
+    if (acceleratedProbes.length > 0) {
+      const rangeProbes = acceleratedProbes.filter((item) => item.rangeCapability.supported);
+      if (rangeProbes.length > 0 && packageInfo.size >= UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES) {
+        try {
+          return await downloadPackageWithRangeParts(packageInfo, version, targetDir, targetFilePath, rangeProbes, signal);
+        } catch (error) {
+          if ((error as { name?: string })?.name === 'AbortError' || isRefreshableDownloadUrlError(error)) {
+            throw error;
+          }
+        }
+      }
+      try {
+        return await downloadPackageSingleConnectionWithSources(packageInfo, targetFilePath, acceleratedProbes, signal);
+      } catch (error) {
+        if ((error as { name?: string })?.name === 'AbortError' || isRefreshableDownloadUrlError(error)) {
+          throw error;
+        }
+      }
     }
-    if (rangeCapability.supported && rangeSize >= UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES) {
-      return downloadPackageWithRangeParts(packageInfo, version, targetDir, targetFilePath, rangeCapability, signal);
+
+    const fallbackSources = resolvePackageDownloadSources(packageInfo, 'fallback');
+    const fallbackProbes = await probePackageDownloadSources(packageInfo, fallbackSources, signal);
+    if (fallbackProbes.length > 0) {
+      const rangeProbes = fallbackProbes.filter((item) => item.rangeCapability.supported);
+      if (rangeProbes.length > 0 && packageInfo.size >= UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES) {
+        return downloadPackageWithRangeParts(packageInfo, version, targetDir, targetFilePath, rangeProbes, signal);
+      }
+      return downloadPackageSingleConnectionWithSources(packageInfo, targetFilePath, fallbackProbes, signal);
     }
-    return downloadPackageSingleConnection(packageInfo, targetFilePath, signal);
+
+    throw createUpdateError('download_failed', 'No available update download source.');
+  }
+
+  async function downloadPackageSingleConnectionWithSources(
+    packageInfo: DesktopAppUpdatePackageV1,
+    targetFilePath: string,
+    sourceProbes: UpdateDownloadSourceProbe[],
+    signal: AbortSignal
+  ) {
+    let lastError: unknown = null;
+    for (const probe of sourceProbes) {
+      try {
+        return await downloadPackageSingleConnection(packageInfo, targetFilePath, probe.source.url, signal);
+      } catch (error) {
+        if ((error as { name?: string })?.name === 'AbortError') {
+          throw error;
+        }
+        if (isRefreshableDownloadUrlError(error) && sourceProbes.length <= 1) {
+          throw error;
+        }
+        lastError = error;
+      }
+    }
+    throw lastError ?? createUpdateError('download_failed', 'download request failed');
   }
 
   async function downloadPackageSingleConnection(
     packageInfo: DesktopAppUpdatePackageV1,
     targetFilePath: string,
+    downloadUrl: string,
     signal: AbortSignal
   ) {
     const temporaryPath = `${targetFilePath}.download`;
     await rm(temporaryPath, { force: true }).catch(() => undefined);
     try {
-      const response = await fetchImpl(packageInfo.downloadUrl, {
+      const response = await fetchImpl(downloadUrl, {
         method: 'GET',
         headers: buildUpdateDownloadHeaders(),
         signal
@@ -926,9 +980,13 @@ export function createDesktopAppUpdateRuntime(
     version: string,
     targetDir: string,
     targetFilePath: string,
-    rangeCapability: UpdateRangeCapability,
+    sourceProbes: UpdateDownloadSourceProbe[],
     signal: AbortSignal
   ) {
+    const rangeCapability = sourceProbes[0]?.rangeCapability;
+    if (!rangeCapability) {
+      throw createUpdateError('download_failed', 'No range-capable update download source.');
+    }
     const chunks = buildUpdateDownloadChunks(packageInfo.size);
     const cacheDir = path.join(targetDir, `.parts-${buildUpdateDownloadCacheKey(packageInfo, state.channel || DEFAULT_CHANNEL, version)}`);
     const metaPath = path.join(cacheDir, 'download-meta.json');
@@ -961,7 +1019,7 @@ export function createDesktopAppUpdateRuntime(
       while (cursor < pendingChunks.length) {
         const nextChunk = pendingChunks[cursor];
         cursor += 1;
-        await downloadRangeChunkWithRetry(packageInfo, cacheDir, nextChunk, chunkBytes, signal);
+        await downloadRangeChunkWithRetry(packageInfo, cacheDir, nextChunk, chunkBytes, sourceProbes, signal);
       }
     }));
 
@@ -1025,20 +1083,55 @@ export function createDesktopAppUpdateRuntime(
     };
   }
 
+  async function probePackageDownloadSources(
+    packageInfo: DesktopAppUpdatePackageV1,
+    sources: DesktopAppUpdateDownloadSourceV1[],
+    signal: AbortSignal
+  ): Promise<UpdateDownloadSourceProbe[]> {
+    const results = await Promise.all(sources.map(async (source) => {
+      try {
+        const rangeCapability = await probeRangeCapability(source.url, signal);
+        const rangeSize = rangeCapability.size ?? packageInfo.size;
+        if (rangeSize !== packageInfo.size) {
+          return null;
+        }
+        return { source, rangeCapability };
+      } catch (error) {
+        if ((error as { name?: string })?.name === 'AbortError') {
+          throw error;
+        }
+        if (isRefreshableDownloadUrlError(error) && sources.length <= 1) {
+          throw error;
+        }
+        return null;
+      }
+    }));
+    return results.filter((item): item is UpdateDownloadSourceProbe => Boolean(item));
+  }
+
   async function downloadRangeChunkWithRetry(
     packageInfo: DesktopAppUpdatePackageV1,
     cacheDir: string,
     chunk: UpdateDownloadChunk,
     chunkBytes: Map<number, number>,
+    sourceProbes: UpdateDownloadSourceProbe[],
     signal: AbortSignal
   ) {
     let lastError: unknown = null;
-    for (let attempt = 1; attempt <= UPDATE_DOWNLOAD_CHUNK_RETRY_LIMIT; attempt += 1) {
+    const attempts = Math.max(UPDATE_DOWNLOAD_CHUNK_RETRY_LIMIT, sourceProbes.length);
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
       try {
-        await downloadRangeChunk(packageInfo, cacheDir, chunk, chunkBytes, signal);
+        const source = sourceProbes[(chunk.index + attempt - 1) % sourceProbes.length]?.source;
+        if (!source?.url) {
+          throw createUpdateError('download_failed', 'No range download source for chunk.');
+        }
+        await downloadRangeChunk(packageInfo, cacheDir, chunk, chunkBytes, source.url, signal);
         return;
       } catch (error) {
-        if ((error as { name?: string })?.name === 'AbortError' || isRefreshableDownloadUrlError(error)) {
+        if ((error as { name?: string })?.name === 'AbortError') {
+          throw error;
+        }
+        if (isRefreshableDownloadUrlError(error) && sourceProbes.length <= 1) {
           throw error;
         }
         lastError = error;
@@ -1052,6 +1145,7 @@ export function createDesktopAppUpdateRuntime(
     cacheDir: string,
     chunk: UpdateDownloadChunk,
     chunkBytes: Map<number, number>,
+    downloadUrl: string,
     signal: AbortSignal
   ) {
     const partPath = resolveChunkPartPath(cacheDir, chunk.index);
@@ -1068,7 +1162,7 @@ export function createDesktopAppUpdateRuntime(
       chunkBytes.set(chunk.index, 0);
     }
     const rangeStart = chunk.start + existingBytes;
-    const response = await fetchImpl(packageInfo.downloadUrl, {
+    const response = await fetchImpl(downloadUrl, {
       method: 'GET',
       headers: buildUpdateDownloadHeaders({ Range: `bytes=${rangeStart}-${chunk.end}` }),
       signal
@@ -1310,6 +1404,7 @@ function normalizePackage(value: unknown): DesktopAppUpdatePackageV1 {
     arch: arch as DesktopAppUpdateArchV1,
     fileName: normalizeRequiredString(source.fileName, 'package.fileName'),
     downloadUrl: normalizeRequiredString(source.downloadUrl, 'package.downloadUrl'),
+    downloadSources: normalizePackageDownloadSources(source.downloadSources),
     sha256: normalizeRequiredString(source.sha256, 'package.sha256').toLowerCase(),
     size: Number(source.size)
   };
@@ -1321,12 +1416,92 @@ function validatePackage(pkg: DesktopAppUpdatePackageV1) {
   if (!isHttpsUrl(pkg.downloadUrl)) {
     throw createUpdateError('insecure_download_url', 'package downloadUrl must use HTTPS');
   }
+  for (const source of pkg.downloadSources ?? []) {
+    if (!isHttpsUrl(source.url)) {
+      throw createUpdateError('insecure_download_url', 'package download source url must use HTTPS');
+    }
+  }
   if (!SHA256_PATTERN.test(pkg.sha256)) {
     throw createUpdateError('invalid_manifest', 'package sha256 is invalid');
   }
   if (!Number.isFinite(pkg.size) || pkg.size <= 0) {
     throw createUpdateError('invalid_manifest', 'package size is invalid');
   }
+}
+
+function normalizePackageDownloadSources(value: unknown): DesktopAppUpdateDownloadSourceV1[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const sources: DesktopAppUpdateDownloadSourceV1[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== 'object') {
+      continue;
+    }
+    const source = item as Record<string, unknown>;
+    const url = normalizeOptionalString(source.url) || normalizeOptionalString(source.downloadUrl);
+    if (!url || seen.has(url.toLowerCase())) {
+      continue;
+    }
+    seen.add(url.toLowerCase());
+    const role = source.role === 'fallback' ? 'fallback' : 'accelerated';
+    const rawType = normalizeOptionalString(source.type) || 'other';
+    const type = normalizeDownloadSourceType(rawType);
+    sources.push({
+      role,
+      type,
+      region: normalizeOptionalString(source.region),
+      label: normalizeOptionalString(source.label) || defaultDownloadSourceLabel(role, type),
+      url
+    });
+  }
+  return sources;
+}
+
+function resolvePackageDownloadSources(pkg: DesktopAppUpdatePackageV1, role: 'accelerated' | 'fallback') {
+  const sources = [...(pkg.downloadSources ?? [])];
+  if (pkg.downloadUrl && !sources.some((source) => source.url.toLowerCase() === pkg.downloadUrl.toLowerCase())) {
+    sources.unshift({
+      role: 'accelerated',
+      type: 'default',
+      label: '默认下载',
+      url: pkg.downloadUrl
+    });
+  }
+  const seen = new Set<string>();
+  return sources.filter((source) => {
+    if (source.role !== role || !source.url || !isHttpsUrl(source.url)) {
+      return false;
+    }
+    const key = source.url.toLowerCase();
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+function normalizeDownloadSourceType(value: string): DesktopAppUpdateDownloadSourceV1['type'] {
+  switch (value.trim().toLowerCase()) {
+    case 'github':
+    case 'cdn':
+    case 'oss':
+    case 'asset':
+    case 'default':
+      return value.trim().toLowerCase() as DesktopAppUpdateDownloadSourceV1['type'];
+    default:
+      return 'other';
+  }
+}
+
+function defaultDownloadSourceLabel(role: 'accelerated' | 'fallback', type: DesktopAppUpdateDownloadSourceV1['type']) {
+  if (role === 'fallback') return '兜底下载';
+  if (type === 'github') return 'GitHub';
+  if (type === 'oss') return '国内 OSS';
+  if (type === 'cdn') return '加速下载';
+  return '加速下载';
 }
 
 function isHttpsUrl(value: string) {

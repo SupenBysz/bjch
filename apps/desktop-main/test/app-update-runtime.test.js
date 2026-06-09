@@ -121,6 +121,35 @@ test('normalizeDesktopAppUpdateManifest validates schema and packages', () => {
   assert.equal(manifest.packages[0].platform, 'darwin');
 });
 
+test('normalizeDesktopAppUpdateManifest keeps compatible multi-source download metadata', () => {
+  const manifest = normalizeDesktopAppUpdateManifest({
+    schemaVersion: 1,
+    latestVersion: '4.7.0',
+    publishedAt: '2026-06-10T00:00:00.000Z',
+    releaseNotes: [],
+    packages: [
+      {
+        platform: 'darwin',
+        arch: 'arm64',
+        fileName: 'app-4.7.0.pkg',
+        downloadUrl: 'https://download.entai.im/app-4.7.0.pkg',
+        downloadSources: [
+          { role: 'accelerated', type: 'github', label: 'GitHub', url: 'https://github.com/SupenBysz/bjch/releases/download/v4.7.0/app-4.7.0.pkg' },
+          { role: 'accelerated', type: 'oss', region: 'china', label: '国内 OSS', url: 'https://bjch-sz.oss-cn-shenzhen.aliyuncs.com/bjch/public/desktop-updates/stable/4.7.0/app-4.7.0.pkg' },
+          { role: 'fallback', type: 'asset', label: '兜底下载', url: 'https://asset.entai.im/bjch/public/desktop-updates/stable/4.7.0/app-4.7.0.pkg' }
+        ],
+        sha256: 'a'.repeat(64),
+        size: 123
+      }
+    ]
+  });
+
+  assert.equal(manifest.packages[0].downloadUrl, 'https://download.entai.im/app-4.7.0.pkg');
+  assert.equal(manifest.packages[0].downloadSources.length, 3);
+  assert.equal(manifest.packages[0].downloadSources[0].role, 'accelerated');
+  assert.equal(manifest.packages[0].downloadSources[2].role, 'fallback');
+});
+
 test('normalizeDesktopAppUpdateManifest rejects insecure package URLs', () => {
   assert.throws(
     () => normalizeDesktopAppUpdateManifest({
@@ -348,6 +377,126 @@ test('app update downloads package with resumable range chunks when server suppo
   assert.equal(state.status, 'ready_to_install');
   assert.equal(state.progress.percent, 100);
   assert.ok(rangeRequests.length > 1, 'download should be split into multiple range requests');
+});
+
+test('app update distributes range chunks across accelerated download sources', async () => {
+  const packageBuffer = Buffer.alloc(2 * 1024 * 1024 + 101);
+  for (let index = 0; index < packageBuffer.length; index += 1) {
+    packageBuffer[index] = (index * 11) % 251;
+  }
+  const manifest = createManifestForPackage('4.2.0', packageBuffer, {
+    downloadUrl: 'https://download.entai.im/app-4.2.0.pkg',
+    downloadSources: [
+      { role: 'accelerated', type: 'cdn', label: '国外下载', url: 'https://download.entai.im/app-4.2.0.pkg' },
+      { role: 'accelerated', type: 'cdn', label: '国内加速', url: 'https://download.kysion.net/app-4.2.0.pkg' },
+      { role: 'fallback', type: 'asset', label: '兜底下载', url: 'https://asset.entai.im/app-4.2.0.pkg' }
+    ]
+  });
+  const rangeHosts = [];
+  const runtime = createRuntime({
+    fetchImpl: async (url, init) => {
+      const method = init?.method ?? 'GET';
+      if (String(url).includes('/manifest')) {
+        return Response.json(manifest);
+      }
+      if (method === 'HEAD') {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            'accept-ranges': 'bytes',
+            'content-length': String(packageBuffer.byteLength),
+            etag: '"multi-source-test"'
+          }
+        });
+      }
+      const range = readRequestHeader(init, 'Range');
+      assert.ok(range, 'multi-source range download should request byte ranges');
+      rangeHosts.push(new URL(String(url)).host);
+      const match = /^bytes=(\d+)-(\d+)$/.exec(range);
+      assert.ok(match, `unexpected range header ${range}`);
+      const start = Number.parseInt(match[1], 10);
+      const end = Number.parseInt(match[2], 10);
+      return new Response(packageBuffer.subarray(start, end + 1), {
+        status: 206,
+        headers: {
+          'content-range': `bytes ${start}-${end}/${packageBuffer.byteLength}`,
+          'content-length': String(end - start + 1)
+        }
+      });
+    }
+  });
+
+  await runtime.checkForUpdates({ manual: true });
+  const state = await runtime.downloadUpdate();
+
+  assert.equal(state.status, 'ready_to_install');
+  assert.equal(state.progress.percent, 100);
+  assert.ok(rangeHosts.includes('download.entai.im'));
+  assert.ok(rangeHosts.includes('download.kysion.net'));
+  assert.equal(rangeHosts.includes('asset.entai.im'), false);
+});
+
+test('app update uses fallback download source only after accelerated sources fail', async () => {
+  const packageBuffer = Buffer.alloc(2 * 1024 * 1024 + 131);
+  for (let index = 0; index < packageBuffer.length; index += 1) {
+    packageBuffer[index] = (index * 13) % 253;
+  }
+  const manifest = createManifestForPackage('4.2.1', packageBuffer, {
+    downloadUrl: 'https://download.entai.im/app-4.2.1.pkg',
+    downloadSources: [
+      { role: 'accelerated', type: 'cdn', label: '国外下载', url: 'https://download.entai.im/app-4.2.1.pkg' },
+      { role: 'accelerated', type: 'cdn', label: '国内加速', url: 'https://download.kysion.net/app-4.2.1.pkg' },
+      { role: 'fallback', type: 'asset', label: '兜底下载', url: 'https://asset.entai.im/app-4.2.1.pkg' }
+    ]
+  });
+  const rangeHosts = [];
+  const runtime = createRuntime({
+    fetchImpl: async (url, init) => {
+      const requestUrl = String(url);
+      const method = init?.method ?? 'GET';
+      if (requestUrl.includes('/manifest')) {
+        return Response.json(manifest);
+      }
+      if (requestUrl.includes('download.entai.im') || requestUrl.includes('download.kysion.net')) {
+        if (method === 'HEAD') {
+          return new Response(null, { status: 500 });
+        }
+        return new Response('accelerated source unavailable', { status: 500 });
+      }
+      if (method === 'HEAD') {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            'accept-ranges': 'bytes',
+            'content-length': String(packageBuffer.byteLength),
+            etag: '"fallback-source-test"'
+          }
+        });
+      }
+      const range = readRequestHeader(init, 'Range');
+      assert.ok(range, 'fallback range download should request byte ranges');
+      rangeHosts.push(new URL(requestUrl).host);
+      const match = /^bytes=(\d+)-(\d+)$/.exec(range);
+      assert.ok(match, `unexpected range header ${range}`);
+      const start = Number.parseInt(match[1], 10);
+      const end = Number.parseInt(match[2], 10);
+      return new Response(packageBuffer.subarray(start, end + 1), {
+        status: 206,
+        headers: {
+          'content-range': `bytes ${start}-${end}/${packageBuffer.byteLength}`,
+          'content-length': String(end - start + 1)
+        }
+      });
+    }
+  });
+
+  await runtime.checkForUpdates({ manual: true });
+  const state = await runtime.downloadUpdate();
+
+  assert.equal(state.status, 'ready_to_install');
+  assert.equal(state.progress.percent, 100);
+  assert.ok(rangeHosts.length > 1);
+  assert.deepEqual([...new Set(rangeHosts)], ['asset.entai.im']);
 });
 
 test('app update resumes from completed range chunks after a failed download attempt', async () => {

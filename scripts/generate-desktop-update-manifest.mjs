@@ -14,6 +14,10 @@ const productName = String(rootPackage.productName ?? rootPackage.name ?? '').tr
 const channel = getArgValue('--channel') || process.env.KT4_DESKTOP_UPDATE_CHANNEL || 'stable';
 const releaseNotes = resolveReleaseNotes();
 const baseUrl = normalizeBaseUrl(getArgValue('--base-url') || process.env.KT4_DESKTOP_UPDATE_BASE_URL || '');
+const githubReleaseBaseUrl = normalizeBaseUrl(getArgValue('--github-release-base-url') || process.env.KT4_DESKTOP_UPDATE_GITHUB_RELEASE_BASE_URL || `https://github.com/SupenBysz/bjch/releases/download/v${version}`);
+const kysionBaseUrl = normalizeBaseUrl(getArgValue('--kysion-base-url') || process.env.KT4_DESKTOP_UPDATE_KYSION_BASE_URL || replaceBaseUrlHost(baseUrl, 'download.kysion.net'));
+const aliOssBaseUrl = normalizeBaseUrl(getArgValue('--ali-oss-base-url') || process.env.KT4_DESKTOP_UPDATE_ALI_OSS_BASE_URL || `https://bjch-sz.oss-cn-shenzhen.aliyuncs.com/bjch/public/desktop-updates/${channel}/${version}`);
+const fallbackBaseUrl = normalizeBaseUrl(getArgValue('--fallback-base-url') || process.env.KT4_DESKTOP_UPDATE_FALLBACK_BASE_URL || replaceBaseUrlHost(baseUrl, 'asset.entai.im'));
 const releaseDir = path.join(rootDir, 'release');
 const outputPath = path.join(releaseDir, `desktop-update-manifest-${version}.json`);
 
@@ -84,12 +88,24 @@ function collectPackages() {
         arch,
         fileName,
         downloadUrl: `${baseUrl}/${encodeURIComponent(fileName)}`,
+        downloadSources: buildDownloadSources(fileName),
         sha256: sha256File(filePath),
         size: stat.size
       };
     })
     .filter(Boolean)
     .sort((left, right) => `${left.platform}:${left.arch}`.localeCompare(`${right.platform}:${right.arch}`));
+}
+
+function buildDownloadSources(fileName) {
+  const encodedFileName = encodeURIComponent(fileName);
+  return [
+    { role: 'accelerated', type: 'github', label: 'GitHub', url: `${githubReleaseBaseUrl}/${encodedFileName}` },
+    { role: 'accelerated', type: 'cdn', region: 'overseas', label: '国外下载', url: `${baseUrl}/${encodedFileName}` },
+    { role: 'accelerated', type: 'cdn', region: 'china', label: '国内加速', url: `${kysionBaseUrl}/${encodedFileName}` },
+    { role: 'accelerated', type: 'oss', region: 'china', label: '国内 OSS', url: `${aliOssBaseUrl}/${encodedFileName}` },
+    { role: 'fallback', type: 'asset', label: '兜底下载', url: `${fallbackBaseUrl}/${encodedFileName}` }
+  ];
 }
 
 function sha256File(filePath) {
@@ -121,6 +137,16 @@ function normalizeBaseUrl(value) {
   if (url.protocol !== 'https:') {
     throw new Error('Update artifact base URL must use HTTPS');
   }
+  return url.toString().replace(/\/+$/, '');
+}
+
+function replaceBaseUrlHost(value, host) {
+  if (!value || !host) {
+    return '';
+  }
+  const url = new URL(value);
+  url.host = host;
+  url.protocol = 'https:';
   return url.toString().replace(/\/+$/, '');
 }
 
