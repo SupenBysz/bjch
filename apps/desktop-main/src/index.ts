@@ -7220,13 +7220,22 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
   const sourceSignals = Array.isArray(result?.sourceSignals)
     ? result.sourceSignals.filter((value): value is string => typeof value === 'string')
     : undefined;
+  const previousConversation = pluginObservedPlatformStates.get(
+    buildObservedPlatformStateKey(handle.binding.platform, handle.binding.instanceId)
+  )?.currentConversation;
+  const previousConversationId = previousConversation?.conversationId?.trim() ?? '';
+  const previousPeerId = previousConversation?.peerId?.trim() ?? '';
+  const reliablePreviousConversationId = /^-?\d+(?::[-\w]+)?$/.test(previousConversationId)
+    ? previousConversationId
+    : '';
+  const reliablePreviousPeerId = /^-?\d+$/.test(previousPeerId) ? previousPeerId : '';
 
   mergeObservedPlatformState(handle.binding.platform, {
     accountId: handle.binding.instanceId,
     authState: 'logged_in',
     currentConversation: {
-      conversationId: title,
-      peerId: '',
+      conversationId: reliablePreviousConversationId,
+      peerId: reliablePreviousPeerId,
       title,
       avatarUrl: typeof result?.avatarUrl === 'string' ? result.avatarUrl.trim() || undefined : undefined,
       avatarInitials:
@@ -11737,6 +11746,27 @@ function mergeObservedPlatformState(
     targetPlatform,
     accountId: patch.accountId
   };
+  const patchConversationTitle = patch.currentConversation?.title?.trim() || current.currentConversation?.title || '';
+  const currentConversationId = current.currentConversation?.conversationId?.trim() || '';
+  const currentPeerId = current.currentConversation?.peerId?.trim() || '';
+  const shouldKeepCurrentConversationId = Boolean(
+    currentConversationId && (!patchConversationTitle || currentConversationId !== patchConversationTitle)
+  );
+  const shouldKeepCurrentPeerId = Boolean(
+    currentPeerId && (!patchConversationTitle || currentPeerId !== patchConversationTitle)
+  );
+  const mergedCurrentConversation = patch.currentConversation
+    ? {
+        ...(current.currentConversation ?? {}),
+        ...patch.currentConversation,
+        conversationId:
+          patch.currentConversation.conversationId?.trim() ||
+          (shouldKeepCurrentConversationId ? currentConversationId : ''),
+        peerId:
+          patch.currentConversation.peerId?.trim() ||
+          (shouldKeepCurrentPeerId ? currentPeerId : '')
+      }
+    : current.currentConversation;
   const next: HostPluginObservedPlatformSnapshot = {
     ...current,
     targetPlatform,
@@ -11761,9 +11791,7 @@ function mergeObservedPlatformState(
     inputObservation: patch.inputObservation
       ? { ...(current.inputObservation ?? {}), ...patch.inputObservation }
       : current.inputObservation,
-    currentConversation: patch.currentConversation
-      ? { ...(current.currentConversation ?? {}), ...patch.currentConversation }
-      : current.currentConversation,
+    currentConversation: mergedCurrentConversation,
     inputReady: patch.inputReady
       ? { ...(current.inputReady ?? {}), ...patch.inputReady }
       : current.inputReady,

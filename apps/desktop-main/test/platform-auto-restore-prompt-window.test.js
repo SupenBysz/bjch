@@ -111,6 +111,15 @@ test('platform auto restore prompt window is larger and returns selected complet
   assert.match(rendererSource, /result\.selectedInstanceIds/);
   assert.match(rendererSource, /new Set\(result\.selectedInstanceIds/);
   assert.match(rendererSource, /promptInstances\.filter\(\(instance\) => selectedInstanceIds\.has\(instance\.instanceId\)\)/);
+
+  const workspaceBrowserStateEffect = sourceSection(
+    rendererSource,
+    'const floatingNavOffsetWidth =',
+    'const selectedPlugin = summary?.plugins.find'
+  );
+  assert.doesNotMatch(workspaceBrowserStateEffect, /!selectedInstance \|\| autoRestorePromptOpen/);
+  assert.doesNotMatch(workspaceBrowserStateEffect, /autoRestorePromptOpen,\n\s*workspaceBrowserStateRefreshNonce/);
+  assert.match(workspaceBrowserStateEffect, /visible: true/);
 });
 
 test('platform auto restore prompt uses compact divider list instead of account cards', () => {

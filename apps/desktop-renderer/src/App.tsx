@@ -15373,7 +15373,7 @@ export function App() {
           }
         : platformHostBounds;
 
-    if (!isAuthenticated || selectedSection !== 'platform' || !selectedInstance || autoRestorePromptOpen) {
+    if (!isAuthenticated || selectedSection !== 'platform' || !selectedInstance) {
       workspaceBrowserStateRequestIdRef.current += 1;
       void bridge.setWorkspaceBrowserState({ requestId: workspaceBrowserStateRequestIdRef.current, visible: false });
       return;
@@ -15405,7 +15405,6 @@ export function App() {
     platformHostBounds.y,
     platformHostBounds.width,
     platformHostBounds.height,
-    autoRestorePromptOpen,
     workspaceBrowserStateRefreshNonce
   ]);
 
@@ -15555,8 +15554,22 @@ export function App() {
     }
     return normalizeCrossWindowAvatarUrl(observedState?.identity?.avatarUrl);
   };
+  const resolveRuntimeSignalUnreadCount = (observedState?: ObservedPluginPlatformState | null) => {
+    const extra = observedState?.runtimeState?.extra;
+    if (!extra || typeof extra !== 'object') {
+      return undefined;
+    }
+    const runtimeSignals = (extra as Record<string, unknown>).runtimeSignals;
+    if (!runtimeSignals || typeof runtimeSignals !== 'object') {
+      return undefined;
+    }
+    const value = (runtimeSignals as Record<string, unknown>).accountUnreadCount;
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  };
+  const resolveObservedUnreadCount = (observedState?: ObservedPluginPlatformState | null) =>
+    normalizeUnreadCount(observedState?.unreadCount ?? resolveRuntimeSignalUnreadCount(observedState));
   const resolvePlatformInstanceUnreadCount = (platformId: string, instanceId: string) =>
-    normalizeUnreadCount(resolveObservedPlatformInstanceState(platformId, instanceId)?.unreadCount);
+    resolveObservedUnreadCount(resolveObservedPlatformInstanceState(platformId, instanceId));
   const platformUnreadCountMap = new Map<string, number>();
   for (const [platformId, instances] of platformInstanceMap.entries()) {
     platformUnreadCountMap.set(
@@ -20938,7 +20951,7 @@ export function App() {
               {platformInstances.map((instance) => {
                 const isActive = effectiveSelectedInstanceId === instance.instanceId;
                 const observedState = resolveObservedPlatformInstanceState(platformId, instance.instanceId);
-                const unreadCount = normalizeUnreadCount(observedState?.unreadCount);
+                const unreadCount = resolveObservedUnreadCount(observedState);
                 const effectiveStatus =
                   mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
                 const isDimmed = effectiveStatus !== 'authenticated';
@@ -22127,7 +22140,7 @@ export function App() {
                         {platformInstances.map((instance) => {
                           const childActive = active && selectedInstanceId === instance.instanceId;
                           const observedState = resolveObservedPlatformInstanceState(platform.id, instance.instanceId);
-                          const unreadCount = normalizeUnreadCount(observedState?.unreadCount);
+                          const unreadCount = resolveObservedUnreadCount(observedState);
                           const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
                           const isDimmed = effectiveStatus !== 'authenticated';
                           const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);

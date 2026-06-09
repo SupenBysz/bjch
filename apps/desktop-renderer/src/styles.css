@@ -18937,7 +18937,20 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 }
 
 .app-update-window__summary-row {
+  position: sticky;
+  top: -18px;
+  z-index: 4;
   gap: 12px;
+  margin: -18px -18px 0;
+  padding: 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--kt4-window-border) 68%, transparent);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--kt4-window-surface) 96%, transparent) 0%,
+      color-mix(in srgb, var(--kt4-window-surface) 88%, transparent) 100%
+    );
+  backdrop-filter: blur(12px);
 }
 
 .app-update-window__actions {
@@ -18946,7 +18959,6 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 }
 
 .app-update-window__release,
-.app-update-window__progress,
 .app-update-window__history {
   padding: 14px;
   border: 1px solid var(--kt4-window-border);
@@ -19064,6 +19076,123 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   border-color: color-mix(in srgb, #f5c77e 82%, var(--kt4-window-border)) !important;
   background: linear-gradient(180deg, #f8d99c 0%, #f5c77e 100%) !important;
   color: #3a2608 !important;
+}
+
+.app-update-window .app-update-window__primary-action {
+  position: relative;
+  width: 172px;
+  min-width: 172px;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 160ms ease;
+}
+
+.app-update-window .app-update-window__primary-action::before,
+.app-update-window .app-update-window__primary-action::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.app-update-window .app-update-window__primary-action::before {
+  z-index: 0;
+  width: var(--app-update-action-progress, 0%);
+  border-radius: inherit;
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--kt4-window-accent) 22%, transparent) 0%,
+      color-mix(in srgb, var(--kt4-window-accent) 34%, transparent) 100%
+    );
+  transition: width 220ms ease;
+}
+
+.app-update-window .app-update-window__primary-action::after {
+  z-index: 0;
+  opacity: 0;
+  background:
+    linear-gradient(
+      110deg,
+      transparent 0%,
+      transparent 26%,
+      color-mix(in srgb, #ffffff 30%, transparent) 42%,
+      transparent 58%,
+      transparent 100%
+    );
+  transform: translateX(-100%);
+}
+
+.app-update-window .app-update-window__primary-action--progress,
+.app-update-window .app-update-window__primary-action--progress[data-disabled],
+.app-update-window .app-update-window__primary-action--progress:disabled,
+.app-update-window .app-update-window__primary-action--indeterminate[data-disabled],
+.app-update-window .app-update-window__primary-action--indeterminate:disabled {
+  border-color: color-mix(in srgb, var(--kt4-window-accent) 72%, var(--kt4-window-border)) !important;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--kt4-window-accent) 18%, var(--kt4-window-surface)) 0%,
+      color-mix(in srgb, var(--kt4-window-accent) 12%, var(--kt4-window-surface)) 100%
+    ) !important;
+  color: var(--kt4-window-text) !important;
+  opacity: 1;
+}
+
+.app-update-window .app-update-window__primary-action--progress::after,
+.app-update-window .app-update-window__primary-action--indeterminate::after {
+  opacity: 1;
+  animation: app-update-action-sheen 1.45s linear infinite;
+}
+
+.app-update-window .app-update-window__primary-action--indeterminate::before {
+  width: 100%;
+  opacity: 0.42;
+}
+
+.app-update-window .app-update-window__primary-action--failed {
+  border-color: color-mix(in srgb, #d94848 58%, var(--kt4-window-border)) !important;
+  background: color-mix(in srgb, #d94848 10%, var(--kt4-window-surface)) !important;
+  color: color-mix(in srgb, #d94848 84%, var(--kt4-window-text)) !important;
+}
+
+.app-update-window__primary-action .mantine-Button-inner,
+.app-update-window__primary-action .mantine-Button-section,
+.app-update-window__primary-action-label {
+  position: relative;
+  z-index: 1;
+}
+
+.app-update-window__primary-action-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes app-update-action-sheen {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-update-window .app-update-window__primary-action::before {
+    transition: none;
+  }
+
+  .app-update-window .app-update-window__primary-action--progress::after,
+  .app-update-window .app-update-window__primary-action--indeterminate::after {
+    animation: none;
+    opacity: 0;
+  }
 }
 
 .startup-splash-window__panel {
