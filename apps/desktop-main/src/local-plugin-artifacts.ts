@@ -24706,7 +24706,6 @@ KT4Runtime.define({
     const whatsAppConversationDecorationReactSubscribers = new Set();
     const WHATSAPP_CONVERSATION_THEME_STABLE_REQUIRED_COUNT = 2;
     const WHATSAPP_CONVERSATION_THEME_RECHECK_INTERVAL_MS = 420;
-    const WHATSAPP_CONVERSATION_THEME_FALLBACK_MS = 3000;
     const whatsAppConversationThemeState =
       window.__kt4WhatsAppConversationThemeState && typeof window.__kt4WhatsAppConversationThemeState === 'object'
         ? window.__kt4WhatsAppConversationThemeState
@@ -27366,6 +27365,9 @@ ${contactProfileInjectedPanelRuntime}
       return {
         background: style.backgroundColor,
         foreground: style.color,
+        wdsSurfaceDefault: style.getPropertyValue('--WDS-surface-default').trim(),
+        backgroundDefault: style.getPropertyValue('--background-default').trim(),
+        searchInputBackground: style.getPropertyValue('--search-input-background').trim(),
         backgroundTone: parseWhatsAppConversationThemeColor(style.backgroundColor),
         foregroundTone: parseWhatsAppConversationThemeColor(style.color)
       };
@@ -27445,6 +27447,97 @@ ${contactProfileInjectedPanelRuntime}
       };
     }
 
+    const WHATSAPP_CONVERSATION_THEME_FALLBACK_PROPS = [
+      'background',
+      'background-color',
+      'color',
+      'color-scheme',
+      'transition',
+      'transition-property',
+      'animation',
+      '--WDS-surface-default',
+      '--WDS-surface-lower',
+      '--panel-background',
+      '--background-default',
+      '--background-default-hover',
+      '--search-input-background'
+    ];
+
+    function collectWhatsAppConversationThemeFallbackElements() {
+      return [
+        document.querySelector('#side'),
+        document.querySelector('#pane-side'),
+        document.querySelector('#pane-side [data-testid="chat-list"]'),
+        document.querySelector('#pane-side [role="grid"]'),
+        document.querySelector('#side [data-testid="chat-list-search-container"]'),
+        document.querySelector('#side [role="tablist"]')
+      ].filter((element, index, elements) => (
+        element instanceof HTMLElement && elements.indexOf(element) === index
+      ));
+    }
+
+    function buildWhatsAppConversationThemeFallbackValues(theme) {
+      if (theme === 'light') {
+        return {
+          background: '#ffffff',
+          foreground: '#0a0a0a',
+          colorScheme: 'light',
+          transition: 'none',
+          transitionProperty: 'none',
+          animation: 'none',
+          wdsSurfaceDefault: '#ffffff',
+          wdsSurfaceLower: '#f7f8fa',
+          panelBackground: '#ffffff',
+          backgroundDefault: '#ffffff',
+          backgroundDefaultHover: '#f5f6f6',
+          searchInputBackground: '#f0f2f5'
+        };
+      }
+      return {
+        background: '#161717',
+        foreground: '#fafafa',
+        colorScheme: 'dark',
+        transition: 'none',
+        transitionProperty: 'none',
+        animation: 'none',
+        wdsSurfaceDefault: '#161717',
+        wdsSurfaceLower: '#111b21',
+        panelBackground: '#111b21',
+        backgroundDefault: '#161717',
+        backgroundDefaultHover: '#242626',
+        searchInputBackground: '#242626'
+      };
+    }
+
+    function clearWhatsAppConversationThemeElementFallback() {
+      for (const element of collectWhatsAppConversationThemeFallbackElements()) {
+        for (const prop of WHATSAPP_CONVERSATION_THEME_FALLBACK_PROPS) {
+          element.style.removeProperty(prop);
+        }
+        delete element.dataset.kt4ThemeFallback;
+      }
+    }
+
+    function applyWhatsAppConversationThemeElementFallback(theme) {
+      const values = buildWhatsAppConversationThemeFallbackValues(theme);
+      for (const element of collectWhatsAppConversationThemeFallbackElements()) {
+        element.dataset.kt4ThemeFallback = theme;
+        element.style.setProperty('transition', values.transition, 'important');
+        element.style.setProperty('transition-property', values.transitionProperty, 'important');
+        element.style.setProperty('animation', values.animation, 'important');
+        element.style.setProperty('--WDS-surface-default', values.wdsSurfaceDefault, 'important');
+        element.style.setProperty('--WDS-surface-lower', values.wdsSurfaceLower, 'important');
+        element.style.setProperty('--panel-background', values.panelBackground, 'important');
+        element.style.setProperty('--background-default', values.backgroundDefault, 'important');
+        element.style.setProperty('--background-default-hover', values.backgroundDefaultHover, 'important');
+        element.style.setProperty('--search-input-background', values.searchInputBackground, 'important');
+        element.style.setProperty('background', values.background, 'important');
+        element.style.setProperty('background-color', values.background, 'important');
+        element.style.setProperty('color', values.foreground, 'important');
+        element.style.setProperty('color-scheme', values.colorScheme, 'important');
+      }
+    }
+
     function applyWhatsAppConversationThemeStateClass() {
       const root = document.documentElement;
       if (!(root instanceof HTMLElement)) {
@@ -27452,18 +27545,27 @@ ${contactProfileInjectedPanelRuntime}
       }
       const isMixed = whatsAppConversationThemeState.status === 'mixed';
       const shouldApplyMixed = isMixed && Boolean(whatsAppConversationThemeState.fallbackActive);
+      const fallbackTheme =
+        shouldApplyMixed && whatsAppConversationThemeState.mixedKind === 'dark-parent'
+          ? 'dark'
+          : shouldApplyMixed && whatsAppConversationThemeState.mixedKind === 'light-parent'
+            ? 'light'
+            : '';
       root.classList.toggle('kt4-whatsapp-conversation-theme-mixed', shouldApplyMixed);
       root.classList.toggle('kt4-whatsapp-conversation-theme-mixed--dark-parent', shouldApplyMixed && whatsAppConversationThemeState.mixedKind === 'dark-parent');
       root.classList.toggle('kt4-whatsapp-conversation-theme-mixed--light-parent', shouldApplyMixed && whatsAppConversationThemeState.mixedKind === 'light-parent');
       root.classList.toggle('kt4-whatsapp-conversation-theme-fallback', Boolean(whatsAppConversationThemeState.fallbackActive));
       if (shouldApplyMixed) {
         root.dataset.kt4WhatsappConversationTheme = whatsAppConversationThemeState.mixedKind || 'mixed';
+        applyWhatsAppConversationThemeElementFallback(fallbackTheme);
       } else {
         delete root.dataset.kt4WhatsappConversationTheme;
+        clearWhatsAppConversationThemeElementFallback();
       }
     }
 
     function snapshotWhatsAppConversationThemeDiagnostics() {
+      const probe = collectWhatsAppConversationThemeProbe();
       return {
         status: whatsAppConversationThemeState.status || 'unknown',
         ready: Boolean(whatsAppConversationThemeState.ready),
@@ -27476,7 +27578,15 @@ ${contactProfileInjectedPanelRuntime}
         lastReason: whatsAppConversationThemeState.lastReason || '',
         signature: whatsAppConversationThemeState.signature || '',
         parentTone: whatsAppConversationThemeState.parentTone || '',
-        childTone: whatsAppConversationThemeState.childTone || ''
+        childTone: whatsAppConversationThemeState.childTone || '',
+        sideBg: probe && probe.side && probe.side.background || '',
+        paneBg: probe && probe.paneSide && probe.paneSide.background || '',
+        searchBg: probe && probe.search && probe.search.background || '',
+        tablistBg: probe && probe.tablist && probe.tablist.background || '',
+        sideWdsSurfaceDefault: probe && probe.side && probe.side.wdsSurfaceDefault || '',
+        paneWdsSurfaceDefault: probe && probe.paneSide && probe.paneSide.wdsSurfaceDefault || '',
+        searchWdsSurfaceDefault: probe && probe.search && probe.search.wdsSurfaceDefault || '',
+        tablistWdsSurfaceDefault: probe && probe.tablist && probe.tablist.wdsSurfaceDefault || ''
       };
     }
 
@@ -27498,8 +27608,7 @@ ${contactProfileInjectedPanelRuntime}
         if (!whatsAppConversationThemeState.unstableSince) {
           whatsAppConversationThemeState.unstableSince = nowMs;
         }
-        whatsAppConversationThemeState.fallbackActive =
-          nowMs - Number(whatsAppConversationThemeState.unstableSince || nowMs) >= WHATSAPP_CONVERSATION_THEME_FALLBACK_MS;
+        whatsAppConversationThemeState.fallbackActive = true;
       } else {
         whatsAppConversationThemeState.stableCount = 0;
         whatsAppConversationThemeState.unstableSince = 0;
@@ -38693,6 +38802,35 @@ ${contactProfileInjectedPanelRuntime}
       window.setTimeout(refreshWhatsAppConversationDecorations, delay);
     }
 
+    function scheduleWhatsAppConversationThemeChangeRefresh(reason) {
+      if (whatsAppConversationThemeState.themeChangeRefreshTimer) {
+        window.clearTimeout(whatsAppConversationThemeState.themeChangeRefreshTimer);
+      }
+      whatsAppConversationThemeState.themeChangeRefreshTimer = window.setTimeout(() => {
+        whatsAppConversationThemeState.themeChangeRefreshTimer = 0;
+        whatsAppConversationThemeState.stableCount = 0;
+        whatsAppConversationThemeState.ready = false;
+        probeWhatsAppConversationThemeStability(reason || 'desktop-theme-change');
+        notifyWhatsAppConversationDecorationReactSubscribers(reason || 'desktop-theme-change');
+        renderVisibleWhatsAppConversationDecorationsFromCache();
+        scheduleWhatsAppConversationDecorationUpdate(true);
+      }, 0);
+    }
+
+    function installWhatsAppConversationThemeChangeRefreshListener() {
+      if (window.__kt4WhatsAppConversationThemeChangeRefreshInstalled) {
+        return;
+      }
+      window.__kt4WhatsAppConversationThemeChangeRefreshInstalled = true;
+      const handleThemeChange = () => {
+        scheduleWhatsAppConversationThemeChangeRefresh('desktop-theme-change');
+      };
+      window.addEventListener('kt4-desktop-theme-change', handleThemeChange);
+      document.addEventListener('kt4-desktop-theme-change', handleThemeChange);
+    }
+
+    installWhatsAppConversationThemeChangeRefreshListener();
+
     window.__kt4ForceConversationListDecorationRefresh = () => {
       conversationListDecorationForceRefresh = true;
       conversationListDecorationScheduled = false;
@@ -47081,10 +47219,19 @@ html.kt4-whatsapp-conversation-theme-mixed--dark-parent #pane-side [data-testid=
 html.kt4-whatsapp-conversation-theme-mixed--dark-parent #pane-side [role="grid"],
 html.kt4-whatsapp-conversation-theme-mixed--dark-parent #side [data-testid="chat-list-search-container"],
 html.kt4-whatsapp-conversation-theme-mixed--dark-parent #side [role="tablist"] {
-  background: #ffffff !important;
-  background-color: #ffffff !important;
-  color: #0a0a0a !important;
-  color-scheme: light !important;
+  --WDS-surface-default: #161717 !important;
+  --WDS-surface-lower: #111b21 !important;
+  --panel-background: #111b21 !important;
+  --background-default: #161717 !important;
+  --background-default-hover: #242626 !important;
+  --search-input-background: #242626 !important;
+  background: #161717 !important;
+  background-color: #161717 !important;
+  color: #fafafa !important;
+  color-scheme: dark !important;
+  transition: none !important;
+  transition-property: none !important;
+  animation: none !important;
 }
 
 html.kt4-whatsapp-conversation-theme-mixed--light-parent #side,
@@ -47093,10 +47240,19 @@ html.kt4-whatsapp-conversation-theme-mixed--light-parent #pane-side [data-testid
 html.kt4-whatsapp-conversation-theme-mixed--light-parent #pane-side [role="grid"],
 html.kt4-whatsapp-conversation-theme-mixed--light-parent #side [data-testid="chat-list-search-container"],
 html.kt4-whatsapp-conversation-theme-mixed--light-parent #side [role="tablist"] {
-  background: #161717 !important;
-  background-color: #161717 !important;
-  color: #fafafa !important;
-  color-scheme: dark !important;
+  --WDS-surface-default: #ffffff !important;
+  --WDS-surface-lower: #f7f8fa !important;
+  --panel-background: #ffffff !important;
+  --background-default: #ffffff !important;
+  --background-default-hover: #f5f6f6 !important;
+  --search-input-background: #f0f2f5 !important;
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  color: #0a0a0a !important;
+  color-scheme: light !important;
+  transition: none !important;
+  transition-property: none !important;
+  animation: none !important;
 }
 
 .kt4-whatsapp-message-display-translation {
