@@ -1172,6 +1172,7 @@ test('telegram artifact wrapper exposes message display translation resolver to 
   assert.match(script, /saveContactProfilePanel: \(args\) => bridge\.saveContactProfilePanel\(args\)/);
   assert.match(script, /setContactProfileSummaryVisibilityOverrides: \(args\) =>\s*bridge\.setContactProfileSummaryVisibilityOverrides\(args\)/);
   assert.match(script, /openLanguagePicker: \(args\) => bridge\.openLanguagePicker\(args\)/);
+  assert.match(script, /copyText: \(args\) => bridge\.copyText\(args\)/);
   assert.match(script, /requestAIMessageDisplayRetranslate: \(args\) => bridge\.requestAIMessageDisplayRetranslate\(args\)/);
   assert.match(
     script,
@@ -1605,7 +1606,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const providerBadgeSnippet = source.slice(providerBadgeStart, providerBadgeStart + 2200);
   const providerRetranslateSnippet = source.slice(providerRetranslateStart, providerRetranslateStart + 3200);
   const aiButtonSnippet = source.slice(aiButtonStart, aiButtonStart + 900);
-  const ensureSnippet = source.slice(ensureStart, ensureStart + 2800);
+  const ensureSnippet = source.slice(ensureStart, ensureStart + 4200);
   const renderSnippet = source.slice(renderStart, renderStart + 7000);
   const syncWidthSnippet = source.slice(syncWidthStart, syncWidthStart + 1200);
   const syncCurrentWidthSnippet = source.slice(syncCurrentWidthStart, syncCurrentWidthStart + 700);
@@ -1824,8 +1825,17 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(source, /\.message-content-wrapper\[data-kt4-message-display-active="true"\]/);
   assert.match(source, /data-kt4-message-display-direction="outgoing"/);
   assert.match(source, /\[data-kt4-message-display-provider="true"\]/);
-  assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[\s\S]*pointer-events: none !important;/);
-  assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[\s\S]*user-select: none !important;/);
+  assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[^}]*pointer-events: auto !important;/);
+  assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[^}]*user-select: text !important;/);
+  assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[^}]*-webkit-user-select: text !important;/);
+  assert.match(source, /\.kt4-telegram-message-display-translation \[data-kt4-message-display-text="true"\] \{[^}]*user-select: text !important;/);
+  assert.match(source, /function ensureTelegramMessageDisplayCopyButton\(host, source, readText\)/);
+  assert.match(source, /readTelegramMessageDisplayNativeCopyText\(nativeMessage\)/);
+  assert.match(source, /bridge\.copyText\(\{/);
+  assert.match(source, /data-kt4-message-display-copy-button="true"/);
+  assert.match(source, /data-kt4-telegram-message-display-native-copy-host="true"/);
+  assert.match(source, /padding: 8px 62px 8px 12px !important;/);
+  assert.match(source, /data-kt4-message-display-copy-source="translation"\] \{[\s\S]*right: 34px !important;[\s\S]*bottom: 6px !important;/);
   assert.match(source, /left: -28px !important;/);
   assert.match(source, /right: -28px !important;/);
   assert.match(source, /\[data-kt4-message-display-ai-action="true"\]/);

@@ -1324,9 +1324,24 @@ export interface DesktopWindowApi {
   onStateChanged(listener: (state: DesktopWindowState) => void): () => void;
 }
 
+export interface RuntimeClipboardCopyTextRequest {
+  text: string;
+  source?: 'message_original' | 'message_translation' | string;
+  messageId?: string;
+  conversationId?: string;
+  occurredAt?: string;
+}
+
+export interface RuntimeClipboardCopyTextResult {
+  ok: boolean;
+  copiedCharCount: number;
+  error?: string;
+}
+
 export interface RuntimeBridgeApi {
   target: RuntimeBridgeTargetMetaV1 | null;
   setTarget(target: RuntimeBridgeTargetMetaV1): RuntimeBridgeTargetMetaV1;
+  copyText(args: RuntimeClipboardCopyTextRequest): Promise<RuntimeClipboardCopyTextResult>;
   emit(type: RuntimeInjectionSignalTypeV1, payload: Record<string, unknown>): Promise<void>;
   requestTranslationPreviewContext(
     args: ConversationTranslationPreviewContextRequestV1
@@ -2405,6 +2420,20 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       accountId: target.accountId
     };
     return runtimeTarget;
+  },
+  async copyText(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-copy-text', {
+      ...runtimeTarget,
+      text: String(args?.text ?? ''),
+      source: args?.source,
+      messageId: args?.messageId,
+      conversationId: args?.conversationId,
+      occurredAt: args?.occurredAt ?? new Date().toISOString()
+    });
   },
   async emit(type, payload) {
     if (!runtimeTarget) {

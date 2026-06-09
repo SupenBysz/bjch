@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type Session, type WebContents } from 'electron';
+import { app, BrowserView, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type Session, type WebContents } from 'electron';
 import { Buffer } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -25032,6 +25032,30 @@ ipcMain.handle(
       throw new Error('quick_phrase_id_required');
     }
     return quickPhraseRuntime.markUsage(phraseId);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-copy-text',
+  async (_event, request: {
+    text?: unknown;
+    platform?: unknown;
+    viewId?: unknown;
+    accountId?: unknown;
+    source?: unknown;
+    messageId?: unknown;
+    conversationId?: unknown;
+  }): Promise<{ ok: boolean; copiedCharCount: number; error?: string }> => {
+    const text = String(request?.text ?? '')
+      .replace(/[\u200b\u200c\u200d\ufeff]/g, '')
+      .replace(/\u00a0/g, ' ')
+      .replace(/\r\n?/g, '\n')
+      .trim();
+    if (!text) {
+      return { ok: false, copiedCharCount: 0, error: 'empty_text' };
+    }
+    clipboard.writeText(text);
+    return { ok: true, copiedCharCount: text.length };
   }
 );
 

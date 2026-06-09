@@ -610,6 +610,7 @@ ${selection.preparedArtifacts?.runtime ?? ''}
     preparedArtifacts,
     context,
     bridgeApi: {
+      copyText: (args) => bridge.copyText(args),
       emit: (type, payload) => bridge.emit(type, payload),
       requestTranslationPreviewContext: (args) => bridge.requestTranslationPreviewContext(args),
       selectTranslationPreviewLanguage: (args) => bridge.selectTranslationPreviewLanguage(args),

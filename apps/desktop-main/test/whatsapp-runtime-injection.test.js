@@ -212,6 +212,7 @@ KT4Runtime.define({
   assert.ok(script.includes('selectTranslationPreviewLanguage: (args) => bridge.selectTranslationPreviewLanguage(args)'));
   assert.ok(script.includes('selectTranslationPreviewProvider: (args) => bridge.selectTranslationPreviewProvider(args)'));
   assert.ok(script.includes('openLanguagePicker: (args) => bridge.openLanguagePicker(args)'));
+  assert.ok(script.includes('copyText: (args) => bridge.copyText(args)'));
   assert.ok(script.includes('requestLocalTranslationPreview: (args) => bridge.requestLocalTranslationPreview(args)'));
   assert.match(script, /requestConversationListDecorations: \(args\) => bridge\.requestConversationListDecorations\(args\)/);
   assert.match(script, /loadContactProfilePanel: \(args\) => bridge\.loadContactProfilePanel\(args\)/);
@@ -1186,6 +1187,15 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /slot\.hidden = false;/);
   assert.match(source, /slot\.style\.removeProperty\('display'\)/);
   assert.match(source, /\.kt4-whatsapp-message-display-translation \{/);
+  assert.match(source, /\.kt4-whatsapp-message-display-translation \{[^}]*pointer-events: auto !important;/);
+  assert.match(source, /\.kt4-whatsapp-message-display-translation \{[^}]*user-select: text !important;/);
+  assert.match(source, /\.kt4-whatsapp-message-display-translation \{[^}]*-webkit-user-select: text !important;/);
+  assert.match(source, /\.kt4-whatsapp-message-display-translation \[data-kt4-message-display-text="true"\] \{[^}]*user-select: text !important;/);
+  assert.match(source, /function ensureWhatsAppMessageDisplayCopyButton\(host, source, readText\)/);
+  assert.match(source, /readWhatsAppMessageDisplayNativeCopyText\(nativeBlock\)/);
+  assert.match(source, /bridge\.copyText\(\{/);
+  assert.match(source, /data-kt4-message-display-copy-button="true"/);
+  assert.match(source, /data-kt4-whatsapp-message-display-native-copy-host="true"/);
   assert.match(source, /\.kt4-whatsapp-message-display-translation\[hidden\]/);
   assert.match(source, /\.kt4-whatsapp-message-display-translation\[data-kt4-state="skipped"\]/);
   assert.match(source, /min-width: 200px !important;/);
@@ -1329,7 +1339,8 @@ test('local whatsapp runtime places clickable AI badge at the translated message
   assert.doesNotMatch(source, /(?:see-archived|all-chats-archived|chatlist-panel-archived-button)[\s\S]{0,160}display:\s*none/i);
   assert.match(stylesSnippet, /position: relative !important;/);
   assert.match(stylesSnippet, /overflow: visible !important;/);
-  assert.match(stylesSnippet, /padding: 6px 40px 6px 10px !important;/);
+  assert.match(stylesSnippet, /padding: 6px 64px 6px 10px !important;/);
+  assert.match(stylesSnippet, /data-kt4-message-display-copy-source="translation"\] \{[\s\S]*right: 34px !important;[\s\S]*bottom: 6px !important;/);
   assert.match(stylesSnippet, /\[data-kt4-message-display-ai-action="true"\] \{/);
   assert.match(stylesSnippet, /right: 8px !important;/);
   assert.match(stylesSnippet, /bottom: 6px !important;/);
