@@ -213,6 +213,56 @@ test('telegram runtime injection publishes message observation diagnostics and i
   assert.equal(snapshot.stages.find((stage) => stage.stageId === 'message_observer')?.status, 'validated');
 });
 
+test('telegram runtime injection allows one attachment enrichment event for an observed message', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createTelegramRuntimeInjectionController({
+    accountId: 'telegram-account-1',
+    viewId: 'view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal(createMessageObservedSignal({
+    text: 'voice message',
+    sourceSignals: ['dom:message-candidate', 'media:telegram-voice']
+  }));
+  await controller.handleSignal(createMessageObservedSignal({
+    text: 'voice message',
+    attachments: [
+      {
+        assetLocalId: 'telegram-voice:telegram-account-1:message-1:abc',
+        kind: 'audio',
+        mimeType: 'audio/ogg',
+        fileName: 'message-1.ogg',
+        sourceUrl: 'data:audio/ogg;base64,T2dnUw==',
+        sizeBytes: 1024,
+        sortOrder: 0
+      }
+    ],
+    sourceSignals: ['dom:message-candidate', 'media:telegram-voice', 'media:attachment-enriched']
+  }));
+  await controller.handleSignal(createMessageObservedSignal({
+    text: 'voice message',
+    attachments: [
+      {
+        assetLocalId: 'telegram-voice:telegram-account-1:message-1:abc',
+        kind: 'audio',
+        mimeType: 'audio/ogg',
+        fileName: 'message-1.ogg',
+        sourceUrl: 'data:audio/ogg;base64,T2dnUw==',
+        sizeBytes: 1024,
+        sortOrder: 0
+      }
+    ],
+    sourceSignals: ['dom:message-candidate', 'media:telegram-voice', 'media:attachment-enriched']
+  }));
+
+  assert.equal(recorder.conversationEvents.length, 2);
+  assert.equal(recorder.conversationEvents[0].eventId, 'telegram-runtime:message-1');
+  assert.equal(recorder.conversationEvents[1].eventId, 'telegram-runtime:attachments:message-1');
+  assert.equal(recorder.conversationEvents[1].payload.attachments.length, 1);
+  assert.equal(recorder.translationRequests.length, 1);
+});
+
 test('telegram runtime injection keeps message observation when incoming translation fails', async () => {
   const recorder = createHostApiRecorder();
   recorder.hostApi.requestTranslation = async (input) => {
@@ -295,6 +345,49 @@ test('telegram runtime injection publishes runtime signal diagnostics for auth s
     lastOccurredAt: '2026-04-11T09:02:00.000Z',
     pageRuntimeArtifact: false
   });
+});
+
+test('telegram runtime injection applies account unread count to session state', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createTelegramRuntimeInjectionController({
+    accountId: 'telegram-account-1',
+    viewId: 'view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal({
+    platform: 'telegram',
+    viewId: 'view-1',
+    accountId: 'telegram-account-1',
+    occurredAt: '2026-04-11T09:02:30.000Z',
+    type: 'account_unread',
+    payload: {
+      unreadCount: 7,
+      source: 'all_folder_tab',
+      confidence: 0.88,
+      sourceSignals: ['dom:chat-folders', 'tab:first-visible']
+    }
+  });
+
+  assert.equal(recorder.sessionUpdates.length, 1);
+  assert.deepEqual(recorder.sessionUpdates[0], {
+    accountId: 'telegram-account-1',
+    unreadCount: 7,
+    extra: {
+      accountSignalType: 'account_unread',
+      source: 'all_folder_tab',
+      confidence: 0.88,
+      sourceSignals: ['dom:chat-folders', 'tab:first-visible']
+    }
+  });
+
+  const runtimeSignalStates = recorder.debugStates
+    .map((state) => state.extra?.runtimeSignals)
+    .filter(Boolean);
+  assert.equal(runtimeSignalStates.length, 1);
+  assert.equal(runtimeSignalStates[0].lastSignalType, 'account_unread');
+  assert.equal(runtimeSignalStates[0].lastOccurredAt, '2026-04-11T09:02:30.000Z');
+  assert.equal(runtimeSignalStates[0].accountUnreadCount, 7);
 });
 
 test('telegram runtime injection publishes outgoing send diagnostics summary', async () => {
@@ -593,10 +686,51 @@ test('local telegram runtime reserves footer notch space for preview toolbar', (
 
   assert.match(source, /\.middle-column-footer \{/);
   assert.match(source, /margin-top: 28px !important;/);
+  assert.match(source, /padding-right: 0 !important;/);
   assert.match(source, /#MiddleColumn \.middle-column-footer::before \{/);
   assert.match(source, /top: -2\.25rem !important;/);
+  assert.match(source, /#MiddleColumn \.middle-column-footer::before \{\n\s*top: -2\.25rem !important;\n\s*pointer-events: none !important;\n\s*\}/);
+  assert.match(source, /#MiddleColumn \.messages-container \{/);
+  assert.match(source, /max-width: none !important;/);
   assert.doesNotMatch(source, /\.middle-column-footer\.with-notch \{/);
   assert.doesNotMatch(source, /padding-top: 28px !important;/);
+});
+
+test('local telegram runtime syncs All folder unread count to account badge state', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  const runtimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(runtimeEnd, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeEnd);
+
+  assert.match(runtimeSnippet, /function readTelegramAccountUnreadCountFromAllFolder\(\)/);
+  assert.match(runtimeSnippet, /collectTelegramVisibleAllFolderTabs\(\)/);
+  assert.match(runtimeSnippet, /function isTelegramAllFolderTabLabel\(value\)/);
+  assert.match(runtimeSnippet, /function isTelegramLikelyFolderTabCandidate\(candidate, tabList\)/);
+  assert.match(runtimeSnippet, /compactText\.match\(\/\^\(\?:all\|全部\|所有\|全部聊天\|所有聊天\)\(\\d\{1,5\}\)\(\?:\\\+\)\?\$\/i\)/);
+  assert.match(runtimeSnippet, /if \(!isTelegramLikelyFolderTabCandidate\(candidate, tabList\)\) \{/);
+  assert.match(runtimeSnippet, /return null;/);
+  assert.match(runtimeSnippet, /typeof unreadCount !== 'number' \|\| !Number\.isFinite\(unreadCount\)/);
+  assert.match(runtimeSnippet, /emitRuntimeSignal\('account_unread'/);
+  assert.match(runtimeSnippet, /source: 'all_folder_tab'/);
+  assert.match(runtimeSnippet, /scheduleTelegramAccountUnreadCountProbe\('account_unread_bootstrap'\)/);
+  assert.match(runtimeSnippet, /scheduleTelegramAccountUnreadCountProbe\('account_unread_interval'\)/);
+  assert.match(runtimeSnippet, /function isTelegramAccountUnreadMutationRecord\(record\)/);
+  assert.match(runtimeSnippet, /window\.__kt4ForceTelegramAccountUnreadProbe = \(\) => \{/);
+});
+
+test('local telegram runtime does not actively open account profile for identity capture', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  const runtimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(runtimeEnd, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeEnd);
+
+  assert.doesNotMatch(runtimeSnippet, /scheduleTelegramAccountProfileProbe/);
+  assert.doesNotMatch(runtimeSnippet, /findTelegramAccountProfileTrigger/);
+  assert.doesNotMatch(runtimeSnippet, /telegramAccountProfileProbe/);
 });
 
 test('local telegram shared contact profile panel uses complex field layout and dynamic toolbar offset', () => {
@@ -714,9 +848,15 @@ test('local telegram runtime translates visible conversation list last-message s
   assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.scheduled = false/);
   assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.scheduledAt = undefined/);
   assert.match(runtimeSnippet, /function findTelegramConversationPreviewSummaryNode\(rowHost\) \{/);
+  assert.match(runtimeSnippet, /function resolveTelegramConversationPreviewConversationId\(rowHost\) \{/);
+  assert.match(runtimeSnippet, /function clearTelegramConversationPreviewState\(rowHost\) \{/);
   assert.match(runtimeSnippet, /function collectTelegramConversationPreviewRowsFromSummaryNodes\(\) \{/);
   assert.match(runtimeSnippet, /\.ListItem-button\[href\] \.subtitle \.last-message \.last-message-summary/);
   assert.match(runtimeSnippet, /const rowNode = normalizeConversationRowNode\(summaryNode\)/);
+  assert.match(runtimeSnippet, /storedConversationId && rowConversationId && storedConversationId !== rowConversationId/);
+  assert.match(runtimeSnippet, /delete summaryNode\.dataset\.kt4PreviewSourceText/);
+  assert.match(runtimeSnippet, /summaryNode\.dataset\.kt4PreviewConversationId = conversationId \|\| normalizeText\(row && row\.conversationId\)/);
+  assert.match(runtimeSnippet, /rowConversationId && recordConversationId && rowConversationId !== recordConversationId/);
   assert.match(runtimeSnippet, /currentText === TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT/);
   assert.match(runtimeSnippet, /function restoreStaleTelegramConversationPreviewPendingNodes\(maxAgeMs\) \{/);
   assert.match(runtimeSnippet, /summaryNode\.getAttribute\('aria-busy'\) === 'true'/);
@@ -726,7 +866,11 @@ test('local telegram runtime translates visible conversation list last-message s
   assert.match(runtimeSnippet, /\^@\[\\w\.\]\{2,\}\$/);
   assert.match(runtimeSnippet, /\[A-Za-z0-9\._%\+-\]\+@\[A-Za-z0-9\._%\+-\]\*/);
   assert.doesNotMatch(runtimeSnippet, /setElementTextContent\(summaryNode, TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT\)/);
-  assert.match(runtimeSnippet, /setElementTextContent\(summaryNode, nextText\)/);
+  assert.match(runtimeSnippet, /function renderTelegramConversationPreviewSidecar\(summaryNode, state, displayText, metadata\)/);
+  assert.match(runtimeSnippet, /kt4-telegram-conversation-preview-sidecar/);
+  assert.match(runtimeSnippet, /renderTelegramConversationPreviewSidecar\(summaryNode, 'ready', nextText/);
+  assert.match(runtimeSnippet, /renderTelegramConversationPreviewSidecar\(summaryNode, 'pending', ''/);
+  assert.doesNotMatch(runtimeSnippet, /setElementTextContent\(summaryNode, nextText\)/);
   assert.match(runtimeSnippet, /summaryNode\.dataset\.kt4PreviewReady = 'true'/);
   assert.match(runtimeSnippet, /applyTelegramConversationPreviewTranslationsFromCache\(rows\)/);
   assert.match(runtimeSnippet, /restoreStaleTelegramConversationPreviewPendingNodes\(8000\)/);
@@ -801,8 +945,9 @@ test('local telegram runtime keeps translation preview language pill selectable 
     source,
     /translationPreviewLanguageSelectionPending = true;\n      translationPreviewActiveProvider = resolveTranslationPreviewEffectiveProvider\(translationPreviewContext\);/
   );
-  assert.match(source, /\.kt4-telegram-translation-preview-shell \{[\s\S]*pointer-events: auto !important;/);
-  assert.match(source, /\.kt4-telegram-translation-preview-toolbar \{[\s\S]*z-index: 2147483600;/);
+  assert.match(source, /\.kt4-telegram-translation-preview-shell \{[\s\S]*pointer-events: none !important;/);
+  assert.match(source, /\.kt4-telegram-translation-preview-toolbar \{[\s\S]*z-index: 2147483600;[\s\S]*pointer-events: none;/);
+  assert.match(source, /\.kt4-telegram-translation-preview-tab,\n\.kt4-telegram-translation-preview-pill \{[\s\S]*pointer-events: auto;/);
   assert.match(source, /\.composer-wrapper:has\(\.ComposerEmbeddedMessage\.open\.shown\) \.kt4-telegram-translation-preview-toolbar \{[\s\S]*top: -82px;/);
   assert.match(source, /body:has\(\.AttachMenu \.bubble\.menu-container\.open\) \.kt4-telegram-translation-preview-toolbar \{[\s\S]*visibility: hidden !important;/);
   assert.match(source, /firstVisibleMessageDate: snapshot\.firstVisibleMessageDate \|\| undefined/);
@@ -944,14 +1089,23 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   const telegramSourceEnd = source.indexOf('const WHATSAPP_SIDE_PANEL_WIDTH_STORAGE_KEY');
   assert.notEqual(telegramSourceEnd, -1);
   const telegramSource = source.slice(0, telegramSourceEnd);
+  assert.match(telegramSource, /function normalizeTelegramSentSourceClearText\(value\)/);
+  assert.match(telegramSource, /function clearTelegramNativeComposerIfMatchesSentSource\(inputNode, sourceText, reason\)/);
+  assert.match(telegramSource, /function clearTelegramInternalDraftIfMatchesSentSource\(input, sourceText, reason\)/);
+  assert.match(telegramSource, /queued_send_native_source_cleared/);
+  assert.match(telegramSource, /queued_send_internal_draft_cleared/);
+  assert.match(telegramSource, /post_send_native_residue_cleanup/);
+  assert.match(telegramSource, /post_send_internal_draft_cleanup/);
+  assert.doesNotMatch(telegramSource, /queued_send_native_source_preserved/);
+  assert.match(telegramSource, /native_composer_changed_after_send/);
   assert.match(telegramSource, /nativeCleanupSkipped: true/);
   assert.doesNotMatch(telegramSource, /source: 'native_composer_cleanup'/);
-  assert.doesNotMatch(telegramSource, /source: 'post_send_native_residue_cleanup'/);
   assert.doesNotMatch(telegramSource, /source: 'managed_to_native_cleanup'/);
   assert.match(telegramSource, /lastProtectiveBlockReason: 'managed_to_native_cleanup'/);
   assert.match(source, /--kt4-telegram-managed-send-top/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel \{/);
   assert.match(source, /grid-template-columns: 30px minmax\(0, 1fr\) 34px/);
+  assert.match(source, /\.kt4-telegram-translation-preview-panel \{[\s\S]*pointer-events: none;/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel-ai \{\n  grid-column: 3;\n  justify-self: end;/);
   assert.match(source, /\.kt4-telegram-translation-preview-content \{\n  grid-column: 2;/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel-provider,/);
@@ -1124,7 +1278,7 @@ test('local telegram live runtime captures internal send intents and resumes ori
   assert.match(source, /function resolveTelegramPreparedOutgoingTranslation\(input\)/);
   assert.match(source, /preparedTranslation/);
   assert.match(source, /rememberTelegramPreparedOutgoingTranslation\(\{/);
-  assert.match(liveSnippet, /!preparedTranslation \|\| !preparedTranslation\.translatedText/);
+  assert.match(liveSnippet, /!preparedTranslation \|\| !hasContentText\(preparedTranslation\.translatedText\)/);
   assert.match(source, /const outgoingSendQueue = Array\.isArray\(window\.__kt4TelegramOutgoingSendQueue\)/);
   assert.match(source, /async function processTelegramOutgoingSendQueue\(\)/);
   assert.match(source, /function enqueueTelegramOutgoingSend\(input\)/);
@@ -1140,6 +1294,7 @@ test('local telegram live runtime captures internal send intents and resumes ori
   assert.match(source, /function installTelegramInternalSendInterceptor\(bridge\)/);
   assert.match(source, /function captureTelegramInternalSendIntent\(invocation\)/);
   assert.match(source, /function buildTelegramInternalSendReplayArgs\(argsLike, sendText\)/);
+  assert.match(source, /function isTelegramInternalSendInvocationWithAttachments\(argsLike\)/);
   assert.match(source, /function readTelegramInternalDraftSnapshot\(bridge, target\)/);
   assert.match(source, /function buildTelegramInternalReplayDraftGuard\(bridge, actions, target, input, sourceText, sendText\)/);
   assert.match(source, /async function restoreTelegramInternalReplayDraftGuard\(guard, reason\)/);
@@ -1159,10 +1314,12 @@ test('local telegram live runtime captures internal send intents and resumes ori
   assert.match(source, /await restoreTelegramInternalReplayDraftGuard\(draftGuard, 'telegram_internal_replay_draft_guard_restored'\)/);
   assert.match(source, /telegram_internal_original_send_invoked/);
   assert.match(source, /telegram_internal_send_intent_captured/);
+  assert.match(source, /telegram_internal_media_caption/);
   assert.match(source, /telegram_internal_send_duplicate_suppressed/);
   assert.match(source, /actions\.sendMessage\(\{/);
   assert.match(source, /messageList,/);
   assert.match(source, /text: sendText,/);
+  assert.match(source, /attachmentCount/);
   assert.match(source, /telegram_internal_send_conversation_changed/);
   assert.match(liveSnippet, /triggerTelegramInternalOutgoingSend\(input, prepareRequest, prepareResult\)/);
   assert.doesNotMatch(liveSnippet, /await setTelegramComposerInputTextForNativeReplay\(input\.inputNode, sendText\)/);
@@ -1178,8 +1335,10 @@ test('local telegram live runtime captures internal send intents and resumes ori
   assert.doesNotMatch(liveSnippet, /refocusTelegramManagedComposerAfterNativeReplay\('native_replay_success_refocus_managed'\)/);
   assert.doesNotMatch(liveSnippet, /dispatchTelegramNativeEnterActivation\(inputNode\)/);
   assert.match(liveSnippet, /clearTelegramManagedComposerDraft\(prepareRequest\.conversationId\)/);
+  assert.match(liveSnippet, /clearTelegramComposerAfterQueuedSend\(input\.inputNode, sourceText, input\)/);
+  assert.match(liveSnippet, /scheduleTelegramNativeComposerCleanup\(input\.inputNode, sourceText, input\)/);
   assert.match(liveSnippet, /clearOutgoingSendStatus\(input\.inputNode, 'telegram_internal_send_success', \{ queueStatus: true \}\)/);
-  assert.doesNotMatch(liveSnippet, /scheduleTelegramNativeComposerCleanup\(input\.inputNode, sendText\)/);
+  assert.match(source, /scheduleTelegramNativeComposerCleanup\(input && input\.inputNode, queuedInput\.sourceText, queuedInput\)/);
   assert.match(liveSnippet, /stopNativeOutgoingSendEvent\(event\)/);
   assert.match(source, /isTelegramInternalSendInterceptorReady\(\)/);
   assert.match(source, /telegram_dom_send_passthrough_internal_interceptor_ready/);
@@ -1274,7 +1433,8 @@ test('local telegram native composer mode disables proxy input by default', () =
   assert.match(interceptSnippet, /const nativeText = getTelegramNativeComposerText\(inputNode\)\.trim\(\)/);
   assert.match(interceptSnippet, /const sourceText = readTelegramManagedComposerText\(\)\.trim\(\) \|\| nativeText/);
   assert.doesNotMatch(interceptSnippet, /clearTelegramNativeComposerIfUnauthorized\(inputNode, 'native_send_intercept_before_prepare'\)/);
-  assert.match(prepareSnippet, /typeof \(input && input\.sourceText\) === 'string' \? input\.sourceText\.trim\(\) : ''/);
+  assert.match(prepareSnippet, /normalizeContentText\(input && input\.sourceText\)/);
+  assert.match(prepareSnippet, /if \(!hasContentText\(sourceText\)\)/);
   assert.match(diagnosticsSnippet, /sourceTextOrigin: managedInput \? 'managed-composer' : 'native-fallback'/);
   assert.match(diagnosticsSnippet, /composerTargetKind:/);
   assert.match(diagnosticsSnippet, /lastInjectedSource:/);
@@ -1433,7 +1593,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.notEqual(fixtureObserveStart, -1);
   assert.notEqual(mutationStart, -1);
 
-  const collectSnippet = source.slice(collectStart, collectStart + 9800);
+  const collectSnippet = source.slice(collectStart, collectStart + 13200);
   const bubbleContentSnippet = source.slice(bubbleContentStart, bubbleContentStart + 1400);
   const messageContentWrapperSnippet = source.slice(messageContentWrapperStart, messageContentWrapperStart + 1200);
   const nativeMessageSnippet = source.slice(nativeMessageStart, nativeMessageStart + 1500);
@@ -1446,7 +1606,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const providerRetranslateSnippet = source.slice(providerRetranslateStart, providerRetranslateStart + 3200);
   const aiButtonSnippet = source.slice(aiButtonStart, aiButtonStart + 900);
   const ensureSnippet = source.slice(ensureStart, ensureStart + 2800);
-  const renderSnippet = source.slice(renderStart, renderStart + 5600);
+  const renderSnippet = source.slice(renderStart, renderStart + 7000);
   const syncWidthSnippet = source.slice(syncWidthStart, syncWidthStart + 1200);
   const syncCurrentWidthSnippet = source.slice(syncCurrentWidthStart, syncCurrentWidthStart + 700);
   const sameLanguageSnippet = source.slice(sameLanguageStart, sameLanguageStart + 700);
@@ -1475,7 +1635,14 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(collectSnippet, /isMessageNodeNearViewport\(node\)/);
   assert.match(collectSnippet, /peekPendingEchoResolution: true/);
   assert.match(collectSnippet, /allowUnconfirmedPendingEchoDirection: true/);
-  assert.match(collectSnippet, /payload\.direction === 'outgoing' && outgoingRuntimeSourceText/);
+  assert.match(
+    collectSnippet,
+    /payload\.direction === 'outgoing' &&\s*!payload\.quotedVoiceMessageId &&\s*outgoingRuntimeSourceText/
+  );
+  assert.match(collectSnippet, /quotedVoiceMessageId: payload\.quotedVoiceMessageId/);
+  assert.match(source, /function applyTelegramQuotedMessageHints\(payload, sessionSnapshot\) \{/);
+  assert.match(source, /function renderTelegramMessageDisplayParts\(textNode, parts\) \{/);
+  assert.match(source, /kt4-telegram-message-display-part-divider/);
   assert.match(collectSnippet, /renderMessageDisplayTranslationSlot\(readySlot, 'ready', outgoingRuntimeSourceText/);
   assert.match(collectSnippet, /ensureMessageDisplayTranslationSlot\(node\)/);
   assert.match(source, /MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS = 260/);
@@ -1500,7 +1667,10 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(collectSnippet, /direction: payload\.direction/);
   assert.match(collectSnippet, /isMessageDisplayTranslationSuppressed\(fingerprint, nowMs\)/);
   assert.match(collectSnippet, /const skipSourceLang = outgoingRuntimeSourceDiffers/);
-  assert.match(collectSnippet, /shouldSkipMessageDisplayTranslationForText\(text, targetLang, skipSourceLang\)/);
+  assert.match(
+    collectSnippet,
+    /!payload\.quotedVoiceMessageId &&\s*!isTelegramVoiceMessage &&\s*shouldSkipMessageDisplayTranslationForText\(text, targetLang, skipSourceLang\)/
+  );
   assert.match(collectSnippet, /const existingSlot = findMessageDisplayTranslationSlot\(node\)/);
   assert.match(collectSnippet, /shouldRequestMessageDisplayTranslation\(existingSlot, fingerprint, nowMs\)/);
   assert.match(collectSnippet, /renderMessageDisplayTranslationSlot\(existingSlot, 'skipped', ''/);
@@ -1532,7 +1702,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(hideTailSnippet, /tail\.style\.display = 'none'/);
   assert.match(restoreTailSnippet, /tail\.style\.removeProperty\('display'\)/);
   assert.match(ensureTailSnippet, /hideTelegramOriginalBubbleTail\(originalTail\)/);
-  assert.match(ensureTailSnippet, /originalTail\.cloneNode\(true\)/);
+  assert.match(ensureTailSnippet, /createFallbackTelegramMessageDisplayTail\(direction\)/);
   assert.match(ensureTailSnippet, /findTelegramMessageContentWrapperForMessage\(slot, bubbleContent\)/);
   assert.match(ensureTailSnippet, /container\.appendChild\(injectedTail\)/);
   assert.match(ensureTailSnippet, /delete injectedTail\.dataset\.kt4MessageDisplayOriginalTailHidden/);
@@ -1576,8 +1746,8 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(syncWidthSnippet, /nativeMessage\.getBoundingClientRect\(\)/);
   assert.match(syncWidthSnippet, /Math\.max\(\.\.\.widthCandidates/);
   assert.match(syncWidthSnippet, /--kt4-message-display-width/);
-  assert.match(source, /const visibleOverhang = Math\.min\(3, Math\.max\(1, Math\.floor\(roundedWidth \/ 2\)\)\)/);
-  assert.match(source, /roundedWidth - visibleOverhang/);
+  assert.match(source, /--kt4-message-display-tail-width/);
+  assert.match(source, /--kt4-message-display-tail-offset/);
   assert.match(syncCurrentWidthSnippet, /findTelegramBubbleContentForMessage\(slot\)/);
   assert.match(syncCurrentWidthSnippet, /findTelegramNativeMessageNode\(slot, bubbleContent\)/);
   assert.match(renderSnippet, /syncMessageDisplaySlotWidthFromCurrentBubble\(slot\)/);
@@ -1586,6 +1756,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(ensureSnippet, /requestAnimationFrame\(\(\) => syncMessageDisplaySlotWidth\(slot, nativeMessage, bubbleContent\)\)/);
   assert.match(openReuseSnippet, /conversationOpenReuseTriggerCount/);
   assert.match(openReuseSnippet, /lastConversationOpenReuseKey = conversationKey/);
+  assert.match(openReuseSnippet, /scheduleTelegramPostSendScrollToBottom\('conversation_open_reuse'\)/);
   assert.match(openReuseSnippet, /scheduleMessageDisplayTranslationOverlayWarmup\('conversation_open_reuse'\)/);
   assert.match(refreshSnippet, /markMessageDisplayConversationOpenReuse\(sessionSnapshot, \{ skipSchedule: true \}\)/);
   assert.match(refreshSnippet, /collectMessageDisplayTranslationCandidates\(sessionSnapshot\)/);
@@ -1653,9 +1824,13 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(source, /\.message-content-wrapper\[data-kt4-message-display-active="true"\]/);
   assert.match(source, /data-kt4-message-display-direction="outgoing"/);
   assert.match(source, /\[data-kt4-message-display-provider="true"\]/);
+  assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[\s\S]*pointer-events: none !important;/);
+  assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[\s\S]*user-select: none !important;/);
   assert.match(source, /left: -28px !important;/);
   assert.match(source, /right: -28px !important;/);
   assert.match(source, /\[data-kt4-message-display-ai-action="true"\]/);
+  assert.match(source, /\[data-kt4-message-display-provider="true"\] \{[\s\S]*pointer-events: auto !important;/);
+  assert.match(source, /\[data-kt4-message-display-ai-action="true"\] \{[\s\S]*pointer-events: auto !important;/);
   assert.match(source, /width: var\(--kt4-message-display-width, auto\) !important;/);
   assert.match(source, /min-width: 200px !important;/);
   assert.match(source, /z-index: 1 !important;/);
@@ -1669,6 +1844,59 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(source, /\.message-content-wrapper\[data-kt4-message-display-direction="incoming"\] > \[data-kt4-message-display-tail="true"\]/);
   assert.match(source, /rgb\(0, 204, 94\)/);
   assert.match(source, /word-break: break-word/);
+});
+
+test('local telegram runtime captures voice attachments for message display translation', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const mediaBridgeStart = source.indexOf('function getTelegramMediaDownloadRuntimeAccessors() {');
+  const attachmentStart = source.indexOf('async function buildTelegramVoiceMessageAttachments(node, sessionSnapshot, payload) {');
+  const payloadStart = source.indexOf('function buildLiveMessagePayload(node, sessionSnapshot');
+  const collectStart = source.indexOf('function collectMessageDisplayTranslationCandidates(sessionSnapshot) {');
+  assert.notEqual(mediaBridgeStart, -1);
+  assert.notEqual(attachmentStart, -1);
+  assert.notEqual(payloadStart, -1);
+  assert.notEqual(collectStart, -1);
+
+  const mediaBridgeSnippet = source.slice(mediaBridgeStart, mediaBridgeStart + 3600);
+  const attachmentSnippet = source.slice(attachmentStart, attachmentStart + 5200);
+  const payloadSnippet = source.slice(payloadStart, payloadStart + 2600);
+  const collectSnippet = source.slice(collectStart, collectStart + 13200);
+  const liveNodeStart = source.indexOf('function isLikelyLiveMessageNode(node) {');
+  assert.notEqual(liveNodeStart, -1);
+  const liveNodeSnippet = source.slice(liveNodeStart, liveNodeStart + 2600);
+
+  assert.match(source, /window\.__kt4TelegramVoiceAttachmentCache = telegramVoiceAttachmentCache/);
+  assert.match(source, /window\.__kt4TelegramVoiceAttachmentDiagnostics = telegramVoiceAttachmentDiagnostics/);
+  const voiceNodeStart = source.indexOf('function isLikelyTelegramVoiceMessageNode(node) {');
+  assert.notEqual(voiceNodeStart, -1);
+  const voiceNodeSnippet = source.slice(voiceNodeStart, voiceNodeStart + 1800);
+  assert.doesNotMatch(voiceNodeSnippet, /textContent/);
+  assert.match(mediaBridgeSnippet, /mediaUrlBuilder/);
+  assert.match(mediaBridgeSnippet, /mediaLoader/);
+  assert.match(source, /typeof candidate\.VO === 'function'/);
+  assert.match(source, /function isTelegramMediaLoaderCandidate\(candidate\)/);
+  assert.match(source, /typeof candidate\.hd !== 'function'/);
+  assert.match(source, /BlobUrl\|DownloadUrl\|Progressive/);
+  assert.match(attachmentSnippet, /mediaBridge\.mediaUrlBuilder\.VO/);
+  assert.match(attachmentSnippet, /mediaBridge\.mediaLoader\.hd\(mediaUrl, 0, canUseHtmlAudio\)/);
+  assert.match(attachmentSnippet, /sourceUrl: dataUrl/);
+  assert.match(attachmentSnippet, /kind: 'audio'/);
+  assert.match(payloadSnippet, /const isVoiceMessageNode = isLikelyTelegramVoiceMessageNode\(node\)/);
+  assert.match(payloadSnippet, /!isVoiceMessageNode && looksLikeMessageControlText\(text\)/);
+  assert.match(payloadSnippet, /applyTelegramVoiceAttachmentHints\(payload, node, sessionSnapshot\)/);
+  assert.match(payloadSnippet, /applyTelegramQuotedMessageHints\(payload, sessionSnapshot\)/);
+  assert.match(source, /replyInfo\.replyToMsgId/);
+  assert.match(source, /payload\.quotedVoiceMessageId = quotedInfo\.messageId/);
+  assert.match(source, /function renderTelegramMessageDisplayParts\(textNode, parts\) \{/);
+  assert.match(source, /displayParts: cached\.displayParts/);
+  assert.match(liveNodeSnippet, /!isLikelyTelegramVoiceMessageNode\(node\) && looksLikeMessageControlText\(text\)/);
+  assert.match(collectSnippet, /isLikelyTelegramPureMediaMessage\(node, text\) && !isTelegramVoiceMessage/);
+  assert.match(collectSnippet, /isTelegramVoiceMessage && !hasTelegramVoiceDisplayAttachment\(payload\)/);
+  assert.match(collectSnippet, /telegram_voice_attachment_pending/);
+  assert.match(
+    collectSnippet,
+    /!payload\.quotedVoiceMessageId &&\s*!isTelegramVoiceMessage &&\s*shouldSkipMessageDisplayTranslationForText\(text, targetLang, skipSourceLang\)/
+  );
 });
 
 test('local telegram live observer links sent echo to outgoing preparation metadata', () => {
@@ -1762,6 +1990,7 @@ test('local telegram live observer recognizes current Telegram Web message bubbl
   const likelySnippet = source.slice(source.indexOf('function isLikelyLiveMessageNode(node) {'), source.indexOf('function isLiveMessageMutationTarget(targetNode) {'));
 
   assert.match(source, /function stripTrailingTelegramMessageMetaText\(value\) \{/);
+  assert.match(source, /function stripTrailingTelegramMessageMetaContentText\(value\) \{/);
   assert.match(nativeIdSnippet, /\^message-group\[-_:\]/);
   assert.match(nativeIdSnippet, /\^\(\?:message\|msg\|mid\)\[-_:\]\?/);
   assert.match(nativeIdSnippet, /message\|bubble\|msg\/i\.test\(classSource\)/);
@@ -1770,7 +1999,8 @@ test('local telegram live observer recognizes current Telegram Web message bubbl
   assert.match(collectTextContentSnippet, /candidate\.closest\('\.content-inner'\)/);
   assert.match(textSnippet, /collectLiveMessageTextContentNodes\(node\)/);
   assert.match(textSnippet, /readLiveMessageTextContentValue\(textContentNode\)/);
-  assert.match(source, /stripTrailingTelegramMessageMetaText\(clone\.textContent \|\| ''\)/);
+  assert.match(source, /stripTrailingTelegramMessageMetaContentText\(clone\.innerText \|\| clone\.textContent \|\| ''\)/);
+  assert.match(textSnippet, /normalizeContentText\(/);
   assert.doesNotMatch(textSnippet, /\[class\*="meta" i\]/);
   assert.match(likelySnippet, /closestMessageItem/);
   assert.match(likelySnippet, /nestedMessageItem/);
@@ -1842,6 +2072,10 @@ test('local telegram outgoing send queue exposes visible pill and compact popove
   assert.match(source, /pill\.textContent = '待发 ' \+ count/);
   assert.match(source, /function renderTelegramOutgoingSendQueuePopover\(anchor\) \{/);
   assert.match(source, /popover\.className = 'kt4-telegram-outgoing-send-queue-popover'/);
+  assert.match(source, /function cleanupTelegramPluginUpdatePendingTasks\(options\) \{/);
+  assert.match(source, /window\.__kt4CleanupTelegramPendingTasksForPluginUpdate = cleanupTelegramPluginUpdatePendingTasks/);
+  assert.match(source, /cancelled_by_user_force_cleanup/);
+  assert.match(source, /cancelled_by_plugin_update/);
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-item \{[\s\S]*border-bottom: 1px solid var\(--kt4-tg-preview-border/);
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-item \{[\s\S]*background: transparent;/);
   assert.match(source, /:root\[data-kt4-desktop-theme="light"\] \.kt4-telegram-outgoing-send-queue-popover/);
@@ -1993,6 +2227,31 @@ test('telegram list edit button and tag strips keep KT4 canonical markers with K
   assert.match(source, /\.kt4-telegram-native-chat-tag \{[\s\S]*height:\s*18px !important;/);
   assert.match(source, /\.kt4-telegram-native-chat-tag \{[\s\S]*font-size:\s*12px !important;/);
   assert.match(source, /\.kt4-telegram-conversation-tag-chip \{[\s\S]*border-radius:\s*4px;/);
+  const nativeChatTagStyleStart = source.indexOf('.kt4-telegram-native-chat-tag {');
+  const nativeChatTagStyleEnd = source.indexOf('.kt4-telegram-conversation-tags-scroll {', nativeChatTagStyleStart);
+  assert.notEqual(nativeChatTagStyleStart, -1);
+  assert.notEqual(nativeChatTagStyleEnd, -1);
+  const nativeChatTagStyle = source.slice(nativeChatTagStyleStart, nativeChatTagStyleEnd);
+  assert.match(nativeChatTagStyle, /max-width:\s*none;/);
+  assert.match(nativeChatTagStyle, /overflow:\s*visible;/);
+  assert.doesNotMatch(nativeChatTagStyle, /max-width:\s*84px/);
+  assert.doesNotMatch(nativeChatTagStyle, /text-overflow:\s*ellipsis/);
+  const conversationChipStyleStart = source.indexOf('.kt4-telegram-conversation-tag-chip {');
+  const conversationChipStyleEnd = source.indexOf('.kt4-telegram-conversation-tag-chip--overflow {', conversationChipStyleStart);
+  assert.notEqual(conversationChipStyleStart, -1);
+  assert.notEqual(conversationChipStyleEnd, -1);
+  const conversationChipStyle = source.slice(conversationChipStyleStart, conversationChipStyleEnd);
+  assert.match(conversationChipStyle, /max-width:\s*none;/);
+  assert.match(conversationChipStyle, /overflow:\s*visible;/);
+  assert.doesNotMatch(conversationChipStyle, /max-width:\s*84px/);
+  assert.doesNotMatch(conversationChipStyle, /text-overflow:\s*ellipsis/);
+  const headerChipStyleStart = source.indexOf('.kt4-telegram-header-tags .kt4-telegram-conversation-tag-chip {');
+  const headerChipStyleEnd = source.indexOf('.kt4-telegram-header-tags .kt4-telegram-conversation-tag-chip:hover', headerChipStyleStart);
+  assert.notEqual(headerChipStyleStart, -1);
+  assert.notEqual(headerChipStyleEnd, -1);
+  const headerChipStyle = source.slice(headerChipStyleStart, headerChipStyleEnd);
+  assert.match(headerChipStyle, /max-width:\s*none;/);
+  assert.doesNotMatch(headerChipStyle, /max-width:\s*168px/);
   assert.doesNotMatch(source, /\.ListItem\.Chat\.kt4-telegram-conversation-tag-row\s*\{\s*position:\s*relative !important;/);
   assert.doesNotMatch(source, /\.ListItem\.Chat \.kt4-telegram-tag-host[\s\S]*display:\s*flex !important;/);
   assert.match(source, /\.kt4-telegram-conversation-tag-layer \{[\s\S]*left:\s*var\(--kt4-contact-list-tags-left, 68px\) !important;/);
@@ -2146,7 +2405,10 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   assert.match(quotePanelAlignSnippet, /data-kt4-whatsapp-native-quote-align/);
   assert.match(quotePanelAlignSnippet, /--kt4-whatsapp-quote-align-offset-left/);
   assert.match(quotePanelAlignSnippet, /--kt4-whatsapp-quote-align-width/);
+  assert.match(quotePanelAlignSnippet, /--kt4-whatsapp-quote-close-reserve/);
   assert.match(quotePanelAlignSnippet, /findWhatsAppComposerQuoteLayoutAnchor\(quote, footer\) \|\| quote/);
+  assert.match(source, /function measureWhatsAppComposerQuoteCloseReserve\(footer, quote\) \{/);
+  assert.match(source, /findWhatsAppComposerQuoteCancelButton\(footer, quote\)/);
   assert.match(resolverSnippet, /const quote = findWhatsAppComposerQuotedMessage\(footer\)/);
   assert.doesNotMatch(resolverSnippet, /clearWhatsAppComposerQuotePanelAlignment\(footer\)/);
   assert.match(resolverSnippet, /const appliedQuotePanelAlignment = readWhatsAppComposerQuotePanelAlignment\(quoteAnchor\)/);
@@ -2163,12 +2425,17 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   assert.match(resolverSnippet, /const panelLayoutWidth = Math\.max\(180, layoutWidth - panelInset \* 2\)/);
   assert.match(resolverSnippet, /const quoteTop = Math\.round\(anchorRect\.top - footerRect\.top\)/);
   assert.match(resolverSnippet, /const safeWidth = Math\.max\(180, Math\.min\(panelLayoutWidth/);
-  assert.match(resolverSnippet, /const quotePanelOffsetLeft = safeLeft - anchorLeft/);
+  assert.match(resolverSnippet, /const quoteAlignLeft = Math\.max\(0, Math\.min\(layoutLeft/);
+  assert.match(resolverSnippet, /const quoteAlignWidth = Math\.max\(180, Math\.min\(layoutWidth/);
+  assert.match(resolverSnippet, /const quotePanelOffsetLeft = quoteAlignLeft - anchorLeft/);
   assert.match(resolverSnippet, /const safeTop = quoteTop - shellHeight/);
   assert.match(resolverSnippet, /quotePanelAlign: \{/);
   assert.match(resolverSnippet, /offsetLeft: quotePanelOffsetLeft/);
+  assert.match(resolverSnippet, /width: quoteAlignWidth/);
+  assert.match(resolverSnippet, /closeReserve: quoteCloseReserve/);
   assert.match(resolverSnippet, /anchorRect: anchorSnapshot/);
   assert.match(resolverSnippet, /appliedQuotePanelAlignment/);
+  assert.match(resolverSnippet, /quoteCloseReserve/);
   assert.match(resolverSnippet, /inputAnchorRect: inputAnchorSnapshot/);
   assert.match(resolverSnippet, /state: 'quote-active-compact'/);
   assert.match(syncSnippet, /data-kt4-whatsapp-composer-avoidance/);
@@ -2189,6 +2456,9 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   assert.match(source, /function scheduleWhatsAppComposerOverlayAvoidanceSync\(shell, footer, reason\)/);
   assert.match(source, /function ensureWhatsAppComposerOverlayAvoidanceObserver\(shell, footer\)/);
   assert.match(source, /new MutationObserver\(\(\) => \{/);
+  assert.match(source, /new ResizeObserver\(\(\) => \{/);
+  assert.match(source, /composer_overlay_resize/);
+  assert.match(source, /composer_overlay_window_resize/);
   assert.match(source, /attributeFilter: \['class', 'data-testid', 'aria-label'\]/);
   assert.match(ensureSnippet, /ensureWhatsAppComposerOverlayAvoidanceObserver\(shell, footer\)/);
   assert.match(ensureSnippet, /syncWhatsAppComposerOverlayAvoidance\(shell, footer, 'ensure_preview_shell'\)/);
@@ -2204,9 +2474,13 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   assert.match(source, /width: var\(--kt4-whatsapp-composer-avoidance-width/);
   assert.match(source, /border-radius: 14px 14px 0 0 !important;/);
   assert.match(source, /\[data-kt4-whatsapp-native-quote-align="true"\]/);
-  assert.match(source, /width: calc\(var\(--kt4-whatsapp-quote-align-width, 100%\) - 52px\)/);
+  assert.match(source, /width: var\(--kt4-whatsapp-quote-align-width, 100%\) !important;/);
+  assert.match(source, /max-width: var\(--kt4-whatsapp-quote-align-width, 100%\) !important;/);
   assert.match(source, /margin-left: var\(--kt4-whatsapp-quote-align-offset-left/);
-  assert.match(source, /margin-right: 52px !important;/);
+  assert.match(source, /margin-right: 0 !important;/);
+  assert.match(source, /max-width: calc\(100% - var\(--kt4-whatsapp-quote-close-reserve, 64px\)\) !important;/);
+  assert.doesNotMatch(source, /width: calc\(var\(--kt4-whatsapp-quote-align-width, 100%\) - 52px\)/);
+  assert.doesNotMatch(source, /margin-right: 52px !important;/);
   assert.match(source, /\[data-kt4-whatsapp-native-quote-align="true"\] \[data-testid="quoted-message"\]/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-tab\.is-active \{/);
   assert.match(source, /kt4-whatsapp-translation-preview-tab\.is-active[\s\S]*box-shadow: 0 0 0 2px var\(--kt4-wa-preview-accent-soft/);
@@ -2262,7 +2536,17 @@ test('local telegram runtime auto-scrolls after safe outgoing sends and opens me
   const processSnippet = source.slice(processStart, processStart + 2400);
   const successSnippet = source.slice(successStart - 260, successStart + 420);
   const linkSnippet = source.slice(linkHandlerStart, linkHandlerStart + 1800);
+  const telegramRuntimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  const telegramRuntimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(telegramRuntimeStart, -1);
+  assert.notEqual(telegramRuntimeEnd, -1);
+  const telegramRuntimeSnippet = source.slice(telegramRuntimeStart, telegramRuntimeEnd);
 
+  assert.match(telegramRuntimeSnippet, /let telegramPostSendScrollSession = null/);
+  assert.match(telegramRuntimeSnippet, /let telegramPostSendUserScrollAbortUntil = 0/);
+  assert.match(telegramRuntimeSnippet, /let telegramRecentOutgoingSendIntentUntil = 0/);
+  assert.doesNotMatch(telegramRuntimeSnippet, /let whatsAppPostSendScrollSession = null/);
+  assert.doesNotMatch(telegramRuntimeSnippet, /let whatsAppPostSendUserScrollAbortUntil = 0/);
   assert.match(source, /function scheduleTelegramPostSendScrollToBottom\(reason\)/);
   assert.match(source, /function scrollTelegramConversationToBottom\(reason\)/);
   assert.match(source, /function installTelegramPostSendAutoScrollGuards\(\)/);
@@ -2285,4 +2569,227 @@ test('local telegram runtime auto-scrolls after safe outgoing sends and opens me
   assert.match(preloadSource, /runtime-open-external-link-popup/);
   assert.match(mainSource, /runtime-open-external-link-popup/);
   assert.match(mainSource, /detached: true/);
+});
+
+
+test('local telegram conversation decorations pass stable identity fields for duplicate fan detection', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const listStart = source.indexOf('async function refreshConversationListDecorations()');
+  const detailStart = source.indexOf('function buildTelegramDuplicateFanDetailLookupRow(decoration, rowNode)');
+  const snapshotStart = source.indexOf('function buildRuntimeSessionSnapshot()');
+  assert.notEqual(listStart, -1);
+  assert.notEqual(detailStart, -1);
+  assert.notEqual(snapshotStart, -1);
+
+  const listSnippet = source.slice(listStart, listStart + 5200);
+  const detailSnippet = source.slice(detailStart, detailStart + 1200);
+  const snapshotSnippet = source.slice(snapshotStart, snapshotStart + 3000);
+
+  assert.ok(source.includes('function normalizeTelegramDuplicateFanUsername(value)'));
+  assert.ok(source.includes('function extractTelegramConversationUsername(node, title, peerId, conversationId)'));
+  assert.ok(source.includes('function normalizeTelegramConversationTitlePhone(value)'));
+  assert.ok(source.includes('function extractTelegramConversationPhone(node, title)'));
+  assert.ok(listSnippet.includes('username: isActiveRow ? activeConversation.username : row.username'));
+  assert.ok(listSnippet.includes('phone: isActiveRow ? activeConversation.phone : row.phone'));
+  assert.ok(listSnippet.includes('titlePhone: isActiveRow ? activeConversation.titlePhone : row.titlePhone'));
+  assert.ok(detailSnippet.includes('username: extractTelegramConversationUsername(rowNode, title, peerId, conversationId)'));
+  assert.ok(detailSnippet.includes('phone: extractTelegramConversationPhone(rowNode, title)'));
+  assert.ok(snapshotSnippet.includes('const username = pickTelegramUsername(user) || pickTelegramUsername(chat)'));
+  assert.ok(snapshotSnippet.includes('titlePhone: normalizeTelegramConversationTitlePhone(title)'));
+});
+
+test('local telegram duplicate fan uses independent warning badge instead of tag chip', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const renderStart = source.indexOf('function renderTelegramConversationDuplicateFanBadge(node, decoration)');
+  const tagStart = source.indexOf('function renderOwnedTagStrip(host, stripClassName, decoration)');
+  const headerStart = source.indexOf('function renderConversationHeaderTagStrip(decoration)');
+  assert.notEqual(renderStart, -1);
+  assert.notEqual(tagStart, -1);
+  assert.notEqual(headerStart, -1);
+
+  const renderSnippet = source.slice(renderStart, renderStart + 5200);
+  const tagSnippet = source.slice(tagStart, tagStart + 5200);
+  const headerSnippet = source.slice(headerStart, headerStart + 2600);
+
+  assert.ok(source.includes('function getOwnedTelegramConversationDuplicateFanBadges(scope, rowId)'));
+  assert.ok(source.includes('function clearTelegramConversationDuplicateFanBadge(node)'));
+  assert.ok(renderSnippet.includes("ensureTelegramConversationDecorationPart(rowHost, null, 'duplicate')"));
+  assert.ok(renderSnippet.includes("badge.className = 'kt4-telegram-duplicate-fan-badge'"));
+  assert.ok(renderSnippet.includes('requestTelegramDuplicateFanDetailWindow(decoration, rowHost)'));
+  assert.ok(source.includes('.kt4-telegram-conversation-decoration-layer[data-kt4-has-duplicate-fan="true"] .kt4-telegram-conversation-tag-layer'));
+  assert.ok(source.includes('.kt4-telegram-duplicate-fan-badge'));
+  assert.doesNotMatch(tagSnippet, /appendTelegramDuplicateFanChip|kt4-telegram-duplicate-fan-chip/);
+  assert.doesNotMatch(headerSnippet, /appendTelegramDuplicateFanChip|kt4-telegram-duplicate-fan-chip/);
+});
+
+test('local telegram conversation list sync carries current account identity', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const requestStart = source.indexOf('async function refreshConversationListDecorations()');
+  const identityStart = source.indexOf('function readTelegramCurrentAccountIdentitySnapshot()');
+  assert.notEqual(requestStart, -1);
+  assert.notEqual(identityStart, -1);
+
+  const requestSnippet = source.slice(requestStart, requestStart + 8200);
+  const identitySnippet = source.slice(identityStart, identityStart + 1400);
+
+  assert.ok(source.includes('window.__kt4TelegramCurrentAccountIdentitySnapshot = telegramCurrentAccountIdentitySnapshot'));
+  assert.ok(identitySnippet.includes("const uid = readNonEmptyString(String(snapshot.uid || ''))"));
+  assert.ok(identitySnippet.includes("const username = readNonEmptyString(String(snapshot.username || ''))"));
+  const detailRefreshStart = source.indexOf('async function resolveLatestTelegramDuplicateFanDetailDecoration(decoration, rowNode)');
+  assert.notEqual(detailRefreshStart, -1);
+  const detailRefreshSnippet = source.slice(detailRefreshStart, detailRefreshStart + 1800);
+
+  assert.ok(requestSnippet.includes('const currentAccountIdentity = readTelegramCurrentAccountIdentitySnapshot()'));
+  assert.ok(requestSnippet.includes('currentAccountDisplayName: currentAccountIdentity && currentAccountIdentity.displayName || undefined'));
+  assert.ok(requestSnippet.includes('currentAccountUid: currentAccountIdentity && currentAccountIdentity.uid || undefined'));
+  assert.ok(requestSnippet.includes('currentAccountUsername: currentAccountIdentity && currentAccountIdentity.username || undefined'));
+  assert.ok(requestSnippet.includes('currentAccountPhone: currentAccountIdentity && currentAccountIdentity.phone || undefined'));
+  assert.ok(detailRefreshSnippet.includes('const currentAccountIdentity = readTelegramCurrentAccountIdentitySnapshot()'));
+  assert.ok(detailRefreshSnippet.includes('currentAccountDisplayName: currentAccountIdentity && currentAccountIdentity.displayName || undefined'));
+  assert.ok(detailRefreshSnippet.includes('currentAccountUid: currentAccountIdentity && currentAccountIdentity.uid || undefined'));
+  assert.ok(detailRefreshSnippet.includes('currentAccountUsername: currentAccountIdentity && currentAccountIdentity.username || undefined'));
+  assert.ok(detailRefreshSnippet.includes('currentAccountPhone: currentAccountIdentity && currentAccountIdentity.phone || undefined'));
+});
+
+test('renderer shows telegram duplicate fan entry in the current conversation status bar', () => {
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../../desktop-preload/src/index.ts'), 'utf8');
+  const lookupStart = rendererSource.indexOf('const telegramCurrentConversationDuplicateFanLookup = useMemo');
+  const checkStart = rendererSource.indexOf('const checkTelegramDuplicateFanBadge = useCallback');
+  const statusBarStart = rendererSource.indexOf('const statusBarCurrentConversationDuplicateFan =');
+  const desktopBridgeStart = preloadSource.indexOf('const bridgeApi: DesktopBridgeApi =');
+  const runtimeBridgeStart = preloadSource.indexOf('const runtimeBridgeApi: RuntimeBridgeApi =');
+  assert.notEqual(lookupStart, -1);
+  assert.notEqual(checkStart, -1);
+  assert.notEqual(statusBarStart, -1);
+  assert.notEqual(desktopBridgeStart, -1);
+  assert.notEqual(runtimeBridgeStart, -1);
+
+  const lookupSnippet = rendererSource.slice(lookupStart, lookupStart + 6200);
+  const checkSnippet = rendererSource.slice(checkStart, checkStart + 3600);
+  const statusBarSnippet = rendererSource.slice(statusBarStart, statusBarStart + 1400);
+  const desktopBridgeSnippet = preloadSource.slice(desktopBridgeStart, runtimeBridgeStart);
+
+  assert.ok(rendererSource.includes('requestConversationListDecorations?(args'));
+  assert.ok(preloadSource.includes('requestConversationListDecorations(args: {'));
+  assert.ok(desktopBridgeSnippet.includes('async requestConversationListDecorations(args)'));
+  assert.ok(desktopBridgeSnippet.includes("invokeDesktopChannel('runtime-request-conversation-list-decorations'"));
+  assert.ok(lookupSnippet.includes("selectedPlatform !== 'telegram'"));
+  assert.ok(lookupSnippet.includes("kind !== 'user'"));
+  assert.ok(lookupSnippet.includes('selectedObservedPlatformState?.activeConversationId'));
+  assert.ok(lookupSnippet.includes('runtimeSignals?.chatId'));
+  assert.ok(lookupSnippet.includes('runtimeExtra?.lastConversation'));
+  assert.ok(lookupSnippet.includes('firstNormalizedTelegramId(peerId, conversationId)'));
+  assert.ok(lookupSnippet.includes('observedConversation?.username'));
+  assert.ok(checkSnippet.includes('bridge.requestConversationListDecorations'));
+  assert.ok(checkSnippet.includes('platform: selectedInstance.platform'));
+  assert.ok(checkSnippet.includes('accountId: selectedInstance.instanceId'));
+  assert.ok(checkSnippet.includes('viewId: `${selectedInstance.platform}-workspace-${selectedInstance.instanceId}`'));
+  assert.ok(checkSnippet.includes("decorationMode: 'duplicate_only'"));
+  assert.ok(checkSnippet.includes('currentAccountDisplayName: telegramDuplicateFanSelfContext.accountDisplayName'));
+  assert.ok(checkSnippet.includes('currentAccountUid: telegramDuplicateFanSelfContext.accountUid'));
+  assert.ok(checkSnippet.includes('const matches = Array.isArray(duplicateFan?.matches) ? duplicateFan.matches : []'));
+  assert.ok(checkSnippet.includes('filterWhatsAppDuplicateFanMatches(matches, NO_DUPLICATE_FAN_SELF_CONTEXT).length'));
+  assert.ok(rendererSource.includes("selectedPlatform === 'telegram' ? NO_DUPLICATE_FAN_SELF_CONTEXT : whatsappDuplicateFanSelfContext"));
+  assert.ok(statusBarSnippet.includes("selectedPlatform === 'telegram' ? telegramCurrentConversationDuplicateFan"));
+  assert.ok(statusBarSnippet.includes("selectedPlatform === 'telegram'"));
+  assert.ok(rendererSource.includes('statusBarCurrentConversationDuplicateFanVisibleCount > 0'));
+  assert.ok(rendererSource.includes('statusBarCurrentConversationDuplicateFanSelfContext'));
+});
+
+test('workspace browser recovers telegram webview when renderer becomes unresponsive', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const localPluginArtifactsSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  assert.ok(mainSource.includes("view.webContents.on('unresponsive'"));
+  assert.ok(mainSource.includes("'webcontents_unresponsive'"));
+  assert.ok(mainSource.includes("reason === 'webcontents_unresponsive'"));
+  assert.ok(localPluginArtifactsSource.includes('telegramLiveDomMutationScheduled'));
+  assert.ok(localPluginArtifactsSource.includes('telegramAccountUnreadMutationScheduled'));
+  assert.ok(localPluginArtifactsSource.includes("scheduleTelegramAccountUnreadCountProbe('account_unread_interval');"));
+  assert.ok(localPluginArtifactsSource.includes('}, 2000);'));
+  assert.ok(!localPluginArtifactsSource.includes("payload.authState + '::' + sourceRuleIds.join(',')"));
+});
+
+test('desktop valid contact runtime sync preserves telegram platform', () => {
+  const runtimeSource = fs.readFileSync(path.join(__dirname, '../src/duplicate-fan-runtime.ts'), 'utf8');
+  const indexSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const outboxSource = fs.readFileSync(path.join(__dirname, '../src/valid-contact-runtime-sync-outbox.ts'), 'utf8');
+
+  const accountNormalizeStart = runtimeSource.indexOf('function normalizePlatformAccountSnapshotInput');
+  const syncNormalizeStart = runtimeSource.indexOf('function normalizeRuntimeContactSyncEventsInput');
+  const bindableTicketNormalizeStart = runtimeSource.indexOf('function normalizeBindableTicketListInput');
+  const accountCandidateNormalizeStart = runtimeSource.indexOf('function normalizePlatformAccountCandidateListInput');
+  const ticketBindingNormalizeStart = runtimeSource.indexOf('function normalizeTicketBindingInput');
+  const ticketBindingPatchNormalizeStart = runtimeSource.indexOf('function normalizeTicketBindingPatchInput');
+  const telegramSnapshotStart = indexSource.indexOf('function buildRuntimeTelegramContactFactAccountSnapshot');
+  assert.notEqual(accountNormalizeStart, -1);
+  assert.notEqual(syncNormalizeStart, -1);
+  assert.notEqual(bindableTicketNormalizeStart, -1);
+  assert.notEqual(accountCandidateNormalizeStart, -1);
+  assert.notEqual(ticketBindingNormalizeStart, -1);
+  assert.notEqual(ticketBindingPatchNormalizeStart, -1);
+  assert.notEqual(telegramSnapshotStart, -1);
+
+  const accountNormalizeSnippet = runtimeSource.slice(accountNormalizeStart, accountNormalizeStart + 1400);
+  const syncNormalizeSnippet = runtimeSource.slice(syncNormalizeStart, syncNormalizeStart + 2400);
+  const bindableTicketNormalizeSnippet = runtimeSource.slice(bindableTicketNormalizeStart, bindableTicketNormalizeStart + 700);
+  const accountCandidateNormalizeSnippet = runtimeSource.slice(accountCandidateNormalizeStart, accountCandidateNormalizeStart + 800);
+  const ticketBindingNormalizeSnippet = runtimeSource.slice(ticketBindingNormalizeStart, ticketBindingNormalizeStart + 800);
+  const ticketBindingPatchNormalizeSnippet = runtimeSource.slice(ticketBindingPatchNormalizeStart, ticketBindingPatchNormalizeStart + 1000);
+  const telegramSnapshotSnippet = indexSource.slice(telegramSnapshotStart, telegramSnapshotStart + 2200);
+
+  assert.ok(runtimeSource.includes('function normalizeValidContactPlatform(value: unknown)'));
+  assert.ok(runtimeSource.includes('function normalizeValidContactRuntimePlatform(value: unknown)'));
+  assert.ok(accountNormalizeSnippet.includes('const platform = normalizeValidContactRuntimePlatform(input.platform)'));
+  assert.ok(accountNormalizeSnippet.includes('const username = trimString(input.username)'));
+  assert.ok(accountNormalizeSnippet.includes('platform,'));
+  assert.doesNotMatch(accountNormalizeSnippet, /platform:\s*'whatsapp'/);
+  assert.ok(syncNormalizeSnippet.includes('const platform = normalizeValidContactRuntimePlatform(input.platform)'));
+  assert.ok(syncNormalizeSnippet.includes('platform,'));
+  assert.doesNotMatch(syncNormalizeSnippet, /platform:\s*'whatsapp'/);
+  assert.ok(bindableTicketNormalizeSnippet.includes('const platform = normalizeValidContactPlatform(input.platform)'));
+  assert.ok(bindableTicketNormalizeSnippet.includes('platform,'));
+  assert.doesNotMatch(bindableTicketNormalizeSnippet, /platform:\s*'whatsapp'/);
+  assert.ok(accountCandidateNormalizeSnippet.includes('const platform = normalizeValidContactPlatform(input.platform)'));
+  assert.ok(accountCandidateNormalizeSnippet.includes('platform,'));
+  assert.ok(accountCandidateNormalizeSnippet.includes('currentUserOnly: input.currentUserOnly ?? false'));
+  assert.doesNotMatch(accountCandidateNormalizeSnippet, /platform:\s*'whatsapp'/);
+  assert.ok(ticketBindingNormalizeSnippet.includes('const platform = normalizeValidContactPlatform(input.platform)'));
+  assert.ok(ticketBindingNormalizeSnippet.includes('platform,'));
+  assert.doesNotMatch(ticketBindingNormalizeSnippet, /platform:\s*'whatsapp'/);
+  assert.ok(ticketBindingPatchNormalizeSnippet.includes('const hasTargetCount = typeof input.targetCount'));
+  assert.ok(ticketBindingPatchNormalizeSnippet.includes('(!status && !hasTargetCount)'));
+  assert.ok(ticketBindingPatchNormalizeSnippet.includes('targetCount'));
+
+  assert.ok(indexSource.includes('function resolveRuntimeContactFactObservedIdentity(request: RuntimeConversationListDecorationsRequestV1)'));
+  assert.ok(telegramSnapshotSnippet.includes('const observedIdentity = resolveRuntimeContactFactObservedIdentity(request)'));
+  assert.ok(telegramSnapshotSnippet.includes('const observedUsername = normalizeRuntimeTelegramUsername(observedIdentity?.username)'));
+  assert.ok(telegramSnapshotSnippet.includes('observedDisplayName'));
+  assert.ok(outboxSource.includes("CASE status WHEN 'pending' THEN 0 ELSE 1 END ASC"));
+  assert.ok(outboxSource.includes('platform ASC'));
+  assert.ok(outboxSource.includes('let flushAgain = false'));
+  assert.ok(outboxSource.includes('drainedFullBatch = rows.length >= MAX_DRAIN_BATCH_SIZE'));
+  assert.ok(outboxSource.includes('if (flushAgain || drainedFullBatch)'));
+});
+
+test('desktop main checks telegram duplicate fans by telegram id, username, and phone', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const enrichStart = mainSource.indexOf('async function enrichRuntimeWhatsAppDuplicateFanDecorations');
+  assert.notEqual(enrichStart, -1);
+  const enrichSnippet = mainSource.slice(enrichStart, enrichStart + 5600);
+
+  assert.ok(enrichSnippet.includes("request.platform !== 'whatsapp' && request.platform !== 'telegram'"));
+  assert.ok(enrichSnippet.includes("const platform = request.platform === 'telegram' ? 'telegram' : 'whatsapp'"));
+  const platformBranchIndex = enrichSnippet.indexOf("platform === 'telegram'");
+  const externalUidIndex = enrichSnippet.indexOf('normalizeRuntimeTelegramDuplicateFanExternalUid(row)');
+  assert.ok(platformBranchIndex >= 0 && externalUidIndex > platformBranchIndex);
+  assert.ok(enrichSnippet.includes('const username = normalizeRuntimeTelegramDuplicateFanUsername(row)'));
+  assert.ok(enrichSnippet.includes("platform === 'telegram' ? 'telegram_id' : 'whatsapp_id'"));
+  assert.ok(enrichSnippet.includes(`'username',
+      'username',
+      'username'`));
+  assert.ok(enrichSnippet.includes(`'contact',
+      'phone',
+      'phone'`));
+  assert.ok(enrichSnippet.includes('const duplicateFanConversationIds = new Set([...phoneHits.keys(), ...externalUidHits.keys(), ...usernameHits.keys()])'));
 });

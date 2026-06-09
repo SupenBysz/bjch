@@ -3561,6 +3561,65 @@ function readReusableTranslation(
         return mapTranslationRowToRecord(sameContentRow);
       }
 
+      if (requestedPurpose === 'message_display' && input.mode === 'speech_translate' && input.messageId) {
+        const latestVoiceDisplayRow = db.prepare(`
+          SELECT
+            translation_id,
+            request_id,
+            source_text,
+            source_lang,
+            target_lang,
+            translated_text,
+            provider,
+            mode,
+            purpose,
+            context_digest,
+            created_at
+          FROM conversation_translation
+          WHERE user_id = ?
+            AND platform = ?
+            AND instance_id = ?
+            AND account_id = ?
+            AND conversation_id = ?
+            AND message_id = ?
+            AND target_lang = ?
+            AND mode = ?
+            ${purposeFilterSql}
+            ${contextDigestFilterSql}
+          ORDER BY created_at DESC, translation_id DESC
+          LIMIT 1
+        `).get(
+          userId,
+          input.platform,
+          input.accountId,
+          input.accountId,
+          input.conversationId,
+          input.messageId,
+          input.targetLang,
+          input.mode,
+          ...(requestedPurpose ? [requestedPurpose] : []),
+          ...(requestedContextDigest ? [requestedContextDigest] : [])
+        ) as
+          | {
+              translation_id?: string | null;
+              request_id?: string | null;
+              source_text: string;
+              source_lang?: string | null;
+              target_lang: string;
+              translated_text: string;
+              provider?: string | null;
+              mode: string;
+              purpose?: ConversationTranslationPurposeV1 | null;
+              context_digest?: string | null;
+              created_at: string;
+            }
+          | undefined;
+
+        if (latestVoiceDisplayRow) {
+          return mapTranslationRowToRecord(latestVoiceDisplayRow);
+        }
+      }
+
       return null;
     }
 

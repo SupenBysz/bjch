@@ -50,6 +50,11 @@ test('workspace browser applies social preferred color scheme without global nat
   assert.match(source, /debuggerApi\.sendCommand\('Emulation\.setEmulatedMedia'/);
   assert.match(source, /name: 'prefers-color-scheme'/);
   assert.match(source, /value: theme/);
+  assert.match(source, /function buildWhatsAppRuntimeInternalThemeSyncScript\(theme: DesktopWindowTheme, reason: string\)/);
+  assert.match(source, /localStorage\.setItem\('theme', expectedStoredTheme\)/);
+  assert.match(source, /document\.body\.classList\.toggle\('dark', isDark\)/);
+  assert.match(source, /window\.dispatchEvent\(new StorageEvent\('storage'/);
+  assert.match(source, /await applyWhatsAppRuntimeInternalThemeSyncToHandle\(handle, targetTheme, 'theme_apply'\)/);
   assert.match(source, /clearWorkspaceRuntimePreferredColorSchemeState\(handle\);/);
   assert.match(source, /debuggerApi\.detach\(\);/);
   assert.doesNotMatch(source, /nativeTheme\.themeSource/);

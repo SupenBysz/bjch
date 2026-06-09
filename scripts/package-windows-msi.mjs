@@ -6,6 +6,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { signWindowsInstaller, verifyWindowsSignatureForRelease } from './windows-code-signing.mjs';
 
 const SUPPORTED_ARCHES = new Set(['x64', 'arm64']);
 const arch = process.argv[2] ?? 'x64';
@@ -216,8 +217,12 @@ if (shouldWriteFakeMsiForTests) {
   }
 }
 fs.rmSync(licenseRtfPath, { force: true });
+await signWindowsInstaller({ filePath: msiPath });
+await verifyWindowsSignatureForRelease(msiPath, 'Windows MSI installer');
 fs.copyFileSync(msiPath, finalMsiPath);
 fs.copyFileSync(msiPath, localizedMsiPath);
+await verifyWindowsSignatureForRelease(finalMsiPath, 'Final Windows MSI installer');
+await verifyWindowsSignatureForRelease(localizedMsiPath, 'Localized Windows MSI installer');
 
 console.log(`Wrote Windows MSI to: ${path.relative(rootDir, msiPath)}`);
 console.log(`Wrote final Windows MSI copy to: ${path.relative(rootDir, finalMsiPath)}`);

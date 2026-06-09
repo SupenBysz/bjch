@@ -13,16 +13,24 @@ import type {
   DesktopDuplicateFanSourceModeV1,
   DesktopDuplicateFanTargetRefV1,
   DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactAccountBindingV1,
+  DesktopValidContactAddedContactListRequestV1,
+  DesktopValidContactAddedContactListResponseV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
   DesktopValidContactPlatformAccountCandidateListRequestV1,
   DesktopValidContactPlatformAccountCandidateListResponseV1,
   DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactDeleteAccountBindingRequestV1,
+  DesktopValidContactDeleteAccountBindingResponseV1,
+  DesktopValidContactPatchAccountBindingRequestV1,
+  DesktopValidContactPatchAccountBindingSnapshotRequestV1,
   DesktopValidContactResolveCurrentPlatformAccountResponseV1,
   DesktopValidContactRuntimeContactEventTypeV1,
   DesktopValidContactRuntimeContactSyncEventsRequestV1,
   DesktopValidContactRuntimeContactSyncEventsResponseV1,
-  DesktopValidContactRuntimePlatformAccountSnapshotRequestV1
+  DesktopValidContactRuntimePlatformAccountSnapshotRequestV1,
+  DesktopValidContactTicketStatsTreeResponseV1
 } from '@kt4/contracts';
 import type { DuplicateFanAuthContext, DuplicateFanClient } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
@@ -32,8 +40,13 @@ export interface DuplicateFanRuntime {
   checkBatch(input: DesktopDuplicateFanBatchCheckRequestV1): Promise<DesktopDuplicateFanBatchCheckResponseV1>;
   applyDecision(input: DesktopDuplicateFanApplyDecisionRequestV1): Promise<DesktopDuplicateFanApplyDecisionResponseV1>;
   listBindableValidContactTickets(input: DesktopValidContactBindableTicketListRequestV1): Promise<DesktopValidContactBindableTicketListResponseV1>;
+  getValidContactTicketStatsTree(input: { ticketId: string }): Promise<DesktopValidContactTicketStatsTreeResponseV1>;
+  listValidContactAddedContacts(input: DesktopValidContactAddedContactListRequestV1): Promise<DesktopValidContactAddedContactListResponseV1>;
   listValidContactPlatformAccountCandidates(input: DesktopValidContactPlatformAccountCandidateListRequestV1): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
   bindSelectedPlatformAccountToTicket(input: DesktopValidContactBindSelectedPlatformAccountRequestV1): Promise<DesktopValidContactAccountBindingListResponseV1>;
+  patchTicketAccountBinding(input: DesktopValidContactPatchAccountBindingRequestV1): Promise<DesktopValidContactAccountBindingV1>;
+  patchTicketAccountBindingSnapshot(input: DesktopValidContactPatchAccountBindingSnapshotRequestV1): Promise<DesktopValidContactAccountBindingV1>;
+  deleteTicketAccountBinding(input: DesktopValidContactDeleteAccountBindingRequestV1): Promise<DesktopValidContactDeleteAccountBindingResponseV1>;
   upsertCurrentPlatformAccount(input: DesktopValidContactRuntimePlatformAccountSnapshotRequestV1): Promise<DesktopValidContactResolveCurrentPlatformAccountResponseV1>;
   syncValidContactRuntimeContactEvents(input: DesktopValidContactRuntimeContactSyncEventsRequestV1): Promise<DesktopValidContactRuntimeContactSyncEventsResponseV1>;
 }
@@ -51,6 +64,17 @@ function trimString(value: unknown) {
 
 function normalizePlatform(value: unknown): DesktopDuplicateFanPlatformV1 {
   return value === 'telegram' ? 'telegram' : 'whatsapp';
+}
+
+function normalizeValidContactRuntimePlatform(value: unknown): DesktopDuplicateFanPlatformV1 {
+  return normalizeValidContactPlatform(value);
+}
+
+function normalizeValidContactPlatform(value: unknown): DesktopDuplicateFanPlatformV1 {
+  if (value === 'telegram' || value === 'whatsapp') {
+    return value;
+  }
+  throw new Error('valid_contact_platform_invalid');
 }
 
 function normalizeSourceMode(value: unknown): DesktopDuplicateFanSourceModeV1 {
@@ -259,8 +283,36 @@ function normalizeDecisionInput(input: DesktopDuplicateFanApplyDecisionRequestV1
 function normalizeBindableTicketListInput(
   input: DesktopValidContactBindableTicketListRequestV1
 ): DesktopValidContactBindableTicketListRequestV1 {
+  const platform = normalizeValidContactPlatform(input.platform);
   return {
-    platform: 'whatsapp',
+    platform,
+    platformAccountId: trimString(input.platformAccountId) || undefined,
+    lifecycle: input.lifecycle === 'history' ? 'history' : 'realtime',
+    page: Number.isFinite(input.page) ? Number(input.page) : 1,
+    pageSize: Number.isFinite(input.pageSize) ? Number(input.pageSize) : 20
+  };
+}
+
+function normalizeTicketStatsTreeInput(input: { ticketId: string }): { ticketId: string } {
+  const ticketId = trimString(input.ticketId);
+  if (!ticketId) {
+    throw new Error('valid_contact_ticket_required');
+  }
+  return { ticketId };
+}
+
+function normalizeAddedContactListInput(
+  input: DesktopValidContactAddedContactListRequestV1
+): DesktopValidContactAddedContactListRequestV1 {
+  const ticketId = trimString(input.ticketId);
+  if (!ticketId) {
+    throw new Error('valid_contact_ticket_required');
+  }
+  return {
+    ticketId,
+    bindingId: trimString(input.bindingId) || undefined,
+    platformAccountId: trimString(input.platformAccountId) || undefined,
+    date: trimString(input.date) || undefined,
     page: Number.isFinite(input.page) ? Number(input.page) : 1,
     pageSize: Number.isFinite(input.pageSize) ? Number(input.pageSize) : 20
   };
@@ -269,12 +321,14 @@ function normalizeBindableTicketListInput(
 function normalizePlatformAccountCandidateListInput(
   input: DesktopValidContactPlatformAccountCandidateListRequestV1
 ): DesktopValidContactPlatformAccountCandidateListRequestV1 {
+  const platform = normalizeValidContactPlatform(input.platform);
   return {
-    platform: 'whatsapp',
+    platform,
     ticketId: trimString(input.ticketId) || undefined,
     keyword: trimString(input.keyword) || undefined,
     onlineOnly: input.onlineOnly ?? true,
     addableOnly: input.addableOnly ?? false,
+    currentUserOnly: input.currentUserOnly ?? false,
     page: Number.isFinite(input.page) ? Number(input.page) : 1,
     pageSize: Number.isFinite(input.pageSize) ? Number(input.pageSize) : 50
   };
@@ -284,14 +338,67 @@ function normalizeTicketBindingInput(
   input: DesktopValidContactBindSelectedPlatformAccountRequestV1
 ): DesktopValidContactBindSelectedPlatformAccountRequestV1 {
   const ticketId = trimString(input.ticketId);
+  const platform = normalizeValidContactPlatform(input.platform);
   const platformAccountId = trimString(input.platformAccountId);
   if (!ticketId || !platformAccountId) {
     throw new Error('valid_contact_bind_target_required');
   }
   return {
     ticketId,
-    platform: 'whatsapp',
+    platform,
     platformAccountId
+  };
+}
+
+function normalizeTicketBindingPatchInput(
+  input: DesktopValidContactPatchAccountBindingRequestV1
+): DesktopValidContactPatchAccountBindingRequestV1 {
+  const ticketId = trimString(input.ticketId);
+  const bindingId = trimString(input.bindingId);
+  const status = input.status === 'enabled' || input.status === 'disabled' ? input.status : '';
+  const hasTargetCount = typeof input.targetCount === 'number' && Number.isFinite(input.targetCount);
+  if (!ticketId || !bindingId || (!status && !hasTargetCount)) {
+    throw new Error('valid_contact_binding_patch_required');
+  }
+  const targetCount = hasTargetCount
+    ? Math.max(0, Math.min(1_000_000_000, Math.trunc(Number(input.targetCount))))
+    : undefined;
+  return {
+    ticketId,
+    bindingId,
+    status: status || undefined,
+    targetCount
+  };
+}
+
+function normalizeTicketBindingSnapshotPatchInput(
+  input: DesktopValidContactPatchAccountBindingSnapshotRequestV1
+): DesktopValidContactPatchAccountBindingSnapshotRequestV1 {
+  const ticketId = trimString(input.ticketId);
+  const bindingId = trimString(input.bindingId);
+  const status = input.status === 'ready' || input.status === 'failed' ? input.status : '';
+  if (!ticketId || !bindingId || !status) {
+    throw new Error('valid_contact_binding_snapshot_patch_required');
+  }
+  return {
+    ticketId,
+    bindingId,
+    status,
+    errorMessage: trimString(input.errorMessage) || undefined
+  };
+}
+
+function normalizeTicketBindingDeleteInput(
+  input: DesktopValidContactDeleteAccountBindingRequestV1
+): DesktopValidContactDeleteAccountBindingRequestV1 {
+  const ticketId = trimString(input.ticketId);
+  const bindingId = trimString(input.bindingId);
+  if (!ticketId || !bindingId) {
+    throw new Error('valid_contact_binding_delete_required');
+  }
+  return {
+    ticketId,
+    bindingId
   };
 }
 
@@ -302,19 +409,21 @@ function normalizeRuntimeContactEventType(value: unknown): DesktopValidContactRu
 function normalizePlatformAccountSnapshotInput(
   input: DesktopValidContactRuntimePlatformAccountSnapshotRequestV1
 ): DesktopValidContactRuntimePlatformAccountSnapshotRequestV1 {
+  const platform = normalizeValidContactRuntimePlatform(input.platform);
   const accountUid = trimString(input.accountUid);
+  const username = trimString(input.username);
   const phone = trimString(input.phone);
-  if (!accountUid && !phone) {
+  if (!accountUid && !username && !phone) {
     throw new Error('valid_contact_runtime_account_identity_required');
   }
   return {
     eventId: trimString(input.eventId) || undefined,
-    platform: 'whatsapp',
+    platform,
     instanceId: trimString(input.instanceId) || undefined,
     accountUid: accountUid || undefined,
     phone: phone || undefined,
     displayName: trimString(input.displayName) || undefined,
-    username: trimString(input.username) || undefined,
+    username: username || undefined,
     avatarUrl: trimString(input.avatarUrl) || undefined,
     onlineStatus: input.onlineStatus === 'offline' || input.onlineStatus === 'unknown' ? input.onlineStatus : 'online',
     capturedAt: trimString(input.capturedAt) || new Date().toISOString()
@@ -324,6 +433,7 @@ function normalizePlatformAccountSnapshotInput(
 function normalizeRuntimeContactSyncEventsInput(
   input: DesktopValidContactRuntimeContactSyncEventsRequestV1
 ): DesktopValidContactRuntimeContactSyncEventsRequestV1 {
+  const platform = normalizeValidContactRuntimePlatform(input.platform);
   const eventId = trimString(input.eventId);
   const platformAccountId = trimString(input.platformAccountId);
   const eventType = normalizeRuntimeContactEventType(input.eventType);
@@ -359,7 +469,7 @@ function normalizeRuntimeContactSyncEventsInput(
   return {
     eventId,
     eventType,
-    platform: 'whatsapp',
+    platform,
     platformAccountId,
     contacts
   };
@@ -403,6 +513,24 @@ export function createDuplicateFanRuntime(options: DuplicateFanRuntimeOptions): 
         options.correlationIdFactory('valid-contact-bindable-tickets')
       );
     },
+    async getValidContactTicketStatsTree(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeTicketStatsTreeInput(input);
+      return options.client.getValidContactTicketStatsTree(
+        normalized.ticketId,
+        auth,
+        options.correlationIdFactory('valid-contact-ticket-stats-tree')
+      );
+    },
+    async listValidContactAddedContacts(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeAddedContactListInput(input);
+      return options.client.listValidContactAddedContacts(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-added-contacts')
+      );
+    },
     async listValidContactPlatformAccountCandidates(input) {
       const auth = buildAuthContext(options);
       const normalized = normalizePlatformAccountCandidateListInput(input);
@@ -419,6 +547,33 @@ export function createDuplicateFanRuntime(options: DuplicateFanRuntimeOptions): 
         normalized,
         auth,
         options.correlationIdFactory('valid-contact-bind-ticket-account')
+      );
+    },
+    async patchTicketAccountBinding(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeTicketBindingPatchInput(input);
+      return options.client.patchTicketAccountBinding(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-patch-ticket-account')
+      );
+    },
+    async patchTicketAccountBindingSnapshot(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeTicketBindingSnapshotPatchInput(input);
+      return options.client.patchTicketAccountBindingSnapshot(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-patch-ticket-account-snapshot')
+      );
+    },
+    async deleteTicketAccountBinding(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeTicketBindingDeleteInput(input);
+      return options.client.deleteTicketAccountBinding(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-delete-ticket-account')
       );
     },
     async upsertCurrentPlatformAccount(input) {

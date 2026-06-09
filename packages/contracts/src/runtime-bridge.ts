@@ -86,6 +86,19 @@ export type RuntimeInjectionSignalV1 =
       viewId: string;
       accountId: string;
       occurredAt: string;
+      type: 'account_unread';
+      payload: {
+        unreadCount: number;
+        source?: 'all_folder_tab';
+        confidence?: number;
+        sourceSignals?: string[];
+      };
+    }
+  | {
+      platform: 'telegram';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
       type: 'input_ready';
       payload: {
         selector: string;
@@ -200,7 +213,7 @@ export type RuntimeInjectionSignalV1 =
       };
     }
   | {
-      platform: 'whatsapp';
+      platform: 'whatsapp' | 'telegram';
       viewId: string;
       accountId: string;
       occurredAt: string;
@@ -368,6 +381,19 @@ export type RuntimeMessageDisplayTranslationDirectionV1 = 'incoming' | 'outgoing
 
 export type RuntimeMessageDisplayTranslationStatusV1 = 'ready' | 'pending' | 'skipped' | 'failed';
 
+export type RuntimeMessageDisplayTranslationPartKindV1 = 'voice' | 'text';
+
+export interface RuntimeMessageDisplayTranslationPartV1 {
+  kind: RuntimeMessageDisplayTranslationPartKindV1;
+  status?: RuntimeMessageDisplayTranslationStatusV1;
+  text?: string;
+  sourceText?: string;
+  targetLang?: string;
+  provider?: string;
+  translationId?: string;
+  reasonCode?: string;
+}
+
 export interface RuntimeMessageDisplayTranslationRequestItemV1 {
   messageId?: string;
   clientMessageId?: string;
@@ -385,6 +411,9 @@ export interface RuntimeMessageDisplayTranslationRequestItemV1 {
   deliveryStatus?: string;
   sentAt?: string;
   forceRefresh?: boolean;
+  quotedMessageId?: string;
+  quotedMessageType?: string;
+  quotedVoiceMessageId?: string;
 }
 
 export interface RuntimeMessageDisplayTranslationResolveRequestV1 extends RuntimeBridgeTargetMetaV1 {
@@ -506,6 +535,7 @@ export interface RuntimeMessageDisplayTranslationResultItemV1 {
   status: RuntimeMessageDisplayTranslationStatusV1;
   sourceText?: string;
   displayText?: string;
+  displayParts?: RuntimeMessageDisplayTranslationPartV1[];
   targetLang?: string;
   provider?: string;
   translationId?: string;
@@ -539,6 +569,7 @@ export interface RuntimeConversationListDecorationsRequestV1 extends RuntimeBrid
   rows: ContactConversationListLookupV1[];
   currentAccountDisplayName?: string;
   currentAccountUid?: string;
+  currentAccountUsername?: string;
   currentAccountPhone?: string;
   force?: boolean;
   decorationMode?: 'all' | 'contact_only' | 'duplicate_only';
@@ -550,6 +581,9 @@ export interface RuntimeContactProfilePanelConversationV1 {
   conversationId: string;
   peerId?: string;
   title: string;
+  username?: string;
+  phone?: string;
+  titlePhone?: string;
   kind?: string;
   avatarUrl?: string;
   avatarInitials?: string;

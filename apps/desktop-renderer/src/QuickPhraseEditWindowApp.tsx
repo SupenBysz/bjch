@@ -65,7 +65,7 @@ function resolveWindowMode(payload: QuickPhraseEditWindowPayload | null): 'creat
 }
 
 function normalizeWindowReplyType(value?: QuickPhraseReplyTypeV1 | null): QuickPhraseReplyTypeV1 {
-  return value === 'image' || value === 'voice' ? value : 'text';
+  return value === 'image' || value === 'voice' || value === 'video' ? value : 'text';
 }
 
 function buildWindowDraft(nextPayload: QuickPhraseEditWindowPayload): QuickPhraseDraft {
@@ -194,7 +194,7 @@ export function QuickPhraseEditWindowApp() {
     };
   }, []);
 
-  async function handleSelectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>) {
+  async function handleSelectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>) {
     if (!writable) {
       setError(formatCapabilityHint(capability, locale));
       return;
@@ -279,7 +279,7 @@ export function QuickPhraseEditWindowApp() {
               ? payload?.phrase?.title || (loading ? quickPhraseText(locale, 'loading') : '-')
               : quickPhraseText(
                 locale,
-                draft.replyType === 'image' ? 'type.image' : draft.replyType === 'voice' ? 'type.voice' : 'type.text'
+                draft.replyType === 'image' ? 'type.image' : draft.replyType === 'voice' ? 'type.voice' : draft.replyType === 'video' ? 'type.video' : 'type.text'
               )}
           </Text>
         </Box>

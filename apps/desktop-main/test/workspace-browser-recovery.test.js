@@ -152,4 +152,11 @@ test('workspace runtime theme application is single-flight per BrowserView handl
   assert.match(themeSection, /handle\.runtimeThemePendingTarget = theme/);
   assert.match(themeSection, /handle\.runtimeThemeApplyPromise = applyPromise/);
   assert.match(themeSection, /handle\.runtimeThemeApplyPromise === applyPromise/);
+  assert.match(source, /const WHATSAPP_RUNTIME_THEME_COMPENSATION_DELAYS_MS = \[300, 1000, 2500\] as const/);
+  assert.match(source, /function getLiveWorkspaceBrowserWebContents\(handle: WorkspaceBrowserViewHandle\): WebContents \| null/);
+  assert.match(source, /function scheduleWhatsAppRuntimeInternalThemeCompensation/);
+  assert.match(source, /const targetWebContents = getLiveWorkspaceBrowserWebContents\(handle\);/);
+  assert.match(source, /workspaceRuntimeTheme !== theme \|\| !targetWebContents/);
+  assert.match(source, /void applyWhatsAppRuntimeInternalThemeSyncToHandle\(handle, theme/);
+  assert.match(source, /`\$\{reason\}_\$\{delayMs\}ms`/);
 });

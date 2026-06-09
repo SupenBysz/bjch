@@ -3,6 +3,7 @@ import {
   headersToRecord,
   markNetworkLogSkipHostFetch
 } from './network-log';
+import { businessDnsFetch } from './business-dns';
 
 export interface RequestContext {
   correlationId: string;
@@ -114,7 +115,7 @@ export function createCommunicationGatewaySkeleton(options?: CommunicationGatewa
       const startedAt = Date.now();
 
       try {
-        const response = await fetch(url, markNetworkLogSkipHostFetch({
+        const response = await businessDnsFetch(url, markNetworkLogSkipHostFetch({
           method,
           headers,
           body,

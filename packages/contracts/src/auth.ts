@@ -48,6 +48,29 @@ export interface Kt4PrivateRuntimeContextV1 {
   expiresAt?: string;
 }
 
+export interface DesktopLoginContextTenantV1 {
+  id: string;
+  name?: string;
+  scopeType?: string;
+  code?: string;
+  roleKeys?: string[];
+}
+
+export interface DesktopLoginContextSummaryV1 {
+  id: string;
+  clientType: 'desktop-client' | 'admin-web' | string;
+  scopeType: string;
+  scopeId: string;
+  institutionId?: string;
+  teamId?: string;
+  roleKey?: string;
+  name: string;
+  description?: string;
+  sortOrder?: number;
+  isDefault?: boolean;
+  tenant?: DesktopLoginContextTenantV1;
+}
+
 export type Kt4BrandScopeTypeV1 = 'platform' | 'private_institution' | string;
 
 export interface Kt4LocalizedTextV1 {
@@ -264,6 +287,8 @@ export interface DesktopAuthSnapshotV1 {
   privateRuntime?: Kt4PrivateRuntimeContextV1;
   brand?: Kt4BrandProfileV1;
   clientConfig?: Kt4ClientEffectiveConfigV1;
+  activeContext?: DesktopLoginContextSummaryV1;
+  availableContexts?: DesktopLoginContextSummaryV1[];
   lastError?: string;
   lastLoginAt?: string;
   lastRefreshAt?: string;
@@ -271,6 +296,36 @@ export interface DesktopAuthSnapshotV1 {
 
 export type DesktopLoginNetworkProbeStatusV1 = 'ok' | 'timeout' | 'failed';
 export type DesktopLoginNetworkProbeIdV1 = 'network' | 'business' | 'kt4-auth';
+export type DesktopLoginNetworkProbeTargetKindV1 = 'business-http' | 'external-http' | 'system-dns' | 'dns';
+export type DesktopLoginNetworkAddressFamilyV1 = 'system' | 'ipv4' | 'ipv6';
+export type DesktopLoginNetworkProbeErrorKindV1 =
+  | 'dns_timeout'
+  | 'dns_failed'
+  | 'ipv4_timeout'
+  | 'ipv4_failed'
+  | 'ipv6_timeout'
+  | 'ipv6_failed'
+  | 'tls_failed'
+  | 'request_timeout'
+  | 'http_error'
+  | 'proxy_or_system_network'
+  | 'unknown';
+
+export interface DesktopLoginNetworkProbeTargetV1 {
+  kind: DesktopLoginNetworkProbeTargetKindV1;
+  target: string;
+  label?: string;
+  latencyMs: number;
+  status: DesktopLoginNetworkProbeStatusV1;
+  error?: string;
+  errorKind?: DesktopLoginNetworkProbeErrorKindV1;
+  addressFamily?: DesktopLoginNetworkAddressFamilyV1;
+  dnsProviderId?: string;
+  dnsProviderName?: string;
+  proxyDetected?: boolean;
+  vpnDetected?: boolean;
+  referenceOnly?: boolean;
+}
 
 export interface DesktopLoginNetworkProbeV1 {
   probeId: DesktopLoginNetworkProbeIdV1;
@@ -278,6 +333,16 @@ export interface DesktopLoginNetworkProbeV1 {
   latencyMs?: number;
   status: DesktopLoginNetworkProbeStatusV1;
   error?: string;
+  details?: DesktopLoginNetworkProbeTargetV1[];
+  addressFamily?: DesktopLoginNetworkAddressFamilyV1;
+  dnsProviderId?: string;
+  dnsProviderName?: string;
+  errorKind?: DesktopLoginNetworkProbeErrorKindV1;
+  proxyDetected?: boolean;
+  vpnDetected?: boolean;
+  stale?: boolean;
+  degraded?: boolean;
+  failureCount?: number;
 }
 
 export type DesktopSystemNetworkTypeV1 =

@@ -5,8 +5,14 @@ import type {
   PluginChecksumsV1,
   PluginExecutionTargetV1,
   PluginManifestV1,
+  PluginTemplateVersionFilterV1,
+  PluginTemplateVersionV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
+  RegistryRuntimeStateFilterV1,
+  RegistryRuntimeStateListResponseV1,
+  RegistryRuntimeStateReportRequestV1,
+  RegistryRuntimeStateSnapshotV1,
   ResolvedPluginV1
 } from '@kt4/contracts';
 import {
@@ -24,6 +30,9 @@ import {
 
 export interface RegistryClient extends ServiceClient {
   resolve(request: RegistryResolveRequestV1, correlationId: string): Promise<RegistryResolveResponseV1>;
+  listTemplateVersions(filter: PluginTemplateVersionFilterV1, correlationId: string): Promise<PluginTemplateVersionV1[]>;
+  reportRuntimeState(request: RegistryRuntimeStateReportRequestV1, correlationId: string): Promise<RegistryRuntimeStateSnapshotV1>;
+  listRuntimeStates(filter: RegistryRuntimeStateFilterV1, correlationId: string): Promise<RegistryRuntimeStateSnapshotV1[]>;
   getPlugin(pluginId: string, correlationId: string): Promise<ResolvedPluginV1 | undefined>;
   getVersion(pluginId: string, version: string, correlationId: string): Promise<ResolvedPluginV1 | undefined>;
   getArtifact(url: string, correlationId: string): Promise<string>;
@@ -216,12 +225,35 @@ interface Kt4ResolvedPlugin {
   updateAction?: ResolvedPluginV1['updateAction'] | string;
 }
 
+interface Kt4PluginTemplateVersion {
+  templateId: string;
+  pluginId: string;
+  platform: string;
+  version: string;
+  releaseChannel: string;
+  runtimeMode: string;
+  status: string;
+  isDefault: boolean;
+  activationPolicy?: string;
+  hostCompatibility?: Kt4PluginManifest['hostCompatibility'];
+  artifacts?: Kt4ArtifactDescriptor[];
+  checksums: Kt4PluginManifest['checksums'];
+  operator?: string;
+  note?: string;
+  updatedAt: string;
+}
+
 interface Kt4ResolveResponse {
   schemaVersion: string;
   resolvedAt: string;
   expiresAt?: string;
   plugins: Kt4ResolvedPlugin[];
   revokedPlugins?: string[];
+  templateVersions?: Kt4PluginTemplateVersion[];
+}
+
+interface Kt4TemplateVersionListResponse {
+  items: Kt4PluginTemplateVersion[];
 }
 
 const KNOWN_CAPABILITIES = new Set<PluginCapabilityNameV1>([
@@ -547,6 +579,43 @@ function mapKt4ResolvedPlugin(plugin: Kt4ResolvedPlugin): ResolvedPluginV1 {
   };
 }
 
+function mapKt4TemplateVersion(template: Kt4PluginTemplateVersion): PluginTemplateVersionV1 {
+  return {
+    templateId: template.templateId,
+    pluginId: template.pluginId,
+    platform: template.platform,
+    version: template.version,
+    releaseChannel: mapKt4ReleaseChannel(template.releaseChannel),
+    runtimeMode: template.runtimeMode === 'private' ? 'private' : 'official',
+    status: template.status,
+    isDefault: Boolean(template.isDefault),
+    activationPolicy: mapKt4ActivationPolicy(template.activationPolicy),
+    hostCompatibility: {
+      desktop: template.hostCompatibility?.desktop ?? '*',
+      pluginApi: template.hostCompatibility?.pluginApi ?? '*',
+      electron: template.hostCompatibility?.electron ?? '*',
+      os: (template.hostCompatibility?.os ?? []).filter(
+        (item): item is 'macos' | 'windows' | 'linux' => item === 'macos' || item === 'windows' || item === 'linux'
+      )
+    },
+    artifacts: template.artifacts ? mapKt4Artifacts(template.artifacts) : undefined,
+    checksums: {
+      runtime: template.checksums.runtime,
+      styles: template.checksums.styles,
+      assets: template.checksums.assets
+    },
+    operator: template.operator,
+    note: template.note,
+    updatedAt: template.updatedAt
+  };
+}
+
+function normalizeRegistryQuery(
+  input: Record<string, string | number | boolean | undefined>
+): Record<string, string | number | boolean | undefined> {
+  return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined && `${value}`.trim() !== ''));
+}
+
 export function createRegistryClient(options: RegistryClientOptions): RegistryClient {
   const [info, gateway] = createConfiguredGateway('kt4-plugin-registry', options);
   const [kt4Info, kt4Gateway] = createKt4ConfiguredGateway('kt4-plugin-service', options);
@@ -614,7 +683,8 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryCl
           resolvedAt: response.data.resolvedAt,
           expiresAt: response.data.expiresAt,
           plugins: (response.data.plugins ?? []).map(mapKt4ResolvedPlugin),
-          revokedPlugins: response.data.revokedPlugins ?? []
+          revokedPlugins: response.data.revokedPlugins ?? [],
+          templateVersions: (response.data.templateVersions ?? []).map(mapKt4TemplateVersion)
         };
       }
 
@@ -654,6 +724,62 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryCl
         plugins: (response.data.plugins ?? []).map(mapResolvedPlugin),
         revokedPlugins: (response.data.revokedPlugins ?? []).map((item) => item.pluginId)
       };
+    },
+    async listTemplateVersions(filter, correlationId) {
+      if (contractMode !== 'kt4') {
+        return [];
+      }
+      const response = await kt4Gateway.send<never, Kt4TemplateVersionListResponse>({
+        method: 'GET',
+        endpoint: '/api/v1/plugins/template-versions',
+        correlationId,
+        query: normalizeRegistryQuery({
+          pluginId: filter.pluginId,
+          platform: filter.platform,
+          releaseChannel: filter.releaseChannel,
+          runtimeMode: filter.runtimeMode,
+          status: filter.status
+        })
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_plugin_template_versions_fetch_failed');
+      }
+      return (response.data.items ?? []).map(mapKt4TemplateVersion);
+    },
+    async reportRuntimeState(request, correlationId) {
+      if (contractMode !== 'kt4') {
+        throw new Error('registry_runtime_state_report_unavailable');
+      }
+      const response = await kt4Gateway.send<RegistryRuntimeStateReportRequestV1, RegistryRuntimeStateSnapshotV1>({
+        method: 'POST',
+        endpoint: '/api/v1/plugins/runtime-states',
+        correlationId,
+        payload: request
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_plugin_runtime_state_report_failed');
+      }
+      return response.data;
+    },
+    async listRuntimeStates(filter, correlationId) {
+      if (contractMode !== 'kt4') {
+        return [];
+      }
+      const response = await kt4Gateway.send<never, RegistryRuntimeStateListResponseV1>({
+        method: 'GET',
+        endpoint: '/api/v1/plugins/runtime-states',
+        correlationId,
+        query: normalizeRegistryQuery({
+          deviceId: filter.deviceId,
+          userId: filter.userId,
+          pluginId: filter.pluginId,
+          platform: filter.platform
+        })
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_plugin_runtime_states_fetch_failed');
+      }
+      return response.data.items ?? [];
     },
     async getPlugin(pluginId, correlationId) {
       if (contractMode === 'kt4') {

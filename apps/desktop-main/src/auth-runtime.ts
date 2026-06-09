@@ -5,6 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   DesktopAuthSnapshotV1,
+  DesktopLoginContextSummaryV1,
   Kt4BrandProfileV1,
   Kt4ClientEffectiveConfigV1,
   Kt4PrivateRuntimeContextV1,
@@ -24,6 +25,8 @@ interface PersistedAuthState {
   privateRuntime?: Kt4PrivateRuntimeContextV1;
   brand?: Kt4BrandProfileV1;
   clientConfig?: Kt4ClientEffectiveConfigV1;
+  activeContext?: DesktopLoginContextSummaryV1;
+  availableContexts?: DesktopLoginContextSummaryV1[];
   lastLoginAt?: string;
   lastRefreshAt?: string;
 }
@@ -36,6 +39,10 @@ interface LoginArgs {
 interface ChangePasswordArgs {
   currentPassword: string;
   newPassword: string;
+}
+
+interface SwitchActiveContextArgs {
+  contextId: string;
 }
 
 interface AuthRuntimeOptions {
@@ -55,6 +62,7 @@ export interface AuthRuntime {
   restore(): Promise<DesktopAuthSnapshotV1>;
   refreshPublicBrandProfile(overrides?: Partial<Pick<DesktopAuthSnapshotV1, 'status' | 'lastError'>>): Promise<DesktopAuthSnapshotV1>;
   login(args: LoginArgs): Promise<DesktopAuthSnapshotV1>;
+  switchActiveContext(args: SwitchActiveContextArgs): Promise<DesktopAuthSnapshotV1>;
   changePassword(args: ChangePasswordArgs): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   forceLogout(reason?: string): Promise<DesktopAuthSnapshotV1>;
@@ -83,6 +91,8 @@ function buildSnapshot(
     privateRuntime: overrides.privateRuntime ?? state.privateRuntime,
     brand: overrides.brand ?? state.brand,
     clientConfig: overrides.clientConfig ?? state.clientConfig,
+    activeContext: overrides.activeContext ?? state.activeContext,
+    availableContexts: overrides.availableContexts ?? state.availableContexts,
     lastError: overrides.lastError,
     lastLoginAt: state.lastLoginAt,
     lastRefreshAt: state.lastRefreshAt
@@ -185,6 +195,56 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       console.warn('[auth] client effective config lookup failed', error);
       return false;
     }
+  }
+
+  async function refreshLoginContexts(correlationId: string, contextId?: string, version = authStateVersion) {
+    if (!state.accessToken || !state.session?.userId) {
+      return false;
+    }
+    const endpoint = new URL(
+      `/api/v1/org/members/${encodeURIComponent(state.session.userId)}/context`,
+      options.authBaseUrl
+    );
+    endpoint.searchParams.set('clientType', 'desktop-client');
+    const requestedContextId = contextId?.trim() || state.activeContext?.id || '';
+    if (requestedContextId) {
+      endpoint.searchParams.set('activeContextId', requestedContextId);
+    }
+
+    const response = await fetch(endpoint.toString(), {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${state.accessToken}`,
+        'X-Correlation-Id': correlationId,
+        'X-KTC-Device-Id': state.deviceId
+      }
+    });
+    const payload = (await response.json().catch(() => null)) as
+      | {
+          code?: string;
+          message?: string;
+          data?: {
+            activeContext?: DesktopLoginContextSummaryV1;
+            availableContexts?: DesktopLoginContextSummaryV1[];
+          };
+        }
+      | null;
+    const code = `${payload?.code ?? ''}`.trim().toUpperCase();
+    if (!response.ok || (code && code !== 'OK' && code !== 'SUCCESS' && code !== '0')) {
+      throw new Error(payload?.message || `desktop_org_context_failed:${response.status}`);
+    }
+    if (!isAuthStateVersionCurrent(version)) {
+      return false;
+    }
+    const availableContexts = Array.isArray(payload?.data?.availableContexts)
+      ? payload.data.availableContexts.filter((item) => item && typeof item.id === 'string' && item.id.trim())
+      : [];
+    state = {
+      ...state,
+      activeContext: payload?.data?.activeContext,
+      availableContexts
+    };
+    return true;
   }
 
   function applyLoginResult(
@@ -311,6 +371,11 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     }
     applyIntrospectionResult(result);
     try {
+      try {
+        await refreshLoginContexts('desktop-auth-context-restore', undefined, version);
+      } catch (error) {
+        console.warn('[auth] desktop org context restore failed; keeping current context', error);
+      }
       const clientConfigLoaded = await refreshClientEffectiveConfig('desktop-auth-client-effective-config-restore', version);
       if (clientConfigLoaded) {
         return true;
@@ -355,6 +420,11 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       return false;
     }
     applyLoginResult(result, undefined, { preserveCachedConfig: true });
+    try {
+      await refreshLoginContexts('desktop-auth-context-refresh', undefined, authStateVersion);
+    } catch (error) {
+      console.warn('[auth] desktop org context refresh failed; keeping current context', error);
+    }
     await refreshClientEffectiveConfig('desktop-auth-client-effective-config-refresh', authStateVersion);
     return true;
   }
@@ -467,6 +537,12 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
         );
 
         applyLoginResult(result, args.username, { preserveCachedConfig: false });
+        let loginContextError = '';
+        try {
+          await refreshLoginContexts('desktop-auth-context-login', undefined, authStateVersion);
+        } catch (error) {
+          loginContextError = error instanceof Error ? error.message : 'desktop_org_context_failed';
+        }
         await refreshClientEffectiveConfig('desktop-auth-client-effective-config-login', authStateVersion);
         state.lastLoginAt = new Date().toISOString();
         try {
@@ -480,11 +556,30 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
         }
 
         await persist();
-        return buildSnapshot(state, options, { status: 'authenticated' });
+        return buildSnapshot(state, options, loginContextError ? { status: 'authenticated', lastError: loginContextError } : { status: 'authenticated' });
       } catch (error) {
         return buildSnapshot(state, options, {
           status: 'failed',
           lastError: error instanceof Error ? error.message : 'login_failed'
+        });
+      }
+    },
+    async switchActiveContext(args) {
+      const contextId = args.contextId.trim();
+      if (!contextId) {
+        return buildSnapshot(state, options, {
+          status: 'failed',
+          lastError: 'desktop_org_context_required'
+        });
+      }
+      try {
+        await refreshLoginContexts('desktop-auth-context-switch', contextId, authStateVersion);
+        await persist();
+        return buildSnapshot(state, options, { status: 'authenticated' });
+      } catch (error) {
+        return buildSnapshot(state, options, {
+          status: state.accessToken && state.session ? 'authenticated' : 'failed',
+          lastError: error instanceof Error ? error.message : 'desktop_org_context_switch_failed'
         });
       }
     },

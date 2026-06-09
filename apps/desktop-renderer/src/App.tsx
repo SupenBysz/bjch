@@ -12,7 +12,8 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type MutableRefObject
+  type MutableRefObject,
+  type ReactNode
 } from 'react';
 import {
   ActionIcon,
@@ -23,6 +24,7 @@ import {
   Divider,
   Group,
   Indicator,
+  Menu,
   Modal,
   NavLink,
   Paper,
@@ -81,14 +83,17 @@ import {
   IconRefresh,
   IconSearch,
   IconSettings,
+  IconSend,
   IconSparkles,
   IconPlus,
   IconSunHigh,
   IconTag,
+  IconTicket,
   IconTrash,
   IconX,
   IconUserCircle,
   IconUsersGroup,
+  IconVideo,
   IconVolume,
   IconVolumeOff
 } from '@tabler/icons-react';
@@ -96,6 +101,7 @@ import type {
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
+  ContactConversationListLookupV1,
   ContactProfileDetailV1,
   ContactProfileEffectiveSchemasV1,
   ContactProfileFieldSchemaV1,
@@ -122,6 +128,9 @@ import type {
   DebugSessionV1,
   DesktopAuthSnapshotV1,
   DesktopAppUpdateStateV1,
+  DesktopBusinessDnsModeV1,
+  DesktopBusinessDnsPreferenceV1,
+  DesktopBusinessDnsProviderIdV1,
   Kt4BrandProfileV1,
   Kt4ClientThemeTokensV1,
   Kt4LocalizedTextV1,
@@ -135,6 +144,7 @@ import type {
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
+  DesktopLoginContextSummaryV1,
   DesktopLoginDiagnosticsV1,
   DesktopNetworkEgressProbeV1,
   DesktopQuickPhraseCustomerSendStateListRequestV1,
@@ -168,6 +178,8 @@ import type {
   PatchContactProfileRequestV1,
   PatchContactTagsRequestV1,
   PluginAuthStateV1,
+  QuickPhraseBatchDeleteRequestV1,
+  QuickPhraseBatchDeleteResultV1,
   QuickPhraseCapabilitySnapshotV1,
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
@@ -181,6 +193,7 @@ import type {
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   RuntimeComposerTextInjectionResultV1,
+  RuntimeConversationListDecorationsResultV1,
   ReorderQuickPhrasesResponseV1,
   UpdateContactProfileResponseV1,
   UpdateQuickPhraseCategoryRequestV1,
@@ -221,14 +234,13 @@ import loginLightSettingsIcon from './assets/login/login-light-settings-icon.svg
 import loginLightToolBg from './assets/login/login-light-tool-bg.svg';
 import loginPasswordIcon from './assets/login/login-password-icon.svg';
 import homeHeroIcon from './assets/home/home-hero-icon.png';
-import homeAnnouncementIcon from './assets/home/home-announcement-icon.png';
+import homeAnnouncementIconFlipped from './assets/home/home-announcement-icon-flipped.png';
 import homeNavActiveHomeIcon from './assets/home/home-nav-home-active.svg';
 import homeOverviewAvatar from './assets/home/home-overview-avatar.png';
 import homeOverviewIconAccount from './assets/home/home-overview-icon-account.svg';
 import homeOverviewIconEntitlement from './assets/home/home-overview-icon-entitlement.svg';
 import homeOverviewIconMode from './assets/home/home-overview-icon-mode.svg';
 import homeOverviewIconPlatforms from './assets/home/home-overview-icon-platforms.svg';
-import homeOverviewIconTeam from './assets/home/home-overview-icon-team.svg';
 import homeToolIconContacts from './assets/home/tool-icons/contacts.svg';
 import homeToolIconQuickPhrase from './assets/home/tool-icons/quick-phrase.svg';
 import homeToolIconSettings from './assets/home/tool-icons/settings.svg';
@@ -324,7 +336,7 @@ interface DuplicateFanWindowContextPayload {
 type WhatsAppDuplicateFanBadgeState = {
   status: 'idle' | 'checking' | 'hit' | 'not_hit' | 'error';
   key: string;
-  matchedBy?: 'whatsapp_id' | 'phone';
+  matchedBy?: 'whatsapp_id' | 'telegram_id' | 'username' | 'phone';
   matchCount?: number;
   tooltip?: string;
   normalizedValue?: string;
@@ -341,6 +353,8 @@ interface WhatsAppDuplicateFanSelfContext {
   accountUid?: string | null;
   accountPhone?: string | null;
 }
+
+const NO_DUPLICATE_FAN_SELF_CONTEXT: WhatsAppDuplicateFanSelfContext = {};
 
 interface WhatsAppDuplicateFanDetailRecord {
   key: string;
@@ -389,6 +403,22 @@ function normalizeWhatsAppDuplicateFanExternalUidLookup(value: unknown) {
     return '';
   }
   return normalized;
+}
+
+function normalizeTelegramDuplicateFanLookupText(value: unknown) {
+  return typeof value === 'string'
+    ? value.trim().replace(/^telegram:/i, '').replace(/^tg:/i, '').trim()
+    : '';
+}
+
+function normalizeTelegramDuplicateFanExternalUidLookup(value: unknown) {
+  const normalized = normalizeTelegramDuplicateFanLookupText(value);
+  return /^\d{4,32}$/.test(normalized) ? normalized : '';
+}
+
+function normalizeTelegramDuplicateFanUsernameLookup(value: unknown) {
+  const normalized = normalizeTelegramDuplicateFanLookupText(value).replace(/^@+/, '').toLowerCase();
+  return /^[a-z0-9_]{3,64}$/.test(normalized) ? normalized : '';
 }
 
 function isDuplicateFanBatchResultHit(response: DesktopDuplicateFanBatchCheckResponseV1 | null | undefined) {
@@ -500,6 +530,8 @@ function isWhatsAppDuplicateFanSelfMatch(
     match.businessAccountDisplayName,
     target.accountId,
     target.instanceId,
+    target.externalUid,
+    target.username,
     target.phone,
     target.displayName
   ];
@@ -687,6 +719,7 @@ type DesktopBridgeApi = {
   ): Promise<ConversationArchiveQueryConversationContextResultV1>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
+  switchActiveContext?(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   forceLogout?(args?: { reason?: string }): Promise<DesktopAuthSnapshotV1>;
@@ -699,6 +732,7 @@ type DesktopBridgeApi = {
   }): Promise<DesktopConsumptionModeSwitchResult>;
   listMyTeams(): Promise<DesktopTeamSummaryV1[]>;
   getMyTeamOverview(): Promise<DesktopTeamOverviewV1>;
+  getMyTeamMembershipOverview?(): Promise<DesktopTeamOverviewV1>;
   createMyTeam(args: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1>;
   getMyTeamDetail(args: { teamId: string }): Promise<DesktopTeamDetailV1>;
   listMyTeamMembers(args: { teamId: string }): Promise<DesktopTeamMemberV1[]>;
@@ -707,6 +741,9 @@ type DesktopBridgeApi = {
   removeMyTeamMember(args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setDefaultProxyAssignmentMode(mode: 'direct' | 'auto'): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setBusinessDnsMode(mode: DesktopBusinessDnsModeV1): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setBusinessDnsProvider(providerId: DesktopBusinessDnsProviderIdV1): Promise<DesktopLocalPersistenceSnapshotV1>;
+  refreshBusinessDnsProbe(): Promise<DesktopLocalPersistenceSnapshotV1>;
   upsertSocialProxyConfig(args: {
     id?: string;
     name: string;
@@ -739,11 +776,16 @@ type DesktopBridgeApi = {
     selectedValue?: string | null;
     theme?: DesktopWindowTheme;
   }): Promise<string | null>;
-  openLoginProxySettingsWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openLoginProxySettingsWindow(args: {
+    locale: Locale;
+    theme?: DesktopWindowTheme;
+    panel?: 'login-proxy' | 'proxy' | 'business-dns';
+  }): Promise<void>;
   openRegisterAccountWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsPanel(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsList(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementDetail(args: { announcementId: string; locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openPluginDiagnosticsWindow?(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementFirstModal(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<boolean>;
   consumeFirstModalAnnouncement(args: { locale: Locale }): Promise<ClientAnnouncementV1 | null>;
   getAnnouncementsSnapshot(args: { locale: Locale; forceRefresh?: boolean }): Promise<ClientAnnouncementSnapshotV1>;
@@ -782,6 +824,7 @@ type DesktopBridgeApi = {
     platform: string;
     displayName?: string;
     navVisible?: boolean;
+    remark?: string | null;
     remarkColor?: string | null;
     accountLanguage?: string | null;
     customerLanguage?: string | null;
@@ -798,6 +841,7 @@ type DesktopBridgeApi = {
     cachedAvatarUrl?: string | null;
     cachedDisplayName?: string | null;
     cachedUid?: string | null;
+    remark?: string | null;
     remarkColor?: string | null;
     accountLanguage?: string | null;
     customerLanguage?: string | null;
@@ -812,10 +856,22 @@ type DesktopBridgeApi = {
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   refreshPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  warmPlatformInstance?(args: { platform: string; instanceId: string }): Promise<DesktopPlatformInstanceWarmResult>;
+  openPlatformAutoRestorePromptWindow?(args: {
+    locale: Locale;
+    theme?: DesktopWindowTheme;
+    accounts: PlatformAutoRestorePromptAccountPayload[];
+    nonce?: number;
+  }): Promise<PlatformAutoRestorePromptWindowResult>;
   resolvePluginRegistry(args?: {
     correlationId?: string;
     overrides?: Record<string, unknown>;
   }): Promise<unknown>;
+  applyPluginUpdates(args?: {
+    correlationId?: string;
+    overrides?: Record<string, unknown>;
+    forceCleanupPendingTasks?: boolean;
+  }): Promise<HostPluginResolutionSnapshot>;
   createAndAttachPluginDebugOverride(args: {
     pluginId: string;
     platform?: string;
@@ -829,6 +885,7 @@ type DesktopBridgeApi = {
   }): Promise<DebugSessionV1 | undefined>;
   clearPluginDebugOverride(): Promise<HostPluginResolutionSnapshot>;
   getPluginResolutionSnapshot(): Promise<HostPluginResolutionSnapshot>;
+  getPluginDiagnosticsReport?(): Promise<unknown>;
   upsertContactProfileAccount(args: {
     accountId: string;
     payload: ContactProfileAccountSnapshotV1;
@@ -894,6 +951,8 @@ type DesktopBridgeApi = {
     payload: UpdateQuickPhraseRequestV1;
   }): Promise<QuickPhraseV1>;
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
+  previewQuickPhraseBatchDelete(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
+  batchDeleteQuickPhrase(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
   getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
@@ -920,13 +979,20 @@ type DesktopBridgeApi = {
   sendWorkspaceQuickPhraseMedia(args: {
     platform: string;
     instanceId: string;
-    replyType: 'image' | 'voice';
+    conversationKey?: string;
+    conversationTitle?: string;
+    replyType: 'image' | 'voice' | 'video';
     assetId: string;
     fileName?: string;
     mimeType?: string;
   }): Promise<{
     ok: boolean;
-    method: 'host_media_file_input' | 'host_media_button' | 'host_quick_phrase_media_send';
+    method:
+      | 'host_media_file_input'
+      | 'host_media_button'
+      | 'host_quick_phrase_media_send'
+      | 'whatsapp_internal_voice'
+      | 'telegram_internal_voice';
     error?: string;
   }>;
   openWorkspaceCustomerPortraitPanel(args: {
@@ -1000,6 +1066,7 @@ type DesktopBridgeApi = {
   }>;
   openSupportFeedbackWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAppUpdateWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openAppUpdateWindowAndCheck?(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<DesktopAppUpdateStateV1>;
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
   setBetaAppUpdateEnabled(args: { enabled: boolean }): Promise<DesktopAppUpdateStateV1>;
@@ -1011,6 +1078,17 @@ type DesktopBridgeApi = {
   }): Promise<void>;
   openWhatsAppDuplicateFanDetailWindow(args: WhatsAppDuplicateFanDetailWindowPayloadV1): Promise<void>;
   checkDuplicateFanBatch(args: DesktopDuplicateFanBatchCheckRequestV1): Promise<DesktopDuplicateFanBatchCheckResponseV1>;
+  requestConversationListDecorations?(args: {
+    platform: string;
+    accountId: string;
+    viewId?: string;
+    rows: ContactConversationListLookupV1[];
+    currentAccountDisplayName?: string;
+    currentAccountUid?: string;
+    currentAccountPhone?: string;
+    force?: boolean;
+    decorationMode?: 'all' | 'contact_only' | 'duplicate_only';
+  }): Promise<RuntimeConversationListDecorationsResultV1>;
   getDuplicateFanWorkbenchSnapshot(): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
   importDuplicateFanCurrentItems(
     args: DesktopDuplicateFanWorkbenchImportRequestV1
@@ -1101,6 +1179,7 @@ type DesktopConversationArchiveSnapshot = ConversationArchiveRuntimeSnapshotV1 &
 };
 type WorkbenchTool =
   | 'duplicate-fan'
+  | 'valid-contact-tickets'
   | 'lead-gen'
   | 'automation'
   | 'contacts'
@@ -1186,6 +1265,125 @@ function resolveNetworkLogSourceLabel(entry: NetworkLogEntryV1, locale: Locale) 
     'webcontents.cdp': isChineseDesktopUiLocale(locale) ? '页面 CDP' : 'Web CDP'
   };
   return entry.serviceName ? `${labels[entry.source]} · ${entry.serviceName}` : labels[entry.source];
+}
+
+function resolveClientPluginPlatformDisplayName(platform: string | undefined, locale: Locale) {
+  const normalized = String(platform ?? '').trim().toLowerCase();
+  const labels: Record<string, { zh: string; en: string }> = {
+    telegram: { zh: 'Telegram', en: 'Telegram' },
+    whatsapp: { zh: 'WhatsApp', en: 'WhatsApp' },
+    line: { zh: 'LINE', en: 'LINE' },
+    facebook: { zh: 'Facebook', en: 'Facebook' },
+    instagram: { zh: 'Instagram', en: 'Instagram' },
+    messenger: { zh: 'Messenger', en: 'Messenger' },
+    skype: { zh: 'Skype', en: 'Skype' },
+    tiktok: { zh: 'TikTok', en: 'TikTok' },
+    'google-voice': { zh: 'Google Voice', en: 'Google Voice' }
+  };
+  const matched = labels[normalized];
+  if (matched) {
+    return isChineseDesktopUiLocale(locale) ? matched.zh : matched.en;
+  }
+  return String(platform ?? '').trim() || (isChineseDesktopUiLocale(locale) ? '未知平台' : 'Unknown platform');
+}
+
+function resolveClientPluginDisplayName(pluginId: string | undefined, platform: string | undefined, locale: Locale) {
+  const normalized = String(pluginId ?? '').trim();
+  const labels: Record<string, { zh: string; en: string }> = {
+    'common-runtime-core': { zh: '通用运行核心', en: 'Common Runtime Core' },
+    'telegram-adapter': { zh: 'Telegram 平台插件', en: 'Telegram Adapter' },
+    'whatsapp-adapter': { zh: 'WhatsApp 平台插件', en: 'WhatsApp Adapter' },
+    'line-adapter': { zh: 'LINE 平台插件', en: 'LINE Adapter' },
+    'facebook-adapter': { zh: 'Facebook 平台插件', en: 'Facebook Adapter' },
+    'instagram-adapter': { zh: 'Instagram 平台插件', en: 'Instagram Adapter' },
+    'messenger-adapter': { zh: 'Messenger 平台插件', en: 'Messenger Adapter' },
+    'skype-adapter': { zh: 'Skype 平台插件', en: 'Skype Adapter' },
+    'tiktok-adapter': { zh: 'TikTok 平台插件', en: 'TikTok Adapter' },
+    'google-voice-adapter': { zh: 'Google Voice 平台插件', en: 'Google Voice Adapter' }
+  };
+  const matched = labels[normalized];
+  if (matched) {
+    return isChineseDesktopUiLocale(locale) ? matched.zh : matched.en;
+  }
+  if (normalized.endsWith('-adapter')) {
+    const platformLabel = resolveClientPluginPlatformDisplayName(platform || normalized.replace(/-adapter$/, ''), locale);
+    return isChineseDesktopUiLocale(locale) ? `${platformLabel} 平台插件` : `${platformLabel} Adapter`;
+  }
+  if (!normalized) {
+    return isChineseDesktopUiLocale(locale) ? '未知插件' : 'Unknown Plugin';
+  }
+  return normalized
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => part.slice(0, 1).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function formatClientPluginDisplayName(pluginId: string | undefined, platform: string | undefined, locale: Locale) {
+  const pluginName = resolveClientPluginDisplayName(pluginId, platform, locale);
+  const normalizedPluginId = String(pluginId ?? '').trim();
+  if (normalizedPluginId.endsWith('-adapter')) {
+    return pluginName;
+  }
+  const platformName = resolveClientPluginPlatformDisplayName(platform, locale);
+  return platformName ? `${pluginName} · ${platformName}` : pluginName;
+}
+
+function resolveClientPluginSourceLabel(source: string | undefined, locale: Locale) {
+  const normalized = String(source ?? '').trim().toLowerCase();
+  const labels: Record<string, { zh: string; en: string }> = {
+    'local-fallback': { zh: '本地内置', en: 'Local built-in' },
+    local: { zh: '本地内置', en: 'Local built-in' },
+    registry: { zh: '服务端下发', en: 'Server registry' },
+    remote: { zh: '服务端下发', en: 'Server registry' },
+    official: { zh: '正式通道', en: 'Official channel' },
+    debug: { zh: '调试覆盖', en: 'Debug override' },
+    override: { zh: '调试覆盖', en: 'Debug override' }
+  };
+  const matched = labels[normalized];
+  if (matched) {
+    return isChineseDesktopUiLocale(locale) ? matched.zh : matched.en;
+  }
+  return String(source ?? '').trim() || (isChineseDesktopUiLocale(locale) ? '未知来源' : 'Unknown source');
+}
+
+function resolveClientPluginActivationPolicyLabel(policy: string | undefined, locale: Locale) {
+  const normalized = String(policy ?? '').trim().toLowerCase();
+  const labels: Record<string, { zh: string; en: string }> = {
+    immediate: { zh: '立即生效', en: 'Immediate' },
+    'next-session': { zh: '下次会话生效', en: 'Next session' },
+    nextsession: { zh: '下次会话生效', en: 'Next session' },
+    restart: { zh: '重启后生效', en: 'After restart' },
+    manual: { zh: '手动启用', en: 'Manual' }
+  };
+  const matched = labels[normalized];
+  if (matched) {
+    return isChineseDesktopUiLocale(locale) ? matched.zh : matched.en;
+  }
+  return String(policy ?? '').trim() || (isChineseDesktopUiLocale(locale) ? '默认策略' : 'Default policy');
+}
+
+function resolveClientPluginUpdatePhaseLabel(phase: string | undefined, locale: Locale) {
+  const normalized = String(phase ?? 'idle').trim().toLowerCase();
+  const labels: Record<string, { zh: string; en: string }> = {
+    idle: { zh: '待检查', en: 'Idle' },
+    checking: { zh: '检查中', en: 'Checking' },
+    downloading: { zh: '下载中', en: 'Downloading' },
+    verifying: { zh: '校验中', en: 'Verifying' },
+    ready_to_apply: { zh: '待应用', en: 'Ready' },
+    applying: { zh: '应用中', en: 'Applying' },
+    reinjecting: { zh: '重注入中', en: 'Reinjecting' },
+    succeeded: { zh: '已生效', en: 'Applied' },
+    failed: { zh: '失败', en: 'Failed' },
+    rollback_pending: { zh: '回滚中', en: 'Rolling back' },
+    rolled_back: { zh: '已回滚', en: 'Rolled back' },
+    interrupted: { zh: '已中断', en: 'Interrupted' }
+  };
+  const matched = labels[normalized];
+  if (matched) {
+    return isChineseDesktopUiLocale(locale) ? matched.zh : matched.en;
+  }
+  return String(phase ?? '').trim() || (isChineseDesktopUiLocale(locale) ? '未知状态' : 'Unknown');
 }
 
 function isNetworkLogFailed(entry: NetworkLogEntryV1) {
@@ -1528,6 +1726,7 @@ const HOME_SCENE_PLATFORM_COLUMNS = [
   ['telegram', 'instagram'],
   ['telegram-cn', 'skype']
 ] as const;
+const HOME_SCENE_SUPPORTED_PLATFORM_IDS = new Set<string>(['whatsapp', 'telegram']);
 type FloatingSecondaryNavState = {
   section: SecondaryNavSection;
   platformId?: string;
@@ -2606,7 +2805,8 @@ const WORKBENCH_COPY: Record<
       teams: '团队管理',
       'tag-center': '客户属性',
       'duplicate-fan': '重粉检测',
-      'proxy-management': '代理管理',
+      'valid-contact-tickets': '加粉工单',
+      'proxy-management': '代理设置',
       'quick-phrase': '快捷话术',
       settings: '设置'
     },
@@ -2651,7 +2851,8 @@ const WORKBENCH_COPY: Record<
       teams: 'Team Management',
       'tag-center': 'Customer Attributes',
       'duplicate-fan': 'Duplicate Detection',
-      'proxy-management': 'Proxy Management',
+      'valid-contact-tickets': 'Contact Tickets',
+      'proxy-management': 'Proxy Settings',
       'quick-phrase': 'Quick Phrases',
       settings: 'Settings'
     },
@@ -2695,7 +2896,8 @@ const WORKBENCH_COPY: Record<
       'teams': 'အသင်းစီမံခန့်ခွဲမှု',
       'tag-center': 'ဖောက်သည်၏ဂုဏ်ရည်',
       'duplicate-fan': 'လေးလံသောအမှုန့်ကိုရှာဖွေတွေ့ရှိ',
-      'proxy-management': 'အေဂျင်စီစီမံခန့်ခွဲမှု',
+      'valid-contact-tickets': 'အဆက်အသွယ်အလုပ်စာ',
+      'proxy-management': 'အေးဂျင့် ဆက်တင်',
       'quick-phrase': 'အမြန်စကား',
       'settings': 'တည်ဆောက်သည်'
     },
@@ -3199,18 +3401,31 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
 'es-ES': 'Detección duplicada',
     'pt-BR': 'Detecção duplicada'
   },
+  'valid-contact-tickets': {
+    'zh-CN': '加粉工单',
+    'en-US': 'Contact Tickets',
+    'zh-TW': '加粉工單',
+    'ja-JP': '追加工单',
+    'ko-KR': '친구 추가 티켓',
+    'th-TH': 'งานเพิ่มผู้ติดต่อ',
+    'vi-VN': 'Phiếu thêm khách',
+    'id-ID': 'Tiket tambah kontak',
+        'my': 'အဆက်အသွယ်အလုပ်စာ',
+'es-ES': 'Tickets de contactos',
+    'pt-BR': 'Tickets de contatos'
+  },
   'proxy-management': {
-    'zh-CN': '代理管理',
-    'en-US': 'Proxy Management',
-    'zh-TW': '代理管理',
-    'ja-JP': 'プロキシ管理',
-    'ko-KR': '프록시 관리',
-    'th-TH': 'จัดการพร็อกซี',
-    'vi-VN': 'Quản lý proxy',
-    'id-ID': 'Manajemen proxy',
-        'my': 'အေဂျင်စီစီမံခန့်ခွဲမှု',
-'es-ES': 'Gestión de proxy',
-    'pt-BR': 'Gestão de proxy'
+    'zh-CN': '代理设置',
+    'en-US': 'Proxy Settings',
+    'zh-TW': '代理設定',
+    'ja-JP': 'プロキシ設定',
+    'ko-KR': '프록시 설정',
+    'th-TH': 'ตั้งค่าพร็อกซี',
+    'vi-VN': 'Cài đặt proxy',
+    'id-ID': 'Pengaturan proxy',
+        'my': 'အေးဂျင့် ဆက်တင်',
+'es-ES': 'Ajustes de proxy',
+    'pt-BR': 'Configurações de proxy'
   },
   'quick-phrase': {
     'zh-CN': '快捷话术',
@@ -3563,17 +3778,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': '{count} campos'
   },
   'home.card.proxy.lead': {
-    'zh-CN': '代理配置与端口绑定。',
-    'en-US': 'Proxy configs and port binding.',
-    'zh-TW': '代理設定與端口綁定。',
-    'ja-JP': 'プロキシ設定とポート紐付け。',
-    'ko-KR': '프록시 설정 및 포트 연결.',
-    'th-TH': 'ตั้งค่าพร็อกซีและผูกพอร์ต',
-    'vi-VN': 'Cấu hình proxy và gắn cổng.',
-    'id-ID': 'Konfigurasi proxy dan pengikatan port.',
-        'my': 'ပရောက်စီဖွဲ့စည်းပုံနှင့် ဆိပ်ကမ်းချိတ်ဆက်မှု။',
-'es-ES': 'Configuración de proxy y vinculación de puertos.',
-    'pt-BR': 'Configuração de proxy e vínculo de portas.'
+    'zh-CN': '社交代理与端口绑定。',
+    'en-US': 'Social proxies and port binding.',
+    'zh-TW': '社交代理與端口綁定。',
+    'ja-JP': 'ソーシャルプロキシとポート紐付け。',
+    'ko-KR': '소셜 프록시 및 포트 연결.',
+    'th-TH': 'พร็อกซีโซเชียลและการผูกพอร์ต',
+    'vi-VN': 'Proxy mạng xã hội và gắn cổng.',
+    'id-ID': 'Proxy sosial dan pengikatan port.',
+        'my': 'လူမှုကွန်ရက် ပရောက်စီနှင့် ဆိပ်ကမ်းချိတ်ဆက်မှု။',
+'es-ES': 'Proxies sociales y vinculación de puertos.',
+    'pt-BR': 'Proxies sociais e vínculo de portas.'
   },
   'home.card.proxy.badge': {
     'zh-CN': '{count} 个代理',
@@ -3654,17 +3869,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Conta atual'
   },
   'home.overview.team': {
-    'zh-CN': '当前团队',
-    'en-US': 'Current Team',
-    'zh-TW': '目前團隊',
-    'ja-JP': '現在のチーム',
-    'ko-KR': '현재 팀',
-    'th-TH': 'ทีมปัจจุบัน',
-    'vi-VN': 'Đội hiện tại',
-    'id-ID': 'Tim saat ini',
-        'my': 'လက်ရှိအသင်း',
-'es-ES': 'Equipo actual',
-    'pt-BR': 'Equipe atual'
+    'zh-CN': '所属团队',
+    'en-US': 'Team',
+    'zh-TW': '所屬團隊',
+    'ja-JP': '所属チーム',
+    'ko-KR': '소속 팀',
+    'th-TH': 'ทีมที่สังกัด',
+    'vi-VN': 'Đội trực thuộc',
+    'id-ID': 'Tim terkait',
+        'my': '所属 အသင်း',
+'es-ES': 'Equipo asignado',
+    'pt-BR': 'Equipe atribuída'
   },
   'home.overview.platforms': {
     'zh-CN': '已开通平台',
@@ -3888,17 +4103,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Ver idioma da interface e ajustar zoom da área.'
   },
   'settings.desc.network': {
-    'zh-CN': '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。',
-    'en-US': 'Configure proxy and connectivity checks for stable social-platform and KT4 access.',
-    'zh-TW': '設定代理和連線檢測，確保穩定存取社交平台與 KT4 服務。',
-    'ja-JP': 'プロキシと接続検査を設定し、ソーシャル平台とKT4へ安定接続します。',
-    'ko-KR': '프록시와 연결 검사를 설정해 소셜 플랫폼 및 KT4 접근을 안정화합니다.',
-    'th-TH': 'ตั้งค่าพร็อกซีและตรวจเชื่อมต่อเพื่อให้ใช้งานแพลตฟอร์มและ KT4 ได้เสถียร',
-    'vi-VN': 'Cấu hình proxy và kiểm tra kết nối để truy cập nền tảng xã hội và KT4 ổn định.',
-    'id-ID': 'Atur proxy dan pemeriksaan koneksi untuk akses sosial dan KT4 yang stabil.',
-        'my': 'သုံးစွဲသူများသည် လူမှုပလက်ဖောင်းများနှင့် KT4 ဝန်ဆောင်မှုများကို တည်ငြိမ်စွာဝင်ရောက်ကြည့်ရှုနိုင်စေရန် သေချာစေရန် ပရောက်စီနှင့် ချိတ်ဆက်မှုရှာဖွေခြင်းကို စီစဉ်သတ်မှတ်ပါ။',
-'es-ES': 'Configura proxy y conectividad para acceso estable a plataformas sociales y KT4.',
-    'pt-BR': 'Configure proxy e conectividade para acesso estável a plataformas sociais e KT4.'
+    'zh-CN': '查看当前网络状态、连接延时和业务 DNS 生效情况。',
+    'en-US': 'View network status, latency, and active business DNS.',
+    'zh-TW': '查看目前網路狀態、連線延時和業務 DNS 生效情況。',
+    'ja-JP': 'ネットワーク状態、遅延、有効な業務 DNS を確認します。',
+    'ko-KR': '네트워크 상태, 지연 시간 및 적용 중인 업무 DNS를 확인합니다.',
+    'th-TH': 'ดูสถานะเครือข่าย เวลาแฝง และ DNS ธุรกิจที่ใช้งานอยู่',
+    'vi-VN': 'Xem trạng thái mạng, độ trễ và DNS nghiệp vụ đang hiệu lực.',
+    'id-ID': 'Lihat status jaringan, latensi, dan DNS bisnis aktif.',
+        'my': 'ကွန်ရက်အခြေအနေ၊ နှောင့်နှေးမှုနှင့် လက်ရှိလုပ်ငန်း DNS ကို ကြည့်ပါ။',
+'es-ES': 'Consulta estado de red, latencia y DNS de negocio activo.',
+    'pt-BR': 'Veja status da rede, latência e DNS de negócio ativo.'
   },
   'settings.desc.translation': {
     'zh-CN': '查看当前翻译通道和发送前译文预览策略。',
@@ -4005,17 +4220,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Atualizar cota'
   },
   'settings.action.openProxyManagement': {
-    'zh-CN': '打开代理管理',
-    'en-US': 'Open Proxy Management',
-    'zh-TW': '開啟代理管理',
-    'ja-JP': 'プロキシ管理を開く',
-    'ko-KR': '프록시 관리 열기',
-    'th-TH': 'เปิดจัดการพร็อกซี',
-    'vi-VN': 'Mở quản lý proxy',
-    'id-ID': 'Buka manajemen proxy',
-        'my': 'အေးဂျင့်စီမံခန့်ခွဲမှုကိုဖွင့်ပါ။',
-'es-ES': 'Abrir gestión de proxy',
-    'pt-BR': 'Abrir gestão de proxy'
+    'zh-CN': '设置',
+    'en-US': 'Settings',
+    'zh-TW': '設定',
+    'ja-JP': '設定',
+    'ko-KR': '설정',
+    'th-TH': 'ตั้งค่า',
+    'vi-VN': 'Cài đặt',
+    'id-ID': 'Pengaturan',
+        'my': 'ဆက်တင်',
+'es-ES': 'Ajustes',
+    'pt-BR': 'Configurações'
   },
   'settings.action.refresh': {
     'zh-CN': '刷新',
@@ -4265,17 +4480,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Redefinir'
   },
   'settings.network.egress': {
-    'zh-CN': '网络出口',
-    'en-US': 'Network Egress',
-    'zh-TW': '網路出口',
-    'ja-JP': 'ネットワーク出口',
-    'ko-KR': '네트워크 출구',
-    'th-TH': 'ทางออกเครือข่าย',
-    'vi-VN': 'Đường ra mạng',
-    'id-ID': 'Egress jaringan',
-        'my': 'ကွန်ရက်ထွက်ပေါက်',
-'es-ES': 'Salida de red',
-    'pt-BR': 'Saída de rede'
+    'zh-CN': '网络信息',
+    'en-US': 'Network Information',
+    'zh-TW': '網路資訊',
+    'ja-JP': 'ネットワーク情報',
+    'ko-KR': '네트워크 정보',
+    'th-TH': 'ข้อมูลเครือข่าย',
+    'vi-VN': 'Thông tin mạng',
+    'id-ID': 'Informasi jaringan',
+        'my': 'ကွန်ရက်အချက်အလက်',
+'es-ES': 'Información de red',
+    'pt-BR': 'Informações de rede'
   },
   'settings.network.connectionStatus': {
     'zh-CN': '连接状态',
@@ -4803,6 +5018,9 @@ function socialQuickPhraseReplyTypeLabel(locale: Locale, phrase: QuickPhraseV1) 
   if (phrase.replyType === 'voice') {
     return isChineseDesktopUiLocale(locale) ? '语音' : 'Voice';
   }
+  if (phrase.replyType === 'video') {
+    return isChineseDesktopUiLocale(locale) ? '视频' : 'Video';
+  }
   return isChineseDesktopUiLocale(locale) ? '话术' : 'Text';
 }
 
@@ -4894,7 +5112,7 @@ function buildSocialQuickPhraseCategoryOptions(
 }
 
 function socialQuickPhraseMediaRemark(phrase: QuickPhraseV1) {
-  if (phrase.replyType !== 'image' && phrase.replyType !== 'voice') {
+  if (phrase.replyType !== 'image' && phrase.replyType !== 'voice' && phrase.replyType !== 'video') {
     return '';
   }
   return `${phrase.remark ?? ''}`.trim();
@@ -4909,6 +5127,9 @@ function socialQuickPhraseSummary(locale: Locale, phrase: QuickPhraseV1) {
     const fileName = phrase.mediaFileName || phrase.media?.fileName || '';
     const fallback = isChineseDesktopUiLocale(locale) ? '语音素材' : 'Voice asset';
     return `${formatQuickPhraseSeconds(duration)} · ${fileName || fallback}`;
+  }
+  if (phrase.replyType === 'video') {
+    return phrase.mediaFileName || phrase.media?.fileName || (isChineseDesktopUiLocale(locale) ? '视频素材' : 'Video asset');
   }
   return phrase.content || '';
 }
@@ -6216,6 +6437,53 @@ type AppMessageState = {
   id: number;
   tone: AppMessageTone;
   text: string;
+};
+
+type PlatformAutoRestoreStatus =
+  | 'waiting'
+  | 'creating'
+  | 'loading'
+  | 'checking'
+  | 'ready'
+  | 'unconfirmed'
+  | 'failed'
+  | 'skipped';
+
+type PlatformAutoRestoreProgressState = {
+  status: PlatformAutoRestoreStatus;
+  progress: number;
+  message?: string;
+  updatedAt: number;
+};
+
+type PlatformAutoRestorePromptAccountPayload = {
+  platform: string;
+  platformLabel: string;
+  instanceId: string;
+  title: string;
+  subtitle?: string | null;
+  avatarUrl?: string | null;
+  avatarLetters?: string | null;
+  avatarColor?: string | null;
+};
+
+type PlatformAutoRestorePromptWindowResult = {
+  action: 'restore' | 'later' | 'closed';
+  selectedInstanceIds?: string[];
+  completedInPrompt?: boolean;
+  successCount?: number;
+  failedCount?: number;
+  skippedCount?: number;
+  unconfirmedCount?: number;
+};
+
+type DesktopPlatformInstanceWarmResult = {
+  status: 'ready' | 'skipped';
+  platform: string;
+  instanceId: string;
+  message?: string;
+  url?: string | null;
+  warmedAt?: string;
 };
 
 type ClientColorMode = 'light' | 'dark';
@@ -7950,17 +8218,17 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
   {
     id: 'network',
     label: {
-      'zh-CN': '网络与代理',
-      'en-US': 'Network & Proxy',
-      'zh-TW': '網路與代理',
-      'ja-JP': 'ネットワークとプロキシ',
-      'ko-KR': '네트워크 및 프록시',
-      'th-TH': 'เครือข่ายและพร็อกซี',
-      'vi-VN': 'Mạng và proxy',
-      'id-ID': 'Jaringan & proxy',
-            'my': 'ကွန်ရက်များနှင့် အေးဂျင့်များ',
-'es-ES': 'Red y proxy',
-      'pt-BR': 'Rede e proxy'
+      'zh-CN': '网络设置',
+      'en-US': 'Network Settings',
+      'zh-TW': '網路設定',
+      'ja-JP': 'ネットワーク設定',
+      'ko-KR': '네트워크 설정',
+      'th-TH': 'ตั้งค่าเครือข่าย',
+      'vi-VN': 'Cài đặt mạng',
+      'id-ID': 'Pengaturan jaringan',
+            'my': 'ကွန်ရက် ဆက်တင်များ',
+'es-ES': 'Configuración de red',
+      'pt-BR': 'Configurações de rede'
     }
   },
   {
@@ -8041,8 +8309,7 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
             'my': 'ပလပ်အင်စာရင်း',
 'es-ES': 'Plugins',
       'pt-BR': 'Plugins'
-    },
-    engineeringOnly: true
+    }
   },
   {
     id: 'about',
@@ -8147,6 +8414,26 @@ function resolveTeamSectionItems(overview: DesktopTeamOverviewV1, section: TeamS
   return overview.joinedTeams;
 }
 
+function resolveAllTeamItems(overview: DesktopTeamOverviewV1): DesktopTeamSummaryV1[] {
+  const teamsById = new Map<string, DesktopTeamSummaryV1>();
+  for (const team of [
+    ...overview.joinedTeams,
+    ...overview.createdTeams,
+    ...overview.ownerTeams,
+    ...overview.manageableTeams
+  ]) {
+    if (team?.id && !teamsById.has(team.id)) {
+      teamsById.set(team.id, team);
+    }
+  }
+  return Array.from(teamsById.values());
+}
+
+function resolveTeamDisplayItems(overview: DesktopTeamOverviewV1, section: TeamSection): DesktopTeamSummaryV1[] {
+  const sectionItems = resolveTeamSectionItems(overview, section);
+  return sectionItems.length > 0 ? sectionItems : resolveAllTeamItems(overview);
+}
+
 function mergeTeamIntoOverview(overview: DesktopTeamOverviewV1, team: DesktopTeamSummaryV1): DesktopTeamOverviewV1 {
   const replaceTeam = (items: DesktopTeamSummaryV1[]) =>
     items.map((item) => (item.id === team.id ? { ...item, ...team } : item));
@@ -8161,9 +8448,7 @@ function mergeTeamIntoOverview(overview: DesktopTeamOverviewV1, team: DesktopTea
 }
 
 function resolveUniqueTeamCount(overview: DesktopTeamOverviewV1) {
-  return new Set(
-    [...overview.joinedTeams, ...overview.createdTeams, ...overview.manageableTeams].map((team) => team.id)
-  ).size;
+  return new Set(resolveAllTeamItems(overview).map((team) => team.id)).size;
 }
 
 function resolveTeamTypeLabel(teamType: DesktopTeamSummaryV1['teamType'] | undefined, locale: Locale) {
@@ -8586,6 +8871,34 @@ function normalizePersistableObservedAvatarUrl(input?: string | null) {
   }
 
   return normalized;
+}
+
+function ResilientAvatarImage(props: {
+  src: string;
+  alt: string;
+  className: string;
+  fallback: ReactNode;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (failedSrc && failedSrc !== props.src) {
+      setFailedSrc(null);
+    }
+  }, [failedSrc, props.src]);
+
+  if (!props.src || failedSrc === props.src) {
+    return <>{props.fallback}</>;
+  }
+
+  return (
+    <img
+      src={props.src}
+      alt={props.alt}
+      className={props.className}
+      onError={() => setFailedSrc(props.src)}
+    />
+  );
 }
 
 function clampSecondaryNavWidth(value: number) {
@@ -9998,6 +10311,24 @@ function formatNetworkSummary(system: DesktopSystemInfoV1 | null | undefined, lo
   return interfaceText ? `${typeLabel} · ${interfaceText}` : typeLabel;
 }
 
+const BUSINESS_DNS_PROVIDER_LABELS: Record<DesktopBusinessDnsProviderIdV1, string> = {
+  system: '系统 DNS',
+  cloudflare: 'Cloudflare',
+  google: 'Google',
+  ali: '阿里 DNS',
+  tencent: '腾讯 DNS'
+};
+
+function resolveBusinessDnsProviderLabel(
+  preference: DesktopBusinessDnsPreferenceV1 | null | undefined,
+  providerId: DesktopBusinessDnsProviderIdV1 | null | undefined
+) {
+  if (!providerId) {
+    return '';
+  }
+  return preference?.results.find((result) => result.providerId === providerId)?.providerName ?? BUSINESS_DNS_PROVIDER_LABELS[providerId];
+}
+
 function formatDiskSummary(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
   if (!system) {
     return '-';
@@ -10135,7 +10466,34 @@ function normalizeQuotaAvailabilityResourceType(
   }
 }
 
+function resolveQuotaDayRemainingFromValidUntil(validUntil: string | undefined) {
+  if (!validUntil) {
+    return null;
+  }
+  const expiresAt = new Date(validUntil);
+  if (Number.isNaN(expiresAt.getTime())) {
+    return null;
+  }
+  const remainingMs = expiresAt.getTime() - Date.now();
+  if (remainingMs <= 0) {
+    return 0;
+  }
+  return Math.ceil(remainingMs / (24 * 60 * 60 * 1000));
+}
+
 function resolveQuotaAvailabilityAmount(resource: EntitlementResourceAvailabilityForQuotaDisplay | undefined) {
+  const resourceType = normalizeQuotaAvailabilityResourceType(resource?.resourceType);
+  if (resourceType === 'day') {
+    const displayAmount = parseQuotaDisplayNumber(resource?.displayAmount);
+    if (displayAmount !== null) {
+      return Math.max(0, Math.floor(displayAmount));
+    }
+    const remainingDays = parseQuotaDisplayNumber(resource?.remainingDays);
+    if (remainingDays !== null) {
+      return Math.max(0, Math.floor(remainingDays));
+    }
+    return resolveQuotaDayRemainingFromValidUntil(resource?.validUntil);
+  }
   const amount = parseQuotaDisplayNumber(resource?.availableAmount);
   return amount === null ? null : Math.max(0, Math.floor(amount));
 }
@@ -10400,6 +10758,57 @@ function buildHomeWorkspaceToolTabId(tool: WorkbenchTool): HomeWorkspaceTabID {
   return `tool:${tool}`;
 }
 
+const PLATFORM_AUTO_RESTORE_CONCURRENCY = 2;
+const PLATFORM_AUTO_RESTORE_READY_CLEAR_MS = 1800;
+const PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS = 9000;
+const PLATFORM_OBSERVED_LOGGED_OUT_GRACE_MS = 30_000;
+
+function clampPlatformAutoRestoreProgress(value: number) {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+function buildPlatformAutoRestorePromptKey(userId: string | null, instances: DesktopPlatformInstanceV1[]) {
+  if (!userId || instances.length === 0) {
+    return '';
+  }
+  const ids = instances
+    .map((instance) => `${instance.platform}:${instance.instanceId}`)
+    .sort()
+    .join('|');
+  return `${userId}:${ids}`;
+}
+
+function resolvePlatformAutoRestoreStatusLabel(status: PlatformAutoRestoreStatus, locale: Locale) {
+  const zh = isChineseDesktopUiLocale(locale);
+  switch (status) {
+    case 'waiting':
+      return zh ? '等待恢复' : 'Waiting';
+    case 'creating':
+      return zh ? '创建实例' : 'Creating';
+    case 'loading':
+      return zh ? '加载账号' : 'Loading';
+    case 'checking':
+      return zh ? '恢复中' : 'Restoring';
+    case 'ready':
+      return zh ? '已恢复' : 'Ready';
+    case 'unconfirmed':
+      return zh ? '已恢复' : 'Restored';
+    case 'skipped':
+      return zh ? '已跳过' : 'Skipped';
+    default:
+      return zh ? '恢复失败' : 'Failed';
+  }
+}
+
+function formatPlatformAutoRestoreTooltip(state: PlatformAutoRestoreProgressState, locale: Locale) {
+  const label = resolvePlatformAutoRestoreStatusLabel(state.status, locale);
+  const progress = clampPlatformAutoRestoreProgress(state.progress);
+  return [label, `${progress}%`, state.message].filter(Boolean).join(' · ');
+}
+
 function formatNetworkGeoLabel(value: string | null | undefined, locale: Locale) {
   const normalized = `${value ?? ''}`.trim();
   if (!normalized) {
@@ -10427,11 +10836,18 @@ function formatNetworkGeoLabel(value: string | null | undefined, locale: Locale)
 
 const PLATFORM_INSTANCE_REFRESH_SETTLE_MS = 2600;
 
+function formatDesktopLoginContextLabel(context: DesktopLoginContextSummaryV1) {
+  return [context.name || context.id, context.description].filter(Boolean).join(' · ');
+}
+
 export function App() {
   const bridge = window.kt4Desktop;
   const windowBridge = window.kt4Window;
   const [auth, setAuth] = useState<DesktopAuthSnapshotV1 | null>(null);
   const [summary, setSummary] = useState<RuntimeSummary | null>(null);
+  const [contextSelectionOpen, setContextSelectionOpen] = useState(false);
+  const [contextSelectionValue, setContextSelectionValue] = useState('');
+  const [contextSelectionState, setContextSelectionState] = useState<'idle' | 'switching'>('idle');
   const [consumptionModePolicy, setConsumptionModePolicy] = useState<DesktopConsumptionModePolicyV1 | null>(null);
   const [consumptionModeActionState, setConsumptionModeActionState] = useState<'idle' | 'switching'>('idle');
   const [pendingConsumptionMode, setPendingConsumptionMode] = useState<Kt4ConsumptionModeCodeV1 | null>(null);
@@ -10457,6 +10873,14 @@ export function App() {
   const quotaStatusBarRefreshInFlightRef = useRef(false);
   const refreshingPlatformInstanceIdsRef = useRef<Set<string>>(new Set());
   const refreshingPlatformInstanceClearTimersRef = useRef<Map<string, number>>(new Map());
+  const [autoRestorePromptOpen, setAutoRestorePromptOpen] = useState(false);
+  const [autoRestoreRunning, setAutoRestoreRunning] = useState(false);
+  const [autoRestoreProgressByInstanceId, setAutoRestoreProgressByInstanceId] = useState<
+    Record<string, PlatformAutoRestoreProgressState>
+  >({});
+  const autoRestorePromptedKeyRef = useRef<string | null>(null);
+  const autoRestoreRunIdRef = useRef(0);
+  const autoRestoreProgressClearTimersRef = useRef<Map<string, number>>(new Map());
 
   const commitAuth = (nextAuth: DesktopAuthSnapshotV1 | null) => {
     const nextSignature = stableSerialize(nextAuth);
@@ -10507,7 +10931,7 @@ export function App() {
   const [pluginDebugSessionId, setPluginDebugSessionId] = useState('');
   const [pluginDebugReason, setPluginDebugReason] = useState('');
   const [pluginCorrelationId, setPluginCorrelationId] = useState('');
-  const [pluginActionState, setPluginActionState] = useState<'idle' | 'refreshing' | 'resolving' | 'creating' | 'attaching' | 'clearing'>('idle');
+  const [pluginActionState, setPluginActionState] = useState<'idle' | 'refreshing' | 'resolving' | 'updating' | 'creating' | 'attaching' | 'clearing'>('idle');
   const [pluginActionError, setPluginActionError] = useState<string | null>(null);
   const [pluginActionResult, setPluginActionResult] = useState<string | null>(null);
   const [conversationArchiveReadback, setConversationArchiveReadback] =
@@ -10648,6 +11072,7 @@ export function App() {
   const [socialQuickPhraseError, setSocialQuickPhraseError] = useState<string | null>(null);
   const [socialQuickPhraseInsertingId, setSocialQuickPhraseInsertingId] = useState<string | null>(null);
   const [socialQuickPhraseSendingId, setSocialQuickPhraseSendingId] = useState<string | null>(null);
+  const socialQuickPhraseSendingTaskRef = useRef<string | null>(null);
   const [socialQuickPhraseSentStates, setSocialQuickPhraseSentStates] = useState<
     Record<string, DesktopQuickPhraseCustomerSendStateV1>
   >({});
@@ -10688,6 +11113,7 @@ export function App() {
   const [selectedSettingsSection, setSelectedSettingsSection] = useState<SettingsSection>('general');
   const [selectedTeamSection, setSelectedTeamSection] = useState<TeamSection>('joined');
   const [teamOverview, setTeamOverview] = useState<DesktopTeamOverviewV1>(() => createEmptyTeamOverview());
+  const [teamMembershipOverview, setTeamMembershipOverview] = useState<DesktopTeamOverviewV1>(() => createEmptyTeamOverview());
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
   const [teamMembers, setTeamMembers] = useState<DesktopTeamMemberV1[]>([]);
   const [teamLoading, setTeamLoading] = useState(false);
@@ -10780,8 +11206,11 @@ export function App() {
     useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
   const [whatsappCurrentConversationDuplicateFan, setWhatsappCurrentConversationDuplicateFan] =
     useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
+  const [telegramCurrentConversationDuplicateFan, setTelegramCurrentConversationDuplicateFan] =
+    useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
   const whatsappDirectChatLastOpenedPhoneRef = useRef<string | null>(null);
   const whatsappDuplicateFanLookupCacheRef = useRef(new Map<string, WhatsAppDuplicateFanBadgeState>());
+  const telegramDuplicateFanLookupCacheRef = useRef(new Map<string, WhatsAppDuplicateFanBadgeState>());
   const whatsappDuplicateFanLookupSeqRef = useRef(0);
   const supportUnreadRefreshSeqRef = useRef(0);
   const [engineeringModePreference, setEngineeringModePreference] = useState(false);
@@ -10848,6 +11277,20 @@ export function App() {
   const isMac = windowState?.platform === 'darwin';
   const isWindows = windowState?.platform === 'win32';
   const currentWorkspaceUserId = auth?.userId ?? effectiveLocalPersistence?.currentUserId ?? null;
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      return;
+    }
+    autoRestoreRunIdRef.current += 1;
+    autoRestorePromptedKeyRef.current = null;
+    setAutoRestorePromptOpen(false);
+    setAutoRestoreRunning(false);
+    setAutoRestoreProgressByInstanceId({});
+    autoRestoreProgressClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    autoRestoreProgressClearTimersRef.current.clear();
+  }, [isAuthenticated]);
+
   const inferredPluginPlatform = selectedPlatform || 'telegram';
   const inferredPluginId = inferPluginIdFromPlatform(inferredPluginPlatform);
   const isDevelopmentOrDebugMode =
@@ -10863,8 +11306,7 @@ export function App() {
       ? isEngineeringModeEnabled
         ? 'plugins'
         : 'general'
-      : (selectedSettingsSection === 'plugins' && !isEngineeringModeEnabled) ||
-    (selectedSettingsSection === 'translation' && !SHOW_TRANSLATION_SETTINGS)
+      : selectedSettingsSection === 'translation' && !SHOW_TRANSLATION_SETTINGS
       ? 'general'
       : selectedSettingsSection;
   const isNetworkSettingsActive =
@@ -10951,9 +11393,50 @@ export function App() {
     showAppMessage(text, 'error');
   };
 
+  const clearPlatformAutoRestoreProgressTimer = (instanceId: string) => {
+    const timer = autoRestoreProgressClearTimersRef.current.get(instanceId);
+    if (timer) {
+      window.clearTimeout(timer);
+      autoRestoreProgressClearTimersRef.current.delete(instanceId);
+    }
+  };
+
+  const setPlatformAutoRestoreProgress = (
+    instanceId: string,
+    nextProgress: Omit<PlatformAutoRestoreProgressState, 'updatedAt'>
+  ) => {
+    clearPlatformAutoRestoreProgressTimer(instanceId);
+    setAutoRestoreProgressByInstanceId((current) => ({
+      ...current,
+      [instanceId]: {
+        ...nextProgress,
+        progress: clampPlatformAutoRestoreProgress(nextProgress.progress),
+        updatedAt: Date.now()
+      }
+    }));
+  };
+
+  const schedulePlatformAutoRestoreProgressClear = (instanceId: string, delayMs: number) => {
+    clearPlatformAutoRestoreProgressTimer(instanceId);
+    const timer = window.setTimeout(() => {
+      autoRestoreProgressClearTimersRef.current.delete(instanceId);
+      setAutoRestoreProgressByInstanceId((current) => {
+        if (!current[instanceId]) {
+          return current;
+        }
+        const next = { ...current };
+        delete next[instanceId];
+        return next;
+      });
+    }, delayMs);
+    autoRestoreProgressClearTimersRef.current.set(instanceId, timer);
+  };
+
   useEffect(() => () => {
     refreshingPlatformInstanceClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     refreshingPlatformInstanceClearTimersRef.current.clear();
+    autoRestoreProgressClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    autoRestoreProgressClearTimersRef.current.clear();
   }, []);
 
   const clearAppError = () => {
@@ -11097,6 +11580,11 @@ export function App() {
       return;
     }
     try {
+      if (options?.checkForUpdates && typeof bridge.openAppUpdateWindowAndCheck === 'function') {
+        const nextState = await bridge.openAppUpdateWindowAndCheck({ locale, theme: colorMode });
+        setAppUpdateState(nextState);
+        return;
+      }
       await bridge.openAppUpdateWindow({ locale, theme: colorMode });
       if (options?.checkForUpdates) {
         await runManualAppUpdateCheck();
@@ -11219,6 +11707,11 @@ export function App() {
   const openDuplicateFanDetectionEntry = () => {
     setDuplicateFanWorkspaceContext(buildCurrentDuplicateFanContextPayload());
     openWorkbenchTool('duplicate-fan');
+  };
+
+  const openValidContactTicketsEntry = () => {
+    setDuplicateFanWorkspaceContext(buildCurrentDuplicateFanContextPayload());
+    openWorkbenchTool('valid-contact-tickets');
   };
 
   useEffect(() => {
@@ -11724,6 +12217,7 @@ export function App() {
   useEffect(() => {
     if (!bridge || !isAuthenticated) {
       setTeamOverview(createEmptyTeamOverview());
+      setTeamMembershipOverview(createEmptyTeamOverview());
       setTeamMembers([]);
       setSelectedTeamId(null);
       setTeamError(null);
@@ -11792,10 +12286,6 @@ export function App() {
   useEffect(() => {
     if (selectedSettingsSection === 'engineering') {
       setSelectedSettingsSection(isEngineeringModeEnabled ? 'plugins' : 'general');
-      return;
-    }
-    if (!isEngineeringModeEnabled && selectedSettingsSection === 'plugins') {
-      setSelectedSettingsSection('general');
     }
   }, [isEngineeringModeEnabled, selectedSettingsSection]);
 
@@ -11857,6 +12347,11 @@ export function App() {
     if (item.action.type === 'internal_route' && item.action.route === 'quick-phrases') {
       openWorkbenchTool('quick-phrase');
       closeAnnouncementContentModal();
+      return;
+    }
+    if (item.action.type === 'internal_route' && item.action.route === 'app-update') {
+      closeAnnouncementContentModal();
+      void openAppUpdateEntry({ checkForUpdates: true });
     }
   }
 
@@ -12289,8 +12784,30 @@ export function App() {
 
   function resolveNetworkText() {
     const probes = diagnostics?.probes ?? [];
+    const businessEntry = probes.find((entry) => entry.probeId === 'business');
+    if (businessEntry?.status === 'ok' && typeof businessEntry.latencyMs === 'number') {
+      const latency = businessEntry.latencyMs;
+      const quality =
+        latency <= 120
+          ? copy.excellent
+          : latency <= 220
+            ? copy.good
+            : latency <= 420
+              ? copy.normal
+              : copy.slow;
+      return `${copy.network}${quality}(${latency}ms)`;
+    }
+
+    if (businessEntry?.status === 'timeout') {
+      return `${copy.network}${copy.timeout}`;
+    }
+
+    if (businessEntry) {
+      return `${copy.network}${copy.failed}`;
+    }
+
     const successfulLatencies = probes
-      .filter((entry) => entry.status === 'ok' && typeof entry.latencyMs === 'number')
+      .filter((entry) => entry.probeId !== 'network' && entry.status === 'ok' && typeof entry.latencyMs === 'number')
       .map((entry) => entry.latencyMs as number);
 
     if (successfulLatencies.length > 0) {
@@ -12342,6 +12859,15 @@ export function App() {
         showAppError(formatLoginRequestError(snapshot.lastError ?? '登录失败'));
         return;
       }
+      if ((snapshot.availableContexts?.length ?? 0) > 1) {
+        setContextSelectionValue(
+          snapshot.activeContext?.id ||
+            snapshot.availableContexts?.find((item) => item.isDefault)?.id ||
+            snapshot.availableContexts?.[0]?.id ||
+            ''
+        );
+        setContextSelectionOpen(true);
+      }
       const [runtimeSummary, pluginResolution] = await Promise.all([
         bridge.getRuntimeSummary(),
         bridge.getPluginResolutionSnapshot().catch(() => null)
@@ -12354,6 +12880,33 @@ export function App() {
     } finally {
       setSubmitting(false);
       setQuickLoginKey(null);
+    }
+  }
+
+  async function handleDesktopContextConfirm() {
+    if (!bridge?.switchActiveContext || !contextSelectionValue || contextSelectionState === 'switching') {
+      return;
+    }
+    setContextSelectionState('switching');
+    clearAppError();
+    try {
+      const snapshot = await bridge.switchActiveContext({ contextId: contextSelectionValue });
+      commitAuth(snapshot);
+      if (snapshot.status !== 'authenticated') {
+        showAppError(formatLoginRequestError(snapshot.lastError ?? '组织切换失败'));
+        return;
+      }
+      const [runtimeSummary, pluginResolution] = await Promise.all([
+        bridge.getRuntimeSummary(),
+        bridge.getPluginResolutionSnapshot().catch(() => null)
+      ]);
+      commitSummary(runtimeSummary);
+      commitPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
+      setContextSelectionOpen(false);
+    } catch (error) {
+      showAppError(formatLoginRequestError(error));
+    } finally {
+      setContextSelectionState('idle');
     }
   }
 
@@ -12639,6 +13192,56 @@ export function App() {
       setPluginActionResult(isChineseDesktopUiLocale(locale) ? '已触发正式插件解析' : 'Official plugin resolve triggered');
     } catch (actionError) {
       setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_registry_resolve_failed');
+    } finally {
+      setPluginActionState('idle');
+    }
+  }
+
+  async function handleApplyPluginUpdates(options?: { forceCleanupPendingTasks?: boolean }) {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    setPluginActionState('updating');
+    setPluginActionError(null);
+    setPluginActionResult(null);
+    try {
+      const snapshot = await bridge.applyPluginUpdates({
+        ...(pluginCorrelationId.trim()
+          ? {
+              correlationId: pluginCorrelationId.trim()
+            }
+          : {}),
+        forceCleanupPendingTasks: options?.forceCleanupPendingTasks === true
+      });
+      commitPluginResolutionSnapshot(snapshot);
+      const runtimeSummary = await bridge.getRuntimeSummary().catch(() => null);
+      if (runtimeSummary) {
+        commitSummary(runtimeSummary);
+      }
+      showAppMessage(
+        snapshot.update?.pendingUpdateCount
+          ? isChineseDesktopUiLocale(locale)
+            ? '插件更新已应用并重新注入'
+            : 'Plugin updates applied and reinjected'
+          : isChineseDesktopUiLocale(locale)
+            ? '已检查插件版本，当前无需更新'
+            : 'Plugin versions checked; no update required',
+        'success'
+      );
+    } catch (actionError) {
+      const message = actionError instanceof Error ? actionError.message : 'plugin_update_apply_failed';
+      setPluginActionError(
+        message === 'plugin_update_pending_tasks_blocked'
+          ? isChineseDesktopUiLocale(locale)
+            ? '仍有待发送或翻译中的任务，请稍后重试，或使用强制清理后更新。'
+            : 'Pending send or translation tasks remain. Try later, or force cleanup before updating.'
+          : message
+      );
+      const snapshot = await bridge.getPluginResolutionSnapshot().catch(() => null);
+      if (snapshot) {
+        commitPluginResolutionSnapshot(snapshot);
+      }
     } finally {
       setPluginActionState('idle');
     }
@@ -13130,6 +13733,165 @@ export function App() {
     return message || copy.loginFailed;
   }
 
+  const waitForPlatformAutoRestoreStage = (delayMs: number) =>
+    new Promise<void>((resolve) => {
+      window.setTimeout(resolve, delayMs);
+    });
+
+  function closePlatformAutoRestorePrompt() {
+    setAutoRestorePromptOpen(false);
+  }
+
+  async function warmOnePlatformInstanceForAutoRestore(instance: DesktopPlatformInstanceV1, runId: number) {
+    if (!bridge?.warmPlatformInstance) {
+      throw new Error(
+        isChineseDesktopUiLocale(locale)
+          ? '当前客户端版本不支持自动恢复账号。'
+          : 'This client version does not support account auto restore.'
+      );
+    }
+
+    const applyProgress = (
+      status: PlatformAutoRestoreStatus,
+      progress: number,
+      message?: string
+    ) => {
+      if (autoRestoreRunIdRef.current !== runId) {
+        return;
+      }
+      setPlatformAutoRestoreProgress(instance.instanceId, {
+        status,
+        progress,
+        message
+      });
+    };
+
+    const refreshRuntimeSummaryForAutoRestore = async () => {
+      if (!bridge?.getRuntimeSummary) {
+        return null;
+      }
+      try {
+        const runtimeSummary = await bridge.getRuntimeSummary();
+        commitSummary(runtimeSummary);
+        return runtimeSummary;
+      } catch {
+        return null;
+      }
+    };
+
+    applyProgress('creating', 18);
+    await waitForPlatformAutoRestoreStage(120);
+    applyProgress('loading', 48);
+    const stagedTimer = window.setTimeout(() => {
+      applyProgress('checking', 76);
+    }, 1400);
+
+    try {
+      const result = await bridge.warmPlatformInstance({
+        platform: instance.platform,
+        instanceId: instance.instanceId
+      });
+      window.clearTimeout(stagedTimer);
+      if (result.status === 'skipped') {
+        applyProgress('skipped', 100, result.message);
+        schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
+        return 'skipped' as const;
+      }
+      applyProgress('checking', 88);
+      await waitForPlatformAutoRestoreStage(120);
+      void refreshRuntimeSummaryForAutoRestore();
+      applyProgress('ready', 100);
+      schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
+      return 'ready' as const;
+    } catch (error) {
+      window.clearTimeout(stagedTimer);
+      applyProgress('failed', 100, normalizeDesktopBridgeError(error));
+      schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS);
+      throw error;
+    }
+  }
+
+  async function startPlatformAutoRestore(instances: DesktopPlatformInstanceV1[]) {
+    if (autoRestoreRunning) {
+      return;
+    }
+
+    if (!bridge?.warmPlatformInstance) {
+      showAppMessage(
+        isChineseDesktopUiLocale(locale)
+          ? '当前客户端暂不支持自动恢复账号，请更新后重试。'
+          : 'Account auto restore is unavailable in this client build.',
+        'error'
+      );
+      closePlatformAutoRestorePrompt();
+      return;
+    }
+
+    const candidates = instances.filter((instance) => HOME_SCENE_SUPPORTED_PLATFORM_IDS.has(instance.platform));
+    if (candidates.length === 0) {
+      closePlatformAutoRestorePrompt();
+      return;
+    }
+
+    closePlatformAutoRestorePrompt();
+    setAutoRestoreRunning(true);
+    const runId = autoRestoreRunIdRef.current + 1;
+    autoRestoreRunIdRef.current = runId;
+    for (const instance of candidates) {
+      setPlatformAutoRestoreProgress(instance.instanceId, {
+        status: 'waiting',
+        progress: 4
+      });
+    }
+
+    let successCount = 0;
+    let failedCount = 0;
+    let skippedCount = 0;
+    const queue = [...candidates];
+    const workerCount = Math.min(PLATFORM_AUTO_RESTORE_CONCURRENCY, queue.length);
+
+    const runWorker = async () => {
+      while (queue.length > 0 && autoRestoreRunIdRef.current === runId) {
+        const instance = queue.shift();
+        if (!instance) {
+          return;
+        }
+        try {
+          const outcome = await warmOnePlatformInstanceForAutoRestore(instance, runId);
+          if (outcome === 'skipped') {
+            skippedCount += 1;
+          } else {
+            successCount += 1;
+          }
+        } catch {
+          failedCount += 1;
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    if (autoRestoreRunIdRef.current !== runId) {
+      return;
+    }
+
+    setAutoRestoreRunning(false);
+    if (failedCount > 0) {
+      showAppMessage(
+        isChineseDesktopUiLocale(locale)
+          ? `已恢复 ${successCount} 个账号，${failedCount} 个需要手动打开。`
+          : `${successCount} account(s) restored; ${failedCount} need manual opening.`,
+        'error'
+      );
+      return;
+    }
+    showAppMessage(
+      isChineseDesktopUiLocale(locale)
+        ? `已恢复 ${successCount} 个社交账号${skippedCount > 0 ? `，跳过 ${skippedCount} 个` : ''}。`
+        : `${successCount} social account(s) restored${skippedCount > 0 ? `; ${skippedCount} skipped` : ''}.`,
+      'success'
+    );
+  }
+
   function isAuthSessionExpiredError(error: unknown) {
     const message = normalizeDesktopBridgeError(error).toLowerCase();
     return (
@@ -13215,6 +13977,7 @@ export function App() {
     }
 
     setTeamOverview(createEmptyTeamOverview());
+    setTeamMembershipOverview(createEmptyTeamOverview());
     setTeamMembers([]);
     setSelectedTeamId(null);
     setTeamError(null);
@@ -13241,9 +14004,18 @@ export function App() {
     setTeamError(null);
     try {
       const overview = normalizeTeamOverview(await bridge.getMyTeamOverview());
+      let membershipOverview = overview;
+      if (bridge.getMyTeamMembershipOverview) {
+        try {
+          membershipOverview = normalizeTeamOverview(await bridge.getMyTeamMembershipOverview());
+        } catch {
+          membershipOverview = overview;
+        }
+      }
       const section = preferredSection ?? selectedTeamSection;
       const items = resolveTeamSectionItems(overview, section);
       setTeamOverview(overview);
+      setTeamMembershipOverview(membershipOverview);
       setTeamReadOnly(false);
       if (preferredSection) {
         setSelectedTeamSection(preferredSection);
@@ -13523,11 +14295,22 @@ export function App() {
 
     return null;
   };
+  const formatPlatformUsernameDisplay = (platformId: string, value: string | null | undefined) => {
+    const normalized = normalizeAccountIdentityText(value);
+    if (!normalized) {
+      return null;
+    }
+    if ((platformId === 'telegram' || platformId === 'telegram-cn') && /^[A-Za-z0-9_]{5,32}$/.test(normalized)) {
+      return `@${normalized}`;
+    }
+    return normalized;
+  };
   const resolvePlatformAccountIdentityDisplay = (
     instance: DesktopPlatformInstanceV1,
     observedState: ObservedPluginPlatformState | null | undefined,
     effectiveStatus: DesktopPlatformInstanceV1['status']
   ) => {
+    const remark = firstMeaningfulAccountIdentityText(instance.platform, [instance.displayName]);
     const socialName = firstMeaningfulAccountIdentityText(instance.platform, [
       observedState?.identity?.displayName,
       observedState?.identity?.username,
@@ -13536,28 +14319,33 @@ export function App() {
     const isTelegramPlatform = instance.platform === 'telegram' || instance.platform === 'telegram-cn';
     const socialUserIdCandidates = isTelegramPlatform
       ? [
-          observedState?.identity?.phone,
           observedState?.identity?.username,
           instance.cachedUid,
           observedState?.identity?.uid,
-          observedState?.identity?.accountId
+          observedState?.identity?.accountId,
+          observedState?.identity?.phone
         ]
       : [
-          observedState?.identity?.uid,
           observedState?.identity?.username,
           observedState?.identity?.phone,
+          observedState?.identity?.uid,
           instance.cachedUid,
           observedState?.identity?.accountId
         ];
     const socialUserId = firstMeaningfulAccountIdentityText(instance.platform, socialUserIdCandidates);
+    const accountUsername = formatPlatformUsernameDisplay(instance.platform, socialUserId);
     const title = socialName ?? socialUserId ?? instance.instanceId;
-    const subtitle = socialUserId && socialUserId !== title ? socialUserId : resolveInstanceStatusLabel(effectiveStatus);
+    const accountLine = accountUsername && accountUsername !== title ? accountUsername : resolveInstanceStatusLabel(effectiveStatus);
+    const subtitle = accountLine;
 
     return {
       title,
       subtitle,
+      accountLine,
+      remark,
       socialName,
       socialUserId,
+      accountUsername,
       avatarName: socialName ?? title,
       avatarLetters: buildUserAvatarLetters(socialName ?? observedState?.identity?.username ?? instance.cachedDisplayName ?? title),
       avatarUid: socialUserId ?? observedState?.identity?.uid ?? instance.cachedUid ?? instance.instanceId
@@ -14164,7 +14952,6 @@ export function App() {
         return;
       }
       if (phrase.replyType === 'voice') {
-        await toggleSocialQuickPhraseVoicePreview(phrase);
         return;
       }
       if (phrase.replyType === 'image') {
@@ -14226,7 +15013,7 @@ export function App() {
       ) {
         return;
       }
-      const isMediaPhrase = phrase.replyType === 'image' || phrase.replyType === 'voice';
+      const isMediaPhrase = phrase.replyType === 'image' || phrase.replyType === 'voice' || phrase.replyType === 'video';
       if (!isMediaPhrase && !phrase.content) {
         return;
       }
@@ -14238,6 +15025,11 @@ export function App() {
         showAppMessage(message, 'info');
         return;
       }
+      const sendingTaskKey = `${selectedPlatform}:${selectedInstance.instanceId}:${socialQuickPhraseConversationKey}:${phrase.id}`;
+      if (socialQuickPhraseSendingTaskRef.current === sendingTaskKey) {
+        return;
+      }
+      socialQuickPhraseSendingTaskRef.current = sendingTaskKey;
       setSocialQuickPhraseSendingId(phrase.id);
       setSocialQuickPhraseFeedback('');
       setSocialQuickPhraseError(null);
@@ -14263,13 +15055,20 @@ export function App() {
             throw new Error(
               phrase.replyType === 'voice'
                 ? 'quick_phrase_voice_asset_unavailable'
+                : phrase.replyType === 'video'
+                  ? 'quick_phrase_video_asset_unavailable'
                 : 'quick_phrase_image_asset_unavailable'
             );
           }
           const sendResult = await bridge.sendWorkspaceQuickPhraseMedia({
             platform: selectedPlatform,
             instanceId: selectedInstance.instanceId,
-            replyType: phrase.replyType === 'voice' ? 'voice' : 'image',
+            conversationKey: socialQuickPhraseConversationKey,
+            conversationTitle:
+              typeof socialQuickPhraseObservedPlatformState?.currentConversation?.title === 'string'
+                ? socialQuickPhraseObservedPlatformState.currentConversation.title
+                : undefined,
+            replyType: phrase.replyType === 'voice' ? 'voice' : phrase.replyType === 'video' ? 'video' : 'image',
             assetId,
             fileName: phrase.mediaFileName || phrase.media?.fileName || phrase.title || undefined,
             mimeType: phrase.mediaMimeType || phrase.media?.mimeType || undefined
@@ -14325,6 +15124,9 @@ export function App() {
         setSocialQuickPhraseError(message);
         showAppMessage(message, 'error');
       } finally {
+        if (socialQuickPhraseSendingTaskRef.current === sendingTaskKey) {
+          socialQuickPhraseSendingTaskRef.current = null;
+        }
         setSocialQuickPhraseSendingId(null);
       }
     },
@@ -14334,6 +15136,7 @@ export function App() {
       selectedInstance,
       selectedPlatform,
       showAppMessage,
+      socialQuickPhraseObservedPlatformState?.currentConversation,
       socialQuickPhraseConversationKey,
       stopSocialQuickPhraseVoicePreview,
       writeSocialQuickPhraseSendState
@@ -14730,8 +15533,43 @@ export function App() {
     }
     return observedState.identity?.avatarUrl ?? instance.cachedAvatarUrl ?? undefined;
   };
+  const normalizeCrossWindowAvatarUrl = (input?: string | null) => {
+    const normalized = normalizeIdentityAvatarUrl(input);
+    if (!normalized || /^blob:/i.test(normalized)) {
+      return null;
+    }
+    return normalized;
+  };
+  const isLocalAvatarMediaUrl = (input?: string | null) => Boolean(input?.trim().startsWith('kt4-media://avatar/'));
+  const resolvePlatformAutoRestorePromptAvatarUrl = (
+    instance: DesktopPlatformInstanceV1,
+    observedState?: ObservedPluginPlatformState | null
+  ) => {
+    const cachedAvatarUrl = normalizeCrossWindowAvatarUrl(instance.cachedAvatarUrl);
+    if (isLocalAvatarMediaUrl(cachedAvatarUrl)) {
+      return cachedAvatarUrl;
+    }
+    if (cachedAvatarUrl) {
+      return cachedAvatarUrl;
+    }
+    return normalizeCrossWindowAvatarUrl(observedState?.identity?.avatarUrl);
+  };
+  const resolveRuntimeSignalUnreadCount = (observedState?: ObservedPluginPlatformState | null) => {
+    const extra = observedState?.runtimeState?.extra;
+    if (!extra || typeof extra !== 'object') {
+      return undefined;
+    }
+    const runtimeSignals = (extra as Record<string, unknown>).runtimeSignals;
+    if (!runtimeSignals || typeof runtimeSignals !== 'object') {
+      return undefined;
+    }
+    const value = (runtimeSignals as Record<string, unknown>).accountUnreadCount;
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  };
+  const resolveObservedUnreadCount = (observedState?: ObservedPluginPlatformState | null) =>
+    normalizeUnreadCount(observedState?.unreadCount ?? resolveRuntimeSignalUnreadCount(observedState));
   const resolvePlatformInstanceUnreadCount = (platformId: string, instanceId: string) =>
-    normalizeUnreadCount(resolveObservedPlatformInstanceState(platformId, instanceId)?.unreadCount);
+    resolveObservedUnreadCount(resolveObservedPlatformInstanceState(platformId, instanceId));
   const platformUnreadCountMap = new Map<string, number>();
   for (const [platformId, instances] of platformInstanceMap.entries()) {
     platformUnreadCountMap.set(
@@ -14865,8 +15703,11 @@ export function App() {
   const currentTeamLabel = resolveTeamNavLabel(locale, selectedTeamSection);
   const clientTeamManagementEnabled = teamOverview.capabilities?.clientTeamManagementEnabled !== false;
   const teamItems = clientTeamManagementEnabled ? resolveTeamSectionItems(teamOverview, selectedTeamSection) : [];
-  const teamOverviewTotalCount = resolveUniqueTeamCount(teamOverview);
+  const membershipTeamItems = resolveTeamDisplayItems(teamMembershipOverview, selectedTeamSection);
+  const teamOverviewTotalCount = resolveUniqueTeamCount(teamMembershipOverview) || resolveUniqueTeamCount(teamOverview);
   const selectedTeam = teamItems.find((item) => item.id === selectedTeamId) ?? teamItems[0] ?? null;
+  const selectedMembershipTeam =
+    membershipTeamItems.find((item) => item.id === selectedTeamId) ?? membershipTeamItems[0] ?? null;
   const selectedTeamRole = selectedTeam?.myRole ?? 'member';
   const selectedTeamRoleLabel = resolveTeamRoleLabel(selectedTeamRole, locale);
   const selectedTeamIsWritableGroup = selectedTeam?.teamType === 'group';
@@ -14979,6 +15820,7 @@ export function App() {
         activationPolicy?: string;
         targetPlatforms: string[];
         targetViewIds: string[];
+        loadedInstanceCount: number;
         effective: boolean;
         loaded: boolean;
       }
@@ -14995,6 +15837,7 @@ export function App() {
         activationPolicy: plugin.activationPolicy,
         targetPlatforms: [],
         targetViewIds: [],
+        loadedInstanceCount: 0,
         effective: true,
         loaded: false
       });
@@ -15011,6 +15854,7 @@ export function App() {
       if (plugin.targetViewId && !targetViewIds.includes(plugin.targetViewId)) {
         targetViewIds.push(plugin.targetViewId);
       }
+      const loadedInstanceCount = (existing?.loadedInstanceCount ?? 0) + 1;
       rows.set(key, {
         key,
         pluginId: plugin.pluginId,
@@ -15020,6 +15864,7 @@ export function App() {
         activationPolicy: existing?.activationPolicy ?? plugin.activationPolicy,
         targetPlatforms,
         targetViewIds,
+        loadedInstanceCount,
         effective: existing?.effective ?? false,
         loaded: true
       });
@@ -15033,6 +15878,13 @@ export function App() {
       return left.pluginId.localeCompare(right.pluginId);
     });
   })();
+  const pluginListPluginCount = pluginListRows.length;
+  const pluginListLoadedInstanceCount = summary?.plugins.length ?? 0;
+  const pluginListIssueCount = pluginExecution?.issueCount ?? 0;
+  const pluginUpdateState = pluginResolution?.update ?? null;
+  const pluginUpdatePhaseLabel = resolveClientPluginUpdatePhaseLabel(pluginUpdateState?.phase, locale);
+  const pluginUpdatePendingCount = pluginUpdateState?.pendingUpdateCount ?? 0;
+  const pluginUpdateHasError = Boolean(pluginUpdateState?.lastError);
   const entitlementModeLabel = formatConsumptionModeLabel(effectiveConsumptionMode, locale);
   const entitlementPrimaryLabel = resolveQuotaPrimaryLabel(
     effectiveConsumptionMode ?? quotaStatusBarSnapshot?.displayResourceType,
@@ -15042,6 +15894,8 @@ export function App() {
     diagnostics?.probes.find((probe) => probe.probeId === 'network') ??
     diagnostics?.probes.find((probe) => probe.probeId === 'kt4-auth');
   const businessProbe = diagnostics?.probes.find((probe) => probe.probeId === 'business');
+  const businessLatencyLabel = isChineseDesktopUiLocale(locale) ? '业务连接' : 'Business service';
+  const externalNetworkLatencyLabel = isChineseDesktopUiLocale(locale) ? '公网出口参考' : 'Public egress reference';
   const homeHeaderMetrics = [
     {
       id: 'mode',
@@ -15163,35 +16017,118 @@ export function App() {
     };
   }
 
-  const networkStatusDisplay = resolveProbeSignalDisplay(networkProbe, statusQuotaText(locale, 'network'));
-  const businessStatusDisplay = resolveProbeSignalDisplay(businessProbe, statusQuotaText(locale, 'business'));
+  const networkStatusDisplay = resolveProbeSignalDisplay(networkProbe, externalNetworkLatencyLabel);
+  const businessStatusDisplay = resolveProbeSignalDisplay(businessProbe, businessLatencyLabel);
+  const businessDnsPreference = effectiveWorkspacePreference?.businessDns;
+  const businessDnsLatencyLabel = isChineseDesktopUiLocale(locale) ? '业务 DNS' : 'Business DNS';
+  const businessDnsLatencyResult = (() => {
+    if (!businessDnsPreference) {
+      return null;
+    }
+    const providerId =
+      businessDnsPreference.mode === 'off'
+        ? 'system'
+        : businessDnsPreference.mode === 'enabled'
+          ? businessDnsPreference.selectedProviderId ??
+            businessDnsPreference.results.find((result) => result.selected)?.providerId ??
+            businessDnsPreference.recommendedProviderId
+          : businessDnsPreference.recommendedProviderId ??
+            businessDnsPreference.results.find((result) => result.selected)?.providerId;
+    return businessDnsPreference.results.find((result) => result.providerId === providerId) ?? null;
+  })();
+  const businessDnsProviderLabel =
+    businessDnsLatencyResult?.providerName ??
+    resolveBusinessDnsProviderLabel(
+      businessDnsPreference,
+      businessDnsPreference?.mode === 'off'
+        ? 'system'
+        : businessDnsPreference?.mode === 'enabled'
+          ? businessDnsPreference.selectedProviderId ?? businessDnsPreference.recommendedProviderId
+          : businessDnsPreference?.recommendedProviderId
+    );
+  const businessDnsLatencyDisplay = (() => {
+    const pendingText = statusQuotaText(locale, 'unchecked');
+    if (businessDnsLatencyResult && typeof businessDnsLatencyResult.latencyMs === 'number') {
+      const baseDisplay = resolveProbeSignalDisplay(
+        { status: 'ok', latencyMs: businessDnsLatencyResult.latencyMs } as typeof networkProbe,
+        businessDnsLatencyLabel
+      );
+      return {
+        ...baseDisplay,
+        text: `${businessDnsProviderLabel ? `${businessDnsProviderLabel} · ` : ''}${businessDnsLatencyResult.latencyMs}ms`
+      };
+    }
+    if (businessDnsLatencyResult?.status === 'timeout') {
+      const baseDisplay = resolveProbeSignalDisplay({ status: 'timeout' } as typeof networkProbe, businessDnsLatencyLabel);
+      return {
+        ...baseDisplay,
+        text: `${businessDnsProviderLabel ? `${businessDnsProviderLabel} · ` : ''}${baseDisplay.text}`
+      };
+    }
+    return {
+      bars: 0,
+      tone: 'normal' as NetworkSignalTone,
+      showOffline: false,
+      animated: false,
+      text: `${businessDnsProviderLabel ? `${businessDnsProviderLabel} · ` : ''}${pendingText}`,
+      title: isChineseDesktopUiLocale(locale)
+        ? `${businessDnsLatencyLabel}暂未检测`
+        : `${businessDnsLatencyLabel} is not checked yet`
+    };
+  })();
+  const externalReferenceDisplay =
+    businessProbe?.status === 'ok' && networkProbe && networkProbe.status !== 'ok'
+      ? {
+          ...networkStatusDisplay,
+          bars: 2,
+          tone: 'normal' as NetworkSignalTone,
+          showOffline: false,
+          animated: false,
+          text: isChineseDesktopUiLocale(locale) ? '待确认' : 'Pending',
+          title: isChineseDesktopUiLocale(locale)
+            ? '业务连接正常，公网出口检测待确认'
+            : 'Business service is reachable; public egress check is pending'
+        }
+      : networkStatusDisplay;
   const visibleLatencyDisplay = businessProbe ? businessStatusDisplay : networkStatusDisplay;
   const connectionLatencyRows = [
     {
       id: 'network',
-      label: statusQuotaText(locale, 'networkLatency'),
-      display: networkStatusDisplay
+      label: externalNetworkLatencyLabel,
+      display: externalReferenceDisplay
     },
     {
       id: 'business',
-      label: statusQuotaText(locale, 'businessLatency'),
+      label: businessLatencyLabel,
       display: businessStatusDisplay
+    },
+    {
+      id: 'business-dns',
+      label: businessDnsLatencyLabel,
+      display: businessDnsLatencyDisplay
     }
   ];
   const networkTooltipLabel = (
     <Stack gap={2}>
       <Text size="xs">
         {statusQuotaText(locale, 'latencyLine', {
-          label: statusQuotaText(locale, 'networkLatency'),
-          value: networkStatusDisplay.text
+          label: businessLatencyLabel,
+          value: businessStatusDisplay.text
         })}
       </Text>
       <Text size="xs">
         {statusQuotaText(locale, 'latencyLine', {
-          label: statusQuotaText(locale, 'businessLatency'),
-          value: businessStatusDisplay.text
+          label: externalNetworkLatencyLabel,
+          value: externalReferenceDisplay.text
         })}
       </Text>
+      {businessProbe?.status === 'ok' && networkProbe && networkProbe.status !== 'ok' ? (
+        <Text size="xs" c="dimmed">
+          {isChineseDesktopUiLocale(locale)
+            ? '业务服务可用，外部出口检测不影响登录和业务访问。'
+            : 'Business service is reachable. External egress checks do not block sign-in or service access.'}
+        </Text>
+      ) : null}
     </Stack>
   );
   const visibleLatencyColor = resolveSignalToneColor(visibleLatencyDisplay.tone);
@@ -15231,6 +16168,11 @@ export function App() {
       selectedInstanceProxyConfig?.lastGeoText ?? directEgressProbe?.geoText ?? directEgressProbe?.countryCode,
       locale
     ) ||
+    (!selectedInstanceProxyConfig && directEgressProbe?.status === 'degraded'
+      ? isChineseDesktopUiLocale(locale)
+        ? '业务正常，出口待确认'
+        : 'Business OK, egress pending'
+      : '') ||
     (directEgressProbeState === 'probing'
       ? statusQuotaText(locale, 'checking')
       : '');
@@ -15260,6 +16202,11 @@ export function App() {
       label: statusQuotaText(locale, 'egressIp'),
       value:
         currentNetworkEgressIp ||
+        (!selectedInstanceProxyConfig && directEgressProbe?.status === 'degraded'
+          ? isChineseDesktopUiLocale(locale)
+            ? '待确认'
+            : 'Pending'
+          : '') ||
         (directEgressProbeState === 'probing'
           ? statusQuotaText(locale, 'checking')
           : statusQuotaText(locale, 'unchecked'))
@@ -15384,6 +16331,13 @@ export function App() {
     isChineseDesktopUiLocale(locale)
       ? `当前登录用户：${currentStatusBarUsername}`
       : `Current user: ${currentStatusBarUsername}`;
+  const currentStatusBarTeamName = isAuthenticated
+    ? selectedMembershipTeam?.name ?? selectedTeam?.name ?? '-'
+    : '-';
+  const currentStatusBarTeamTooltip =
+    isChineseDesktopUiLocale(locale)
+      ? `所属团队：${currentStatusBarTeamName}`
+      : `Team: ${currentStatusBarTeamName}`;
   const currentAccountLastLoginText = formatAuthLastLoginAt(auth?.lastLoginAt ?? summary?.auth?.lastLoginAt, locale);
   const resolveInstanceStatusLabel = (status: DesktopPlatformInstanceV1['status']) => {
     if (isChineseDesktopUiLocale(locale)) {
@@ -15426,14 +16380,151 @@ export function App() {
         return null;
     }
   };
-  const resolvePlatformInstanceEffectiveStatus = (instance: DesktopPlatformInstanceV1) =>
-    mapObservedAuthStateToInstanceStatus(
-      resolveObservedPlatformInstanceState(instance.platform, instance.instanceId)?.authState
-    ) ?? instance.status;
+  const shouldKeepAuthenticatedForTransientObservedLoggedOut = (
+    instance: DesktopPlatformInstanceV1,
+    observedState: ObservedPluginPlatformState | null
+  ) => {
+    if (instance.status !== 'authenticated' || observedState?.authState !== 'logged_out') {
+      return false;
+    }
+    const observedAt = observedState.authObservation?.observedAt ?? observedState.updatedAt ?? '';
+    const observedAtMs = observedAt ? new Date(observedAt).getTime() : Number.NaN;
+    if (!Number.isFinite(observedAtMs)) {
+      return true;
+    }
+    return Date.now() - observedAtMs <= PLATFORM_OBSERVED_LOGGED_OUT_GRACE_MS;
+  };
+  const resolvePlatformInstanceEffectiveStatus = (instance: DesktopPlatformInstanceV1) => {
+    const observedState = resolveObservedPlatformInstanceState(instance.platform, instance.instanceId);
+    const observedStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState);
+    if (observedStatus === 'initialized' && shouldKeepAuthenticatedForTransientObservedLoggedOut(instance, observedState)) {
+      return 'authenticated';
+    }
+    return observedStatus ?? instance.status;
+  };
   const withEffectivePlatformInstanceStatus = (instance: DesktopPlatformInstanceV1): DesktopPlatformInstanceV1 => ({
     ...instance,
     status: resolvePlatformInstanceEffectiveStatus(instance)
   });
+  const autoRestorablePlatformInstances = activeLocalInstances.filter((instance) => {
+    if (!HOME_SCENE_SUPPORTED_PLATFORM_IDS.has(instance.platform) || !shouldShowPlatformInstanceInSecondaryNav(instance)) {
+      return false;
+    }
+    return isLoggedInPlatformInstance(withEffectivePlatformInstanceStatus(instance));
+  });
+  const autoRestoreCandidateKey = buildPlatformAutoRestorePromptKey(
+    currentWorkspaceUserId,
+    autoRestorablePlatformInstances
+  );
+  const buildPlatformAutoRestorePromptAccounts = (instances: DesktopPlatformInstanceV1[]) =>
+    instances.map((instance) => {
+      const observedState = resolveObservedPlatformInstanceState(instance.platform, instance.instanceId);
+      const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+      const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
+      return {
+        platform: instance.platform,
+        platformLabel: resolvePlatformLabel(instance.platform),
+        instanceId: instance.instanceId,
+        title: identityDisplay.title,
+        subtitle: identityDisplay.subtitle,
+        avatarUrl: resolvePlatformAutoRestorePromptAvatarUrl(instance, observedState) ?? null,
+        avatarLetters: identityDisplay.avatarLetters,
+        avatarColor: resolveUserAvatarBackground(identityDisplay.avatarUid)
+      };
+    });
+
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      contextSelectionOpen ||
+      autoRestoreRunning ||
+      autoRestorePromptOpen ||
+      !currentWorkspaceUserId ||
+      !autoRestoreCandidateKey ||
+      autoRestorablePlatformInstances.length === 0
+    ) {
+      return;
+    }
+    if (autoRestorePromptedKeyRef.current === currentWorkspaceUserId) {
+      return;
+    }
+
+    autoRestorePromptedKeyRef.current = currentWorkspaceUserId;
+    const promptInstances = [...autoRestorablePlatformInstances];
+    setAutoRestorePromptOpen(true);
+    if (typeof bridge?.openPlatformAutoRestorePromptWindow !== 'function') {
+      closePlatformAutoRestorePrompt();
+      return;
+    }
+
+    void bridge
+      .openPlatformAutoRestorePromptWindow({
+        locale,
+        theme: colorMode,
+        accounts: buildPlatformAutoRestorePromptAccounts(promptInstances),
+        nonce: Date.now()
+      })
+      .then((result) => {
+        closePlatformAutoRestorePrompt();
+        if (result.action === 'restore') {
+          if (result.completedInPrompt) {
+            const successCount = typeof result.successCount === 'number' ? result.successCount : 0;
+            const failedCount = typeof result.failedCount === 'number' ? result.failedCount : 0;
+            const skippedCount = typeof result.skippedCount === 'number' ? result.skippedCount : 0;
+            setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+            if (bridge?.getRuntimeSummary) {
+              void bridge.getRuntimeSummary()
+                .then((runtimeSummary) => {
+                  commitSummary(runtimeSummary);
+                })
+                .catch(() => undefined);
+            }
+            showAppMessage(
+              failedCount > 0
+                ? isChineseDesktopUiLocale(locale)
+                  ? `已恢复 ${successCount} 个账号，${failedCount} 个需要手动打开。`
+                  : `${successCount} account(s) restored; ${failedCount} need manual opening.`
+                : isChineseDesktopUiLocale(locale)
+                  ? `已恢复 ${successCount} 个社交账号${skippedCount > 0 ? `，跳过 ${skippedCount} 个` : ''}。`
+                  : `${successCount} social account(s) restored${skippedCount > 0 ? `; ${skippedCount} skipped` : ''}.`,
+              failedCount > 0 ? 'error' : 'success'
+            );
+            return;
+          }
+          const selectedInstanceIds = Array.isArray(result.selectedInstanceIds)
+            ? new Set(result.selectedInstanceIds.filter((item) => typeof item === 'string' && item))
+            : null;
+          const selectedPromptInstances = selectedInstanceIds
+            ? promptInstances.filter((instance) => selectedInstanceIds.has(instance.instanceId))
+            : promptInstances;
+          if (selectedPromptInstances.length === 0) {
+            setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+            return;
+          }
+          void startPlatformAutoRestore(selectedPromptInstances);
+          return;
+        }
+        setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+      })
+      .catch((error) => {
+        closePlatformAutoRestorePrompt();
+        setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+        showAppMessage(normalizeDesktopBridgeError(error), 'error');
+      });
+  }, [
+    autoRestoreCandidateKey,
+    autoRestorePromptOpen,
+    autoRestoreRunning,
+    autoRestorablePlatformInstances.length,
+    bridge,
+    colorMode,
+    contextSelectionOpen,
+    currentWorkspaceUserId,
+    isAuthenticated,
+    locale,
+    showAppMessage
+  ]);
+
   const selectedPlatformLoggedInInstances = selectedPlatformAllInstances.filter(
     (instance) => isLoggedInPlatformInstance(withEffectivePlatformInstanceStatus(instance))
   );
@@ -15558,6 +16649,28 @@ export function App() {
     whatsappDuplicateFanSelfContext.accountUid ?? '',
     whatsappDuplicateFanSelfContext.accountPhone ?? ''
   ]), [whatsappDuplicateFanSelfContext]);
+  const telegramDuplicateFanSelfContext = useMemo<WhatsAppDuplicateFanSelfContext>(() => ({
+    instanceId: selectedInstance?.instanceId ?? null,
+    accountDisplayName: selectedInstanceIdentityName,
+    accountUid: selectedPlatform === 'telegram'
+      ? selectedObservedIdentity?.uid ?? selectedObservedIdentity?.username ?? selectedInstanceIdentityUid
+      : null,
+    accountPhone: selectedPlatform === 'telegram' ? selectedObservedIdentity?.phone ?? null : null
+  }), [
+    selectedInstance?.instanceId,
+    selectedInstanceIdentityName,
+    selectedInstanceIdentityUid,
+    selectedObservedIdentity?.phone,
+    selectedObservedIdentity?.uid,
+    selectedObservedIdentity?.username,
+    selectedPlatform
+  ]);
+  const telegramDuplicateFanSelfFingerprint = useMemo(() => JSON.stringify([
+    telegramDuplicateFanSelfContext.instanceId ?? '',
+    telegramDuplicateFanSelfContext.accountDisplayName ?? '',
+    telegramDuplicateFanSelfContext.accountUid ?? '',
+    telegramDuplicateFanSelfContext.accountPhone ?? ''
+  ]), [telegramDuplicateFanSelfContext]);
   const shouldShowWhatsAppDirectChatEntry = Boolean(
     selectedSection === 'platform' &&
       selectedPlatform === 'whatsapp'
@@ -15882,14 +16995,259 @@ export function App() {
       whatsappDuplicateFanSelfContext
     ).length;
   }, [whatsappCurrentConversationDuplicateFan, whatsappDuplicateFanSelfContext]);
+  const telegramCurrentConversationDuplicateFanLookup = useMemo(() => {
+    if (
+      selectedSection !== 'platform' ||
+      selectedPlatform !== 'telegram' ||
+      !selectedInstance ||
+      selectedEffectiveInstanceStatus !== 'authenticated'
+    ) {
+      return null;
+    }
+    const observedConversation = (selectedObservedPlatformState?.currentConversation ?? null) as
+      | (Partial<DesktopContactProfileObservedConversation> & {
+          chatId?: string;
+          username?: string;
+          phone?: string;
+          titlePhone?: string;
+        })
+      | null;
+    const runtimeExtra = selectedObservedPlatformState?.runtimeState?.extra as
+      | {
+          runtimeSignals?: {
+            conversationId?: unknown;
+            chatId?: unknown;
+            conversationTitle?: unknown;
+          };
+          lastConversation?: {
+            conversationId?: unknown;
+            peerId?: unknown;
+            username?: unknown;
+            phone?: unknown;
+            titlePhone?: unknown;
+            title?: unknown;
+            kind?: unknown;
+            firstVisibleMessageDate?: unknown;
+          };
+        }
+      | undefined;
+    const runtimeSignals = runtimeExtra?.runtimeSignals;
+    const lastConversation = runtimeExtra?.lastConversation;
+    const firstNormalizedTelegramId = (...values: unknown[]) =>
+      values.map(normalizeTelegramDuplicateFanExternalUidLookup).find(Boolean) ?? '';
+    const firstNormalizedTelegramUsername = (...values: unknown[]) =>
+      values.map(normalizeTelegramDuplicateFanUsernameLookup).find(Boolean) ?? '';
+    const firstNormalizedPhone = (...values: unknown[]) =>
+      values.map(normalizeWhatsAppDuplicateFanPhoneLookup).find(Boolean) ?? '';
+    const firstNormalizedTitlePhone = (...values: unknown[]) =>
+      values.map(normalizeWhatsAppDuplicateFanTitlePhoneLookup).find(Boolean) ?? '';
+    const firstText = (...values: unknown[]) =>
+      values.map((value) => (typeof value === 'string' ? value.trim() : '')).find(Boolean) ?? '';
+    const topLevelConversationId = firstNormalizedTelegramId(
+      selectedObservedPlatformState?.activeConversationId,
+      selectedObservedPlatformState?.conversationId,
+      runtimeSignals?.conversationId,
+      runtimeSignals?.chatId
+    );
+    const conversationId =
+      firstNormalizedTelegramId(
+        observedConversation?.conversationId,
+        observedConversation?.peerId,
+        observedConversation?.chatId,
+        lastConversation?.conversationId,
+        lastConversation?.peerId,
+        topLevelConversationId
+      ) || topLevelConversationId;
+    const peerId =
+      firstNormalizedTelegramId(
+        observedConversation?.peerId,
+        observedConversation?.chatId,
+        lastConversation?.peerId,
+        lastConversation?.conversationId,
+        conversationId
+      ) || conversationId;
+    const title =
+      firstText(
+        observedConversation?.title,
+        lastConversation?.title,
+        runtimeSignals?.conversationTitle
+      ) || peerId || conversationId;
+    const kind = String(observedConversation?.kind ?? lastConversation?.kind ?? 'user').trim().toLowerCase() || 'user';
+    if (!conversationId || !title || kind !== 'user') {
+      return null;
+    }
+    const externalUid =
+      firstNormalizedTelegramId(peerId, conversationId);
+    const username =
+      firstNormalizedTelegramUsername(
+        observedConversation?.username,
+        lastConversation?.username,
+        peerId,
+        conversationId
+      );
+    const phone =
+      firstNormalizedPhone(observedConversation?.phone, lastConversation?.phone) ||
+      firstNormalizedTitlePhone(observedConversation?.titlePhone, lastConversation?.titlePhone, title);
+    if (!externalUid && !username && !phone) {
+      return null;
+    }
+    const normalizedValue = externalUid || username || phone;
+    const row: ContactConversationListLookupV1 = {
+      conversationId,
+      peerId: peerId || conversationId,
+      title,
+      username: username || undefined,
+      phone: phone || undefined,
+      titlePhone: phone || undefined,
+      kind,
+      active: true,
+      avatarUrl: typeof observedConversation?.avatarUrl === 'string' ? observedConversation.avatarUrl : undefined,
+      avatarInitials:
+        typeof observedConversation?.avatarInitials === 'string' ? observedConversation.avatarInitials : undefined,
+      avatarColor: typeof observedConversation?.avatarColor === 'string' ? observedConversation.avatarColor : undefined,
+      firstVisibleMessageDate:
+        typeof observedConversation?.firstVisibleMessageDate === 'string'
+          ? observedConversation.firstVisibleMessageDate
+          : typeof lastConversation?.firstVisibleMessageDate === 'string'
+          ? lastConversation.firstVisibleMessageDate
+          : undefined
+    };
+    return {
+      key: ['telegram:conversation', selectedInstance.instanceId, conversationId, externalUid, username, phone]
+        .filter(Boolean)
+        .join(':'),
+      normalizedValue,
+      row
+    };
+  }, [
+    selectedEffectiveInstanceStatus,
+    selectedInstance,
+    selectedObservedPlatformState?.activeConversationId,
+    selectedObservedPlatformState?.conversationId,
+    selectedObservedPlatformState?.currentConversation,
+    selectedObservedPlatformState?.runtimeState?.extra,
+    selectedPlatform,
+    selectedSection
+  ]);
+  const checkTelegramDuplicateFanBadge = useCallback(async (lookup: {
+    key: string;
+    normalizedValue: string;
+    row: ContactConversationListLookupV1;
+  }): Promise<WhatsAppDuplicateFanBadgeState> => {
+    const cacheKey = buildWhatsAppDuplicateFanLookupCacheKey(lookup.key, telegramDuplicateFanSelfFingerprint);
+    const cached = telegramDuplicateFanLookupCacheRef.current.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+    if (!bridge?.requestConversationListDecorations || !selectedInstance) {
+      return EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE;
+    }
+    try {
+      const response = await bridge.requestConversationListDecorations({
+        platform: selectedInstance.platform,
+        accountId: selectedInstance.instanceId,
+        viewId: `${selectedInstance.platform}-workspace-${selectedInstance.instanceId}`,
+        rows: [lookup.row],
+        currentAccountDisplayName: telegramDuplicateFanSelfContext.accountDisplayName ?? undefined,
+        currentAccountUid: telegramDuplicateFanSelfContext.accountUid ?? undefined,
+        currentAccountPhone: telegramDuplicateFanSelfContext.accountPhone ?? undefined,
+        force: true,
+        decorationMode: 'duplicate_only'
+      });
+      const decoration = Array.isArray(response.decorations)
+        ? response.decorations.find((item) => item.conversationId === lookup.row.conversationId) ?? response.decorations[0]
+        : null;
+      const duplicateFan = decoration?.duplicateFan;
+      const matches = Array.isArray(duplicateFan?.matches) ? duplicateFan.matches : [];
+      const telegramMatchCount = filterWhatsAppDuplicateFanMatches(matches, NO_DUPLICATE_FAN_SELF_CONTEXT).length;
+      const matchedBy = duplicateFan?.matchedBy ?? (lookup.row.phone ? 'phone' : lookup.row.username ? 'username' : 'telegram_id');
+      const nextState: WhatsAppDuplicateFanBadgeState =
+        duplicateFan?.duplicated === true && telegramMatchCount > 0
+          ? {
+              status: 'hit',
+              key: lookup.key,
+              matchedBy,
+              matchCount: telegramMatchCount,
+              normalizedValue: duplicateFan.normalizedValue || lookup.normalizedValue,
+              externalUid: lookup.row.peerId,
+              phone: lookup.row.phone,
+              matches,
+              tooltip: '查看重粉记录'
+            }
+          : {
+              status: 'not_hit',
+              key: lookup.key,
+              matchedBy,
+              normalizedValue: duplicateFan?.normalizedValue || lookup.normalizedValue,
+              externalUid: lookup.row.peerId,
+              phone: lookup.row.phone,
+              matches: []
+            };
+      telegramDuplicateFanLookupCacheRef.current.set(cacheKey, nextState);
+      return nextState;
+    } catch {
+      return {
+        status: 'error',
+        key: lookup.key,
+        matchedBy: lookup.row.phone ? 'phone' : lookup.row.username ? 'username' : 'telegram_id',
+        normalizedValue: lookup.normalizedValue,
+        externalUid: lookup.row.peerId,
+        phone: lookup.row.phone,
+        matches: [],
+        tooltip: '重粉记录加载失败'
+      };
+    }
+  }, [bridge, selectedInstance, telegramDuplicateFanSelfContext, telegramDuplicateFanSelfFingerprint]);
+  useEffect(() => {
+    if (!telegramCurrentConversationDuplicateFanLookup) {
+      setTelegramCurrentConversationDuplicateFan(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
+      return;
+    }
+    const cacheKey = buildWhatsAppDuplicateFanLookupCacheKey(
+      telegramCurrentConversationDuplicateFanLookup.key,
+      telegramDuplicateFanSelfFingerprint
+    );
+    const cached = telegramDuplicateFanLookupCacheRef.current.get(cacheKey);
+    if (cached) {
+      setTelegramCurrentConversationDuplicateFan(cached);
+      return;
+    }
+    let active = true;
+    setTelegramCurrentConversationDuplicateFan({
+      status: 'checking',
+      key: telegramCurrentConversationDuplicateFanLookup.key
+    });
+    void checkTelegramDuplicateFanBadge(telegramCurrentConversationDuplicateFanLookup).then((nextState) => {
+      if (active) {
+        setTelegramCurrentConversationDuplicateFan(nextState);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    checkTelegramDuplicateFanBadge,
+    telegramCurrentConversationDuplicateFanLookup,
+    telegramDuplicateFanSelfFingerprint
+  ]);
+  const telegramCurrentConversationDuplicateFanVisibleCount = useMemo(() => {
+    if (telegramCurrentConversationDuplicateFan.status !== 'hit') {
+      return 0;
+    }
+    return buildWhatsAppDuplicateFanDetailRecords(
+      telegramCurrentConversationDuplicateFan.matches,
+      NO_DUPLICATE_FAN_SELF_CONTEXT
+    ).length;
+  }, [telegramCurrentConversationDuplicateFan]);
   const openWhatsAppDuplicateFanDetailWindow = useCallback((
     state: WhatsAppDuplicateFanBadgeState,
-    fallbackPhone?: string
+    fallbackPhone?: string,
+    selfContext: WhatsAppDuplicateFanSelfContext = whatsappDuplicateFanSelfContext
   ) => {
     if (state.status !== 'hit') {
       return;
     }
-    const records = buildWhatsAppDuplicateFanDetailRecords(state.matches, whatsappDuplicateFanSelfContext);
+    const records = buildWhatsAppDuplicateFanDetailRecords(state.matches, selfContext);
     if (!records.length) {
       return;
     }
@@ -15908,6 +17266,18 @@ export function App() {
       records
     });
   }, [bridge, colorMode, locale, whatsappDuplicateFanSelfContext]);
+  const statusBarCurrentConversationDuplicateFan =
+    selectedPlatform === 'telegram' ? telegramCurrentConversationDuplicateFan : whatsappCurrentConversationDuplicateFan;
+  const statusBarCurrentConversationDuplicateFanVisibleCount =
+    selectedPlatform === 'telegram'
+      ? telegramCurrentConversationDuplicateFanVisibleCount
+      : whatsappCurrentConversationDuplicateFanVisibleCount;
+  const statusBarCurrentConversationDuplicateFanLookup =
+    selectedPlatform === 'telegram'
+      ? telegramCurrentConversationDuplicateFanLookup
+      : whatsappCurrentConversationDuplicateFanLookup;
+  const statusBarCurrentConversationDuplicateFanSelfContext =
+    selectedPlatform === 'telegram' ? NO_DUPLICATE_FAN_SELF_CONTEXT : whatsappDuplicateFanSelfContext;
   const contactProfileObservedConversationSignature = buildObservedConversationSignature(contactProfileObservedConversation);
   const contactProfileFocusedMatchedContactId =
     typeof effectiveContactProfileFocusRequest?.matchedContactId === 'string'
@@ -16092,24 +17462,35 @@ export function App() {
     };
   });
   const duplicateFanNavLabel = workspaceCopy.tools['duplicate-fan'];
+  const validContactTicketsNavLabel = workspaceCopy.tools['valid-contact-tickets'];
   const quickPhraseNavLabel = workspaceCopy.tools['quick-phrase'];
   const teamsNavLabel = workspaceCopy.tools.teams;
   const proxyManagementNavLabel = workspaceCopy.tools['proxy-management'];
   const preferencesNavLabel = workspaceCopy.tools.settings;
   const proxyManagementNavTitle = resolveDesktopUiLocalizedText(locale, {
-    'zh-CN': '代理配置、检测与端口绑定',
-    'en-US': 'Proxy configs, checks, and port binding',
-    'zh-TW': '代理設定、檢測與端口綁定',
-    'ja-JP': 'プロキシ設定、検査、ポート紐付け',
-    'ko-KR': '프록시 설정, 검사 및 포트 연결',
-    'th-TH': 'ตั้งค่าพร็อกซี ตรวจสอบ และผูกพอร์ต',
-    'vi-VN': 'Cấu hình proxy, kiểm tra và gắn cổng',
-    'id-ID': 'Konfigurasi proxy, pemeriksaan, dan pengikatan port',
-        'my': 'ပရောက်စီဖွဲ့စည်းပုံ၊ ထောက်လှမ်းမှုနှင့် ဆိပ်ကမ်းချိတ်ဆက်မှု',
-'es-ES': 'Configuración de proxy, comprobaciones y vinculación de puertos',
-    'pt-BR': 'Configuração de proxy, verificações e vínculo de portas'
+    'zh-CN': '社交代理、检测与端口绑定',
+    'en-US': 'Social proxies, checks, and port binding',
+    'zh-TW': '社交代理、檢測與端口綁定',
+    'ja-JP': 'ソーシャルプロキシ、検査、ポート紐付け',
+    'ko-KR': '소셜 프록시, 검사 및 포트 연결',
+    'th-TH': 'พร็อกซีโซเชียล ตรวจสอบ และผูกพอร์ต',
+    'vi-VN': 'Proxy mạng xã hội, kiểm tra và gắn cổng',
+    'id-ID': 'Proxy sosial, pemeriksaan, dan pengikatan port',
+        'my': 'လူမှုကွန်ရက် ပရောက်စီ၊ စစ်ဆေးမှုနှင့် ဆိပ်ကမ်းချိတ်ဆက်မှု',
+'es-ES': 'Proxies sociales, comprobaciones y vinculación de puertos',
+    'pt-BR': 'Proxies sociais, verificações e vínculo de portas'
   });
   const primaryBottomNavItems = [
+    {
+      id: 'valid-contact-tickets',
+      label: validContactTicketsNavLabel,
+      title: validContactTicketsNavLabel,
+      Icon: IconTicket,
+      active: selectedSection === 'home' && selectedWorkbenchTool === 'valid-contact-tickets',
+      onClick: () => {
+        openValidContactTicketsEntry();
+      }
+    },
     {
       id: 'duplicate-fan',
       label: duplicateFanNavLabel,
@@ -16181,7 +17562,14 @@ export function App() {
       return platform ? [platform] : [];
     })
   ).filter((column) => column.length > 0);
-  const homeOverviewRows = [
+  type HomeOverviewRow = {
+    id: string;
+    label: string;
+    value: ReactNode;
+    iconSrc?: string;
+    Icon?: ComponentType<{ size?: number; stroke?: number; className?: string }>;
+  };
+  const homeOverviewRows: HomeOverviewRow[] = [
     {
       id: 'account',
       label: workspaceText(locale, 'home.overview.account'),
@@ -16191,8 +17579,8 @@ export function App() {
     {
       id: 'team',
       label: workspaceText(locale, 'home.overview.team'),
-      value: selectedTeam?.name ?? '-',
-      iconSrc: homeOverviewIconTeam
+      value: selectedMembershipTeam?.name ?? selectedTeam?.name ?? '-',
+      Icon: IconUsersGroup
     },
     {
       id: 'platforms',
@@ -16235,7 +17623,14 @@ export function App() {
               data-overview-row={row.id}
             >
               <Box className="home-overview-row__label-group">
-                <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                {(() => {
+                  const RowIcon = row.Icon;
+                  return RowIcon ? (
+                    <RowIcon className="home-overview-row__icon home-overview-row__icon--vector" size={16} stroke={2} />
+                  ) : row.iconSrc ? (
+                    <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                  ) : null;
+                })()}
                 <Text className="home-overview-row__label">{row.label}</Text>
               </Box>
               <Text className="home-overview-row__value">{row.value}</Text>
@@ -16255,7 +17650,14 @@ export function App() {
               data-overview-row={row.id}
             >
               <Box className="home-overview-row__label-group">
-                <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                {(() => {
+                  const RowIcon = row.Icon;
+                  return RowIcon ? (
+                    <RowIcon className="home-overview-row__icon home-overview-row__icon--vector" size={16} stroke={2} />
+                  ) : row.iconSrc ? (
+                    <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                  ) : null;
+                })()}
                 <Text className="home-overview-row__label">{row.label}</Text>
               </Box>
               <Text className="home-overview-row__value">{row.value}</Text>
@@ -19102,6 +20504,27 @@ export function App() {
     const avatarLetters = args.loggedIn ? buildUserAvatarLetters(args.title) : null;
     const avatarSeed = args.identitySeed ?? args.accountId ?? args.title;
     const userAvatarBackground = resolveUserAvatarBackground(avatarSeed);
+    const identityAvatarFallback = args.loggedIn && avatarLetters ? (
+      <Box
+        className="platform-identity-avatar__fallback"
+        style={{ background: userAvatarBackground, color: '#ffffff' }}
+      >
+        <span className="platform-identity-avatar__text">{avatarLetters}</span>
+      </Box>
+    ) : identityPlatform ? (
+      <PlatformGlyph
+        label={identityPlatform.label}
+        asset={identityPlatform.brandAsset}
+        assetFit={identityPlatform.brandAssetFit}
+        Icon={identityPlatform.icon}
+        size={32}
+        active
+        accentColor={navAccentColor}
+        scale={1.04}
+      />
+    ) : (
+      <IconSparkles size={24} stroke={1.8} />
+    );
     const identityContent = (
       <>
         <Box
@@ -19131,27 +20554,14 @@ export function App() {
               scale={1.04}
             />
           ) : normalizedAvatarUrl ? (
-            <img src={normalizedAvatarUrl} alt={args.title} className="platform-identity-avatar__image" />
-          ) : args.loggedIn && avatarLetters ? (
-            <Box
-              className="platform-identity-avatar__fallback"
-              style={{ background: userAvatarBackground, color: '#ffffff' }}
-            >
-              <span className="platform-identity-avatar__text">{avatarLetters}</span>
-            </Box>
-          ) : identityPlatform ? (
-            <PlatformGlyph
-              label={identityPlatform.label}
-              asset={identityPlatform.brandAsset}
-              assetFit={identityPlatform.brandAssetFit}
-              Icon={identityPlatform.icon}
-              size={32}
-              active
-              accentColor={navAccentColor}
-              scale={1.04}
+            <ResilientAvatarImage
+              src={normalizedAvatarUrl}
+              alt={args.title}
+              className="platform-identity-avatar__image"
+              fallback={identityAvatarFallback}
             />
           ) : (
-            <IconSparkles size={24} stroke={1.8} />
+            identityAvatarFallback
           )}
         </Box>
         <Box className="workspace-secondary-nav__identity-copy">
@@ -19194,42 +20604,22 @@ export function App() {
     size: number;
   }) => {
     const normalizedAvatarUrl = normalizeIdentityAvatarUrl(args.avatarUrl);
-    if (normalizedAvatarUrl) {
-      return <img src={normalizedAvatarUrl} alt={args.platformLabel} className="platform-identity-avatar__image" />;
-    }
-
     const platformConfig = supportedPlatformMap.get(args.platformId);
     const avatarLetters =
       normalizeAvatarFallbackLetters(args.fallbackLetters) || (args.loggedIn ? buildUserAvatarLetters(args.identityName) : null);
-    if (args.preferPlatformGlyphFallback && !avatarLetters) {
-      return (
-        <PlatformGlyph
-          label={args.platformLabel}
-          asset={platformConfig?.brandAsset}
-          assetFit={platformConfig?.brandAssetFit}
-          Icon={platformConfig?.icon}
-          size={args.size}
-        />
-      );
-    }
-
-    if (avatarLetters) {
-      return (
-        <Box
-          className="platform-identity-avatar__fallback"
-          style={{
-            background:
-              args.fallbackColor?.trim() ||
-              resolveUserAvatarBackground(args.identityUid ?? args.accountId ?? args.identityName),
-            color: '#ffffff'
-          }}
-        >
-          <span className="platform-identity-avatar__text">{avatarLetters}</span>
-        </Box>
-      );
-    }
-
-    return (
+    const fallbackContent = avatarLetters ? (
+      <Box
+        className="platform-identity-avatar__fallback"
+        style={{
+          background:
+            args.fallbackColor?.trim() ||
+            resolveUserAvatarBackground(args.identityUid ?? args.accountId ?? args.identityName),
+          color: '#ffffff'
+        }}
+      >
+        <span className="platform-identity-avatar__text">{avatarLetters}</span>
+      </Box>
+    ) : (
       <PlatformGlyph
         label={args.platformLabel}
         asset={platformConfig?.brandAsset}
@@ -19238,6 +20628,23 @@ export function App() {
         size={args.size}
       />
     );
+
+    if (normalizedAvatarUrl) {
+      return (
+        <ResilientAvatarImage
+          src={normalizedAvatarUrl}
+          alt={args.platformLabel}
+          className="platform-identity-avatar__image"
+          fallback={fallbackContent}
+        />
+      );
+    }
+
+    if (args.preferPlatformGlyphFallback && !avatarLetters) {
+      return fallbackContent;
+    }
+
+    return fallbackContent;
   };
 
   const renderRefreshablePlatformInstanceAvatar = (args: {
@@ -19544,11 +20951,18 @@ export function App() {
               {platformInstances.map((instance) => {
                 const isActive = effectiveSelectedInstanceId === instance.instanceId;
                 const observedState = resolveObservedPlatformInstanceState(platformId, instance.instanceId);
-                const unreadCount = normalizeUnreadCount(observedState?.unreadCount);
+                const unreadCount = resolveObservedUnreadCount(observedState);
                 const effectiveStatus =
                   mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
                 const isDimmed = effectiveStatus !== 'authenticated';
                 const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
+                const autoRestoreProgress = autoRestoreProgressByInstanceId[instance.instanceId] ?? null;
+                const autoRestoreProgressValue = autoRestoreProgress
+                  ? clampPlatformAutoRestoreProgress(autoRestoreProgress.progress)
+                  : 0;
+                const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
+                const portRemark = instance.remark?.trim() || null;
+                const portUsername = identityDisplay.accountUsername ?? identityDisplay.subtitle;
 
                 return (
                   <UnstyledButton
@@ -19566,7 +20980,24 @@ export function App() {
                   >
                     <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
                       <Group gap="sm" wrap="nowrap" className="workspace-port-nav-item__main">
-                        <Box className={`workspace-port-nav-item__icon${isDimmed ? ' is-dimmed' : ''}`}>
+                        <Box
+                          className={`workspace-port-nav-item__icon${isDimmed ? ' is-dimmed' : ''}${
+                            autoRestoreProgress ? ' workspace-platform-auto-restore-avatar' : ''
+                          }`}
+                          data-auto-restore-status={autoRestoreProgress?.status}
+                          title={
+                            autoRestoreProgress
+                              ? formatPlatformAutoRestoreTooltip(autoRestoreProgress, locale)
+                              : undefined
+                          }
+                          style={
+                            autoRestoreProgress
+                              ? ({
+                                  '--platform-auto-restore-progress': `${autoRestoreProgressValue}%`
+                                } as CSSProperties)
+                              : undefined
+                          }
+                        >
                           {renderRefreshablePlatformInstanceAvatar({
                             instance,
                             platformId,
@@ -19582,9 +21013,20 @@ export function App() {
                           {renderUnreadCountBadge(unreadCount, 'secondary')}
                         </Box>
                         <Box className="workspace-port-nav-item__copy">
-                          <Text className="workspace-port-nav-item__label">{identityDisplay.title}</Text>
-                          <Text className="workspace-port-nav-item__description">
-                            {identityDisplay.subtitle}
+                          <Text className="workspace-port-nav-item__label" title={portTitle}>
+                            {portTitle}
+                          </Text>
+                          {portRemark ? (
+                            <Text
+                              className="workspace-port-nav-item__remark"
+                              title={portRemark}
+                              style={{ color: instance.remarkColor ?? undefined }}
+                            >
+                              {portRemark}
+                            </Text>
+                          ) : null}
+                          <Text className="workspace-port-nav-item__description" title={portUsername}>
+                            {portUsername}
                           </Text>
                         </Box>
                       </Group>
@@ -20347,6 +21789,19 @@ export function App() {
           ) : null}
           <Box className="workspace-utility-controls window-no-drag">
             <Group gap={6} wrap="nowrap">
+              {typeof bridge?.openPluginDiagnosticsWindow === 'function' ? (
+                <ActionIcon
+                  size={42}
+                  variant="subtle"
+                  color="gray"
+                  aria-label={isChineseDesktopUiLocale(locale) ? '插件自检' : 'Plugin self-check'}
+                  title={isChineseDesktopUiLocale(locale) ? '插件自检' : 'Plugin self-check'}
+                  onClick={() => void bridge.openPluginDiagnosticsWindow?.({ locale, theme: colorMode })}
+                >
+                  <IconActivity size={24} stroke={1.45} />
+                </ActionIcon>
+              ) : null}
+
               {shouldShowTopBarDebugControls ? (
                 <>
                   <ActionIcon
@@ -20685,10 +22140,17 @@ export function App() {
                         {platformInstances.map((instance) => {
                           const childActive = active && selectedInstanceId === instance.instanceId;
                           const observedState = resolveObservedPlatformInstanceState(platform.id, instance.instanceId);
-                          const unreadCount = normalizeUnreadCount(observedState?.unreadCount);
+                          const unreadCount = resolveObservedUnreadCount(observedState);
                           const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
                           const isDimmed = effectiveStatus !== 'authenticated';
                           const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
+                          const autoRestoreProgress = autoRestoreProgressByInstanceId[instance.instanceId] ?? null;
+                          const autoRestoreProgressValue = autoRestoreProgress
+                            ? clampPlatformAutoRestoreProgress(autoRestoreProgress.progress)
+                            : 0;
+                          const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
+                          const portRemark = instance.remark?.trim() || null;
+                          const portUsername = identityDisplay.accountUsername ?? identityDisplay.subtitle;
                           const selectInstance = () => {
                             openPlatformInstanceFromPrimary(instance);
                           };
@@ -20711,10 +22173,23 @@ export function App() {
                               }}
                             >
                               <span
-                                className="workspace-primary-platform-child__icon"
+                                className={`workspace-primary-platform-child__icon${
+                                  autoRestoreProgress ? ' workspace-platform-auto-restore-avatar' : ''
+                                }`}
+                                data-auto-restore-status={autoRestoreProgress?.status}
+                                title={
+                                  autoRestoreProgress
+                                    ? formatPlatformAutoRestoreTooltip(autoRestoreProgress, locale)
+                                    : undefined
+                                }
                                 style={
                                   {
-                                    '--platform-avatar-border': platform.brandColor ?? navAccentColor
+                                    '--platform-avatar-border': platform.brandColor ?? navAccentColor,
+                                    ...(autoRestoreProgress
+                                      ? {
+                                          '--platform-auto-restore-progress': `${autoRestoreProgressValue}%`
+                                        }
+                                      : {})
                                   } as React.CSSProperties
                                 }
                               >
@@ -20734,8 +22209,21 @@ export function App() {
                                 {renderUnreadCountBadge(unreadCount, 'primary-child')}
                               </span>
                               <span className="workspace-primary-platform-child__copy">
-                                <span className="workspace-primary-platform-child__title">{identityDisplay.title}</span>
-                                <span className="workspace-primary-platform-child__subtitle">{identityDisplay.subtitle}</span>
+                                <span className="workspace-primary-platform-child__title" title={portTitle}>
+                                  {portTitle}
+                                </span>
+                                {portRemark ? (
+                                  <span
+                                    className="workspace-primary-platform-child__remark"
+                                    title={portRemark}
+                                    style={{ color: instance.remarkColor ?? undefined }}
+                                  >
+                                    {portRemark}
+                                  </span>
+                                ) : null}
+                                <span className="workspace-primary-platform-child__subtitle" title={portUsername}>
+                                  {portUsername}
+                                </span>
                               </span>
                               <span className="workspace-primary-platform-child__actions">
                                 <ActionIcon
@@ -21055,7 +22543,11 @@ export function App() {
                                         );
                                         const identityName = identityDisplay.title;
                                         const identityUid =
-                                          identityDisplay.socialUserId ?? (isChineseDesktopUiLocale(locale) ? '暂无 UID' : 'UID unavailable');
+                                          identityDisplay.accountUsername ??
+                                          identityDisplay.socialUserId ??
+                                          (isChineseDesktopUiLocale(locale) ? '暂无账号' : 'Account unavailable');
+                                        const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
+                                        const portRemark = instance.remark?.trim() || null;
                                         const itemActionHint = isLoggedIn
                                           ? isChineseDesktopUiLocale(locale)
                                             ? '点击打开'
@@ -21095,8 +22587,18 @@ export function App() {
                                               })}
                                             </Box>
                                             <Box className="platform-home__instance-copy">
-                                              <Text className="platform-home__instance-title">{identityName}</Text>
-                                              <Text className="platform-home__instance-subtitle">{instance.displayName}</Text>
+                                              <Text className="platform-home__instance-title" title={portTitle}>
+                                                {portTitle}
+                                              </Text>
+                                              {portRemark ? (
+                                                <Text
+                                                  className="platform-home__instance-remark"
+                                                  title={portRemark}
+                                                  style={{ color: instance.remarkColor ?? undefined }}
+                                                >
+                                                  {portRemark}
+                                                </Text>
+                                              ) : null}
                                               <Text className="platform-home__instance-meta">{identityUid}</Text>
                                             </Box>
                                             <Box className="platform-home__instance-actions">
@@ -21386,6 +22888,29 @@ export function App() {
                                         ) : null}
                                         {phrase.replyType === 'voice' ? (
                                           <Group gap={6} wrap="nowrap" className="platform-quick-phrase-dock__voice">
+                                            <Tooltip label={isChineseDesktopUiLocale(locale) ? '发送语音' : 'Send voice'} withArrow openDelay={120}>
+                                              <ActionIcon
+                                                size={22}
+                                                radius={5}
+                                                variant="subtle"
+                                                color="blue"
+                                                loading={sending}
+                                                disabled={Boolean(socialQuickPhraseInsertingId || (socialQuickPhraseSendingId && !sending))}
+                                                className="platform-quick-phrase-dock__voice-send"
+                                                onClick={(event) => {
+                                                  event.preventDefault();
+                                                  event.stopPropagation();
+                                                  void handleSendSocialQuickPhrase(phrase);
+                                                }}
+                                                onDoubleClick={(event) => {
+                                                  event.preventDefault();
+                                                  event.stopPropagation();
+                                                }}
+                                                aria-label={isChineseDesktopUiLocale(locale) ? '发送语音' : 'Send voice'}
+                                              >
+                                                <IconSend size={13} stroke={1.9} />
+                                              </ActionIcon>
+                                            </Tooltip>
                                             <ActionIcon
                                               size={22}
                                               radius={5}
@@ -21412,6 +22937,13 @@ export function App() {
                                             <IconPhoto size={13} />
                                             <Text className="platform-quick-phrase-dock__voice-time">
                                               {isChineseDesktopUiLocale(locale) ? '点击预览' : 'Click to preview'}
+                                            </Text>
+                                          </Group>
+                                        ) : phrase.replyType === 'video' ? (
+                                          <Group gap={5} wrap="nowrap" className="platform-quick-phrase-dock__voice">
+                                            <IconVideo size={13} />
+                                            <Text className="platform-quick-phrase-dock__voice-time">
+                                              MP4
                                             </Text>
                                           </Group>
                                         ) : null}
@@ -22495,14 +24027,17 @@ export function App() {
                                 ) : null}
                               </Stack>
                         </Box>
-                      ) : selectedWorkbenchTool === 'duplicate-fan' ? (
+                      ) : selectedWorkbenchTool === 'duplicate-fan' || selectedWorkbenchTool === 'valid-contact-tickets' ? (
                         <ThemedWindowShell className="home-duplicate-fan-workspace" kind="duplicate-fan-detection" theme={colorMode}>
                           <Suspense fallback={<LazyWorkspaceToolFallback />}>
                             <DuplicateFanDetectionPanel
+                              key={selectedWorkbenchTool}
                               bridge={bridge}
                               locale={locale}
                               theme={colorMode}
                               initialContext={duplicateFanWorkspaceContext}
+                              initialTab={selectedWorkbenchTool === 'valid-contact-tickets' ? 'tickets' : 'current'}
+                              entryMode={selectedWorkbenchTool === 'valid-contact-tickets' ? 'tickets' : 'duplicate'}
                               embedded
                             />
                           </Suspense>
@@ -22513,6 +24048,9 @@ export function App() {
                             <Group justify="space-between" align="center" wrap="nowrap">
                               <Box>
                                 <Title order={3}>{workspaceCopy.tools['proxy-management']}</Title>
+                                <Text className="home-proxy-hero__subtitle" mt={6} size="sm">
+                                  {workspaceText(locale, 'home.card.proxy.lead')}
+                                </Text>
                               </Box>
                               <Group gap={8} wrap="nowrap">
                                 <Button
@@ -22544,6 +24082,8 @@ export function App() {
                                 theme={colorMode}
                                 openAddProxySignal={homeProxyAddSignal}
                                 openDefaultStrategySignal={homeProxyStrategySignal}
+                                showBusinessDns={false}
+                                onLocalPersistenceChange={applyLocalPersistenceSnapshot}
                               />
                             </Suspense>
                           </Box>
@@ -22628,9 +24168,6 @@ export function App() {
                                     ) : null}
                                     {effectiveSelectedSettingsSection === 'network' ? (
                                       <>
-                                        <Button size="compact-sm" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
-                                          {workspaceText(locale, 'settings.action.openProxyManagement')}
-                                        </Button>
                                         <Button
                                           size="compact-sm"
                                           variant="light"
@@ -22640,6 +24177,42 @@ export function App() {
                                         >
                                           {workspaceText(locale, 'settings.action.refresh')}
                                         </Button>
+                                        <Menu shadow="md" width={180} position="bottom-end" withinPortal>
+                                          <Menu.Target>
+                                            <Button
+                                              size="compact-sm"
+                                              variant="light"
+                                              leftSection={<IconSettings size={14} stroke={1.9} />}
+                                              rightSection={<IconChevronDown size={14} stroke={1.9} />}
+                                            >
+                                              {workspaceText(locale, 'settings.action.openProxyManagement')}
+                                            </Button>
+                                          </Menu.Target>
+                                          <Menu.Dropdown className="home-settings-network-menu" data-window-theme={colorMode}>
+                                            <Menu.Item
+                                              className="home-settings-network-menu__item"
+                                              leftSection={<IconCloudNetwork size={14} stroke={1.9} />}
+                                              onClick={() => void bridge?.openLoginProxySettingsWindow({
+                                                locale,
+                                                theme: colorMode,
+                                                panel: 'proxy'
+                                              })}
+                                            >
+                                              {isChineseDesktopUiLocale(locale) ? '代理设置' : 'Proxy Settings'}
+                                            </Menu.Item>
+                                            <Menu.Item
+                                              className="home-settings-network-menu__item"
+                                              leftSection={<IconActivity size={14} stroke={1.9} />}
+                                              onClick={() => void bridge?.openLoginProxySettingsWindow({
+                                                locale,
+                                                theme: colorMode,
+                                                panel: 'business-dns'
+                                              })}
+                                            >
+                                              {isChineseDesktopUiLocale(locale) ? '业务 DNS 优化' : 'Business DNS Optimization'}
+                                            </Menu.Item>
+                                          </Menu.Dropdown>
+                                        </Menu>
                                       </>
                                     ) : null}
                                     {effectiveSelectedSettingsSection === 'translation' ? (
@@ -22973,77 +24546,106 @@ export function App() {
                                       </Group>
                                     </Stack>
                                   </Card>
-                                ) : effectiveSelectedSettingsSection === 'plugins' && isEngineeringModeEnabled ? (
+                                ) : effectiveSelectedSettingsSection === 'plugins' ? (
                                   <Stack gap="sm">
-                                    <Group gap="xs" className="plugin-list-compact-summary">
-                                      <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'} {pluginResolution?.effective.plugins.length ?? 0}</Badge>
-                                      <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'} {summary?.plugins.length ?? 0}</Badge>
-                                      <Badge size="sm" variant="light" color={(pluginExecution?.issueCount ?? 0) > 0 ? 'orange' : 'gray'}>
-                                        {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginExecution?.issueCount ?? 0}
-                                      </Badge>
-                                    </Group>
-                                    <Card withBorder p="sm" className="plugin-debug-card plugin-list-compact-card">
-                                      <Stack gap="sm">
-                                        <Group justify="space-between" align="center">
-                                          <Box>
-                                            <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '插件列表' : 'Plugin List'}</Text>
-                                            <Text size="xs" c="dimmed" mt={2}>
-                                              {isChineseDesktopUiLocale(locale)
-                                                ? '当前解析生效与客户端加载状态。'
-                                                : 'Effective and loaded client plugins.'}
-                                            </Text>
-                                          </Box>
-                                          <Group gap="xs">
-                                            <Button size="compact-sm" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
-                                              {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
-                                            </Button>
-                                            <Button
-                                              size="compact-sm"
-                                              variant="subtle"
-                                              color="gray"
-                                              onClick={() => {
-                                                setEngineeringModePreference(false);
-                                                setSelectedSettingsSection('about');
-                                              }}
-                                            >
-                                              {isChineseDesktopUiLocale(locale) ? '关闭诊断模式' : 'Disable'}
-                                            </Button>
-                                          </Group>
+                                    <Box className="plugin-list-compact-panel">
+                                      <Group justify="space-between" align="center" className="plugin-list-compact-header">
+                                        <Group gap={6} className="plugin-list-compact-title-tags">
+                                          <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '插件' : 'Plugins'} {pluginListPluginCount}</Badge>
+                                          <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '运行实例' : 'Instances'} {pluginListLoadedInstanceCount}</Badge>
+                                          <Badge size="sm" variant="light" color={pluginListIssueCount > 0 ? 'orange' : 'gray'}>
+                                            {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginListIssueCount}
+                                          </Badge>
                                         </Group>
-                                        <Stack gap={4} className="plugin-list-compact-rows">
-                                          {pluginListRows.map((plugin) => (
-                                            <Group key={`plugin-list:${plugin.key}`} justify="space-between" className="plugin-debug-card__plugin-row plugin-list-compact-row">
-                                              <Box>
-                                                <Text size="xs" fw={800}>{plugin.pluginId} · {plugin.platform}</Text>
-                                                <Text size="xs" c="dimmed">
-                                                  {plugin.version} · {plugin.source}
-                                                  {plugin.activationPolicy ? ` · ${plugin.activationPolicy}` : ''}
-                                                  {plugin.targetPlatforms.length
-                                                    ? ` · ${isChineseDesktopUiLocale(locale) ? '应用于' : 'Used by'}: ${plugin.targetPlatforms.join(', ')}`
-                                                    : ''}
+                                        <Group gap={6} wrap="nowrap">
+                                          <Badge
+                                            size="sm"
+                                            variant="light"
+                                            color={pluginUpdateHasError ? 'red' : pluginUpdatePendingCount > 0 ? 'blue' : 'gray'}
+                                          >
+                                            {pluginUpdatePhaseLabel}
+                                            {pluginUpdatePendingCount > 0 ? ` ${pluginUpdatePendingCount}` : ''}
+                                          </Badge>
+                                          <Button
+                                            size="compact-sm"
+                                            variant="subtle"
+                                            disabled={pluginActionState !== 'idle'}
+                                            onClick={() => void refreshPluginResolutionSnapshot()}
+                                          >
+                                            {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
+                                          </Button>
+                                          <Button
+                                            size="compact-sm"
+                                            variant="light"
+                                            loading={pluginActionState === 'updating'}
+                                            disabled={pluginActionState !== 'idle' && pluginActionState !== 'updating'}
+                                            onClick={() => void handleApplyPluginUpdates()}
+                                          >
+                                            {isChineseDesktopUiLocale(locale) ? '检查更新' : 'Check updates'}
+                                          </Button>
+                                          <Button
+                                            size="compact-sm"
+                                            variant="subtle"
+                                            color="red"
+                                            loading={pluginActionState === 'updating'}
+                                            disabled={pluginActionState !== 'idle' && pluginActionState !== 'updating'}
+                                            onClick={() => void handleApplyPluginUpdates({ forceCleanupPendingTasks: true })}
+                                          >
+                                            {isChineseDesktopUiLocale(locale) ? '清理并更新' : 'Clean and update'}
+                                          </Button>
+                                        </Group>
+                                      </Group>
+                                      {pluginActionError || pluginUpdateState?.lastError ? (
+                                        <Box className="error-message error-message--compact plugin-list-compact-feedback">
+                                          {pluginActionError ?? pluginUpdateState?.lastError}
+                                        </Box>
+                                      ) : null}
+                                      <Stack gap={0} className="plugin-list-compact-rows">
+                                        {pluginListRows.map((plugin) => (
+                                          <Box key={`plugin-list:${plugin.key}`} className="plugin-list-compact-row">
+                                            <Group justify="space-between" align="flex-start" wrap="nowrap" className="plugin-list-compact-row__content">
+                                              <Box className="plugin-list-compact-row__main">
+                                                <Group gap={6} wrap="nowrap" align="center" className="plugin-list-compact-row__title-line">
+                                                  <Text size="sm" fw={800} className="plugin-list-compact-row__title">
+                                                    {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
+                                                  </Text>
+                                                  {plugin.effective ? (
+                                                    <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
+                                                  ) : null}
+                                                  {plugin.loaded ? (
+                                                    <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
+                                                  ) : null}
+                                                  {plugin.loadedInstanceCount > 1 ? (
+                                                    <Badge size="xs" color="blue" variant="light">
+                                                      {isChineseDesktopUiLocale(locale) ? `实例 ${plugin.loadedInstanceCount}` : `${plugin.loadedInstanceCount} instances`}
+                                                    </Badge>
+                                                  ) : null}
+                                                </Group>
+                                                <Text size="xs" c="dimmed" className="plugin-list-compact-row__meta">
+                                                  {isChineseDesktopUiLocale(locale) ? '来源' : 'Source'} {resolveClientPluginSourceLabel(plugin.source, locale)}
+                                                  {' · '}
+                                                  {isChineseDesktopUiLocale(locale) ? '生效方式' : 'Activation'} {resolveClientPluginActivationPolicyLabel(plugin.activationPolicy, locale)}
+                                                  {plugin.targetPlatforms.length ? (
+                                                    <>
+                                                      {' · '}
+                                                      {isChineseDesktopUiLocale(locale) ? '应用平台' : 'Platforms'} {plugin.targetPlatforms.map((platform) => resolveClientPluginPlatformDisplayName(platform, locale)).join('、')}
+                                                    </>
+                                                  ) : null}
                                                 </Text>
-                                                {plugin.targetViewIds.length ? (
-                                                  <Text size="xs" c="dimmed">{plugin.targetViewIds.join(' · ')}</Text>
-                                                ) : null}
                                               </Box>
-                                              <Group gap={4}>
-                                                {plugin.effective ? (
-                                                  <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
-                                                ) : null}
-                                                {plugin.loaded ? (
-                                                  <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
-                                                ) : null}
-                                              </Group>
+                                              <Text size="xs" fw={700} c="dimmed" className="plugin-list-compact-row__version">
+                                                {plugin.version}
+                                              </Text>
                                             </Group>
-                                          ))}
-                                          {!pluginListRows.length ? (
-                                            <Text size="sm" c="dimmed">
-                                              {isChineseDesktopUiLocale(locale) ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
-                                            </Text>
-                                          ) : null}
-                                        </Stack>
+                                          </Box>
+                                        ))}
+                                        {!pluginListRows.length ? (
+                                          <Text size="sm" c="dimmed" className="plugin-list-compact-empty">
+                                            {isChineseDesktopUiLocale(locale) ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
+                                          </Text>
+                                        ) : null}
                                       </Stack>
-                                    </Card>
+                                    </Box>
                                   </Stack>
                                 ) : (
                                   <Card withBorder className="home-settings-action-card">
@@ -23143,7 +24745,7 @@ export function App() {
                                 {homeAnnouncementDisplayText}
                               </Text>
                               <Box className="home-announcement-card__icon" aria-hidden="true">
-                                <img src={homeAnnouncementIcon} alt="" />
+                                <img src={homeAnnouncementIconFlipped} alt="" />
                               </Box>
                             </Box>
 
@@ -23163,19 +24765,32 @@ export function App() {
                                   >
                                     {column.map((platform, itemIndex) => {
                                       const badgeCount = platform.count;
+                                      const platformSupported = HOME_SCENE_SUPPORTED_PLATFORM_IDS.has(platform.id);
+                                      const disabledLabel = isChineseDesktopUiLocale(locale)
+                                        ? `${platform.label} 暂未适配`
+                                        : `${platform.label} is not supported yet`;
                                       return (
                                         <Box
                                           key={platform.id}
                                           role="button"
-                                          tabIndex={0}
+                                          tabIndex={platformSupported ? 0 : -1}
                                           className="home-platform-matrix__item"
                                           data-row={itemIndex === 0 ? 'top' : 'bottom'}
+                                          data-supported={platformSupported ? 'true' : 'false'}
+                                          aria-disabled={platformSupported ? undefined : 'true'}
+                                          title={platformSupported ? platform.label : disabledLabel}
                                           onClick={() => {
+                                            if (!platformSupported) {
+                                              return;
+                                            }
                                             openPlatformWorkspace(platform.id);
                                           }}
                                           onKeyDown={(event) => {
                                             if (event.key === 'Enter' || event.key === ' ') {
                                               event.preventDefault();
+                                              if (!platformSupported) {
+                                                return;
+                                              }
                                               openPlatformWorkspace(platform.id);
                                             }
                                           }}
@@ -23208,12 +24823,20 @@ export function App() {
                                                 type="button"
                                                 aria-label={
                                                   isChineseDesktopUiLocale(locale)
-                                                    ? `打开 ${platform.label} 平台主页`
-                                                    : `Open ${platform.label} platform home`
+                                                    ? platformSupported
+                                                      ? `打开 ${platform.label} 平台主页`
+                                                      : `${platform.label} 暂未适配`
+                                                    : platformSupported
+                                                      ? `Open ${platform.label} platform home`
+                                                      : `${platform.label} is not supported yet`
                                                 }
+                                                disabled={!platformSupported}
                                                 onClick={(event) => {
                                                   event.preventDefault();
                                                   event.stopPropagation();
+                                                  if (!platformSupported) {
+                                                    return;
+                                                  }
                                                   openPlatformWorkspace(platform.id);
                                                 }}
                                               >
@@ -23239,10 +24862,22 @@ export function App() {
                                               <button
                                                 className="home-platform-matrix__action home-platform-matrix__action--add"
                                                 type="button"
-                                                aria-label={isChineseDesktopUiLocale(locale) ? `新增 ${platform.label} 端口` : `Add ${platform.label} port`}
+                                                aria-label={
+                                                  isChineseDesktopUiLocale(locale)
+                                                    ? platformSupported
+                                                      ? `新增 ${platform.label} 端口`
+                                                      : `${platform.label} 暂未适配`
+                                                    : platformSupported
+                                                      ? `Add ${platform.label} port`
+                                                      : `${platform.label} is not supported yet`
+                                                }
+                                                disabled={!platformSupported}
                                                 onClick={(event) => {
                                                   event.preventDefault();
                                                   event.stopPropagation();
+                                                  if (!platformSupported) {
+                                                    return;
+                                                  }
                                                   openCreatePlatformPortDialog(platform.id);
                                                 }}
                                               >
@@ -23354,9 +24989,6 @@ export function App() {
                                   ) : null}
                                   {effectiveSelectedSettingsSection === 'network' ? (
                                     <>
-                                      <Button size="xs" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
-                                        {workspaceText(locale, 'settings.action.openProxyManagement')}
-                                      </Button>
                                       <Button
                                         size="xs"
                                         variant="light"
@@ -23366,6 +24998,42 @@ export function App() {
                                       >
                                         {workspaceText(locale, 'settings.action.refresh')}
                                       </Button>
+                                      <Menu shadow="md" width={180} position="bottom-end" withinPortal>
+                                        <Menu.Target>
+                                          <Button
+                                            size="xs"
+                                            variant="light"
+                                            leftSection={<IconSettings size={13} stroke={1.9} />}
+                                            rightSection={<IconChevronDown size={13} stroke={1.9} />}
+                                          >
+                                            {workspaceText(locale, 'settings.action.openProxyManagement')}
+                                          </Button>
+                                        </Menu.Target>
+                                        <Menu.Dropdown className="home-settings-network-menu" data-window-theme={colorMode}>
+                                          <Menu.Item
+                                            className="home-settings-network-menu__item"
+                                            leftSection={<IconCloudNetwork size={14} stroke={1.9} />}
+                                            onClick={() => void bridge?.openLoginProxySettingsWindow({
+                                              locale,
+                                              theme: colorMode,
+                                              panel: 'proxy'
+                                            })}
+                                          >
+                                            {isChineseDesktopUiLocale(locale) ? '代理设置' : 'Proxy Settings'}
+                                          </Menu.Item>
+                                          <Menu.Item
+                                            className="home-settings-network-menu__item"
+                                            leftSection={<IconActivity size={14} stroke={1.9} />}
+                                            onClick={() => void bridge?.openLoginProxySettingsWindow({
+                                              locale,
+                                              theme: colorMode,
+                                              panel: 'business-dns'
+                                            })}
+                                          >
+                                            {isChineseDesktopUiLocale(locale) ? '业务 DNS 优化' : 'Business DNS Optimization'}
+                                          </Menu.Item>
+                                        </Menu.Dropdown>
+                                      </Menu>
                                     </>
                                   ) : null}
                                   {effectiveSelectedSettingsSection === 'translation' ? (
@@ -23744,77 +25412,96 @@ export function App() {
                                 </Stack>
                               </Card>
                             ) : null}
-                            {effectiveSelectedSettingsSection === 'plugins' && isEngineeringModeEnabled ? (
+                            {effectiveSelectedSettingsSection === 'plugins' ? (
                               <Stack gap="sm">
-                                <Group gap="xs" className="plugin-list-compact-summary">
-                                  <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'} {pluginResolution?.effective.plugins.length ?? 0}</Badge>
-                                  <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'} {summary?.plugins.length ?? 0}</Badge>
-                                  <Badge size="sm" variant="light" color={(pluginExecution?.issueCount ?? 0) > 0 ? 'orange' : 'gray'}>
-                                    {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginExecution?.issueCount ?? 0}
-                                  </Badge>
-                                </Group>
-                                <Card withBorder p="sm" className="plugin-debug-card plugin-list-compact-card">
-                                  <Stack gap="sm">
-                                    <Group justify="space-between" align="center">
-                                      <Box>
-                                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '插件列表' : 'Plugin List'}</Text>
-                                        <Text size="xs" c="dimmed" mt={2}>
-                                          {isChineseDesktopUiLocale(locale)
-                                            ? '当前解析生效与客户端加载状态。'
-                                            : 'Effective and loaded client plugins.'}
-                                        </Text>
-                                      </Box>
-                                      <Group gap="xs">
-                                        <Button size="xs" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
-                                          {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
-                                        </Button>
-                                        <Button
-                                          size="xs"
-                                          variant="subtle"
-                                          color="gray"
-                                          onClick={() => {
-                                            setEngineeringModePreference(false);
-                                            setSelectedSettingsSection('about');
-                                          }}
-                                        >
-                                          {isChineseDesktopUiLocale(locale) ? '关闭' : 'Disable'}
-                                        </Button>
-                                      </Group>
+                                <Box className="plugin-list-compact-panel">
+                                  <Group justify="space-between" align="center" className="plugin-list-compact-header">
+                                    <Group gap={6} className="plugin-list-compact-title-tags">
+                                      <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '插件' : 'Plugins'} {pluginListPluginCount}</Badge>
+                                      <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '运行实例' : 'Instances'} {pluginListLoadedInstanceCount}</Badge>
+                                      <Badge size="sm" variant="light" color={pluginListIssueCount > 0 ? 'orange' : 'gray'}>
+                                        {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginListIssueCount}
+                                      </Badge>
                                     </Group>
-                                    <Stack gap={4} className="plugin-list-compact-rows">
-                                      {pluginListRows.map((plugin) => (
-                                        <Group key={`mobile-plugin-list:${plugin.key}`} justify="space-between" className="plugin-debug-card__plugin-row plugin-list-compact-row">
-                                          <Box>
-                                            <Text size="xs" fw={800}>{plugin.pluginId} · {plugin.platform}</Text>
-                                            <Text size="xs" c="dimmed">
-                                              {plugin.version} · {plugin.source}
-                                              {plugin.activationPolicy ? ` · ${plugin.activationPolicy}` : ''}
-                                              {plugin.targetPlatforms.length
-                                                ? ` · ${isChineseDesktopUiLocale(locale) ? '应用于' : 'Used by'}: ${plugin.targetPlatforms.join(', ')}`
-                                                : ''}
+                                    <Group gap={6} wrap="nowrap">
+                                      <Badge
+                                        size="sm"
+                                        variant="light"
+                                        color={pluginUpdateHasError ? 'red' : pluginUpdatePendingCount > 0 ? 'blue' : 'gray'}
+                                      >
+                                        {pluginUpdatePhaseLabel}
+                                        {pluginUpdatePendingCount > 0 ? ` ${pluginUpdatePendingCount}` : ''}
+                                      </Badge>
+                                      <Button
+                                        size="xs"
+                                        variant="subtle"
+                                        disabled={pluginActionState !== 'idle'}
+                                        onClick={() => void refreshPluginResolutionSnapshot()}
+                                      >
+                                        {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
+                                      </Button>
+                                      <Button
+                                        size="xs"
+                                        variant="light"
+                                        loading={pluginActionState === 'updating'}
+                                        disabled={pluginActionState !== 'idle' && pluginActionState !== 'updating'}
+                                        onClick={() => void handleApplyPluginUpdates()}
+                                      >
+                                        {isChineseDesktopUiLocale(locale) ? '检查更新' : 'Check'}
+                                      </Button>
+                                    </Group>
+                                  </Group>
+                                  {pluginActionError || pluginUpdateState?.lastError ? (
+                                    <Box className="error-message error-message--compact plugin-list-compact-feedback">
+                                      {pluginActionError ?? pluginUpdateState?.lastError}
+                                    </Box>
+                                  ) : null}
+                                  <Stack gap={0} className="plugin-list-compact-rows">
+                                    {pluginListRows.map((plugin) => (
+                                      <Box key={`mobile-plugin-list:${plugin.key}`} className="plugin-list-compact-row">
+                                        <Group justify="space-between" align="flex-start" wrap="nowrap" className="plugin-list-compact-row__content">
+                                          <Box className="plugin-list-compact-row__main">
+                                            <Group gap={6} wrap="nowrap" align="center" className="plugin-list-compact-row__title-line">
+                                              <Text size="sm" fw={800} className="plugin-list-compact-row__title">
+                                                {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
+                                              </Text>
+                                              {plugin.effective ? (
+                                                <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
+                                              ) : null}
+                                              {plugin.loaded ? (
+                                                <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
+                                              ) : null}
+                                              {plugin.loadedInstanceCount > 1 ? (
+                                                <Badge size="xs" color="blue" variant="light">
+                                                  {isChineseDesktopUiLocale(locale) ? `实例 ${plugin.loadedInstanceCount}` : `${plugin.loadedInstanceCount} instances`}
+                                                </Badge>
+                                              ) : null}
+                                            </Group>
+                                            <Text size="xs" c="dimmed" className="plugin-list-compact-row__meta">
+                                              {isChineseDesktopUiLocale(locale) ? '来源' : 'Source'} {resolveClientPluginSourceLabel(plugin.source, locale)}
+                                              {' · '}
+                                              {isChineseDesktopUiLocale(locale) ? '生效方式' : 'Activation'} {resolveClientPluginActivationPolicyLabel(plugin.activationPolicy, locale)}
+                                              {plugin.targetPlatforms.length ? (
+                                                <>
+                                                  {' · '}
+                                                  {isChineseDesktopUiLocale(locale) ? '应用平台' : 'Platforms'} {plugin.targetPlatforms.map((platform) => resolveClientPluginPlatformDisplayName(platform, locale)).join('、')}
+                                                </>
+                                              ) : null}
                                             </Text>
-                                            {plugin.targetViewIds.length ? (
-                                              <Text size="xs" c="dimmed">{plugin.targetViewIds.join(' · ')}</Text>
-                                            ) : null}
                                           </Box>
-                                          <Group gap={4}>
-                                            {plugin.effective ? (
-                                              <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
-                                            ) : null}
-                                            {plugin.loaded ? (
-                                              <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
-                                            ) : null}
-                                          </Group>
+                                          <Text size="xs" fw={700} c="dimmed" className="plugin-list-compact-row__version">
+                                            {plugin.version}
+                                          </Text>
                                         </Group>
-                                      ))}
-                                      {!pluginListRows.length ? (
-                                        <Text size="sm" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale) ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
-                                        </Text>
-                                      ) : null}
-                                    </Stack>
+                                      </Box>
+                                    ))}
+                                    {!pluginListRows.length ? (
+                                      <Text size="sm" c="dimmed" className="plugin-list-compact-empty">
+                                        {isChineseDesktopUiLocale(locale) ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
+                                      </Text>
+                                    ) : null}
                                   </Stack>
-                                </Card>
+                                </Box>
                               </Stack>
                             ) : null}
                             {selectedSettingsSection === 'engineering' && isEngineeringModeEnabled ? (
@@ -23951,6 +25638,14 @@ export function App() {
                                         <Text span fw={700}>{pluginResolution?.official.revokedPluginCount ?? 0}</Text>
                                       </Text>
                                       <Text size="sm">
+                                        {isChineseDesktopUiLocale(locale) ? '运行态上报：' : 'Runtime report: '}
+                                        <Text span fw={700}>{pluginResolution?.official.runtimeStateReportedAt ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {isChineseDesktopUiLocale(locale) ? '上报错误：' : 'Report error: '}
+                                        <Text span fw={700}>{pluginResolution?.official.runtimeStateLastError ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
                                         {isChineseDesktopUiLocale(locale) ? '工作区会话：' : 'Workspace session: '}
                                         <Text span fw={700}>{pluginResolution?.official.lastRequest?.workspaceSessionId ?? '-'}</Text>
                                       </Text>
@@ -23974,7 +25669,7 @@ export function App() {
                                             size="xs"
                                             c="dimmed"
                                           >
-                                            {plugin.pluginId} · {plugin.platform} · {plugin.reason}
+                                            {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)} · {plugin.reason}
                                           </Text>
                                         ))}
                                       </Stack>
@@ -23995,7 +25690,11 @@ export function App() {
                                       </Text>
                                       <Text size="sm">
                                         {isChineseDesktopUiLocale(locale) ? '插件：' : 'Plugin: '}
-                                        <Text span fw={700}>{pluginResolution?.debug.pluginId ?? '-'}</Text>
+                                        <Text span fw={700}>
+                                          {pluginResolution?.debug.pluginId
+                                            ? formatClientPluginDisplayName(pluginResolution.debug.pluginId, pluginResolution.debug.platform, locale)
+                                            : '-'}
+                                        </Text>
                                       </Text>
                                       <Text size="sm">
                                         {isChineseDesktopUiLocale(locale) ? '平台：' : 'Platform: '}
@@ -24033,7 +25732,7 @@ export function App() {
                                         <Group key={`${plugin.pluginId}:${plugin.version}:${plugin.platform}`} justify="space-between" className="plugin-debug-card__plugin-row">
                                           <Box>
                                             <Text size="sm" fw={700}>
-                                              {plugin.pluginId} · {plugin.platform}
+                                              {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
                                             </Text>
                                             <Text size="xs" c="dimmed">
                                               {plugin.version} · {plugin.source} · {plugin.activationPolicy}
@@ -24156,7 +25855,9 @@ export function App() {
                                                 {platformState.targetPlatform}
                                               </Text>
                                               <Text size="xs" c="dimmed">
-                                                {platformState.pluginId ?? '-'}
+                                                {platformState.pluginId
+                                                  ? formatClientPluginDisplayName(platformState.pluginId, platformState.targetPlatform, locale)
+                                                  : '-'}
                                                 {platformState.source ? ` · ${platformState.source}` : ''}
                                                 {platformState.resolution ? ` · ${platformState.resolution}` : ''}
                                               </Text>
@@ -24825,10 +26526,10 @@ export function App() {
                                         >
                                           <Box>
                                             <Text size="sm" fw={700}>
-                                              {plan.pluginId} · {plan.targetPlatform}
+                                              {formatClientPluginDisplayName(plan.pluginId, plan.targetPlatform, locale)}
                                             </Text>
                                             <Text size="xs" c="dimmed">
-                                              {plan.platform}
+                                              {resolveClientPluginPlatformDisplayName(plan.platform, locale)}
                                               {' · '}
                                               {plan.source}
                                               {' · '}
@@ -24861,7 +26562,7 @@ export function App() {
                                             >
                                               <Box>
                                                 <Text size="sm" fw={700}>
-                                                  {issue.pluginId} · {issue.targetPlatform}
+                                                  {formatClientPluginDisplayName(issue.pluginId, issue.targetPlatform, locale)}
                                                 </Text>
                                                 <Text size="xs" c="dimmed">
                                                   {resolveExecutionIssueReasonLabel(issue.reason)}
@@ -24893,7 +26594,7 @@ export function App() {
                                         >
                                           <Box>
                                             <Text size="sm" fw={700}>
-                                              {plugin.pluginId} · {plugin.platform}
+                                              {formatClientPluginDisplayName(plugin.pluginId, plugin.platform, locale)}
                                             </Text>
                                             <Text size="xs" c="dimmed">
                                               {plugin.version}
@@ -24904,7 +26605,7 @@ export function App() {
                                               {' · '}
                                               {isChineseDesktopUiLocale(locale) ? '目标平台' : 'Target'}
                                               {': '}
-                                              {plugin.targetPlatform}
+                                              {resolveClientPluginPlatformDisplayName(plugin.targetPlatform, locale)}
                                             </Text>
                                             <Text size="xs" c="dimmed">
                                               {plugin.targetViewId}
@@ -25468,7 +27169,7 @@ export function App() {
                             <Text size="sm" c="dimmed">
                               {isChineseDesktopUiLocale(locale) ? '当前团队' : 'Current Team'}
                             </Text>
-                            <Text size="sm">{selectedTeam?.name ?? '-'}</Text>
+                            <Text size="sm">{selectedMembershipTeam?.name ?? selectedTeam?.name ?? '-'}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
@@ -25529,7 +27230,7 @@ export function App() {
 
           <Box className="workspace-bottom-shell">
             <Box className="workspace-bottom-scroll">
-              <Group className="workspace-statusbar" h="100%" wrap="nowrap" style={{ minWidth: 860 }}>
+              <Group className="workspace-statusbar" h="100%" wrap="nowrap" style={{ minWidth: 940 }}>
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
                   <Tooltip label={networkTooltipLabel} withArrow openDelay={120}>
                     <Box className="workspace-statusbar__network" style={{ color: visibleLatencyColor }}>
@@ -25558,6 +27259,20 @@ export function App() {
                       </span>
                       <Text span className="workspace-statusbar__value workspace-statusbar__account-name">
                         {currentStatusBarUsername}
+                      </Text>
+                    </Box>
+                  </Tooltip>
+                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                  <Tooltip label={currentStatusBarTeamTooltip} withArrow openDelay={120} disabled={suppressStatusBarNonNetworkTooltips}>
+                    <Box
+                      className="workspace-statusbar__item workspace-statusbar__team"
+                      aria-label={currentStatusBarTeamTooltip}
+                    >
+                      <span className="workspace-statusbar__meta-icon" aria-hidden="true">
+                        <IconUsersGroup size={16} stroke={1.85} />
+                      </span>
+                      <Text span className="workspace-statusbar__value workspace-statusbar__team-name">
+                        {currentStatusBarTeamName}
                       </Text>
                     </Box>
                   </Tooltip>
@@ -25645,11 +27360,11 @@ export function App() {
                       ) : null}
                     </button>
                   </Tooltip>
-                  {whatsappCurrentConversationDuplicateFanVisibleCount > 0 ? (
+                  {statusBarCurrentConversationDuplicateFanVisibleCount > 0 ? (
                     <>
                       <Text className="workspace-statusbar__separator" size="sm">|</Text>
                       <Tooltip
-                        label={`查看 ${whatsappCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
+                        label={`查看 ${statusBarCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
                         withArrow
                         openDelay={120}
                         disabled={suppressStatusBarNonNetworkTooltips}
@@ -25657,16 +27372,17 @@ export function App() {
                         <button
                           type="button"
                           className="workspace-statusbar__item workspace-statusbar__duplicate-fan"
-                          aria-label={`查看 ${whatsappCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
+                          aria-label={`查看 ${statusBarCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
                           onClick={() => openWhatsAppDuplicateFanDetailWindow(
-                            whatsappCurrentConversationDuplicateFan,
-                            whatsappCurrentConversationDuplicateFanLookup?.normalizedValue
+                            statusBarCurrentConversationDuplicateFan,
+                            statusBarCurrentConversationDuplicateFanLookup?.normalizedValue,
+                            statusBarCurrentConversationDuplicateFanSelfContext
                           )}
                         >
                           <span className="workspace-statusbar__meta-icon workspace-statusbar__duplicate-fan-icon" aria-hidden="true">
                             <WhatsAppDuplicateFanIcon size={16} />
                           </span>
-                          <Text span className="workspace-statusbar__value">重粉 {whatsappCurrentConversationDuplicateFanVisibleCount}</Text>
+                          <Text span className="workspace-statusbar__value">重粉 {statusBarCurrentConversationDuplicateFanVisibleCount}</Text>
                         </button>
                       </Tooltip>
                     </>
@@ -26367,6 +28083,41 @@ export function App() {
             </Button>
             <Button loading={changePasswordSubmitting} onClick={() => void handleChangePasswordSubmit()}>
               {isChineseDesktopUiLocale(locale) ? '保存新密码' : 'Save password'}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+      <Modal
+        opened={contextSelectionOpen && Boolean(auth?.availableContexts?.length)}
+        onClose={() => setContextSelectionOpen(false)}
+        title={isChineseDesktopUiLocale(locale) ? '选择登录组织' : 'Select organization'}
+        centered
+        closeOnClickOutside={false}
+        closeOnEscape={false}
+      >
+        <Stack gap="md">
+          <Text size="sm" c="dimmed">
+            {isChineseDesktopUiLocale(locale)
+              ? '当前账号属于多个组织，请选择本次客户端使用的组织范围。'
+              : 'This account belongs to multiple organizations. Select the organization context for this client session.'}
+          </Text>
+          <Select
+            value={contextSelectionValue || null}
+            onChange={(value) => setContextSelectionValue(value || '')}
+            data={(auth?.availableContexts || []).map((item) => ({
+              value: item.id,
+              label: formatDesktopLoginContextLabel(item)
+            }))}
+            searchable
+            allowDeselect={false}
+          />
+          <Group justify="flex-end" gap="sm">
+            <Button
+              loading={contextSelectionState === 'switching'}
+              disabled={!contextSelectionValue}
+              onClick={() => void handleDesktopContextConfirm()}
+            >
+              {isChineseDesktopUiLocale(locale) ? '进入' : 'Enter'}
             </Button>
           </Group>
         </Stack>

@@ -1,9 +1,11 @@
 import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type Session, type WebContents } from 'electron';
+import { Buffer } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Resolver, lookup } from 'node:dns/promises';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, statfs, unlink, writeFile } from 'node:fs/promises';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -32,9 +34,20 @@ import {
   createPrivateServiceClient,
   createRegistryClient,
   createDeviceRuntimeClient,
+  businessDnsFetch,
+  clearBusinessDnsAddressFamilyPreferences,
+  getBusinessDnsRuntimePreference,
+  probeBusinessDnsProviders,
   sanitizeHttpHeaders,
+  setBusinessDnsAddressFamilyPreference,
+  setBusinessDnsProbeHostnames,
+  setBusinessDnsRuntimePreference,
   setCommunicationNetworkLogObserver,
   type AssetServiceAuthContext,
+  type DeviceRuntimeDiagnosticReportRequest,
+  type DeviceRuntimeCommandStatusReport,
+  type DeviceRuntimeCommandView,
+  type DeviceRuntimeEffectiveKeepAliveConfig,
   type PrivateServiceClient
 } from '@kt4/communication';
 import { createConversationPipelineSkeleton } from '@kt4/conversation-pipeline';
@@ -71,6 +84,10 @@ import type {
   DesktopAuthSnapshotV1,
   DesktopAppUpdatePackageV1,
   DesktopAppUpdateStateV1,
+  DesktopBusinessDnsModeV1,
+  DesktopBusinessDnsProviderIdV1,
+  DesktopLoginNetworkAddressFamilyV1,
+  DesktopLoginNetworkProbeErrorKindV1,
   DesktopSupportLocalAttachmentInputV1,
   DesktopDuplicateFanApplyDecisionRequestV1,
   DesktopDuplicateFanApplyDecisionResponseV1,
@@ -87,11 +104,19 @@ import type {
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactAccountBindingV1,
+  DesktopValidContactAddedContactListRequestV1,
+  DesktopValidContactAddedContactListResponseV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
+  DesktopValidContactTicketStatsTreeResponseV1,
   DesktopValidContactPlatformAccountCandidateListRequestV1,
   DesktopValidContactPlatformAccountCandidateListResponseV1,
   DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactDeleteAccountBindingRequestV1,
+  DesktopValidContactDeleteAccountBindingResponseV1,
+  DesktopValidContactPatchAccountBindingRequestV1,
+  DesktopValidContactPatchAccountBindingSnapshotRequestV1,
   DesktopValidContactRuntimeContactSyncRecordV1,
   DesktopValidContactRuntimePlatformAccountSnapshotRequestV1,
   DesktopConsumptionModePolicyV1,
@@ -171,6 +196,8 @@ import type {
   TranslationRequestV1,
   TranslationResultV1,
   TranslationUsageV1,
+  VoiceTranslationAudioV1,
+  VoiceTranslationRequestV1,
   PluginExecutionContextV1,
   PluginAuthStateV1,
   PluginRuntimeStateSnapshotV1,
@@ -246,9 +273,13 @@ import { createGoogleLocalTranslationWebApiClient } from './google-local-transla
 import { createGoogleLocalTranslationDriver } from './google-local-translation-driver';
 import { createGoogleLocalTranslationSurfaceManager } from './google-local-translation-surface';
 import { prepareOutgoingMessageWithTranslation } from './outgoing-translation-gated-send';
-import { createMessageDisplayTranslationResolver } from './message-display-translation-resolver';
+import {
+  createMessageDisplayTranslationResolver,
+  type MessageDisplayVoiceTranslationRequest
+} from './message-display-translation-resolver';
 import { createPrivateModeOutboxRuntime } from './private-mode-outbox-runtime';
 import {
+  createRemoteRuntimeVoiceTranslationClient,
   createRemoteRuntimeTranslationProvider,
   REMOTE_RUNTIME_GATEWAY_PATH
 } from './remote-runtime-translation-provider';
@@ -284,7 +315,8 @@ import {
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
 import {
   createRuntimeControlRuntime,
-  type RuntimeControlAuthSessionVerification
+  type RuntimeControlAuthSessionVerification,
+  type RuntimeControlCommandExecutionContext
 } from './runtime-control-runtime';
 import { createRuntimeIdentityRuntime } from './runtime-identity';
 import {
@@ -335,6 +367,7 @@ const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
   enabled: true
 };
 type DesktopWindowTheme = 'light' | 'dark';
+type ProxySettingsWindowPanel = 'login-proxy' | 'proxy' | 'business-dns';
 
 function normalizeIpcAuthErrorText(error: unknown) {
   const candidate = error as {
@@ -472,6 +505,7 @@ setCommunicationNetworkLogObserver((entry) => {
 
 const startupSecurityRuntime = createStartupSecurityRuntime({ app });
 let appUpdateRuntime: DesktopAppUpdateRuntime | null = null;
+let appUpdateInstallInFlight = false;
 
 function broadcastAppUpdateState(state: DesktopAppUpdateStateV1) {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -492,10 +526,113 @@ function getAppUpdateRuntime() {
     channel: process.env.KT4_DESKTOP_UPDATE_CHANNEL || 'stable',
     manifestUrl: process.env.KT4_DESKTOP_UPDATE_MANIFEST_URL || null,
     betaManifestUrl: process.env.KT4_DESKTOP_BETA_UPDATE_MANIFEST_URL || null,
+    getAccessToken: () => authRuntime.getAccessToken(),
     openPath: (filePath) => shell.openPath(filePath),
     onStateChanged: broadcastAppUpdateState
   });
   return appUpdateRuntime;
+}
+
+function collectAppUpdateInstallRiskMessages(locale: DesktopBrandLocale) {
+  const isZh = isChineseDesktopUiLocale(locale);
+  const risks: string[] = [];
+  try {
+    const archiveSnapshot = conversationArchiveRuntime.snapshot();
+    const pendingCaptureCount = archiveSnapshot.assetUploadSummary.pendingCaptureCount;
+    const pendingUploadCount = archiveSnapshot.assetUploadSummary.pendingUploadCount;
+    const pendingAssetCount = pendingCaptureCount + pendingUploadCount;
+    if (pendingAssetCount > 0) {
+      risks.push(isZh
+        ? `仍有 ${pendingAssetCount} 个会话附件待处理或上传。`
+        : `${pendingAssetCount} conversation attachment(s) are still pending processing or upload.`);
+    }
+  } catch {
+    risks.push(isZh
+      ? '暂时无法确认会话附件上传状态。'
+      : 'Conversation attachment upload status could not be confirmed.');
+  }
+
+  if (privateConversationSyncFlushInFlight) {
+    risks.push(isZh ? '会话同步任务仍在执行。' : 'Conversation sync is still running.');
+  }
+  if (riskMirrorFlushInFlight) {
+    risks.push(isZh ? '运行数据同步任务仍在执行。' : 'Runtime data sync is still running.');
+  }
+  return risks;
+}
+
+async function confirmAppUpdateInstall(ownerWindow: BrowserWindow | null, locale: DesktopBrandLocale, version?: string | null) {
+  const isZh = isChineseDesktopUiLocale(locale);
+  const normalizedVersion = `${version ?? ''}`.trim();
+  const firstOptions: MessageBoxOptions = {
+    type: 'question',
+    buttons: [isZh ? '稍后安装' : 'Later', isZh ? '重启并安装' : 'Restart and install'],
+    defaultId: 1,
+    cancelId: 0,
+    noLink: true,
+    title: isZh ? '更新已准备好' : 'Update is ready',
+    message: isZh ? '更新已准备好' : 'Update is ready',
+    detail: isZh
+      ? `新版本${normalizedVersion ? ` V${normalizedVersion}` : ''} 已下载完成。安装更新需要关闭并重新启动软件，是否现在安装？`
+      : `Version${normalizedVersion ? ` ${normalizedVersion}` : ''} has been downloaded. Installing the update requires closing and restarting the app. Install now?`
+  };
+  const firstResult = ownerWindow
+    ? await dialog.showMessageBox(ownerWindow, firstOptions)
+    : await dialog.showMessageBox(firstOptions);
+  if (firstResult.response !== 1) {
+    return false;
+  }
+
+  const risks = collectAppUpdateInstallRiskMessages(locale);
+  if (risks.length === 0) {
+    return true;
+  }
+
+  const riskOptions: MessageBoxOptions = {
+    type: 'warning',
+    buttons: [isZh ? '取消' : 'Cancel', isZh ? '继续安装' : 'Continue installation'],
+    defaultId: 1,
+    cancelId: 0,
+    noLink: true,
+    title: isZh ? '仍有未完成任务' : 'Tasks still running',
+    message: isZh ? '仍有未完成任务' : 'Tasks still running',
+    detail: isZh
+      ? `当前仍有未完成任务，立即安装可能会中断处理。\n\n${risks.join('\n')}\n\n是否继续关闭软件并安装更新？`
+      : `Some tasks are still running. Installing now may interrupt processing.\n\n${risks.join('\n')}\n\nContinue closing the app and installing the update?`
+  };
+  const riskResult = ownerWindow
+    ? await dialog.showMessageBox(ownerWindow, riskOptions)
+    : await dialog.showMessageBox(riskOptions);
+  return riskResult.response === 1;
+}
+
+async function confirmAndOpenDownloadedAppUpdate(ownerWindow: BrowserWindow | null): Promise<DesktopAppUpdateStateV1> {
+  const runtime = getAppUpdateRuntime();
+  if (appUpdateInstallInFlight) {
+    return runtime.getState();
+  }
+
+  const locale = resolveDesktopBrandLocale();
+  const confirmed = await confirmAppUpdateInstall(ownerWindow, locale, runtime.getState().latestVersion);
+  if (!confirmed) {
+    return runtime.getState();
+  }
+
+  appUpdateInstallInFlight = true;
+  try {
+    const nextState = await runtime.openDownloadedUpdate();
+    if (nextState.status === 'failed') {
+      appUpdateInstallInFlight = false;
+      return nextState;
+    }
+    setTimeout(() => {
+      void exitApplication('app_update_install');
+    }, 120);
+    return nextState;
+  } catch (error) {
+    appUpdateInstallInFlight = false;
+    throw error;
+  }
 }
 
 function scheduleStartupAppUpdateCheck() {
@@ -685,6 +822,15 @@ interface WorkspaceBrowserBinding {
   runtimeSelectionSignature?: string | null;
 }
 
+interface WorkspaceBrowserWarmResult {
+  status: 'ready' | 'skipped';
+  platform: string;
+  instanceId: string;
+  message?: string;
+  url?: string | null;
+  warmedAt?: string;
+}
+
 interface WorkspaceSocialProxyBindingConfig {
   id: string;
   name: string;
@@ -786,6 +932,14 @@ interface WorkspaceRuntimePreferredColorSchemeState {
   skippedReason?: 'unsupported_social_platform' | 'webcontents_destroyed';
   debuggerAttachState?: 'attached' | 'already_attached' | 'failed';
   ownsDebugger?: boolean;
+  whatsappThemeSyncStatus?: 'applied' | 'skipped' | 'failed';
+  whatsappThemeSyncAt?: string;
+  whatsappThemeSyncReason?: string;
+  whatsappThemeLocalStorageBefore?: string | null;
+  whatsappThemeBodyDarkBefore?: boolean | null;
+  whatsappThemeLocalStorageAfter?: string | null;
+  whatsappThemeBodyDarkAfter?: boolean | null;
+  whatsappThemeError?: string | null;
   lastError?: string | null;
 }
 
@@ -826,6 +980,7 @@ interface PlatformPortDialogWindowHandle {
 interface LoginProxySettingsWindowHandle {
   window: BrowserWindow;
   locale: DesktopBrandLocale;
+  panel: ProxySettingsWindowPanel;
 }
 
 interface AnnouncementsPanelWindowHandle {
@@ -850,6 +1005,12 @@ interface NetworkLogWindowHandle {
 }
 
 interface AppUpdateWindowHandle {
+  window: BrowserWindow;
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+}
+
+interface PluginDiagnosticsWindowHandle {
   window: BrowserWindow;
   locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
@@ -880,7 +1041,7 @@ interface QuickPhraseEditWindowPayload {
   locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
   platform?: string | null;
-  defaultReplyType?: 'text' | 'image' | 'voice';
+  defaultReplyType?: 'text' | 'image' | 'voice' | 'video';
   defaultCategoryId?: string;
   defaultTags?: string[];
   defaultPlatformScope?: string[];
@@ -892,6 +1053,47 @@ interface QuickPhraseEditWindowHandle {
   locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
   payload: QuickPhraseEditWindowPayload;
+}
+
+interface PlatformAutoRestorePromptAccountPayload {
+  platform: string;
+  platformLabel: string;
+  instanceId: string;
+  title: string;
+  subtitle?: string | null;
+  avatarUrl?: string | null;
+  avatarLetters?: string | null;
+  avatarColor?: string | null;
+}
+
+interface PlatformAutoRestorePromptWindowPayload {
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+  accounts: PlatformAutoRestorePromptAccountPayload[];
+  keepAliveRecommendationCount?: number | null;
+  performanceAssessmentAvailable?: boolean;
+  nonce: number;
+}
+
+type PlatformAutoRestorePromptAction = 'restore' | 'later' | 'closed';
+
+interface PlatformAutoRestorePromptWindowResult {
+  action: PlatformAutoRestorePromptAction;
+  selectedInstanceIds?: string[];
+  completedInPrompt?: boolean;
+  successCount?: number;
+  failedCount?: number;
+  skippedCount?: number;
+  unconfirmedCount?: number;
+}
+
+interface PlatformAutoRestorePromptWindowHandle {
+  window: BrowserWindow;
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+  payload: PlatformAutoRestorePromptWindowPayload;
+  resolve: (value: PlatformAutoRestorePromptWindowResult) => void;
+  settled: boolean;
 }
 
 function resolveRuntimeBootstrapMode(): HostRuntimeContext['options']['mode'] {
@@ -949,6 +1151,11 @@ const runtimeContext: HostRuntimeContext = {
 
 function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+function encodeSemanticHeaderValue(value: string | undefined | null) {
+  const normalized = `${value ?? ''}`.trim();
+  return normalized ? encodeURIComponent(normalized) : '';
 }
 
 function normalizeConfiguredBaseUrl(value: string | undefined | null) {
@@ -1136,12 +1343,29 @@ const supportServiceBaseUrl =
   kt4BackendBaseUrl;
 const supportServiceConfigured = Boolean(supportServiceBaseUrl);
 const assetServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_ASSET_SERVICE_URL);
+setBusinessDnsProbeHostnames([
+  authBaseUrl,
+  kt4BackendBaseUrl,
+  deviceServiceBaseUrl,
+  pluginServiceBaseUrl,
+  gatewayBaseUrl,
+  contactProfileServiceBaseUrl,
+  duplicateFanServiceBaseUrl,
+  quickPhraseServiceBaseUrl,
+  announcementServiceBaseUrl,
+  supportServiceBaseUrl,
+  assetServiceBaseUrl
+]);
 const businessProbeTargetUrl = `${authBaseUrl.replace(/\/$/, '')}/healthz`;
 const NETWORK_PROBE_HTTP_TIMEOUT_MS = 2_500;
 const NETWORK_PROBE_DNS_TIMEOUT_MS = 1_800;
+const NETWORK_PROBE_STABLE_FAILURE_THRESHOLD = 3;
+const NETWORK_PROBE_LAST_OK_TTL_MS = 60_000;
 const networkProbeHttpTargets = buildNetworkProbeHttpTargets(process.env.KT4_NETWORK_PROBE_HTTP_TARGETS, authBaseUrl);
 const networkProbeSystemLookupHosts = buildNetworkProbeSystemLookupHosts(authBaseUrl);
 const networkProbeDnsTargets = buildNetworkProbeDnsTargets(process.env.KT4_NETWORK_PROBE_DNS_TARGETS);
+const BUSINESS_ENDPOINT_PROBE_TIMEOUT_MS = 4_000;
+const BUSINESS_ENDPOINT_DNS_TIMEOUT_MS = 1_800;
 const PLATFORM_SOURCE_URLS: Record<string, string> = {
   whatsapp: 'https://web.whatsapp.com',
   facebook: 'https://www.facebook.com/messages',
@@ -1471,6 +1695,7 @@ function setDesktopBrandLocale(locale: DesktopBrandLocale) {
 const runtimeControlClient = createDeviceRuntimeClient({
   baseUrl: deviceServiceBaseUrl ?? 'https://device-runtime.example.invalid',
   getDeviceToken: () => authRuntime.ensureDeviceToken(),
+  getAccessToken: () => authRuntime.getAccessToken(),
   getDeviceId: () => authRuntime.snapshot().deviceId
 });
 
@@ -1813,8 +2038,13 @@ async function sendTeamGatewayRequest<T>(args: {
     'X-KTC-Device-Id': authSnapshot.deviceId,
     'X-KT4-Actor-User-Id': authSnapshot.userId
   };
+  const encodedUserId = encodeSemanticHeaderValue(authSnapshot.userId);
+  if (encodedUserId) {
+    headers['X-KT4-Actor-User-Id-Encoded'] = encodedUserId;
+  }
   if (authSnapshot.username) {
     headers['X-KT4-Actor-Username'] = authSnapshot.username;
+    headers['X-KT4-Actor-Username-Encoded'] = encodeSemanticHeaderValue(authSnapshot.username);
   }
   if (identity?.tenantId ?? authSnapshot.privateRuntime?.tenantId) {
     headers['X-KT4-Actor-Org-Id'] = identity?.tenantId ?? authSnapshot.privateRuntime?.tenantId ?? '';
@@ -2457,6 +2687,20 @@ async function getMyTeamOverview(): Promise<DesktopTeamOverviewV1> {
   }
 }
 
+async function getMyTeamMembershipOverview(): Promise<DesktopTeamOverviewV1> {
+  try {
+    return await sendTeamGatewayRequest<DesktopTeamOverviewV1>({
+      endpoint: '/api/v1/org/my/team-membership-overview'
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    if (!message.includes('org_service_route_not_found')) {
+      throw error;
+    }
+    return getMyTeamOverview();
+  }
+}
+
 async function createMyTeam(request: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1> {
   const payload: DesktopTeamCreateRequestV1 = {
     name: request.name
@@ -2725,7 +2969,11 @@ const runtimeControlRuntime = createRuntimeControlRuntime({
   verifyAuthSession: verifyAuthSessionStateForRuntimeControl,
   onForcedLogout: async (reason, sessionId) => {
     await handleForcedLogout(reason, 'runtime-control', sessionId);
-  }
+  },
+  onRuntimeConfig: async (config) => {
+    applyWorkspaceBrowserKeepaliveConfig(config);
+  },
+  onCommand: handleDeviceRuntimeCommand
 });
 
 const DEFAULT_WORKSPACE_ZOOM_FACTOR = 1;
@@ -2775,6 +3023,9 @@ function applyWorkspaceZoomFactor(zoomFactor: number) {
   }
   if (quickPhraseEditWindowHandle && !quickPhraseEditWindowHandle.window.isDestroyed()) {
     applyZoomFactorToWebContents(quickPhraseEditWindowHandle.window.webContents, nextZoomFactor);
+  }
+  if (platformAutoRestorePromptWindowHandle && !platformAutoRestorePromptWindowHandle.window.isDestroyed()) {
+    applyZoomFactorToWebContents(platformAutoRestorePromptWindowHandle.window.webContents, nextZoomFactor);
   }
   return nextZoomFactor;
 }
@@ -2883,6 +3134,7 @@ const pluginResolutionRuntime = createPluginResolutionRuntime({
   pluginApiVersion: '1.0',
   releaseChannel: (process.env.KT4_RELEASE_CHANNEL as 'stable' | 'beta' | 'alpha' | 'debug' | undefined) ?? 'stable',
   runtimeMode: runtimeContext.options.runtimeMode,
+  artifactCacheDir: path.join(app.getPath('userData'), 'plugin-cache'),
   getAuthSnapshot: () => authRuntime.snapshot(),
   getWorkspaceSessionId: () => {
     const authSnapshot = authRuntime.snapshot();
@@ -3340,18 +3592,119 @@ async function transitionConversationAssetUploadRuntime(args: {
   return transitioned;
 }
 
-async function measureEndpointLatency(
-  probeId: 'network' | 'business' | 'kt4-auth',
+function classifyBusinessProbeErrorKind(
+  error: unknown,
+  addressFamily?: DesktopLoginNetworkAddressFamilyV1
+): DesktopLoginNetworkProbeErrorKindV1 {
+  const message = error instanceof Error ? `${error.name}:${error.message}` : String(error ?? '');
+  const normalized = message.toLowerCase();
+  if (normalized.includes('dns_probe_timeout') || normalized.includes('business_dns_resolve_timeout')) {
+    return 'dns_timeout';
+  }
+  if (normalized.includes('enotfound') || normalized.includes('enodata') || normalized.includes('dns')) {
+    return 'dns_failed';
+  }
+  if (normalized.includes('abort') || normalized.includes('timeout') || normalized.includes('timed out')) {
+    if (addressFamily === 'ipv4') {
+      return 'ipv4_timeout';
+    }
+    if (addressFamily === 'ipv6') {
+      return 'ipv6_timeout';
+    }
+    return 'request_timeout';
+  }
+  if (normalized.includes('tls') || normalized.includes('ssl') || normalized.includes('certificate')) {
+    return 'tls_failed';
+  }
+  if (addressFamily === 'ipv4') {
+    return 'ipv4_failed';
+  }
+  if (addressFamily === 'ipv6') {
+    return 'ipv6_failed';
+  }
+  return 'unknown';
+}
+
+function timeoutError(message: string) {
+  const error = new Error(message);
+  error.name = 'AbortError';
+  return error;
+}
+
+function withBusinessProbeTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => reject(timeoutError(message)), timeoutMs);
+    promise.then(resolve, reject).finally(() => {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    });
+  });
+}
+
+function resolveBusinessDnsProviderDiagnostic() {
+  const preference = getBusinessDnsRuntimePreference();
+  const providerId =
+    preference.mode === 'off'
+      ? 'system'
+      : preference.mode === 'enabled'
+        ? preference.selectedProviderId ?? preference.recommendedProviderId ?? 'cloudflare'
+        : preference.recommendedProviderId ?? 'system';
+  const result = preference.results.find((item) => item.providerId === providerId);
+  return {
+    providerId,
+    providerName: result?.providerName ?? (
+      providerId === 'system'
+        ? '系统 DNS'
+        : providerId === 'cloudflare'
+          ? 'Cloudflare'
+          : providerId === 'google'
+            ? 'Google'
+            : providerId === 'ali'
+              ? '阿里 DNS'
+              : providerId === 'tencent'
+                ? '腾讯 DNS'
+                : undefined
+    )
+  };
+}
+
+function hasProxyEnvironmentHint() {
+  return Boolean(
+    process.env.HTTP_PROXY ||
+    process.env.HTTPS_PROXY ||
+    process.env.ALL_PROXY ||
+    process.env.http_proxy ||
+    process.env.https_proxy ||
+    process.env.all_proxy
+  );
+}
+
+async function detectProxyForBusinessUrl(targetUrl: string) {
+  const envProxyDetected = hasProxyEnvironmentHint();
+  try {
+    const proxyText = await withBusinessProbeTimeout(session.defaultSession.resolveProxy(targetUrl), 600, 'proxy_probe_timeout');
+    return envProxyDetected || !/^direct\b/i.test(proxyText.trim());
+  } catch {
+    return envProxyDetected;
+  }
+}
+
+async function measureBusinessDnsFetchLatency(
   label: string,
   targetUrl: string,
-  transformLatencyMs: (rttMs: number) => number = (rttMs) => rttMs
+  transformLatencyMs: (rttMs: number) => number,
+  proxyDetected: boolean,
+  vpnDetected: boolean
 ): Promise<DesktopLoginNetworkProbeV1> {
   const startedAt = Date.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4_000);
+  const timer = setTimeout(() => controller.abort(), BUSINESS_ENDPOINT_PROBE_TIMEOUT_MS);
+  const dnsProvider = resolveBusinessDnsProviderDiagnostic();
 
   try {
-    await fetch(targetUrl, {
+    const response = await businessDnsFetch(targetUrl, {
       method: 'GET',
       signal: controller.signal,
       redirect: 'follow',
@@ -3359,24 +3712,251 @@ async function measureEndpointLatency(
         'Cache-Control': 'no-cache'
       }
     });
+    await response.text().catch(() => '');
+    const latencyMs = Math.max(1, transformLatencyMs(Date.now() - startedAt));
+    const status: DesktopLoginNetworkProbeV1['status'] = response.ok ? 'ok' : 'failed';
+    const errorKind: DesktopLoginNetworkProbeErrorKindV1 | undefined = response.ok ? undefined : 'http_error';
 
     return {
-      probeId,
+      probeId: 'business',
       label,
-      latencyMs: Math.max(1, transformLatencyMs(Date.now() - startedAt)),
-      status: 'ok'
+      latencyMs,
+      status,
+      error: response.ok ? undefined : `business_probe_http_${response.status}`,
+      errorKind,
+      addressFamily: 'system',
+      dnsProviderId: dnsProvider.providerId,
+      dnsProviderName: dnsProvider.providerName,
+      proxyDetected,
+      vpnDetected,
+      details: [
+        {
+          kind: 'business-http',
+          target: targetUrl,
+          label,
+          latencyMs: Date.now() - startedAt,
+          status,
+          error: response.ok ? undefined : `business_probe_http_${response.status}`,
+          errorKind,
+          addressFamily: 'system',
+          dnsProviderId: dnsProvider.providerId,
+          dnsProviderName: dnsProvider.providerName,
+          proxyDetected,
+          vpnDetected
+        }
+      ]
     };
   } catch (error) {
+    const errorKind = classifyBusinessProbeErrorKind(error, 'system');
+    const status = errorKind === 'request_timeout' ? 'timeout' : 'failed';
     return {
-      probeId,
+      probeId: 'business',
       label,
       latencyMs: Date.now() - startedAt,
-      status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed',
-      error: error instanceof Error ? error.message : 'network_probe_failed'
+      status,
+      error: error instanceof Error ? error.message : 'network_probe_failed',
+      errorKind,
+      addressFamily: 'system',
+      dnsProviderId: dnsProvider.providerId,
+      dnsProviderName: dnsProvider.providerName,
+      proxyDetected,
+      vpnDetected,
+      details: [
+        {
+          kind: 'business-http',
+          target: targetUrl,
+          label,
+          latencyMs: Date.now() - startedAt,
+          status,
+          error: error instanceof Error ? error.message : 'network_probe_failed',
+          errorKind,
+          addressFamily: 'system',
+          dnsProviderId: dnsProvider.providerId,
+          dnsProviderName: dnsProvider.providerName,
+          proxyDetected,
+          vpnDetected
+        }
+      ]
     };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function measureBusinessAddressFamilyLatency(args: {
+  label: string;
+  targetUrl: string;
+  addressFamily: Exclude<DesktopLoginNetworkAddressFamilyV1, 'system'>;
+  proxyDetected: boolean;
+  vpnDetected: boolean;
+}): Promise<NonNullable<DesktopLoginNetworkProbeV1['details']>[number]> {
+  const startedAt = Date.now();
+  const url = new URL(args.targetUrl);
+  const family = args.addressFamily === 'ipv6' ? 6 : 4;
+  const detailBase = {
+    kind: 'business-http' as const,
+    target: `${url.origin}${url.pathname}#${args.addressFamily}`,
+    label: `${args.label} ${args.addressFamily.toUpperCase()}`,
+    addressFamily: args.addressFamily,
+    dnsProviderId: 'system',
+    dnsProviderName: '系统 DNS',
+    proxyDetected: args.proxyDetected,
+    vpnDetected: args.vpnDetected,
+    referenceOnly: true
+  };
+
+  try {
+    const lookupResult = await withBusinessProbeTimeout(
+      lookup(url.hostname, { family }),
+      BUSINESS_ENDPOINT_DNS_TIMEOUT_MS,
+      `dns_probe_timeout_${args.addressFamily}`
+    );
+
+    await withBusinessProbeTimeout(new Promise<void>((resolve, reject) => {
+      const request = https.request(
+        {
+          protocol: 'https:',
+          hostname: lookupResult.address,
+          port: url.port ? Number(url.port) : 443,
+          path: `${url.pathname}${url.search}`,
+          method: 'GET',
+          headers: {
+            Host: url.host,
+            'Cache-Control': 'no-cache'
+          },
+          servername: url.hostname,
+          rejectUnauthorized: true
+        },
+        (response) => {
+          response.resume();
+          response.on('end', () => {
+            if ((response.statusCode ?? 599) >= 200 && (response.statusCode ?? 599) < 400) {
+              resolve();
+            } else {
+              reject(new Error(`business_probe_http_${response.statusCode ?? 599}`));
+            }
+          });
+        }
+      );
+      request.setTimeout(BUSINESS_ENDPOINT_PROBE_TIMEOUT_MS, () => {
+        request.destroy(timeoutError(`business_probe_timeout_${args.addressFamily}`));
+      });
+      request.on('error', reject);
+      request.end();
+    }), BUSINESS_ENDPOINT_PROBE_TIMEOUT_MS, `business_probe_timeout_${args.addressFamily}`);
+
+    return {
+      ...detailBase,
+      latencyMs: Date.now() - startedAt,
+      status: 'ok'
+    };
+  } catch (error) {
+    const errorKind = classifyBusinessProbeErrorKind(error, args.addressFamily);
+    return {
+      ...detailBase,
+      latencyMs: Date.now() - startedAt,
+      status: errorKind === 'ipv4_timeout' || errorKind === 'ipv6_timeout' || errorKind === 'dns_timeout' ? 'timeout' : 'failed',
+      error: error instanceof Error ? error.message : 'business_family_probe_failed',
+      errorKind
+    };
+  }
+}
+
+function buildBusinessProbeFromAddressFamily(args: {
+  label: string;
+  transformLatencyMs: (rttMs: number) => number;
+  selected: NonNullable<DesktopLoginNetworkProbeV1['details']>[number];
+  details: NonNullable<DesktopLoginNetworkProbeV1['details']>;
+  proxyDetected: boolean;
+  vpnDetected: boolean;
+}) {
+  return {
+    probeId: 'business' as const,
+    label: args.label,
+    latencyMs: Math.max(1, args.transformLatencyMs(args.selected.latencyMs)),
+    status: 'ok' as const,
+    addressFamily: args.selected.addressFamily,
+    dnsProviderId: args.selected.dnsProviderId,
+    dnsProviderName: args.selected.dnsProviderName,
+    proxyDetected: args.proxyDetected,
+    vpnDetected: args.vpnDetected,
+    details: args.details
+  } satisfies DesktopLoginNetworkProbeV1;
+}
+
+async function measureBusinessEndpointLatency(
+  label: string,
+  targetUrl: string,
+  transformLatencyMs: (rttMs: number) => number = (rttMs) => rttMs
+): Promise<DesktopLoginNetworkProbeV1> {
+  const url = new URL(targetUrl);
+  const activeNetworkInterfaceNames = resolveActiveNetworkInterfaceNames();
+  const vpnDetected = activeNetworkInterfaceNames.some(isVpnNetworkInterfaceName);
+  const proxyDetected = await detectProxyForBusinessUrl(targetUrl);
+  const [businessDnsProbe, ipv4Probe, ipv6Probe] = await Promise.all([
+    measureBusinessDnsFetchLatency(label, targetUrl, transformLatencyMs, proxyDetected, vpnDetected),
+    measureBusinessAddressFamilyLatency({ label, targetUrl, addressFamily: 'ipv4', proxyDetected, vpnDetected }),
+    measureBusinessAddressFamilyLatency({ label, targetUrl, addressFamily: 'ipv6', proxyDetected, vpnDetected })
+  ]);
+  const details = [
+    ...(businessDnsProbe.details ?? []),
+    ipv4Probe,
+    ipv6Probe
+  ];
+
+  if (ipv4Probe.status === 'ok' && ipv6Probe.status !== 'ok') {
+    setBusinessDnsAddressFamilyPreference(url.hostname, 4, { reason: 'ipv6_unavailable' });
+    return buildBusinessProbeFromAddressFamily({
+      label,
+      transformLatencyMs,
+      selected: ipv4Probe,
+      details,
+      proxyDetected,
+      vpnDetected
+    });
+  }
+
+  if (ipv6Probe.status === 'ok' && ipv4Probe.status !== 'ok') {
+    setBusinessDnsAddressFamilyPreference(url.hostname, 6, { reason: 'ipv4_unavailable' });
+    return buildBusinessProbeFromAddressFamily({
+      label,
+      transformLatencyMs,
+      selected: ipv6Probe,
+      details,
+      proxyDetected,
+      vpnDetected
+    });
+  }
+
+  if (ipv4Probe.status === 'ok' && ipv6Probe.status === 'ok') {
+    clearBusinessDnsAddressFamilyPreferences(url.hostname);
+  }
+
+  if (businessDnsProbe.status === 'ok') {
+    return {
+      ...businessDnsProbe,
+      details
+    };
+  }
+
+  const bestAddressFamilyProbe = [ipv4Probe, ipv6Probe]
+    .filter((probe) => probe.status === 'ok')
+    .sort((left, right) => left.latencyMs - right.latencyMs)[0];
+  if (bestAddressFamilyProbe) {
+    return buildBusinessProbeFromAddressFamily({
+      label,
+      transformLatencyMs,
+      selected: bestAddressFamilyProbe,
+      details,
+      proxyDetected,
+      vpnDetected
+    });
+  }
+
+  return {
+    ...businessDnsProbe,
+    details
+  };
 }
 
 function parseCloudflareTrace(traceText: string) {
@@ -3410,6 +3990,7 @@ function resolveNetworkCountryLabel(countryCode?: string | null) {
 async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> {
   const checkedAt = new Date().toISOString();
   const startedAt = Date.now();
+  const businessProbe = await measureBusinessEndpointLatency('业务连通', businessProbeTargetUrl);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5_000);
 
@@ -3434,9 +4015,30 @@ async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> 
       countryCode,
       geoText: countryLabel,
       latencyMs: Date.now() - startedAt,
-      checkedAt
+      checkedAt,
+      businessStatus: businessProbe.status,
+      businessLatencyMs: businessProbe.latencyMs ?? null,
+      referenceStatus: 'ok',
+      referenceLatencyMs: Date.now() - startedAt
     };
   } catch (error) {
+    const referenceStatus = error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed';
+    if (businessProbe.status === 'ok') {
+      return {
+        status: 'degraded',
+        egressIp: null,
+        countryCode: null,
+        geoText: null,
+        latencyMs: businessProbe.latencyMs ?? Date.now() - startedAt,
+        checkedAt,
+        error: null,
+        businessStatus: businessProbe.status,
+        businessLatencyMs: businessProbe.latencyMs ?? null,
+        referenceStatus,
+        referenceLatencyMs: Date.now() - startedAt,
+        referenceError: error instanceof Error ? error.message : 'egress_probe_failed'
+      };
+    }
     return {
       status: 'failed',
       egressIp: null,
@@ -3444,7 +4046,12 @@ async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> 
       geoText: null,
       latencyMs: Date.now() - startedAt,
       checkedAt,
-      error: error instanceof Error ? error.message : 'egress_probe_failed'
+      error: error instanceof Error ? error.message : 'egress_probe_failed',
+      businessStatus: businessProbe.status,
+      businessLatencyMs: businessProbe.latencyMs ?? null,
+      referenceStatus,
+      referenceLatencyMs: Date.now() - startedAt,
+      referenceError: error instanceof Error ? error.message : 'egress_probe_failed'
     };
   } finally {
     clearTimeout(timer);
@@ -3454,7 +4061,97 @@ async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> 
 interface NetworkProbeAttemptResult {
   status: DesktopLoginNetworkProbeV1['status'];
   latencyMs: number;
+  kind: NonNullable<DesktopLoginNetworkProbeV1['details']>[number]['kind'];
+  target: string;
+  label?: string;
   error?: string;
+  referenceOnly?: boolean;
+}
+
+interface StableNetworkProbeState {
+  lastOk?: DesktopLoginNetworkProbeV1;
+  lastOkAt?: number;
+  failureCount: number;
+}
+
+const stableNetworkProbeStates = new Map<DesktopLoginNetworkProbeV1['probeId'], StableNetworkProbeState>();
+
+function toNetworkProbeDetail(attempt: NetworkProbeAttemptResult): NonNullable<DesktopLoginNetworkProbeV1['details']>[number] {
+  return {
+    kind: attempt.kind,
+    target: attempt.target,
+    label: attempt.label,
+    latencyMs: attempt.latencyMs,
+    status: attempt.status,
+    error: attempt.error,
+    referenceOnly: attempt.referenceOnly
+  };
+}
+
+function emitDnsProbeNetworkLog(attempt: NetworkProbeAttemptResult) {
+  if (attempt.kind !== 'dns' && attempt.kind !== 'system-dns') {
+    return;
+  }
+  const endedAt = Date.now();
+  networkLogRuntime.append({
+    channel: 'host',
+    source: 'host.fetch',
+    serviceName: 'kt4-network-probe',
+    method: 'LOOKUP',
+    url: `dns://${attempt.target}`,
+    ok: attempt.status === 'ok',
+    durationMs: attempt.latencyMs,
+    startedAt: new Date(Math.max(0, endedAt - attempt.latencyMs)).toISOString(),
+    endedAt: new Date(endedAt).toISOString(),
+    responseBodyPreview: `${attempt.kind}:${attempt.status}`,
+    error: attempt.error,
+    redacted: false
+  });
+}
+
+function stabilizeNetworkProbe(probe: DesktopLoginNetworkProbeV1): DesktopLoginNetworkProbeV1 {
+  const current = stableNetworkProbeStates.get(probe.probeId) ?? { failureCount: 0 };
+  if (probe.status === 'ok') {
+    stableNetworkProbeStates.set(probe.probeId, {
+      lastOk: probe,
+      lastOkAt: Date.now(),
+      failureCount: 0
+    });
+    return probe;
+  }
+
+  const failureCount = current.failureCount + 1;
+  const lastOk = current.lastOk;
+  const lastOkFresh =
+    lastOk &&
+    typeof current.lastOkAt === 'number' &&
+    Date.now() - current.lastOkAt <= NETWORK_PROBE_LAST_OK_TTL_MS;
+
+  if (lastOk && lastOkFresh && failureCount < NETWORK_PROBE_STABLE_FAILURE_THRESHOLD) {
+    const stabilized: DesktopLoginNetworkProbeV1 = {
+      ...lastOk,
+      stale: true,
+      degraded: true,
+      failureCount,
+      error: probe.error,
+      details: probe.details ?? lastOk.details
+    };
+    stableNetworkProbeStates.set(probe.probeId, {
+      ...current,
+      failureCount
+    });
+    return stabilized;
+  }
+
+  const failedProbe: DesktopLoginNetworkProbeV1 = {
+    ...probe,
+    failureCount
+  };
+  stableNetworkProbeStates.set(probe.probeId, {
+    ...current,
+    failureCount
+  });
+  return failedProbe;
 }
 
 async function measureNetworkHttpProbe(target: NetworkProbeHttpTarget): Promise<NetworkProbeAttemptResult> {
@@ -3474,13 +4171,19 @@ async function measureNetworkHttpProbe(target: NetworkProbeHttpTarget): Promise<
 
     return {
       latencyMs: Date.now() - startedAt,
-      status: 'ok'
+      status: 'ok',
+      kind: 'external-http',
+      target: target.url,
+      referenceOnly: true
     };
   } catch (error) {
     return {
       latencyMs: Date.now() - startedAt,
       status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed',
-      error: error instanceof Error ? error.message : 'network_http_probe_failed'
+      kind: 'external-http',
+      target: target.url,
+      error: error instanceof Error ? error.message : 'network_http_probe_failed',
+      referenceOnly: true
     };
   } finally {
     clearTimeout(timer);
@@ -3496,16 +4199,26 @@ async function measureSystemLookupProbe(lookupHost: string): Promise<NetworkProb
 
   try {
     await Promise.race([lookup(lookupHost), timeoutPromise]);
-    return {
+    const result: NetworkProbeAttemptResult = {
       latencyMs: Date.now() - startedAt,
-      status: 'ok'
+      status: 'ok',
+      kind: 'system-dns',
+      target: lookupHost,
+      referenceOnly: true
     };
+    emitDnsProbeNetworkLog(result);
+    return result;
   } catch (error) {
-    return {
+    const result: NetworkProbeAttemptResult = {
       latencyMs: Date.now() - startedAt,
       status: error instanceof Error && error.message === 'dns_probe_timeout' ? 'timeout' : 'failed',
-      error: error instanceof Error ? error.message : 'dns_probe_failed'
+      kind: 'system-dns',
+      target: lookupHost,
+      error: error instanceof Error ? error.message : 'dns_probe_failed',
+      referenceOnly: true
     };
+    emitDnsProbeNetworkLog(result);
+    return result;
   } finally {
     if (timer) {
       clearTimeout(timer);
@@ -3530,16 +4243,28 @@ async function measureDnsTargetProbe(target: NetworkProbeDnsTarget): Promise<Net
 
   try {
     await Promise.race([resolver.resolve4(target.lookupHost), timeoutPromise]);
-    return {
+    const result: NetworkProbeAttemptResult = {
       latencyMs: Date.now() - startedAt,
-      status: 'ok'
+      status: 'ok',
+      kind: 'dns',
+      target: `${target.dnsServer}:${target.lookupHost}`,
+      label: target.lookupHost,
+      referenceOnly: true
     };
+    emitDnsProbeNetworkLog(result);
+    return result;
   } catch (error) {
-    return {
+    const result: NetworkProbeAttemptResult = {
       latencyMs: Date.now() - startedAt,
       status: error instanceof Error && error.message === 'dns_probe_timeout' ? 'timeout' : 'failed',
-      error: error instanceof Error ? error.message : 'dns_probe_failed'
+      kind: 'dns',
+      target: `${target.dnsServer}:${target.lookupHost}`,
+      label: target.lookupHost,
+      error: error instanceof Error ? error.message : 'dns_probe_failed',
+      referenceOnly: true
     };
+    emitDnsProbeNetworkLog(result);
+    return result;
   } finally {
     if (timer) {
       clearTimeout(timer);
@@ -3552,24 +4277,27 @@ async function measureDnsTargetProbe(target: NetworkProbeDnsTarget): Promise<Net
 
 async function measureNetworkLatency(probeId: 'network', label: string): Promise<DesktopLoginNetworkProbeV1> {
   const httpAttempts = await Promise.all(networkProbeHttpTargets.map((target) => measureNetworkHttpProbe(target)));
+  const httpDetails = httpAttempts.map(toNetworkProbeDetail);
   const successfulHttpLatencies = httpAttempts
     .filter((attempt) => attempt.status === 'ok')
     .map((attempt) => attempt.latencyMs)
     .sort((left, right) => left - right);
   const selectedHttpLatency = successfulHttpLatencies[Math.floor(Math.max(0, successfulHttpLatencies.length - 1) / 2)];
   if (selectedHttpLatency != null) {
-    return {
+    return stabilizeNetworkProbe({
       probeId,
       label,
       latencyMs: Math.max(1, selectedHttpLatency),
-      status: 'ok'
-    };
+      status: 'ok',
+      details: httpDetails
+    });
   }
 
   const dnsAttempts = await Promise.all([
     ...networkProbeSystemLookupHosts.map((lookupHost) => measureSystemLookupProbe(lookupHost)),
     ...networkProbeDnsTargets.map((target) => measureDnsTargetProbe(target))
   ]);
+  const dnsDetails = dnsAttempts.map(toNetworkProbeDetail);
   const successfulDnsAttempts = dnsAttempts
     .filter((attempt) => attempt.status === 'ok')
     .sort((left, right) => left.latencyMs - right.latencyMs);
@@ -3577,13 +4305,14 @@ async function measureNetworkLatency(probeId: 'network', label: string): Promise
   const bestDnsAttempt = successfulDnsAttempts[0];
   const hasTimeout = httpAttempts.some((attempt) => attempt.status === 'timeout') || dnsAttempts.some((attempt) => attempt.status === 'timeout');
 
-  return {
+  return stabilizeNetworkProbe({
     probeId,
     label,
     latencyMs: firstHttpAttempt?.latencyMs ?? bestDnsAttempt?.latencyMs ?? NETWORK_PROBE_HTTP_TIMEOUT_MS,
     status: hasTimeout ? 'timeout' : 'failed',
-    error: firstHttpAttempt?.error ?? (bestDnsAttempt ? 'network_http_probe_failed_dns_ok' : 'network_probe_failed')
-  };
+    error: firstHttpAttempt?.error ?? (bestDnsAttempt ? 'network_http_probe_failed_dns_ok' : 'network_probe_failed'),
+    details: [...httpDetails, ...dnsDetails]
+  });
 }
 
 function resolveActiveNetworkInterfaceNames() {
@@ -3801,21 +4530,20 @@ async function captureSupportFeedbackScreenshot(): Promise<DesktopSupportLocalAt
 }
 
 async function measureLoginDiagnostics() {
-  const [probes, system] = await Promise.all([
-    Promise.all([
-      measureNetworkLatency('network', '网络延时'),
-      measureEndpointLatency('business', '业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2))
-    ]),
+  const [networkProbe, rawBusinessProbe, system] = await Promise.all([
+    measureNetworkLatency('network', '公网出口参考'),
+    measureBusinessEndpointLatency('业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2)),
     buildDesktopSystemInfo().catch((error) => {
       console.warn('[login-diagnostics] system probe failed', error);
       return undefined;
     })
   ]);
+  const businessProbe = stabilizeNetworkProbe(rawBusinessProbe);
 
   return {
     appName: resolveDesktopAppTitle(authRuntime.snapshot()),
     appVersion: APP_VERSION,
-    probes,
+    probes: [businessProbe, networkProbe],
     system,
     measuredAt: new Date().toISOString()
   };
@@ -3823,8 +4551,9 @@ async function measureLoginDiagnostics() {
 
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
 const DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
+const MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 128;
 
-function resolveWorkspaceBrowserKeepaliveLimit() {
+function resolveWorkspaceBrowserKeepaliveLimitFallback() {
   const configured = process.env.KT4_WORKSPACE_BROWSER_KEEPALIVE_LIMIT?.trim();
   if (!configured) {
     return DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT;
@@ -3833,10 +4562,39 @@ function resolveWorkspaceBrowserKeepaliveLimit() {
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT;
   }
-  return Math.min(Math.max(parsed, 1), 32);
+  return Math.min(Math.max(parsed, 1), MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT);
 }
 
-const WORKSPACE_BROWSER_KEEPALIVE_LIMIT = resolveWorkspaceBrowserKeepaliveLimit();
+let workspaceBrowserKeepaliveLimit = resolveWorkspaceBrowserKeepaliveLimitFallback();
+
+function getWorkspaceBrowserKeepaliveLimit() {
+  return Math.min(Math.max(workspaceBrowserKeepaliveLimit, 1), MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT);
+}
+
+function applyWorkspaceBrowserKeepaliveConfig(config?: DeviceRuntimeEffectiveKeepAliveConfig) {
+  const previousLimit = getWorkspaceBrowserKeepaliveLimit();
+  const nextLimit = config
+    ? config.enabled === false
+      ? 1
+      : Math.min(
+          Math.max(Number.isFinite(config.keep_alive_count) ? Math.trunc(config.keep_alive_count) : previousLimit, 1),
+          Math.max(1, Math.min(config.max_keep_alive_count || MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT, MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT))
+        )
+    : resolveWorkspaceBrowserKeepaliveLimitFallback();
+  workspaceBrowserKeepaliveLimit = nextLimit;
+  if (nextLimit !== previousLimit) {
+    console.info('[workspace-browser] keepalive limit updated', {
+      previousLimit,
+      nextLimit,
+      source: config?.config_source ?? 'local_fallback',
+      sourceLabel: config?.config_source_label ?? null,
+      matchedRule: config?.matched_rule_label ?? null,
+      memoryTotal: config?.memory_total ?? null
+    });
+  }
+  enforceWorkspaceBrowserPoolLimit(activeWorkspaceBrowserInstanceId ?? '');
+}
+
 const GOOGLE_LOCAL_TRANSLATION_PARTITION = 'persist:kt4-google-local-translation';
 const LOCAL_TRANSLATION_PREVIEW_CACHE_TTL_MS = 5 * 60_000;
 const googleLocalTranslationFetch = ((
@@ -4259,6 +5017,17 @@ const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTra
   supportsContext: true,
   supportsReplySuggestions: true,
   timeoutMs: 18_000
+});
+
+const remoteRuntimeVoiceTranslationClient = createRemoteRuntimeVoiceTranslationClient({
+  gatewayBaseUrl,
+  clientVersion: APP_VERSION,
+  getAccessToken: () => authRuntime.getAccessToken(),
+  refreshAccessToken: () => authRuntime.refreshAccessToken(),
+  onAuthSessionExpired: (event) => {
+    void forceLogoutForAuthSessionExpired(event.reason, event.source, event.message);
+  },
+  timeoutMs: 90_000
 });
 
 const translationExecutionPolicy: TranslationPolicy = {
@@ -4694,6 +5463,105 @@ let translationSnapshot = translationOrchestrator.snapshot();
 const conversationArchiveGapFillInFlight = new Set<string>();
 const conversationArchiveReusableTranslationCache = new Map<string, ConversationTranslationArchiveRecordV1>();
 const conversationArchiveHydrationInFlight = new Map<string, Promise<void>>();
+
+function normalizeVoiceAudioMimeType(audio: MessageDisplayVoiceTranslationRequest['audio']) {
+  const mimeType = `${audio.mimeType ?? ''}`.trim();
+  if (mimeType) {
+    return mimeType;
+  }
+  const format = `${audio.format ?? ''}`.trim().toLowerCase();
+  switch (format) {
+    case 'ogg':
+      return 'audio/ogg';
+    case 'mp3':
+      return 'audio/mpeg';
+    case 'wav':
+      return 'audio/wav';
+    case 'webm':
+      return 'audio/webm';
+    case 'm4a':
+      return 'audio/mp4';
+    default:
+      return 'audio/ogg';
+  }
+}
+
+function normalizeVoiceAudioFormatFromMime(input: {
+  mimeType?: string;
+  format?: string;
+  localFilePath?: string;
+}) {
+  const explicitFormat = `${input.format ?? ''}`.trim().toLowerCase();
+  if (explicitFormat) {
+    return explicitFormat;
+  }
+  const mimeType = `${input.mimeType ?? ''}`.trim().toLowerCase();
+  const localFilePath = `${input.localFilePath ?? ''}`.trim().toLowerCase();
+  if (mimeType.includes('ogg') || localFilePath.endsWith('.ogg') || localFilePath.endsWith('.oga') || localFilePath.endsWith('.opus')) {
+    return 'ogg';
+  }
+  if (mimeType.includes('mpeg') || mimeType.includes('mp3') || localFilePath.endsWith('.mp3')) {
+    return 'mp3';
+  }
+  if (mimeType.includes('wav') || localFilePath.endsWith('.wav')) {
+    return 'wav';
+  }
+  if (mimeType.includes('webm') || localFilePath.endsWith('.webm')) {
+    return 'webm';
+  }
+  if (mimeType.includes('mp4') || localFilePath.endsWith('.m4a') || localFilePath.endsWith('.aac')) {
+    return 'm4a';
+  }
+  return 'ogg';
+}
+
+async function buildVoiceTranslationRequestForGateway(
+  request: MessageDisplayVoiceTranslationRequest
+): Promise<VoiceTranslationRequestV1> {
+  const sourceAudio = request.audio;
+  const localFilePath = `${sourceAudio.localFilePath ?? ''}`.trim();
+  const audio: VoiceTranslationAudioV1 = {
+    type: 'audio',
+    url: `${sourceAudio.url ?? ''}`.trim() || undefined,
+    dataURL: `${sourceAudio.dataURL ?? ''}`.trim() || undefined,
+    base64: `${sourceAudio.base64 ?? ''}`.trim() || undefined,
+    mimeType: `${sourceAudio.mimeType ?? ''}`.trim() || undefined,
+    format: normalizeVoiceAudioFormatFromMime({
+      mimeType: sourceAudio.mimeType,
+      format: sourceAudio.format,
+      localFilePath
+    }),
+    sha256: `${sourceAudio.sha256 ?? ''}`.trim() || undefined,
+    sizeBytes: typeof sourceAudio.sizeBytes === 'number' && Number.isFinite(sourceAudio.sizeBytes)
+      ? Math.max(0, Math.floor(sourceAudio.sizeBytes))
+      : undefined,
+    durationMs: typeof sourceAudio.durationMs === 'number' && Number.isFinite(sourceAudio.durationMs)
+      ? Math.max(0, Math.floor(sourceAudio.durationMs))
+      : undefined
+  };
+
+  if (!audio.url && !audio.dataURL && !audio.base64 && localFilePath) {
+    const content = await readFile(localFilePath);
+    audio.base64 = content.toString('base64');
+    audio.sha256 = audio.sha256 || createHash('sha256').update(content).digest('hex');
+    audio.sizeBytes = audio.sizeBytes || content.byteLength;
+    audio.mimeType = audio.mimeType || normalizeVoiceAudioMimeType(sourceAudio);
+  }
+
+  return {
+    requestId: request.requestId,
+    conversationId: request.conversationId,
+    messageId: request.messageId,
+    clientMessageId: request.clientMessageId,
+    platform: request.platform,
+    accountId: request.accountId,
+    sourceLang: request.sourceLang,
+    targetLang: request.targetLang,
+    audio,
+    purpose: request.purpose ?? 'message_display'
+  };
+}
+
 const messageDisplayTranslationResolver = createMessageDisplayTranslationResolver({
   archiveRuntime: conversationArchiveRuntime,
   appendEvent: processConversationEvent,
@@ -4708,6 +5576,20 @@ const messageDisplayTranslationResolver = createMessageDisplayTranslationResolve
     try {
       const result = await translateWithCurrentConsumptionMode(request, 'message-display-translation');
       refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-message-display-translation');
+      return result;
+    } finally {
+      translationSnapshot = translationOrchestrator.snapshot();
+    }
+  },
+  async translateVoice(request) {
+    try {
+      const result = await remoteRuntimeVoiceTranslationClient.translateVoice(
+        await buildVoiceTranslationRequestForGateway(request)
+      );
+      refreshEntitlementAfterChargedTranslation(
+        result as unknown as TranslationResultV1,
+        'desktop-entitlement-after-voice-message-display-translation'
+      );
       return result;
     } finally {
       translationSnapshot = translationOrchestrator.snapshot();
@@ -4777,6 +5659,8 @@ const runtimeWindowHandles = new Map<RuntimePlatform, RuntimeWindowHandle>();
 const runtimeInjectionControllers = new Map<string, RuntimeInjectionController>();
 let runtimePagePluginSelections = new Map<RuntimePlatform, RuntimePagePluginSelection>();
 const workspaceBrowserViewHandles = new Map<string, WorkspaceBrowserViewHandle>();
+const workspaceBrowserViewAllHandles = new Set<WorkspaceBrowserViewHandle>();
+const workspaceBrowserViewEnsureInFlight = new Map<string, Promise<WorkspaceBrowserViewHandle>>();
 let workspaceBrowserGenerationCounter = 0;
 const workspaceBrowserRecoveryStates = new Map<string, WorkspaceBrowserRecoveryState>();
 const workspaceBrowserPhoneDirectNavigationExpiries = new Map<string, number>();
@@ -4805,6 +5689,7 @@ const workspaceBrowserRuntimeValidationTimers = new Map<string, NodeJS.Timeout[]
 const workspaceBrowserRuntimeValidationRetryCounts = new Map<string, number>();
 const workspaceTelegramIdentityProbeTimers = new Map<string, NodeJS.Timeout[]>();
 const workspaceTelegramConversationProbeTimers = new Map<string, NodeJS.Timeout[]>();
+const WHATSAPP_RUNTIME_THEME_COMPENSATION_DELAYS_MS = [300, 1000, 2500] as const;
 
 function buildWorkspaceRuntimeThemeScript(theme: DesktopWindowTheme) {
   const serializedTheme = JSON.stringify(theme);
@@ -4836,6 +5721,94 @@ function buildWorkspaceRuntimeThemeScript(theme: DesktopWindowTheme) {
       return true;
     } catch (_error) {
       return false;
+    }
+  })()`;
+}
+
+function buildWhatsAppRuntimeInternalThemeSyncScript(theme: DesktopWindowTheme, reason: string) {
+  const serializedPayload = JSON.stringify({ theme, reason });
+  return `(() => {
+    try {
+      const payload = ${serializedPayload};
+      const targetTheme = payload.theme === 'light' ? 'light' : 'dark';
+      const isDark = targetTheme === 'dark';
+      const expectedStoredTheme = JSON.stringify(targetTheme);
+      const result = {
+        ok: true,
+        reason: payload.reason || 'unknown',
+        changed: false,
+        beforeTheme: null,
+        afterTheme: null,
+        beforeBodyDark: null,
+        afterBodyDark: null,
+        storageError: null
+      };
+
+      const normalizeStoredTheme = (value) => {
+        if (value === 'light' || value === 'dark') {
+          return value;
+        }
+        try {
+          const parsed = JSON.parse(value);
+          return parsed === 'light' || parsed === 'dark' ? parsed : null;
+        } catch (_error) {
+          return null;
+        }
+      };
+
+      window.__kt4DesktopTheme = targetTheme;
+      window.__kt4WorkspaceTheme = targetTheme;
+      if (document && document.documentElement) {
+        document.documentElement.setAttribute('data-kt4-desktop-theme', targetTheme);
+      }
+      if (document && document.body) {
+        result.beforeBodyDark = document.body.classList.contains('dark');
+        document.body.setAttribute('data-kt4-desktop-theme', targetTheme);
+        document.body.classList.add('color-refresh');
+        document.body.classList.toggle('dark', isDark);
+        result.afterBodyDark = document.body.classList.contains('dark');
+        if (result.beforeBodyDark !== result.afterBodyDark) {
+          result.changed = true;
+        }
+      }
+
+      try {
+        result.beforeTheme = localStorage.getItem('theme');
+        if (normalizeStoredTheme(result.beforeTheme) !== targetTheme) {
+          localStorage.setItem('theme', expectedStoredTheme);
+          result.changed = true;
+        }
+        result.afterTheme = localStorage.getItem('theme');
+      } catch (error) {
+        result.storageError = error instanceof Error ? error.message : String(error);
+      }
+
+      if (typeof window.__kt4SetDesktopTheme === 'function') {
+        window.__kt4SetDesktopTheme(targetTheme);
+      }
+      if (typeof CustomEvent === 'function') {
+        const themeEvent = new CustomEvent('kt4-desktop-theme-change', { detail: { theme: targetTheme } });
+        document.dispatchEvent(themeEvent);
+        window.dispatchEvent(new CustomEvent('kt4-desktop-theme-change', { detail: { theme: targetTheme } }));
+      }
+      try {
+        window.dispatchEvent(new StorageEvent('storage', {
+          key: 'theme',
+          oldValue: result.beforeTheme,
+          newValue: expectedStoredTheme,
+          storageArea: localStorage
+        }));
+      } catch (_error) {
+        window.dispatchEvent(new Event('storage'));
+      }
+      window.dispatchEvent(new Event('resize'));
+      return result;
+    } catch (error) {
+      return {
+        ok: false,
+        reason: ${JSON.stringify(reason)},
+        error: error instanceof Error ? error.message : String(error)
+      };
     }
   })()`;
 }
@@ -4892,11 +5865,12 @@ async function applyWorkspaceRuntimeUiLocaleToHandle(
   handle: WorkspaceBrowserViewHandle,
   locale: DesktopUiLocale = resolveDesktopBrandLocale()
 ) {
-  if (handle.view.webContents.isDestroyed()) {
+  const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+  if (!targetWebContents) {
     return;
   }
   try {
-    await applyWorkspaceRuntimeUiLocaleToWebContents(handle.view.webContents, locale);
+    await applyWorkspaceRuntimeUiLocaleToWebContents(targetWebContents, locale);
   } catch (error) {
     console.warn('[workspace-browser] apply runtime ui locale failed', {
       instanceId: handle.binding.instanceId,
@@ -4924,11 +5898,136 @@ async function applyWorkspaceRuntimeUiLocaleToAll(locale: DesktopUiLocale = reso
   ]);
 }
 
+function mergeWorkspaceRuntimeThemeState(
+  instanceId: string,
+  patch: Partial<WorkspaceRuntimePreferredColorSchemeState> & {
+    platform: string;
+    targetTheme: DesktopWindowTheme;
+  }
+) {
+  const previous = workspaceRuntimePreferredColorSchemeStates.get(instanceId);
+  workspaceRuntimePreferredColorSchemeStates.set(instanceId, {
+    ...previous,
+    attemptedAt: previous?.attemptedAt ?? new Date().toISOString(),
+    ...patch
+  });
+}
+
+function getLiveWorkspaceBrowserWebContents(handle: WorkspaceBrowserViewHandle): WebContents | null {
+  const targetWebContents = handle.view?.webContents;
+  if (!targetWebContents || targetWebContents.isDestroyed()) {
+    return null;
+  }
+  return targetWebContents;
+}
+
+async function applyWhatsAppRuntimeInternalThemeSyncToHandle(
+  handle: WorkspaceBrowserViewHandle,
+  theme: DesktopWindowTheme = workspaceRuntimeTheme,
+  reason = 'theme_apply'
+) {
+  const instanceId = handle.binding.instanceId;
+  const platform = handle.binding.platform;
+  if (platform !== 'whatsapp') {
+    return;
+  }
+  const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+  if (!targetWebContents) {
+    mergeWorkspaceRuntimeThemeState(instanceId, {
+      platform,
+      targetTheme: theme,
+      whatsappThemeSyncStatus: 'skipped',
+      whatsappThemeSyncAt: new Date().toISOString(),
+      whatsappThemeSyncReason: reason,
+      whatsappThemeError: 'webcontents_destroyed'
+    });
+    return;
+  }
+
+  try {
+    const result = (await targetWebContents.executeJavaScript(
+      buildWhatsAppRuntimeInternalThemeSyncScript(theme, reason),
+      true
+    )) as
+      | {
+          ok?: boolean;
+          changed?: boolean;
+          beforeTheme?: string | null;
+          afterTheme?: string | null;
+          beforeBodyDark?: boolean | null;
+          afterBodyDark?: boolean | null;
+          storageError?: string | null;
+          error?: string | null;
+        }
+      | null;
+    const failed = result?.ok === false || Boolean(result?.storageError);
+    mergeWorkspaceRuntimeThemeState(instanceId, {
+      platform,
+      targetTheme: theme,
+      whatsappThemeSyncStatus: failed ? 'failed' : result?.changed ? 'applied' : 'skipped',
+      whatsappThemeSyncAt: new Date().toISOString(),
+      whatsappThemeSyncReason: reason,
+      whatsappThemeLocalStorageBefore: result?.beforeTheme ?? null,
+      whatsappThemeBodyDarkBefore: result?.beforeBodyDark ?? null,
+      whatsappThemeLocalStorageAfter: result?.afterTheme ?? null,
+      whatsappThemeBodyDarkAfter: result?.afterBodyDark ?? null,
+      whatsappThemeError: result?.storageError ?? result?.error ?? null
+    });
+    if (failed) {
+      console.warn('[workspace-browser] whatsapp internal theme sync failed', {
+        instanceId,
+        platform,
+        theme,
+        reason,
+        error: result?.storageError ?? result?.error ?? 'unknown'
+      });
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    mergeWorkspaceRuntimeThemeState(instanceId, {
+      platform,
+      targetTheme: theme,
+      whatsappThemeSyncStatus: 'failed',
+      whatsappThemeSyncAt: new Date().toISOString(),
+      whatsappThemeSyncReason: reason,
+      whatsappThemeError: message
+    });
+    console.warn('[workspace-browser] whatsapp internal theme sync failed', {
+      instanceId,
+      platform,
+      theme,
+      reason,
+      error: message
+    });
+  }
+}
+
+function scheduleWhatsAppRuntimeInternalThemeCompensation(
+  handle: WorkspaceBrowserViewHandle,
+  theme: DesktopWindowTheme = workspaceRuntimeTheme,
+  reason = 'theme_apply'
+) {
+  if (handle.binding.platform !== 'whatsapp') {
+    return;
+  }
+  for (const delayMs of WHATSAPP_RUNTIME_THEME_COMPENSATION_DELAYS_MS) {
+    const timer = setTimeout(() => {
+      const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+      if (workspaceRuntimeTheme !== theme || !targetWebContents) {
+        return;
+      }
+      void applyWhatsAppRuntimeInternalThemeSyncToHandle(handle, theme, `${reason}_${delayMs}ms`);
+    }, delayMs);
+    timer.unref?.();
+  }
+}
+
 async function applyWorkspaceRuntimeThemeToHandle(
   handle: WorkspaceBrowserViewHandle,
   theme: DesktopWindowTheme = workspaceRuntimeTheme
 ) {
-  if (handle.view.webContents.isDestroyed()) {
+  const initialWebContents = getLiveWorkspaceBrowserWebContents(handle);
+  if (!initialWebContents) {
     return;
   }
 
@@ -4944,12 +6043,13 @@ async function applyWorkspaceRuntimeThemeToHandle(
       handle.runtimeThemeApplyTarget = targetTheme;
       handle.runtimeThemePendingTarget = null;
 
-      if (handle.view.webContents.isDestroyed()) {
+      const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+      if (!targetWebContents) {
         return;
       }
 
       try {
-        await handle.view.webContents.executeJavaScript(buildWorkspaceRuntimeThemeScript(targetTheme), true);
+        await targetWebContents.executeJavaScript(buildWorkspaceRuntimeThemeScript(targetTheme), true);
       } catch (error) {
         console.warn('[workspace-browser] apply runtime theme failed', {
           instanceId: handle.binding.instanceId,
@@ -4960,6 +6060,8 @@ async function applyWorkspaceRuntimeThemeToHandle(
       }
 
       await applyWorkspaceRuntimePreferredColorSchemeToHandle(handle, targetTheme);
+      await applyWhatsAppRuntimeInternalThemeSyncToHandle(handle, targetTheme, 'theme_apply');
+      scheduleWhatsAppRuntimeInternalThemeCompensation(handle, targetTheme, 'theme_apply');
       if (handle.runtimeThemePendingTarget && handle.runtimeThemePendingTarget !== targetTheme) {
         nextTheme = handle.runtimeThemePendingTarget;
         continue;
@@ -5005,7 +6107,8 @@ async function applyWorkspaceRuntimePreferredColorSchemeToHandle(
     return;
   }
 
-  if (handle.view.webContents.isDestroyed()) {
+  const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+  if (!targetWebContents) {
     workspaceRuntimePreferredColorSchemeStates.set(instanceId, {
       platform,
       targetTheme: theme,
@@ -5023,7 +6126,7 @@ async function applyWorkspaceRuntimePreferredColorSchemeToHandle(
     : 'already_attached';
 
   try {
-    const debuggerApi = handle.view.webContents.debugger;
+    const debuggerApi = targetWebContents.debugger;
 
     if (!debuggerApi.isAttached()) {
       debuggerApi.attach('1.3');
@@ -5072,12 +6175,13 @@ function clearWorkspaceRuntimePreferredColorSchemeState(handle: WorkspaceBrowser
   const state = workspaceRuntimePreferredColorSchemeStates.get(handle.binding.instanceId);
   workspaceRuntimePreferredColorSchemeStates.delete(handle.binding.instanceId);
 
-  if (!state?.ownsDebugger || handle.view.webContents.isDestroyed()) {
+  const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+  if (!state?.ownsDebugger || !targetWebContents) {
     return;
   }
 
   try {
-    const debuggerApi = handle.view.webContents.debugger;
+    const debuggerApi = targetWebContents.debugger;
     if (debuggerApi.isAttached()) {
       debuggerApi.detach();
     }
@@ -5410,10 +6514,12 @@ let announcementDetailWindowHandle: AnnouncementDetailWindowHandle | null = null
 let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
 let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
 let appUpdateWindowHandle: AppUpdateWindowHandle | null = null;
+let pluginDiagnosticsWindowHandle: PluginDiagnosticsWindowHandle | null = null;
 let supportFeedbackWindowHandle: SupportFeedbackWindowHandle | null = null;
 let duplicateFanDetectionWindowHandle: DuplicateFanDetectionWindowHandle | null = null;
 let whatsAppDuplicateFanDetailWindowHandle: WhatsAppDuplicateFanDetailWindowHandle | null = null;
 let quickPhraseEditWindowHandle: QuickPhraseEditWindowHandle | null = null;
+let platformAutoRestorePromptWindowHandle: PlatformAutoRestorePromptWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
 let isHandlingPrimaryWindowClose = false;
@@ -5908,8 +7014,35 @@ async function probeTelegramWorkspaceIdentity(handle: WorkspaceBrowserViewHandle
             readNonEmptyString(input.avatarURL) ||
             readNonEmptyString(input.avatarUrl) ||
             readNonEmptyString(input.photoUrl) ||
-            readNonEmptyString(input.photo_url);
-          return isPlaceholderAvatarUrl(nextAvatarUrl) ? undefined : nextAvatarUrl;
+            readNonEmptyString(input.photo_url) ||
+            readNonEmptyString(input.profilePhotoUrl) ||
+            readNonEmptyString(input.profile_photo_url) ||
+            readNonEmptyString(input.profilePictureUrl) ||
+            readNonEmptyString(input.profile_picture_url);
+          if (isPlaceholderAvatarUrl(nextAvatarUrl)) {
+            return undefined;
+          }
+          if (nextAvatarUrl) {
+            return nextAvatarUrl;
+          }
+          const nestedCandidates = [
+            input.avatar,
+            input.photo,
+            input.profilePhoto,
+            input.profile_photo,
+            input.profilePicture,
+            input.profile_picture
+          ];
+          for (const nested of nestedCandidates) {
+            if (!nested || typeof nested !== 'object' || nested === input) {
+              continue;
+            }
+            const nestedAvatarUrl = pickAvatarUrl(nested);
+            if (nestedAvatarUrl) {
+              return nestedAvatarUrl;
+            }
+          }
+          return undefined;
         };
         const openDb = (name) =>
           new Promise((resolve, reject) => {
@@ -6315,13 +7448,22 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
   const sourceSignals = Array.isArray(result?.sourceSignals)
     ? result.sourceSignals.filter((value): value is string => typeof value === 'string')
     : undefined;
+  const previousConversation = pluginObservedPlatformStates.get(
+    buildObservedPlatformStateKey(handle.binding.platform, handle.binding.instanceId)
+  )?.currentConversation;
+  const previousConversationId = previousConversation?.conversationId?.trim() ?? '';
+  const previousPeerId = previousConversation?.peerId?.trim() ?? '';
+  const reliablePreviousConversationId = /^-?\d+(?::[-\w]+)?$/.test(previousConversationId)
+    ? previousConversationId
+    : '';
+  const reliablePreviousPeerId = /^-?\d+$/.test(previousPeerId) ? previousPeerId : '';
 
   mergeObservedPlatformState(handle.binding.platform, {
     accountId: handle.binding.instanceId,
     authState: 'logged_in',
     currentConversation: {
-      conversationId: title,
-      peerId: '',
+      conversationId: reliablePreviousConversationId,
+      peerId: reliablePreviousPeerId,
       title,
       avatarUrl: typeof result?.avatarUrl === 'string' ? result.avatarUrl.trim() || undefined : undefined,
       avatarInitials:
@@ -6831,6 +7973,90 @@ function isWorkspaceBrowserViewActuallyAttached(handle: WorkspaceBrowserViewHand
   return primaryWindow.getBrowserViews().includes(handle.view);
 }
 
+function listWorkspaceBrowserViewHandles() {
+  return Array.from(new Set([
+    ...workspaceBrowserViewHandles.values(),
+    ...workspaceBrowserViewAllHandles
+  ]));
+}
+
+function buildWorkspaceBrowserEnsureKey(binding: WorkspaceBrowserBinding) {
+  return [
+    binding.userId,
+    binding.platform,
+    binding.instanceId
+  ].join(':');
+}
+
+function canReuseWorkspaceBrowserViewHandle(
+  handle: WorkspaceBrowserViewHandle | null | undefined,
+  binding: WorkspaceBrowserBinding
+) {
+  return Boolean(
+    handle &&
+    !handle.view.webContents.isDestroyed() &&
+    handle.binding.partitionKey === binding.partitionKey &&
+    handle.binding.userAgent === binding.userAgent &&
+    handle.binding.proxyBindingSignature === binding.proxyBindingSignature &&
+    Boolean(handle.binding.runtimeBinding) === Boolean(binding.runtimeBinding)
+  );
+}
+
+function shouldRebuildWorkspaceBrowserForBindingChange(
+  previousBinding: WorkspaceBrowserBinding | null | undefined,
+  nextBinding: WorkspaceBrowserBinding | null | undefined
+) {
+  if (!previousBinding || !nextBinding) {
+    return Boolean(previousBinding || nextBinding);
+  }
+  return (
+    previousBinding.partitionKey !== nextBinding.partitionKey ||
+    previousBinding.sourceUrl !== nextBinding.sourceUrl ||
+    previousBinding.userAgent !== nextBinding.userAgent ||
+    previousBinding.proxyBindingSignature !== nextBinding.proxyBindingSignature ||
+    Boolean(previousBinding.runtimeBinding) !== Boolean(nextBinding.runtimeBinding) ||
+    previousBinding.runtimeSelectionSignature !== nextBinding.runtimeSelectionSignature
+  );
+}
+
+async function maybeRebuildWorkspaceBrowserForPlatformInstanceUpdate(args: {
+  instanceId: string;
+  previousBinding?: WorkspaceBrowserBinding | null;
+  nextBinding?: WorkspaceBrowserBinding | null;
+  source: string;
+}) {
+  if (!shouldRebuildWorkspaceBrowserForBindingChange(args.previousBinding, args.nextBinding)) {
+    return false;
+  }
+
+  const activeHandle = Array.from(runtimeWindowHandles.values()).find(
+    (handle) => handle.binding.instanceId === args.instanceId
+  );
+  if (activeHandle) {
+    await closeRuntimeWindow(activeHandle.binding.platform);
+  }
+  const workspaceHandle = workspaceBrowserViewHandles.get(args.instanceId);
+  if (workspaceHandle) {
+    destroyWorkspaceBrowserView(workspaceHandle, 'platform_instance_update_requires_rebuild', {
+      source: args.source,
+      instanceId: args.instanceId
+    });
+  }
+  return true;
+}
+
+function applyWorkspaceBrowserBindingToHandle(
+  handle: WorkspaceBrowserViewHandle,
+  binding: WorkspaceBrowserBinding
+) {
+  handle.binding = binding;
+  syncWorkspaceRuntimeController(handle);
+  applyManagedBrowserUserAgentToWebContents(handle.view.webContents, binding.userAgent);
+  ensureWorkspaceManagedBrowserRequestHeaderHook(handle.view.webContents.session, binding);
+  handle.lastActivatedAt = Date.now();
+  void applyWorkspaceRuntimeThemeToHandle(handle);
+}
+
 function resolveWorkspaceBrowserAvailableMemoryMb() {
   return Math.round(os.freemem() / 1024 / 1024);
 }
@@ -6847,7 +8073,7 @@ function buildWorkspaceBrowserLifecycleSnapshot(
     reason,
     generation: handle.generation,
     poolSize: workspaceBrowserViewHandles.size,
-    keepaliveLimit: WORKSPACE_BROWSER_KEEPALIVE_LIMIT,
+    keepaliveLimit: getWorkspaceBrowserKeepaliveLimit(),
     attached: handle.attached,
     actuallyAttached: isWorkspaceBrowserViewActuallyAttached(handle),
     actualUrl: webContentsDestroyed ? null : redactWorkspaceUrlForLog(handle.view.webContents.getURL()),
@@ -7142,6 +8368,7 @@ function scheduleWorkspaceBrowserHardResync(
     const actualUrl = currentHandle.view.webContents.getURL();
     const allowHardRebuild =
       reason === 'webcontents_crashed' ||
+      reason === 'webcontents_unresponsive' ||
       currentHandle.view.webContents.isDestroyed() ||
       !actualUrl ||
       actualUrl === 'about:blank' ||
@@ -8020,6 +9247,7 @@ async function hydrateAuthenticatedDesktopState(
   await runStartupHydrationStep('恢复本地偏好', () => localPersistenceRuntime.restore({
     userId: snapshot.userId
   }), { timeoutMs: 5000 });
+  setBusinessDnsRuntimePreference(localPersistenceRuntime.snapshot().workspacePreference?.businessDns);
   await runStartupHydrationStep(
     '同步客户摘要显示设置',
     () => syncContactProfileSummaryVisibilityPreferenceFromServer(`desktop-${phase}`),
@@ -9294,6 +10522,108 @@ async function processConversationEvent(event: ConversationEventV1) {
   }
 }
 
+const CONVERSATION_EVENT_BACKGROUND_DEDUPE_TTL_MS = 10 * 60 * 1000;
+const conversationEventBackgroundChains = new Map<string, Promise<void>>();
+const conversationEventBackgroundDedupeKeys = new Map<string, number>();
+let conversationEventBackgroundEnqueuedCount = 0;
+let conversationEventBackgroundDuplicateCount = 0;
+let conversationEventBackgroundFailedCount = 0;
+
+function buildConversationEventBackgroundQueueKey(event: ConversationEventV1) {
+  return [
+    event.platform,
+    event.accountId,
+    event.conversationId
+  ].join('|');
+}
+
+function buildConversationEventBackgroundDedupeKey(event: ConversationEventV1) {
+  return [
+    event.platform,
+    event.accountId,
+    event.conversationId,
+    event.messageId ?? event.clientMessageId ?? event.eventId,
+    event.eventType
+  ].join('|');
+}
+
+function pruneConversationEventBackgroundDedupeKeys(nowMs = Date.now()) {
+  for (const [key, createdAt] of conversationEventBackgroundDedupeKeys.entries()) {
+    if (nowMs - createdAt >= CONVERSATION_EVENT_BACKGROUND_DEDUPE_TTL_MS) {
+      conversationEventBackgroundDedupeKeys.delete(key);
+    }
+  }
+}
+
+function enqueueConversationEventForBackgroundProcessing(
+  event: ConversationEventV1,
+  source: string
+) {
+  const nowMs = Date.now();
+  pruneConversationEventBackgroundDedupeKeys(nowMs);
+  const dedupeKey = buildConversationEventBackgroundDedupeKey(event);
+  if (conversationEventBackgroundDedupeKeys.has(dedupeKey)) {
+    conversationEventBackgroundDuplicateCount += 1;
+    return {
+      accepted: false,
+      reason: 'duplicate',
+      enqueuedCount: conversationEventBackgroundEnqueuedCount,
+      duplicateCount: conversationEventBackgroundDuplicateCount,
+      failedCount: conversationEventBackgroundFailedCount
+    };
+  }
+
+  conversationEventBackgroundDedupeKeys.set(dedupeKey, nowMs);
+  conversationEventBackgroundEnqueuedCount += 1;
+
+  const queueKey = buildConversationEventBackgroundQueueKey(event);
+  const previous = conversationEventBackgroundChains.get(queueKey) ?? Promise.resolve();
+  const task = previous
+    .catch(() => undefined)
+    .then(async () => {
+      const startedAt = Date.now();
+      await processConversationEvent(event);
+      const durationMs = Date.now() - startedAt;
+      if (durationMs >= 750) {
+        console.warn('[kt4-desktop-client] conversation-event-background-slow', {
+          source,
+          eventType: event.eventType,
+          platform: event.platform,
+          accountId: event.accountId,
+          conversationId: event.conversationId,
+          messageId: event.messageId ?? null,
+          durationMs
+        });
+      }
+    })
+    .catch((error) => {
+      conversationEventBackgroundFailedCount += 1;
+      console.error('[kt4-desktop-client] conversation-event-background-failed', {
+        source,
+        eventType: event.eventType,
+        platform: event.platform,
+        accountId: event.accountId,
+        conversationId: event.conversationId,
+        messageId: event.messageId ?? null,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    })
+    .finally(() => {
+      if (conversationEventBackgroundChains.get(queueKey) === task) {
+        conversationEventBackgroundChains.delete(queueKey);
+      }
+    });
+
+  conversationEventBackgroundChains.set(queueKey, task);
+  return {
+    accepted: true,
+    reason: 'queued',
+    enqueuedCount: conversationEventBackgroundEnqueuedCount,
+    duplicateCount: conversationEventBackgroundDuplicateCount,
+    failedCount: conversationEventBackgroundFailedCount
+  };
+}
+
 async function requestTranslationWithPipeline(request: TranslationArchiveAwareRequest, binding: PilotHostBinding) {
   const sourceText = `${request.text ?? ''}`.trim();
   const hydrationKey = buildConversationArchiveHydrationStateKey({
@@ -9474,6 +10804,24 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
 }
 
 const persistedPlatformIdentityFingerprints = new Map<string, string>();
+const PLATFORM_IDENTITY_AVATAR_UPLOAD_TIMEOUT_MS = 15_000;
+const PLATFORM_IDENTITY_AVATAR_MAX_BYTES = 5 * 1024 * 1024;
+const platformIdentityAvatarAssetCache = new Map<string, PlatformIdentityAvatarUploadResult>();
+const platformIdentityAvatarUploadInflight = new Map<string, Promise<PlatformIdentityAvatarUploadResult | null>>();
+
+interface PlatformIdentityAvatarUploadMaterial {
+  content: Buffer;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+  fileName: string;
+}
+
+interface PlatformIdentityAvatarUploadResult {
+  avatarAssetId: string;
+  avatarSha256: string;
+  avatarUploadedAt: string;
+}
 
 function isLocalAvatarMediaUrl(input?: string | null) {
   const normalized = input?.trim();
@@ -9483,9 +10831,10 @@ function isLocalAvatarMediaUrl(input?: string | null) {
   );
 }
 
-async function resolvePlatformIdentityAvatarUrl(platform: string, avatarUrl?: string | null) {
+async function resolvePlatformIdentityAvatarUrl(platform: string, avatarUrl?: string | null, avatarAssetId?: string | null) {
   const normalizedAvatarUrl = avatarUrl?.trim() || '';
-  if (!normalizedAvatarUrl) {
+  const normalizedAvatarAssetId = avatarAssetId?.trim() || '';
+  if (!normalizedAvatarUrl && !normalizedAvatarAssetId) {
     return undefined;
   }
 
@@ -9493,13 +10842,278 @@ async function resolvePlatformIdentityAvatarUrl(platform: string, avatarUrl?: st
     return normalizedAvatarUrl;
   }
 
-  if (platform === 'telegram' && isTelegramPlaceholderAvatarUrl(normalizedAvatarUrl)) {
+  if (
+    !normalizedAvatarAssetId &&
+    (platform === 'telegram' || platform === 'telegram-cn') &&
+    isTelegramPlaceholderAvatarUrl(normalizedAvatarUrl)
+  ) {
     return undefined;
   }
 
   return avatarCacheRuntime.resolveAvatarUrl({
+    avatarAssetId: normalizedAvatarAssetId || undefined,
     avatarUrl: normalizedAvatarUrl
   });
+}
+
+function buildPlatformIdentityAssetServiceAuthContext(): AssetServiceAuthContext | null {
+  const authSnapshot = authRuntime.snapshot();
+  const accessToken = authRuntime.getAccessToken();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !accessToken) {
+    return null;
+  }
+
+  const identity = runtimeIdentityRuntime.snapshot().identity;
+  const institutionId =
+    identity?.tenantId ??
+    authSnapshot.privateRuntime?.tenantId ??
+    authSnapshot.userId;
+  const teamId = identity?.customerId ?? authSnapshot.privateRuntime?.customerId;
+
+  return {
+    accessToken,
+    deviceId: authSnapshot.deviceId,
+    userId: authSnapshot.userId,
+    username: authSnapshot.username,
+    tenantId: institutionId,
+    institutionId,
+    teamId,
+    scopeType: authSnapshot.privateRuntime?.enabled ? 'private_institution' : 'member'
+  };
+}
+
+function inferPlatformIdentityAvatarExtension(contentType: string) {
+  switch (contentType.toLowerCase()) {
+    case 'image/jpeg':
+      return 'jpg';
+    case 'image/png':
+      return 'png';
+    case 'image/webp':
+      return 'webp';
+    case 'image/gif':
+      return 'gif';
+    default:
+      return 'bin';
+  }
+}
+
+function normalizePlatformIdentityAvatarContentType(contentType: string | null | undefined, sourceUrl: string) {
+  const normalized = `${contentType ?? ''}`.split(';')[0].trim().toLowerCase();
+  if (normalized.startsWith('image/')) {
+    return normalized;
+  }
+  const pathname = (() => {
+    try {
+      return new URL(sourceUrl).pathname.toLowerCase();
+    } catch {
+      return sourceUrl.toLowerCase();
+    }
+  })();
+  if (/\.(jpg|jpeg)(?:$|[?#])/.test(pathname)) {
+    return 'image/jpeg';
+  }
+  if (/\.png(?:$|[?#])/.test(pathname)) {
+    return 'image/png';
+  }
+  if (/\.webp(?:$|[?#])/.test(pathname)) {
+    return 'image/webp';
+  }
+  if (/\.gif(?:$|[?#])/.test(pathname)) {
+    return 'image/gif';
+  }
+  return '';
+}
+
+function decodePlatformIdentityAvatarDataUrl(sourceUrl: string): PlatformIdentityAvatarUploadMaterial | null {
+  const match = sourceUrl.match(/^data:(image\/[a-z0-9.+-]+)(;base64)?,(.*)$/i);
+  if (!match) {
+    return null;
+  }
+
+  const contentType = normalizePlatformIdentityAvatarContentType(match[1], sourceUrl);
+  if (!contentType) {
+    return null;
+  }
+
+  const encoded = match[3] ?? '';
+  const content = match[2]
+    ? Buffer.from(encoded, 'base64')
+    : Buffer.from(decodeURIComponent(encoded), 'utf8');
+  if (content.byteLength <= 0 || content.byteLength > PLATFORM_IDENTITY_AVATAR_MAX_BYTES) {
+    return null;
+  }
+
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  return {
+    content,
+    contentType,
+    sizeBytes: content.byteLength,
+    sha256,
+    fileName: `platform-account-avatar.${inferPlatformIdentityAvatarExtension(contentType)}`
+  };
+}
+
+async function downloadPlatformIdentityAvatarForUpload(avatarUrl: string): Promise<PlatformIdentityAvatarUploadMaterial | null> {
+  const normalizedAvatarUrl = avatarUrl.trim();
+  if (!normalizedAvatarUrl || isLocalAvatarMediaUrl(normalizedAvatarUrl)) {
+    return null;
+  }
+
+  if (/^data:image\//i.test(normalizedAvatarUrl)) {
+    return decodePlatformIdentityAvatarDataUrl(normalizedAvatarUrl);
+  }
+
+  if (!/^https?:\/\//i.test(normalizedAvatarUrl)) {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), PLATFORM_IDENTITY_AVATAR_UPLOAD_TIMEOUT_MS);
+  try {
+    const response = await fetch(normalizedAvatarUrl, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
+      }
+    });
+    if (!response.ok) {
+      throw new Error(`avatar_download_http_${response.status}`);
+    }
+    const contentType = normalizePlatformIdentityAvatarContentType(response.headers.get('content-type'), normalizedAvatarUrl);
+    if (!contentType) {
+      throw new Error('avatar_content_type_invalid');
+    }
+    const content = Buffer.from(await response.arrayBuffer());
+    if (content.byteLength <= 0 || content.byteLength > PLATFORM_IDENTITY_AVATAR_MAX_BYTES) {
+      throw new Error('avatar_size_invalid');
+    }
+    const sha256 = createHash('sha256').update(content).digest('hex');
+    return {
+      content,
+      contentType,
+      sizeBytes: content.byteLength,
+      sha256,
+      fileName: `platform-account-avatar.${inferPlatformIdentityAvatarExtension(contentType)}`
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function uploadPlatformIdentityAvatarAsset(
+  binding: PilotHostBinding,
+  avatarUrl?: string | null
+): Promise<PlatformIdentityAvatarUploadResult | null> {
+  const normalizedAvatarUrl = avatarUrl?.trim() || '';
+  if (!normalizedAvatarUrl || isLocalAvatarMediaUrl(normalizedAvatarUrl)) {
+    return null;
+  }
+
+  const auth = buildPlatformIdentityAssetServiceAuthContext();
+  if (!auth) {
+    return null;
+  }
+
+  let material: PlatformIdentityAvatarUploadMaterial | null = null;
+  try {
+    material = await downloadPlatformIdentityAvatarForUpload(normalizedAvatarUrl);
+  } catch (error) {
+    console.warn('[platform-identity-avatar] download failed', {
+      platform: binding.platform,
+      accountId: binding.accountId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return null;
+  }
+  if (!material) {
+    return null;
+  }
+  const avatarMaterial = material;
+
+  const accountId = binding.accountId?.trim() || binding.instanceId?.trim() || 'platform-account';
+  const cacheKey = [
+    auth.userId ?? 'anonymous',
+    binding.platform,
+    accountId,
+    avatarMaterial.sha256
+  ].join(':');
+  const cached = platformIdentityAvatarAssetCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const inFlight = platformIdentityAvatarUploadInflight.get(cacheKey);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const uploadTask = (async (): Promise<PlatformIdentityAvatarUploadResult | null> => {
+    try {
+      const uploadSession = await assetClient.createUploadSession(
+        {
+          platform: binding.platform,
+          instanceId: binding.instanceId?.trim() || accountId,
+          accountId,
+          conversationId: 'platform-account-avatar',
+          kind: 'avatar',
+          purpose: 'platform_account_avatar',
+          preferredUploadMode: 'auto',
+          businessRefType: 'platform_account_avatar',
+          businessRefId: `${binding.platform}:${accountId}`,
+          mimeType: avatarMaterial.contentType,
+          fileName: avatarMaterial.fileName,
+          sizeBytes: avatarMaterial.sizeBytes,
+          sha256: avatarMaterial.sha256
+        },
+        auth,
+        buildCorrelationId('platform-avatar-session')
+      );
+      const uploadMode = uploadSession.uploadMode === 'direct' ? 'direct' : 'proxy';
+      await assetClient.uploadObject(
+        uploadSession.uploadSessionId,
+        {
+          uploadMode,
+          uploadUrl: uploadSession.uploadUrl,
+          uploadHeaders: uploadSession.uploadHeaders,
+          content: avatarMaterial.content as unknown as BodyInit,
+          contentType: avatarMaterial.contentType,
+          contentLength: avatarMaterial.sizeBytes,
+          sha256: avatarMaterial.sha256
+        },
+        auth,
+        buildCorrelationId('platform-avatar-upload')
+      );
+      const completion = await assetClient.completeUploadSession(
+        uploadSession.uploadSessionId,
+        {
+          objectKey: uploadSession.objectKey ?? '',
+          sizeBytes: avatarMaterial.sizeBytes,
+          sha256: avatarMaterial.sha256
+        },
+        auth,
+        buildCorrelationId('platform-avatar-complete')
+      );
+      const result: PlatformIdentityAvatarUploadResult = {
+        avatarAssetId: completion.assetId,
+        avatarSha256: avatarMaterial.sha256,
+        avatarUploadedAt: new Date().toISOString()
+      };
+      platformIdentityAvatarAssetCache.set(cacheKey, result);
+      return result;
+    } catch (error) {
+      console.warn('[platform-identity-avatar] asset upload failed', {
+        platform: binding.platform,
+        accountId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    } finally {
+      platformIdentityAvatarUploadInflight.delete(cacheKey);
+    }
+  })();
+
+  platformIdentityAvatarUploadInflight.set(cacheKey, uploadTask);
+  return uploadTask;
 }
 
 async function reconcilePersistedPlatformAvatarCache(userId: string) {
@@ -9621,7 +11235,7 @@ function isObservedIdentityAvatarTrusted(platform: string, raw: Record<string, u
 
   const source = readObservedIdentityRawString(raw, 'source');
   if (platform === 'telegram' || platform === 'telegram-cn') {
-    return source === 'workspace-identity-probe' || source === 'transport-signal';
+    return source === 'workspace-identity-probe' || source === 'transport-signal' || source === 'telegram-auth-state';
   }
 
   if (platform === 'whatsapp') {
@@ -9631,6 +11245,7 @@ function isObservedIdentityAvatarTrusted(platform: string, raw: Record<string, u
     const avatarSource = readObservedIdentityRawString(raw, 'avatarSource');
     return (
       avatarSource === 'whatsapp-store' ||
+      avatarSource === 'account-navbar-photo' ||
       avatarSource === 'profile-pushname' ||
       avatarSource === 'profile-home' ||
       avatarSource === 'profile-panel'
@@ -9975,8 +11590,19 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
   }
 
   async function emitConversationEvent(event: ConversationEventV1) {
-    await processConversationEvent(event);
-    console.info('[kt4-desktop-client] conversation-event', event.eventType, event.conversationId);
+    const result = enqueueConversationEventForBackgroundProcessing(event, 'runtime-emit');
+    console.info('[kt4-desktop-client] conversation-event-queued', {
+      eventType: event.eventType,
+      platform: event.platform,
+      accountId: event.accountId,
+      conversationId: event.conversationId,
+      messageId: event.messageId ?? null,
+      accepted: result.accepted,
+      reason: result.reason,
+      enqueuedCount: result.enqueuedCount,
+      duplicateCount: result.duplicateCount,
+      failedCount: result.failedCount
+    });
   }
 
   async function requestTranslation(request: TranslationRequestV1) {
@@ -10205,11 +11831,29 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       async upsert(input) {
         const raw = input.raw && typeof input.raw === 'object' ? input.raw : undefined;
         const isAvatarTrusted = isObservedIdentityAvatarTrusted(binding.platform, raw);
+        const inputRecord = input as typeof input & {
+          avatarAssetId?: string;
+          avatarSha256?: string;
+          avatarUploadedAt?: string;
+        };
+        const providedAvatarAssetId = typeof inputRecord.avatarAssetId === 'string' ? inputRecord.avatarAssetId.trim() : '';
+        const uploadedAvatar = isAvatarTrusted && !providedAvatarAssetId
+          ? await uploadPlatformIdentityAvatarAsset(binding, input.avatarUrl)
+          : null;
+        const avatarAssetId = uploadedAvatar?.avatarAssetId ?? providedAvatarAssetId;
         const localizedAvatarUrl = isAvatarTrusted
-          ? await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl)
+          ? await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl, avatarAssetId)
           : undefined;
         const displayName = normalizeObservedPlatformDisplayName(binding.platform, input.displayName);
-        const identityPatch: HostPluginObservedIdentitySnapshot = {
+        const avatarSha256 = uploadedAvatar?.avatarSha256 ?? (typeof inputRecord.avatarSha256 === 'string' ? inputRecord.avatarSha256.trim() : '');
+        const avatarUploadedAt =
+          uploadedAvatar?.avatarUploadedAt ??
+          (typeof inputRecord.avatarUploadedAt === 'string' ? inputRecord.avatarUploadedAt.trim() : '');
+        const identityPatch: HostPluginObservedIdentitySnapshot & {
+          avatarAssetId?: string;
+          avatarSha256?: string;
+          avatarUploadedAt?: string;
+        } = {
           accountId: input.accountId,
           uid: input.uid,
           displayName,
@@ -10219,6 +11863,15 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         };
         if (localizedAvatarUrl) {
           identityPatch.avatarUrl = localizedAvatarUrl;
+        }
+        if (avatarAssetId) {
+          identityPatch.avatarAssetId = avatarAssetId;
+        }
+        if (avatarSha256) {
+          identityPatch.avatarSha256 = avatarSha256;
+        }
+        if (avatarUploadedAt) {
+          identityPatch.avatarUploadedAt = avatarUploadedAt;
         }
         mergeObservedPlatformState(binding.platform, {
           accountId: input.accountId,
@@ -10236,10 +11889,37 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
           uid: input.uid,
           displayName,
           avatarUrl: localizedAvatarUrl,
-          raw
+          raw: raw
+            ? {
+                ...raw,
+                avatarAssetId: avatarAssetId || undefined,
+                avatarSha256: avatarSha256 || undefined,
+                avatarUploadedAt: avatarUploadedAt || undefined
+              }
+            : raw
         });
+        if (binding.platform === 'whatsapp' || binding.platform === 'telegram') {
+          const scopedAccountId = buildContactProfileScopedAccountId(binding.platform, binding.accountId);
+          void contactProfileRuntime.upsertAccountSnapshot(
+            scopedAccountId,
+            buildRuntimeContactProfileAccountSnapshot({
+              platform: binding.platform,
+              viewId: binding.viewId ?? binding.accountId,
+              accountId: binding.accountId
+            })
+          ).catch((error) => {
+            console.warn('[platform-identity] contact profile account snapshot sync failed', {
+              platform: binding.platform,
+              accountId: binding.accountId,
+              error: error instanceof Error ? error.message : String(error)
+            });
+          });
+        }
         await log('debug', 'identity updated', {
           ...input,
+          avatarAssetId: avatarAssetId || undefined,
+          avatarSha256: avatarSha256 || undefined,
+          avatarUploadedAt: avatarUploadedAt || undefined,
           raw: input.raw ? { present: true } : undefined
         });
       }
@@ -10407,6 +12087,27 @@ function mergeObservedPlatformState(
     targetPlatform,
     accountId: patch.accountId
   };
+  const patchConversationTitle = patch.currentConversation?.title?.trim() || current.currentConversation?.title || '';
+  const currentConversationId = current.currentConversation?.conversationId?.trim() || '';
+  const currentPeerId = current.currentConversation?.peerId?.trim() || '';
+  const shouldKeepCurrentConversationId = Boolean(
+    currentConversationId && (!patchConversationTitle || currentConversationId !== patchConversationTitle)
+  );
+  const shouldKeepCurrentPeerId = Boolean(
+    currentPeerId && (!patchConversationTitle || currentPeerId !== patchConversationTitle)
+  );
+  const mergedCurrentConversation = patch.currentConversation
+    ? {
+        ...(current.currentConversation ?? {}),
+        ...patch.currentConversation,
+        conversationId:
+          patch.currentConversation.conversationId?.trim() ||
+          (shouldKeepCurrentConversationId ? currentConversationId : ''),
+        peerId:
+          patch.currentConversation.peerId?.trim() ||
+          (shouldKeepCurrentPeerId ? currentPeerId : '')
+      }
+    : current.currentConversation;
   const next: HostPluginObservedPlatformSnapshot = {
     ...current,
     targetPlatform,
@@ -10431,9 +12132,7 @@ function mergeObservedPlatformState(
     inputObservation: patch.inputObservation
       ? { ...(current.inputObservation ?? {}), ...patch.inputObservation }
       : current.inputObservation,
-    currentConversation: patch.currentConversation
-      ? { ...(current.currentConversation ?? {}), ...patch.currentConversation }
-      : current.currentConversation,
+    currentConversation: mergedCurrentConversation,
     inputReady: patch.inputReady
       ? { ...(current.inputReady ?? {}), ...patch.inputReady }
       : current.inputReady,
@@ -11258,8 +12957,83 @@ async function syncRuntimePluginPlans() {
   };
   await runtimeWithPluginReplace.replacePlugins(buildEffectivePilotLoadPlans());
   await refreshActiveRuntimeWindows();
+  await refreshWorkspacePageRuntimePlugins();
   const runtimeSnapshot = await runtime.snapshot();
   syncPluginExecutionLoadedState(runtimeSnapshot.plugins);
+}
+
+type PluginUpdatePendingTaskCleanupResult = {
+  ok: boolean;
+  platform: string;
+  instanceId: string;
+  force: boolean;
+  clearedCount: number;
+  remainingCount: number;
+  error?: string;
+};
+
+async function cleanupPluginUpdatePendingTasks(args?: {
+  force?: boolean;
+}): Promise<PluginUpdatePendingTaskCleanupResult[]> {
+  const force = args?.force === true;
+  const handles = listWorkspaceBrowserViewHandles().filter((handle) => {
+    if (handle.view.webContents.isDestroyed()) {
+      return false;
+    }
+    return handle.binding.platform === 'telegram' || handle.binding.platform === 'whatsapp';
+  });
+  const results: PluginUpdatePendingTaskCleanupResult[] = [];
+
+  for (const handle of handles) {
+    const platform = handle.binding.platform;
+    const cleanupFunctionName =
+      platform === 'telegram'
+        ? '__kt4CleanupTelegramPendingTasksForPluginUpdate'
+        : '__kt4CleanupWhatsAppPendingTasksForPluginUpdate';
+    try {
+      const rawResult = (await handle.view.webContents.executeJavaScript(
+        `(() => {
+          const cleanup = window.${cleanupFunctionName};
+          if (typeof cleanup !== 'function') {
+            return { ok: false, error: 'cleanup_bridge_unavailable' };
+          }
+          return cleanup({ force: ${force ? 'true' : 'false'} });
+        })();`,
+        true
+      )) as Partial<PluginUpdatePendingTaskCleanupResult> | undefined;
+      results.push({
+        ok: rawResult?.ok === true,
+        platform,
+        instanceId: handle.binding.instanceId,
+        force,
+        clearedCount: Number(rawResult?.clearedCount ?? 0),
+        remainingCount: Number(rawResult?.remainingCount ?? 0),
+        error: rawResult?.error
+      });
+    } catch (error) {
+      results.push({
+        ok: false,
+        platform,
+        instanceId: handle.binding.instanceId,
+        force,
+        clearedCount: 0,
+        remainingCount: 0,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+
+  return results;
+}
+
+function assertPluginUpdateCleanupReady(results: PluginUpdatePendingTaskCleanupResult[]) {
+  const blocked = results.filter((item) => item.remainingCount > 0);
+  if (!blocked.length) {
+    return;
+  }
+  const error = new Error('plugin_update_pending_tasks_blocked');
+  (error as Error & { details?: PluginUpdatePendingTaskCleanupResult[] }).details = blocked;
+  throw error;
 }
 
 function getRuntimeInjections() {
@@ -11416,6 +13190,13 @@ async function loadRendererWindow(targetWindow: BrowserWindow, query?: Record<st
 
 function resolveDesktopWindowTheme(value: string | null | undefined): DesktopWindowTheme {
   return value === 'light' ? 'light' : 'dark';
+}
+
+function resolveProxySettingsWindowPanel(value: string | null | undefined): ProxySettingsWindowPanel {
+  if (value === 'proxy' || value === 'business-dns') {
+    return value;
+  }
+  return 'login-proxy';
 }
 
 function buildThemedRendererQuery(query: Record<string, string>, theme?: DesktopWindowTheme): Record<string, string> {
@@ -12057,6 +13838,11 @@ function buildRuntimeContactProfileAccountSnapshot(target: RuntimeBridgeTargetMe
     .instances.find((instance) => instance.platform === platform && instance.instanceId === instanceId);
   const observed = pluginObservedPlatformStates.get(buildObservedPlatformStateKey(platform, instanceId));
   const identity = observed?.identity;
+  const identityRecord = identity as (HostPluginObservedIdentitySnapshot & {
+    avatarAssetId?: string;
+    avatarSha256?: string;
+    avatarUploadedAt?: string;
+  }) | undefined;
   const externalAccountUid =
     normalizeRuntimeContactProfilePanelText(identity?.uid) ||
     normalizeRuntimeContactProfilePanelText(persistenceInstance?.cachedUid) ||
@@ -12072,6 +13858,9 @@ function buildRuntimeContactProfileAccountSnapshot(target: RuntimeBridgeTargetMe
     normalizeRuntimeContactProfilePanelText(identity?.avatarUrl) ||
     normalizeRuntimeContactProfilePanelText(persistenceInstance?.cachedAvatarUrl) ||
     undefined;
+  const avatarAssetId =
+    normalizeRuntimeContactProfilePanelText(identityRecord?.avatarAssetId) ||
+    undefined;
 
   return {
     platform,
@@ -12080,6 +13869,7 @@ function buildRuntimeContactProfileAccountSnapshot(target: RuntimeBridgeTargetMe
     externalAccountUid,
     displayName,
     avatarUrl,
+    avatarAssetId,
     authState:
       normalizeRuntimeContactProfilePanelText(observed?.authState) ||
       normalizeRuntimeContactProfilePanelText(persistenceInstance?.status) ||
@@ -12803,6 +14593,9 @@ function buildRuntimeConversationProfileRecordsEnsureKey(request: RuntimeConvers
       .map((row) => [
         normalizeRuntimeContactProfilePanelText(row.conversationId),
         normalizeRuntimeContactProfilePanelText(row.peerId),
+        normalizeRuntimeContactProfilePanelText(row.username),
+        normalizeRuntimeContactProfilePanelText(row.phone),
+        normalizeRuntimeContactProfilePanelText(row.titlePhone),
         normalizeRuntimeContactProfilePanelText(row.title),
         row.active === true ? '1' : '0'
       ].join(':'))
@@ -12876,8 +14669,12 @@ function buildRuntimeContactProfileAutoCreatePayload(
   setTextField('name', title);
   setTextField('peerId', peerId);
   setTextField('conversationId', conversationId);
+  setTextField('username', row.username);
   setTextField('kind', normalizeRuntimeContactProfilePanelText(row.kind) || 'user');
-  const phoneCandidate = peerId.replace(/[^\d+]/g, '');
+  const phoneCandidate =
+    normalizeRuntimeContactProfilePanelText(row.phone) ||
+    normalizeRuntimeContactProfilePanelText(row.titlePhone) ||
+    peerId.replace(/[^\d+]/g, '');
   if (phoneCandidate.length >= 5) {
     setTextField('phone', phoneCandidate);
   }
@@ -13208,6 +15005,21 @@ function normalizeRuntimeWhatsAppContactFactAccountUid(request: RuntimeConversat
   return '';
 }
 
+function normalizeRuntimeContactFactTimestamp(value: unknown) {
+  const text = normalizeRuntimeContactProfilePanelText(value);
+  if (!text) {
+    return undefined;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return `${text}T00:00:00.000Z`;
+  }
+  const parsed = Date.parse(text);
+  if (!Number.isFinite(parsed)) {
+    return undefined;
+  }
+  return new Date(parsed).toISOString();
+}
+
 function buildRuntimeWhatsAppContactFactAccountSnapshot(
   request: RuntimeConversationListDecorationsRequestV1,
   capturedAt: string
@@ -13243,7 +15055,7 @@ function buildRuntimeWhatsAppContactFactSyncRows(
     const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(contactUid);
     const displayName = normalizeRuntimeContactProfilePanelText(row.title);
     const avatarUrl = normalizeRuntimeContactProfilePanelText(row.avatarUrl);
-    const firstSeenAt = normalizeRuntimeContactProfilePanelText(row.firstVisibleMessageDate) || undefined;
+    const firstSeenAt = normalizeRuntimeContactFactTimestamp(row.firstVisibleMessageDate);
     const contactPayload = {
       contactUid,
       phone: phone || undefined,
@@ -13265,6 +15077,169 @@ function buildRuntimeWhatsAppContactFactSyncRows(
     .slice(0, RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_BATCH_LIMIT);
 }
 
+function resolveRuntimeContactFactObservedIdentity(request: RuntimeConversationListDecorationsRequestV1) {
+  return pluginObservedPlatformStates.get(
+    buildObservedPlatformStateKey(request.platform, request.accountId)
+  )?.identity;
+}
+
+function normalizeRuntimeTelegramUsername(value: unknown) {
+  const text = normalizeRuntimeContactProfilePanelText(value).replace(/^@+/, '').toLowerCase();
+  if (!text || !/^(?=.{5,32}$)(?=.*[a-z])[a-z0-9_]+$/.test(text)) {
+    return '';
+  }
+  return text;
+}
+
+function normalizeRuntimeTelegramContactUid(value: unknown) {
+  const text = normalizeRuntimeContactProfilePanelText(value)
+    .replace(/^telegram:/i, '')
+    .replace(/^tg:/i, '')
+    .trim();
+  if (!/^\d{4,32}$/.test(text)) {
+    return '';
+  }
+  return text;
+}
+
+function normalizeRuntimeTelegramConversationKind(row: RuntimeConversationListDecorationsRequestV1['rows'][number]) {
+  const kind = normalizeRuntimeContactProfilePanelText(row.kind).toLowerCase();
+  return kind || 'user';
+}
+
+function buildRuntimeTelegramContactFactAccountSnapshot(
+  request: RuntimeConversationListDecorationsRequestV1,
+  capturedAt: string
+): DesktopValidContactRuntimePlatformAccountSnapshotRequestV1 | null {
+  const observedIdentity = resolveRuntimeContactFactObservedIdentity(request);
+  const observedUid = normalizeRuntimeContactProfilePanelText(observedIdentity?.uid);
+  const observedUsername = normalizeRuntimeTelegramUsername(observedIdentity?.username);
+  const observedPhone = normalizeRuntimeWhatsAppDuplicateFanPhone(observedIdentity?.phone);
+  const observedDisplayName = normalizeRuntimeContactProfilePanelText(observedIdentity?.displayName);
+  const accountUid =
+    normalizeRuntimeTelegramContactUid(request.currentAccountUid) ||
+    normalizeRuntimeTelegramContactUid(observedUid);
+  const username =
+    normalizeRuntimeTelegramUsername(request.currentAccountUsername) ||
+    observedUsername ||
+    undefined;
+  const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(request.currentAccountPhone) || observedPhone || undefined;
+  if (!accountUid && !username && !phone) {
+    return null;
+  }
+  return {
+    eventId: `runtime-telegram-account-snapshot:${request.accountId}:${capturedAt}`,
+    platform: 'telegram',
+    instanceId: normalizeRuntimeContactProfilePanelText(request.accountId) || undefined,
+    accountUid: accountUid || undefined,
+    username,
+    phone,
+    displayName:
+      normalizeRuntimeContactProfilePanelText(request.currentAccountDisplayName) ||
+      observedDisplayName ||
+      accountUid ||
+      username ||
+      phone ||
+      undefined,
+    onlineStatus: 'online',
+    capturedAt
+  };
+}
+
+function buildRuntimeTelegramContactFactSyncRows(
+  request: RuntimeConversationListDecorationsRequestV1,
+  capturedAt: string
+): DesktopValidContactRuntimeContactSyncRecordV1[] {
+  const rows = Array.isArray(request.rows) ? request.rows : [];
+  const contactsByUid = new Map<string, DesktopValidContactRuntimeContactSyncRecordV1>();
+  for (const row of rows) {
+    if (normalizeRuntimeTelegramConversationKind(row) !== 'user') {
+      continue;
+    }
+    const contactUid =
+      normalizeRuntimeTelegramContactUid(row.peerId) ||
+      normalizeRuntimeTelegramContactUid(row.conversationId);
+    if (!contactUid) {
+      continue;
+    }
+    const username =
+      normalizeRuntimeTelegramUsername(row.username) ||
+      normalizeRuntimeTelegramUsername(row.peerId) ||
+      normalizeRuntimeTelegramUsername(row.conversationId) ||
+      undefined;
+    const phone =
+      normalizeRuntimeWhatsAppDuplicateFanPhone(row.phone) ||
+      normalizeRuntimeWhatsAppDuplicateFanPhone(row.titlePhone) ||
+      normalizeRuntimeWhatsAppDuplicateFanTitlePhone(row.title) ||
+      undefined;
+    const displayName = normalizeRuntimeContactProfilePanelText(row.title);
+    const avatarUrl = normalizeRuntimeContactProfilePanelText(row.avatarUrl);
+    const firstSeenAt = normalizeRuntimeContactFactTimestamp(row.firstVisibleMessageDate);
+    const contactPayload = {
+      contactUid,
+      username,
+      kind: 'user',
+      phone,
+      displayName: displayName || undefined,
+      avatarUrl: avatarUrl || undefined,
+      firstSeenAt,
+      lastSeenAt: capturedAt
+    };
+    contactsByUid.set(contactUid, {
+      eventType: 'snapshot_contact_seen',
+      ...contactPayload,
+      payloadHash: buildRuntimeWhatsAppContactFactPayloadHash(contactPayload),
+      occurredAt: capturedAt,
+      timeSource: 'client_observed'
+    });
+  }
+  return Array.from(contactsByUid.values())
+    .sort((left, right) => left.contactUid.localeCompare(right.contactUid))
+    .slice(0, RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_BATCH_LIMIT);
+}
+
+function buildRuntimeTelegramContactFactSyncPayload(
+  request: RuntimeConversationListDecorationsRequestV1
+): RuntimeWhatsAppContactFactSyncBuildResult | null {
+  if (request.platform !== 'telegram') {
+    return null;
+  }
+  const capturedAt = new Date().toISOString();
+  const accountSnapshot = buildRuntimeTelegramContactFactAccountSnapshot(request, capturedAt);
+  if (!accountSnapshot) {
+    return null;
+  }
+  const contacts = buildRuntimeTelegramContactFactSyncRows(request, capturedAt);
+  if (!contacts.length) {
+    return null;
+  }
+  const stablePayload = {
+    platform: 'telegram',
+    accountId: normalizeRuntimeContactProfilePanelText(request.accountId),
+    accountUid: accountSnapshot.accountUid,
+    accountUsername: accountSnapshot.username,
+    accountPhone: accountSnapshot.phone,
+    contacts: contacts.map((contact) => ({
+      contactUid: contact.contactUid,
+      payloadHash: contact.payloadHash
+    }))
+  };
+  const hash = buildRuntimeWhatsAppContactFactPayloadHash(stablePayload);
+  return {
+    eventId: `runtime-telegram-contact-snapshot:${hash.slice(0, 32)}`,
+    accountSnapshot,
+    contacts
+  };
+}
+
+function buildRuntimeContactFactSyncPayload(
+  request: RuntimeConversationListDecorationsRequestV1
+): RuntimeWhatsAppContactFactSyncBuildResult | null {
+  return request.platform === 'telegram'
+    ? buildRuntimeTelegramContactFactSyncPayload(request)
+    : buildRuntimeWhatsAppContactFactSyncPayload(request);
+}
+
 function buildRuntimeWhatsAppContactFactSyncPayload(
   request: RuntimeConversationListDecorationsRequestV1
 ): RuntimeWhatsAppContactFactSyncBuildResult | null {
@@ -13281,6 +15256,7 @@ function buildRuntimeWhatsAppContactFactSyncPayload(
     return null;
   }
   const stablePayload = {
+    platform: 'whatsapp',
     accountId: normalizeRuntimeContactProfilePanelText(request.accountId),
     accountUid: accountSnapshot.accountUid,
     accountPhone: accountSnapshot.phone,
@@ -13299,7 +15275,7 @@ function buildRuntimeWhatsAppContactFactSyncPayload(
 
 function shouldQueueRuntimeWhatsAppContactFactSync(payload: RuntimeWhatsAppContactFactSyncBuildResult) {
   const now = Date.now();
-  const memoKey = `${normalizeRuntimeWhatsAppContactFactComparable(payload.accountSnapshot.accountUid || payload.accountSnapshot.phone)}:${payload.eventId}`;
+  const memoKey = `${payload.accountSnapshot.platform}:${normalizeRuntimeWhatsAppContactFactComparable(payload.accountSnapshot.accountUid || payload.accountSnapshot.username || payload.accountSnapshot.phone)}:${payload.eventId}`;
   const memo = runtimeWhatsAppContactFactSyncMemo.get(memoKey);
   const payloadHash = buildRuntimeWhatsAppContactFactPayloadHash(payload.contacts.map((contact) => [contact.contactUid, contact.payloadHash]));
   if (memo && memo.payloadHash === payloadHash && now - memo.queuedAt < RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_MIN_INTERVAL_MS) {
@@ -13317,27 +15293,1033 @@ function shouldQueueRuntimeWhatsAppContactFactSync(payload: RuntimeWhatsAppConta
   return true;
 }
 
-function scheduleRuntimeWhatsAppContactFactSync(request: RuntimeConversationListDecorationsRequestV1) {
-  const payload = buildRuntimeWhatsAppContactFactSyncPayload(request);
-  if (!payload || !shouldQueueRuntimeWhatsAppContactFactSync(payload)) {
-    return;
+async function enqueueRuntimeContactFactSync(request: RuntimeConversationListDecorationsRequestV1) {
+  const payload = buildRuntimeContactFactSyncPayload(request);
+  if (!payload || (request.force !== true && !shouldQueueRuntimeWhatsAppContactFactSync(payload))) {
+    return null;
   }
-  void validContactRuntimeContactSyncOutbox.enqueue({
+  await validContactRuntimeContactSyncOutbox.enqueue({
     eventId: payload.eventId,
     eventType: 'snapshot_contact_seen',
-    platform: 'whatsapp',
+    platform: payload.accountSnapshot.platform,
     accountSnapshot: payload.accountSnapshot,
     contacts: payload.contacts
-  }).catch((error) => {
+  });
+  return payload;
+}
+
+function scheduleRuntimeWhatsAppContactFactSync(request: RuntimeConversationListDecorationsRequestV1) {
+  void enqueueRuntimeContactFactSync(request).catch((error) => {
     const message = error instanceof Error ? error.message : String(error);
     if (!/auth_required/i.test(message)) {
-      console.warn('[runtime-bridge] whatsapp contact fact sync enqueue failed', {
+      console.warn('[runtime-bridge] contact fact sync enqueue failed', {
+        platform: request.platform,
         accountId: request.accountId,
         rowCount: request.rows.length,
         error: message
       });
     }
   });
+}
+
+interface RuntimeContactSnapshotTarget {
+  platform: RuntimePlatform;
+  viewId: string;
+  accountId: string;
+  webContents: WebContents;
+}
+
+interface RuntimeContactSnapshotCollectResult {
+  ok?: boolean;
+  source?: string;
+  error?: string;
+  currentAccountDisplayName?: string;
+  currentAccountUid?: string;
+  currentAccountUsername?: string;
+  currentAccountPhone?: string;
+  rows?: RuntimeConversationListDecorationsRequestV1['rows'];
+}
+
+interface RuntimeContactSnapshotSyncedAccount {
+  platform: RuntimePlatform;
+  accountId: string;
+  currentAccountDisplayName?: string;
+  currentAccountUid?: string;
+  currentAccountUsername?: string;
+  currentAccountPhone?: string;
+  contactCount: number;
+  uploadedCount: number;
+}
+
+interface RuntimeContactSnapshotSyncResult {
+  ok: boolean;
+  status: string;
+  contactCount: number;
+  uploadedCount: number;
+  accounts: RuntimeContactSnapshotSyncedAccount[];
+  reports: DeviceRuntimeCommandStatusReport[];
+  errorCode?: string;
+  message?: string;
+}
+
+interface RuntimeContactSnapshotSyncExecution {
+  contactCount: number;
+  uploadedCount: number;
+  accounts: RuntimeContactSnapshotSyncedAccount[];
+  errors: string[];
+}
+
+interface RuntimeContactSnapshotTargetResult {
+  contactCount: number;
+  uploadedCount: number;
+  error?: string;
+  account?: RuntimeContactSnapshotSyncedAccount;
+}
+
+const RUNTIME_CONTACT_SNAPSHOT_COMMAND_CHUNK_SIZE = 100;
+
+function matchesRuntimeContactSnapshotCommandAccount(accountId: string, platform: string, expected?: string) {
+  const normalizedAccountId = normalizeRuntimeContactProfilePanelText(accountId);
+  const normalizedExpected = normalizeRuntimeContactProfilePanelText(expected);
+  if (!normalizedExpected) {
+    return true;
+  }
+  if (normalizedAccountId === normalizedExpected) {
+    return true;
+  }
+  const scoped = buildContactProfileScopedAccountId(platform, normalizedAccountId);
+  if (scoped === normalizedExpected) {
+    return true;
+  }
+  const prefix = `${platform}:`;
+  return normalizedExpected.startsWith(prefix) && normalizedExpected.slice(prefix.length) === normalizedAccountId;
+}
+
+function resolveRuntimeContactSnapshotTargets(command: DeviceRuntimeCommandView): RuntimeContactSnapshotTarget[] {
+  const commandPlatform = normalizeRuntimeContactProfilePanelText(command.platform).toLowerCase();
+  const platforms: RuntimePlatform[] =
+    commandPlatform === 'all'
+      ? ['telegram', 'whatsapp']
+      : isRuntimePlatform(commandPlatform)
+        ? [commandPlatform]
+        : [];
+  const targets: RuntimeContactSnapshotTarget[] = [];
+  const seen = new Set<string>();
+  const addTarget = (target: RuntimeContactSnapshotTarget) => {
+    if (!platforms.includes(target.platform)) {
+      return;
+    }
+    if (!matchesRuntimeContactSnapshotCommandAccount(target.accountId, target.platform, command.account_id)) {
+      return;
+    }
+    if (!target.webContents || target.webContents.isDestroyed()) {
+      return;
+    }
+    const key = `${target.platform}:${target.accountId}:${target.webContents.id}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    targets.push(target);
+  };
+
+  for (const handle of workspaceBrowserViewHandles.values()) {
+    if (!isRuntimePlatform(handle.binding.platform)) {
+      continue;
+    }
+    addTarget({
+      platform: handle.binding.platform,
+      viewId: handle.binding.runtimeBinding?.viewId ?? `${handle.binding.platform}-workspace-${handle.binding.instanceId}`,
+      accountId: handle.binding.runtimeBinding?.accountId ?? handle.binding.instanceId,
+      webContents: handle.view.webContents
+    });
+  }
+  for (const handle of runtimeWindowHandles.values()) {
+    addTarget({
+      platform: handle.binding.platform,
+      viewId: handle.binding.viewId,
+      accountId: handle.binding.accountId,
+      webContents: handle.window.webContents
+    });
+  }
+
+  return targets;
+}
+
+function chunkRuntimeContactSnapshotRows(rows: RuntimeConversationListDecorationsRequestV1['rows']) {
+  const chunks: RuntimeConversationListDecorationsRequestV1['rows'][] = [];
+  for (let index = 0; index < rows.length; index += RUNTIME_CONTACT_SNAPSHOT_COMMAND_CHUNK_SIZE) {
+    chunks.push(rows.slice(index, index + RUNTIME_CONTACT_SNAPSHOT_COMMAND_CHUNK_SIZE));
+  }
+  return chunks;
+}
+
+function buildRuntimeTelegramContactSnapshotCollectorScript() {
+  return `(() => {
+    const normalizeText = (value) => typeof value === 'string' ? value.replace(/\\s+/g, ' ').trim() : '';
+    const normalizeId = (value) => {
+      const text = String(value || '').replace(/^telegram:/i, '').replace(/^tg:/i, '').trim();
+      return /^\\d{4,32}$/.test(text) ? text : '';
+    };
+    const readField = (target, keys) => {
+      if (!target || typeof target !== 'object') return '';
+      for (const key of keys) {
+        const value = target[key] ?? target['__x_' + key];
+        const text = normalizeText(value);
+        if (text) return text;
+      }
+      return '';
+    };
+    const readTelegramUsername = (target) => {
+      const direct = normalizeText(readField(target, ['username', 'user_name', 'userName'])).replace(/^@+/, '');
+      if (direct) return direct;
+      const usernames = target && typeof target === 'object'
+        ? (Array.isArray(target.usernames) ? target.usernames : (Array.isArray(target.userNames) ? target.userNames : []))
+        : [];
+      const active = usernames.find((item) => item && typeof item === 'object' && item.isActive && normalizeText(item.username));
+      if (active) return normalizeText(active.username).replace(/^@+/, '');
+      const first = usernames.find((item) => item && typeof item === 'object' && normalizeText(item.username));
+      return first ? normalizeText(first.username).replace(/^@+/, '') : '';
+    };
+    const getWebpackRequire = () => {
+      if (window.__kt4TelegramWebpackRequire) return window.__kt4TelegramWebpackRequire;
+      const chunks = ['webpackChunktelegram_t', 'webpackChunktelegram_web', 'webpackChunktelegram'];
+      for (const name of chunks) {
+        const chunk = window[name];
+        if (!Array.isArray(chunk) || typeof chunk.push !== 'function') continue;
+        let captured = null;
+        try {
+          chunk.push([[ 'kt4_contact_snapshot_' + Date.now() ], {}, (req) => { captured = req; }]);
+        } catch (_) {
+          captured = null;
+        }
+        if (captured) {
+          window.__kt4TelegramWebpackRequire = captured;
+          return captured;
+        }
+      }
+      return null;
+    };
+    const require = getWebpackRequire();
+    if (!require || !require.m) {
+      return { ok: false, source: 'telegram-store', error: 'telegram_webpack_runtime_unavailable', rows: [] };
+    }
+    let actions = null;
+    let global = null;
+    for (const moduleId of Object.keys(require.m)) {
+      const source = String(require.m[moduleId] || '');
+      if (!/\\bko\\s*:\\s*\\(\\)\\s*=>/.test(source) || !/\\bmS\\s*:\\s*\\(\\)\\s*=>/.test(source)) continue;
+      try {
+        const exported = require(moduleId);
+        if (exported && typeof exported.ko === 'function' && typeof exported.mS === 'function') {
+          actions = exported.ko();
+          global = exported.mS();
+          break;
+        }
+      } catch (_) {}
+    }
+    if (actions) {
+      try { actions.loadContactList && actions.loadContactList(); } catch (_) {}
+    }
+    if (!global || typeof global !== 'object') {
+      return { ok: false, source: 'telegram-store', error: 'telegram_global_state_unavailable', rows: [] };
+    }
+    const usersById = global.users && global.users.byId && typeof global.users.byId === 'object' ? global.users.byId : {};
+    const ids = new Set();
+    const contactList = global.contactList && typeof global.contactList === 'object' ? global.contactList : {};
+    [contactList.userIds, contactList.ids, contactList.list].forEach((candidate) => {
+      if (Array.isArray(candidate)) candidate.forEach((id) => ids.add(String(id)));
+    });
+    Object.keys(usersById).forEach((id) => ids.add(id));
+    const rows = [];
+    ids.forEach((rawId) => {
+      const id = normalizeId(rawId);
+      if (!id) return;
+      const user = usersById[rawId] || usersById[id] || {};
+      if (user && (user.isSelf || user.isDeleted || user.deleted)) return;
+      const firstName = readField(user, ['firstName', 'first_name']);
+      const lastName = readField(user, ['lastName', 'last_name']);
+      const username = readTelegramUsername(user);
+      const phone = normalizeText(readField(user, ['phone', 'phoneNumber']));
+      const title = normalizeText([firstName, lastName].filter(Boolean).join(' ')) || readField(user, ['fullName', 'title', 'displayName']) || username || id;
+      rows.push({
+        conversationId: 'telegram:' + id,
+        peerId: id,
+        username,
+        phone,
+        title,
+        kind: 'user'
+      });
+    });
+    const currentUserId = normalizeId(global.currentUserId || global.authUserId || (global.auth && global.auth.userId));
+    const currentUser = currentUserId ? usersById[currentUserId] : null;
+    return {
+      ok: true,
+      source: 'telegram-store',
+      currentAccountUid: currentUserId || undefined,
+      currentAccountUsername: currentUser ? readTelegramUsername(currentUser) || undefined : undefined,
+      currentAccountDisplayName: currentUser ? (readField(currentUser, ['fullName', 'title', 'displayName']) || normalizeText([readField(currentUser, ['firstName', 'first_name']), readField(currentUser, ['lastName', 'last_name'])].filter(Boolean).join(' '))) : undefined,
+      currentAccountPhone: currentUser ? readField(currentUser, ['phone', 'phoneNumber']) : undefined,
+      rows
+    };
+  })();`;
+}
+
+function buildRuntimeWhatsAppContactSnapshotCollectorScript() {
+  return `(() => {
+    const normalizeText = (value) => typeof value === 'string' ? value.replace(/\\s+/g, ' ').trim() : '';
+    const normalizeChatId = (value) => {
+      const text = normalizeText(value && typeof value === 'object' ? (value._serialized || value.user || value.server || value.toString && value.toString()) : value);
+      return text.replace(/^whatsapp:/i, '').trim();
+    };
+    const normalizePhone = (value) => {
+      const text = normalizeText(value);
+      const digits = text.replace(/\\D/g, '');
+      return digits.length >= 5 ? digits : '';
+    };
+    const readField = (target, keys) => {
+      if (!target || typeof target !== 'object') return '';
+      for (const key of keys) {
+        const value = target[key] ?? target['__x_' + key];
+        const text = normalizeText(value);
+        if (text) return text;
+      }
+      return '';
+    };
+    const requireModule = (name) => {
+      try {
+        return typeof window.require === 'function' ? window.require(name) : null;
+      } catch (_) {
+        return null;
+      }
+    };
+    const store = window.Store && typeof window.Store === 'object' ? window.Store : {};
+    const chatModule = requireModule('WAWebChatCollection') || requireModule('WAWebChatGetters') || {};
+    const chatCollection = store.Chat || chatModule.Chat || chatModule.default || window.WAWebChatCollection;
+    const collectItems = (collection) => {
+      if (!collection) return [];
+      if (Array.isArray(collection)) return collection;
+      if (Array.isArray(collection.models)) return collection.models;
+      if (Array.isArray(collection._models)) return collection._models;
+      if (typeof collection.getModelsArray === 'function') {
+        try {
+          const models = collection.getModelsArray();
+          if (Array.isArray(models)) return models;
+        } catch (_) {}
+      }
+      if (collection._index && typeof collection._index === 'object') return Object.values(collection._index);
+      if (collection.map && typeof collection.map === 'object') return Object.values(collection.map);
+      return [];
+    };
+    const buildRow = (chat) => {
+      if (!chat || typeof chat !== 'object') return null;
+      const id = normalizeChatId(chat.id || chat.__x_id || chat.wid || chat.__x_wid);
+      if (!id || /@g\\.us$/i.test(id) || /status@broadcast/i.test(id)) return null;
+      const contact = chat.contact || chat.__x_contact || {};
+      const title =
+        readField(chat, ['formattedTitle', 'name', 'pushname', 'displayName', 'title']) ||
+        readField(contact, ['formattedName', 'name', 'pushname', 'displayName']) ||
+        normalizePhone(id) ||
+        id;
+      return {
+        conversationId: 'whatsapp:' + id,
+        peerId: id,
+        phone: normalizePhone(id) || normalizePhone(readField(contact, ['phone', 'number'])),
+        title,
+        titlePhone: normalizePhone(title),
+        kind: 'user'
+      };
+    };
+    const rowsById = new Map();
+    collectItems(chatCollection).forEach((chat) => {
+      const row = buildRow(chat);
+      if (row) rowsById.set(row.conversationId, row);
+    });
+    if (rowsById.size === 0) {
+      document.querySelectorAll('[data-testid="cell-frame-container"], [role="listitem"]').forEach((node, index) => {
+        const title = normalizeText(node.getAttribute('title') || node.textContent || '');
+        const phone = normalizePhone(title);
+        if (!phone && !title) return;
+        const id = phone ? phone + '@c.us' : 'visible-' + index;
+        rowsById.set('whatsapp:' + id, {
+          conversationId: 'whatsapp:' + id,
+          peerId: id,
+          phone: phone || undefined,
+          title: title || id,
+          titlePhone: phone || undefined,
+          kind: 'user'
+        });
+      });
+    }
+    const conn = store.Conn || {};
+    const userModule = store.User || requireModule('WAWebUserPrefsMeUser') || {};
+    const me = (() => {
+      for (const getter of [store.getMe, userModule.getMe, userModule.getMaybeMeUser, userModule.getMaybeMePnUser]) {
+        if (typeof getter !== 'function') continue;
+        try {
+          const value = getter.call(userModule);
+          if (value) return value;
+        } catch (_) {}
+      }
+      return null;
+    })();
+    const accountPhoneCandidates = [
+      me && me.user,
+      me && me.phone,
+      me && me.phoneNumber,
+      me && me._serialized,
+      me && me.id,
+      me && me.wid,
+      conn.wid && conn.wid.user,
+      conn.wid && conn.wid._serialized,
+      conn.me && conn.me.user,
+      conn.me && conn.me._serialized,
+      conn.wid,
+      conn.me
+    ];
+    let accountPhone = '';
+    for (const candidate of accountPhoneCandidates) {
+      accountPhone = normalizePhone(candidate);
+      if (accountPhone.length >= 7 && accountPhone.length <= 15) {
+        break;
+      }
+      accountPhone = '';
+    }
+    const accountUid = accountPhone || normalizeChatId((me && (me.id || me.wid || me._serialized || me.user)) || conn.wid || conn.me);
+    return {
+      ok: rowsById.size > 0,
+      source: rowsById.size > 0 ? (chatCollection ? 'whatsapp-store' : 'whatsapp-visible-dom') : 'whatsapp-empty',
+      currentAccountUid: accountUid || undefined,
+      currentAccountPhone: accountPhone || undefined,
+      currentAccountDisplayName: readField(conn, ['pushname', 'businessName']) || readField(me, ['pushname', 'formattedName', 'name']) || undefined,
+      rows: Array.from(rowsById.values())
+    };
+  })();`;
+}
+
+async function collectRuntimeContactSnapshot(target: RuntimeContactSnapshotTarget): Promise<RuntimeContactSnapshotCollectResult> {
+  const script =
+    target.platform === 'telegram'
+      ? buildRuntimeTelegramContactSnapshotCollectorScript()
+      : buildRuntimeWhatsAppContactSnapshotCollectorScript();
+  const result = await target.webContents.executeJavaScript(script, true);
+  return result && typeof result === 'object'
+    ? (result as RuntimeContactSnapshotCollectResult)
+    : { ok: false, source: `${target.platform}-collector`, error: 'invalid_collector_result', rows: [] };
+}
+
+async function executeRuntimeContactSnapshotTarget(
+  command: DeviceRuntimeCommandView,
+  context: RuntimeControlCommandExecutionContext,
+  target: RuntimeContactSnapshotTarget
+): Promise<RuntimeContactSnapshotTargetResult> {
+  await context.reportStatus({
+    status: 'running',
+    message: `collecting:${target.platform}:${target.accountId}`
+  });
+
+  const collected = await collectRuntimeContactSnapshot(target);
+  const rows = Array.isArray(collected.rows) ? collected.rows : [];
+  if (!collected.ok && rows.length === 0) {
+    return {
+      contactCount: 0,
+      uploadedCount: 0,
+      error: collected.error || 'contact_snapshot_collect_failed'
+    };
+  }
+
+  let uploadedCount = 0;
+  for (const chunk of chunkRuntimeContactSnapshotRows(rows)) {
+    const payload = await enqueueRuntimeContactFactSync({
+      platform: target.platform,
+      viewId: target.viewId,
+      accountId: target.accountId,
+      occurredAt: new Date().toISOString(),
+      rows: chunk,
+      currentAccountDisplayName: collected.currentAccountDisplayName,
+      currentAccountUid: collected.currentAccountUid,
+      currentAccountUsername: collected.currentAccountUsername,
+      currentAccountPhone: collected.currentAccountPhone,
+      force: true,
+      decorationMode: 'contact_only'
+    });
+    uploadedCount += payload?.contacts.length ?? 0;
+  }
+
+	return {
+		contactCount: rows.length,
+		uploadedCount,
+		account: {
+			platform: target.platform,
+			accountId: target.accountId,
+			currentAccountDisplayName: collected.currentAccountDisplayName,
+			currentAccountUid: collected.currentAccountUid,
+			currentAccountUsername: collected.currentAccountUsername,
+			currentAccountPhone: collected.currentAccountPhone,
+			contactCount: rows.length,
+			uploadedCount
+		}
+	};
+}
+
+async function executeRuntimeContactSnapshotSyncCommand(
+	command: DeviceRuntimeCommandView,
+	context: RuntimeControlCommandExecutionContext
+): Promise<RuntimeContactSnapshotSyncExecution> {
+	const targets = resolveRuntimeContactSnapshotTargets(command);
+	if (!targets.length) {
+		await context.reportStatus({
+			status: 'platform_not_ready',
+			errorCode: 'runtime_contact_snapshot_target_not_found',
+			message: `platform=${command.platform || ''}, account_id=${command.account_id || ''}`
+		});
+		return { contactCount: 0, uploadedCount: 0, accounts: [], errors: ['runtime_contact_snapshot_target_not_found'] };
+	}
+
+  await context.reportStatus({ status: 'running', message: `targets=${targets.length}` });
+	let contactCount = 0;
+	let uploadedCount = 0;
+	const accounts: RuntimeContactSnapshotSyncedAccount[] = [];
+	const errors: string[] = [];
+	for (const target of targets) {
+		try {
+			const result = await executeRuntimeContactSnapshotTarget(command, context, target);
+			contactCount += result.contactCount;
+			uploadedCount += result.uploadedCount;
+			if (result.account) {
+				accounts.push(result.account);
+			}
+			if (result.error) {
+				errors.push(`${target.platform}:${target.accountId}:${result.error}`);
+			}
+    } catch (error) {
+      errors.push(`${target.platform}:${target.accountId}:${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  if (uploadedCount > 0) {
+    await context.reportStatus({
+      status: 'flushing',
+      contactCount,
+      uploadedCount,
+      message: `flushing=${uploadedCount}`
+    });
+    await validContactRuntimeContactSyncOutbox.flushNow();
+  }
+
+	await context.reportStatus({
+		status: errors.length > 0 && uploadedCount === 0 ? 'upload_failed' : 'uploaded',
+		contactCount,
+		uploadedCount,
+		errorCode: errors.length > 0 ? 'runtime_contact_snapshot_partial_failure' : undefined,
+		message: errors.length > 0 ? errors.slice(0, 3).join('; ') : `uploaded=${uploadedCount}`
+	});
+	return { contactCount, uploadedCount, accounts, errors };
+}
+
+function normalizeRuntimeCommandNumber(value: unknown, fallback: number, min: number, max: number) {
+  const numberValue = Number(value);
+  if (!Number.isFinite(numberValue)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, Math.trunc(numberValue)));
+}
+
+function buildRuntimeDiagnosticBase(command?: DeviceRuntimeCommandView, context?: RuntimeControlCommandExecutionContext) {
+  const authSnapshot = authRuntime.snapshot();
+  return {
+    commandId: command?.id,
+    deviceId: context?.deviceId || authSnapshot.deviceId || runtimeIdentityRuntime.deviceId(),
+    userId: context?.userId || authSnapshot.userId,
+    username: authSnapshot.username || undefined,
+    sessionId: context?.sessionId || authSnapshot.session?.sessionId,
+    clientVersion: APP_VERSION,
+    os: process.platform,
+    arch: process.arch
+  };
+}
+
+function createRuntimeDiagnosticReportId(type: string) {
+  return `${type}:${Date.now()}:${Math.random().toString(16).slice(2, 10)}`;
+}
+
+async function collectPlatformWebVersionSnapshot() {
+  const results: Array<{
+    platform: string;
+    webVersion?: string;
+    message?: string;
+  }> = [];
+  const seen = new Set<string>();
+  const handles = [
+    ...Array.from(workspaceBrowserViewHandles.values()).map((handle) => ({
+      platform: handle.binding.platform,
+      webContents: handle.view.webContents
+    })),
+    ...Array.from(runtimeWindowHandles.values()).map((handle) => ({
+      platform: handle.binding.platform,
+      webContents: handle.window.webContents
+    }))
+  ];
+  for (const handle of handles) {
+    if (handle.platform !== 'telegram' && handle.platform !== 'whatsapp') {
+      continue;
+    }
+    if (seen.has(handle.platform) || !handle.webContents || handle.webContents.isDestroyed()) {
+      continue;
+    }
+    seen.add(handle.platform);
+    try {
+      const script =
+        handle.platform === 'whatsapp'
+          ? `(() => {
+              const normalize = (value) => typeof value === 'string' ? value.trim() : '';
+              return normalize(window.Debug && window.Debug.VERSION) ||
+                normalize(window.Debug && window.Debug.VERSION_STR) ||
+                normalize(window.Store && window.Store.Conn && window.Store.Conn.platformVersion) ||
+                normalize(document.querySelector('meta[name="version"]')?.getAttribute('content')) ||
+                '';
+            })();`
+          : `(() => {
+              const normalize = (value) => typeof value === 'string' ? value.trim() : '';
+              return normalize(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.version) ||
+                normalize(window.__VERSION__) ||
+                normalize(window.APP_VERSION) ||
+                normalize(document.querySelector('meta[name="version"]')?.getAttribute('content')) ||
+                '';
+            })();`;
+      const value = await handle.webContents.executeJavaScript(script, true);
+      results.push({
+        platform: handle.platform,
+        webVersion: typeof value === 'string' && value.trim() ? value.trim() : undefined,
+        message: typeof value === 'string' && value.trim() ? undefined : 'web_version_not_available'
+      });
+    } catch (error) {
+      results.push({
+        platform: handle.platform,
+        message: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+  return results;
+}
+
+async function collectPluginRuntimeDiagnosticItemsSnapshot() {
+  const items: Array<{
+    key: string;
+    label: string;
+    status: string;
+    message?: string;
+    platform?: string;
+    detail?: string;
+    updatedAt?: string;
+  }> = [];
+  const handles = [
+    ...Array.from(workspaceBrowserViewHandles.values()).map((handle) => ({
+      platform: handle.binding.platform,
+      webContents: handle.view.webContents
+    })),
+    ...Array.from(runtimeWindowHandles.values()).map((handle) => ({
+      platform: handle.binding.platform,
+      webContents: handle.window.webContents
+    }))
+  ];
+
+  let whatsappIndex = 0;
+  for (const handle of handles) {
+    if (handle.platform !== 'whatsapp') {
+      continue;
+    }
+    if (!handle.webContents || handle.webContents.isDestroyed()) {
+      continue;
+    }
+    whatsappIndex += 1;
+    try {
+      const value = await handle.webContents.executeJavaScript(
+        `(() => {
+          if (typeof window.__kt4GetWhatsAppThemeConsistencyDiagnostics !== 'function') {
+            return null;
+          }
+          return window.__kt4GetWhatsAppThemeConsistencyDiagnostics();
+        })();`,
+        true
+      );
+      const snapshot = value && typeof value === 'object' ? value as Record<string, unknown> : null;
+      if (!snapshot) {
+        items.push({
+          key: `whatsapp-theme-consistency-${whatsappIndex}`,
+          label: '客户列表主题一致性',
+          status: 'skipped',
+          platform: 'whatsapp',
+          message: '客户列表主题自检暂不可用，请确认 WhatsApp 插件已加载。',
+          detail: 'theme_diagnostics_unavailable',
+          updatedAt: new Date().toISOString()
+        });
+        continue;
+      }
+      const status = typeof snapshot?.status === 'string' ? snapshot.status : '';
+      const fallbackActive = snapshot?.fallbackActive === true;
+      const ready = snapshot?.ready === true;
+      const stableCount = Number(snapshot?.stableCount ?? 0);
+      const parentTone = typeof snapshot.parentTone === 'string' ? snapshot.parentTone.trim() : '';
+      const childTone = typeof snapshot.childTone === 'string' ? snapshot.childTone.trim() : '';
+      const message =
+        status === 'waiting'
+          ? '未检测到客户列表，登录后可执行完整自检。'
+          : status === 'mixed' && fallbackActive
+            ? '主题同步时间较长，已启用临时兜底样式。'
+            : status === 'mixed'
+              ? '登录界面样式同步中，已暂缓外挂显示。'
+              : ready
+                ? `主题一致，已稳定 ${stableCount} 次。`
+                : '正在确认客户列表主题状态。';
+      items.push({
+        key: `whatsapp-theme-consistency-${whatsappIndex}`,
+        label: '客户列表主题一致性',
+        status:
+          status === 'waiting'
+            ? 'skipped'
+            : status === 'mixed'
+              ? 'warning'
+              : ready
+                ? 'ok'
+                : 'warning',
+        platform: 'whatsapp',
+        message,
+        detail: `父级：${parentTone || '-'}，子级：${childTone || '-'}，兜底：${fallbackActive ? '已启用' : '未启用'}`,
+        updatedAt: new Date().toISOString()
+      });
+    } catch (error) {
+      items.push({
+        key: `whatsapp-theme-consistency-${whatsappIndex}`,
+        label: '客户列表主题一致性',
+        status: 'warning',
+        platform: 'whatsapp',
+        message: '读取客户列表主题状态失败。',
+        detail: error instanceof Error ? error.message : String(error),
+        updatedAt: new Date().toISOString()
+      });
+    }
+  }
+  return items;
+}
+
+async function buildPluginDiagnosticsReport(args: {
+  command?: DeviceRuntimeCommandView;
+  context?: RuntimeControlCommandExecutionContext;
+  manual?: boolean;
+}): Promise<DeviceRuntimeDiagnosticReportRequest> {
+  const resolutionSnapshot = pluginResolutionRuntime.snapshot();
+  const executionSnapshot = pluginExecutionSnapshot;
+  const webVersions = await collectPlatformWebVersionSnapshot();
+  const runtimeDiagnosticItems = await collectPluginRuntimeDiagnosticItemsSnapshot();
+  const effectivePlugins = pluginResolutionRuntime.getEffectivePlugins();
+  const effectiveByPlatform = new Map(
+    effectivePlugins
+      .filter((plugin) => plugin.platform === 'telegram' || plugin.platform === 'whatsapp')
+      .map((plugin) => [plugin.platform, plugin])
+  );
+  const issueItems = (executionSnapshot.issues ?? []).map((issue, index) => ({
+    key: `execution-issue-${index}`,
+    label: `${issue.targetPlatform || issue.pluginId || '插件'} 注入`,
+    status: 'warning',
+    platform: issue.targetPlatform,
+    pluginId: issue.pluginId,
+    message: issue.reason,
+    detail: JSON.stringify(issue)
+  }));
+  const artifactItems = [
+    {
+      key: 'official-resolve',
+      label: '服务端插件解析',
+      status: resolutionSnapshot.official.status === 'failed' ? 'failed' : resolutionSnapshot.official.status === 'ready' ? 'ok' : 'warning',
+      message: `插件 ${resolutionSnapshot.official.pluginCount} 个，产物 ${resolutionSnapshot.official.artifactStatus}`
+    },
+    {
+      key: 'runtime-execution',
+      label: '插件运行计划',
+      status: executionSnapshot.status === 'ready' ? 'ok' : executionSnapshot.status === 'degraded' ? 'warning' : 'failed',
+      message: `计划 ${executionSnapshot.planCount} 个，问题 ${executionSnapshot.issueCount} 个`
+    },
+    {
+      key: 'runtime-state-report',
+      label: '运行态上报',
+      status: resolutionSnapshot.official.runtimeStateLastError ? 'warning' : 'ok',
+      message: resolutionSnapshot.official.runtimeStateLastError || resolutionSnapshot.official.runtimeStateReportedAt || '待下次心跳上报'
+    }
+  ];
+  const platformVersions = ['telegram', 'whatsapp'].map((platform) => {
+    const plugin = effectiveByPlatform.get(platform);
+    const webVersion = webVersions.find((item) => item.platform === platform);
+    return {
+      platform,
+      webVersion: webVersion?.webVersion,
+      pluginId: plugin?.pluginId,
+      pluginName: plugin?.manifest?.displayName ?? plugin?.pluginId,
+      version: plugin?.version,
+      status: plugin ? 'ok' : 'missing',
+      message: webVersion?.message
+    };
+  });
+  const status =
+    artifactItems.some((item) => item.status === 'failed') ||
+    issueItems.some((item) => item.status === 'failed') ||
+    runtimeDiagnosticItems.some((item) => item.status === 'failed')
+      ? 'failed'
+      : issueItems.length > 0 ||
+          artifactItems.some((item) => item.status === 'warning') ||
+          runtimeDiagnosticItems.some((item) => item.status === 'warning')
+        ? 'warning'
+        : 'ok';
+  return {
+    ...buildRuntimeDiagnosticBase(args.command, args.context),
+    reportId: createRuntimeDiagnosticReportId('plugin-diagnostics'),
+    type: 'plugin_diagnostics',
+    status,
+    summary: `插件 ${resolutionSnapshot.effective.plugins.length} 个，运行计划 ${executionSnapshot.planCount} 个，问题 ${executionSnapshot.issueCount} 个`,
+    collectionMethod: args.manual ? 'manual_local_view' : 'runtime_command',
+    items: [...artifactItems, ...runtimeDiagnosticItems, ...issueItems],
+    platformVersions
+  };
+}
+
+function parseWindowsProcessMetricRows(stdout: string): Array<{
+  processName: string;
+  pid?: number;
+  cpuPercent?: number;
+  memoryBytes?: number;
+  diskReadBytes?: number;
+  diskWriteBytes?: number;
+  sampleMethod?: string;
+  confidence?: string;
+}> {
+  try {
+    const parsed = JSON.parse(stdout.trim());
+    const rows = Array.isArray(parsed) ? parsed : [parsed];
+    return rows
+      .filter((row) => row && typeof row === 'object')
+      .map((row) => {
+        const source = row as Record<string, unknown>;
+        return {
+          processName: String(source.ProcessName || source.process_name || '').trim(),
+          pid: Number.isFinite(Number(source.Id)) ? Number(source.Id) : undefined,
+          cpuPercent: Number.isFinite(Number(source.CPUPercent)) ? Number(source.CPUPercent) : undefined,
+          memoryBytes: Number.isFinite(Number(source.WorkingSet64)) ? Number(source.WorkingSet64) : undefined,
+          diskReadBytes: Number.isFinite(Number(source.DiskReadBytes)) ? Number(source.DiskReadBytes) : undefined,
+          diskWriteBytes: Number.isFinite(Number(source.DiskWriteBytes)) ? Number(source.DiskWriteBytes) : undefined,
+          sampleMethod: 'powershell-perfproc',
+          confidence: 'medium'
+        };
+      })
+      .filter((row) => row.processName);
+  } catch {
+    return [];
+  }
+}
+
+async function collectWindowsProcessTopMetrics(topLimit: number) {
+  const psScript = `
+    $rows = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object {
+      $_.IDProcess -gt 0 -and $_.Name -ne '_Total' -and $_.Name -ne 'Idle'
+    } | ForEach-Object {
+      [PSCustomObject]@{
+        ProcessName = $_.Name
+        Id = $_.IDProcess
+        CPUPercent = [double]$_.PercentProcessorTime
+        WorkingSet64 = [double]$_.WorkingSet
+        DiskReadBytes = [double]$_.IOReadBytesPersec
+        DiskWriteBytes = [double]$_.IOWriteBytesPersec
+      }
+    } | Sort-Object -Property CPUPercent -Descending | Select-Object -First ${topLimit}
+    $rows | ConvertTo-Json -Compress
+  `;
+  const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript], {
+    timeout: 15_000,
+    maxBuffer: 1024 * 1024
+  });
+  const topCPU = parseWindowsProcessMetricRows(stdout).slice(0, topLimit);
+  const topMemory = [...topCPU].sort((left, right) => (right.memoryBytes ?? 0) - (left.memoryBytes ?? 0)).slice(0, topLimit);
+  const topDiskIO = [...topCPU]
+    .sort(
+      (left, right) =>
+        ((right.diskReadBytes ?? 0) + (right.diskWriteBytes ?? 0)) -
+        ((left.diskReadBytes ?? 0) + (left.diskWriteBytes ?? 0))
+    )
+    .slice(0, topLimit);
+  return { topCPU, topMemory, topDiskIO };
+}
+
+async function buildPerformanceMetricsReport(args: {
+  command?: DeviceRuntimeCommandView;
+  context?: RuntimeControlCommandExecutionContext;
+}): Promise<DeviceRuntimeDiagnosticReportRequest> {
+  const payload = args.command?.payload ?? {};
+  const durationSeconds = normalizeRuntimeCommandNumber(payload.duration_seconds, 30, 1, 300);
+  const sampleIntervalSeconds = normalizeRuntimeCommandNumber(payload.sample_interval_seconds, 5, 1, 60);
+  const topLimit = normalizeRuntimeCommandNumber(payload.top_limit, 30, 1, 30);
+  const base = buildRuntimeDiagnosticBase(args.command, args.context);
+  if (process.platform !== 'win32') {
+    return {
+      ...base,
+      reportId: createRuntimeDiagnosticReportId('performance-metrics'),
+      type: 'performance_metrics',
+      status: 'unsupported',
+      summary: '当前系统暂不支持进程级性能采集',
+      message: '性能 Top 进程采集本期仅支持 Windows',
+      durationSeconds,
+      sampleIntervalSeconds,
+      collectionMethod: 'unsupported_platform',
+      items: [
+        {
+          key: 'platform',
+          label: '系统平台',
+          status: 'warning',
+          message: `${process.platform} 暂未启用性能 Top 采集`
+        }
+      ]
+    };
+  }
+
+  try {
+    const metrics = await collectWindowsProcessTopMetrics(topLimit);
+    return {
+      ...base,
+      reportId: createRuntimeDiagnosticReportId('performance-metrics'),
+      type: 'performance_metrics',
+      status: 'ok',
+      summary: `已采集 Windows 进程 Top ${topLimit}`,
+      durationSeconds,
+      sampleIntervalSeconds,
+      collectionMethod: 'powershell-get-process',
+      items: [
+        {
+          key: 'network-io',
+          label: '网络 IO',
+          status: 'warning',
+          message: '当前轻量采集暂不返回进程级网络 IO，后续通过更低开销指标源补齐'
+        }
+      ],
+      topCPU: metrics.topCPU,
+      topMemory: metrics.topMemory,
+      topDiskIO: metrics.topDiskIO,
+      topNetworkIO: []
+    };
+  } catch (error) {
+    return {
+      ...base,
+      reportId: createRuntimeDiagnosticReportId('performance-metrics'),
+      type: 'performance_metrics',
+      status: 'failed',
+      summary: 'Windows 性能采集失败',
+      errorCode: 'windows_performance_collect_failed',
+      message: error instanceof Error ? error.message : String(error),
+      durationSeconds,
+      sampleIntervalSeconds,
+      collectionMethod: 'powershell-get-process'
+    };
+  }
+}
+
+async function uploadRuntimeDiagnosticReport(
+  report: DeviceRuntimeDiagnosticReportRequest,
+  context: RuntimeControlCommandExecutionContext
+) {
+  await runtimeControlClient.reportDiagnostic(
+    report,
+    `${context.correlationId}-diagnostic-${report.type}-${report.reportId || Date.now()}`
+  );
+}
+
+async function executeRuntimePluginDiagnosticsCommand(
+  command: DeviceRuntimeCommandView,
+  context: RuntimeControlCommandExecutionContext
+) {
+  await context.reportStatus({ status: 'running', message: 'collecting_plugin_diagnostics' });
+  const report = await buildPluginDiagnosticsReport({ command, context });
+  await uploadRuntimeDiagnosticReport(report, context);
+  await context.reportStatus({
+    status: 'uploaded',
+    uploadedCount: report.items?.length ?? 0,
+    message: report.summary
+  });
+}
+
+async function executeRuntimePerformanceMetricsCommand(
+  command: DeviceRuntimeCommandView,
+  context: RuntimeControlCommandExecutionContext
+) {
+  await context.reportStatus({ status: 'running', message: 'collecting_performance_metrics' });
+  const report = await buildPerformanceMetricsReport({ command, context });
+  await uploadRuntimeDiagnosticReport(report, context);
+  await context.reportStatus({
+    status: report.status === 'unsupported' ? 'unsupported' : report.status === 'failed' ? 'failed' : 'uploaded',
+    errorCode: report.errorCode,
+    message: report.summary || report.message
+  });
+}
+
+async function syncRuntimeContactSnapshotsForValidContact(args?: {
+	platform?: RuntimePlatform | 'all' | string;
+	accountId?: string;
+}): Promise<RuntimeContactSnapshotSyncResult> {
+	const reports: DeviceRuntimeCommandStatusReport[] = [];
+	const authSnapshot = authRuntime.snapshot();
+	const now = new Date().toISOString();
+	const platform = normalizeRuntimeContactProfilePanelText(args?.platform).toLowerCase();
+	const commandPlatform: RuntimePlatform | 'all' =
+		platform === 'telegram' || platform === 'whatsapp' ? platform : 'all';
+	const command: DeviceRuntimeCommandView = {
+		id: `local-valid-contact-snapshot-sync:${Date.now()}`,
+		type: 'contact_snapshot_sync.requested',
+		platform: commandPlatform,
+		account_id: normalizeRuntimeContactProfilePanelText(args?.accountId) || undefined,
+		status: 'local',
+		created_at: now,
+		updated_at: now,
+		expires_at: new Date(Date.now() + 5 * 60_000).toISOString()
+	};
+	const execution = await executeRuntimeContactSnapshotSyncCommand(command, {
+		correlationId: buildCorrelationId('valid-contact-contact-snapshot-sync'),
+		sessionId: authSnapshot.session?.sessionId || 'local',
+		userId: authSnapshot.userId || '',
+		deviceId: authSnapshot.deviceId || runtimeIdentityRuntime.deviceId(),
+		reportStatus: async (report) => {
+			reports.push(report);
+		}
+	});
+	const last = reports[reports.length - 1];
+	return {
+		ok: last?.status === 'uploaded',
+		status: last?.status || 'unknown',
+		contactCount: execution.contactCount,
+		uploadedCount: execution.uploadedCount,
+		accounts: execution.accounts,
+		reports,
+		errorCode: last?.errorCode,
+		message: last?.message
+	};
+}
+
+async function handleDeviceRuntimeCommand(
+  command: DeviceRuntimeCommandView,
+  context: RuntimeControlCommandExecutionContext
+) {
+  switch (command.type) {
+    case 'contact_snapshot_sync.requested':
+      await executeRuntimeContactSnapshotSyncCommand(command, context);
+      return;
+    case 'plugin_diagnostics.collect':
+      await executeRuntimePluginDiagnosticsCommand(command, context);
+      return;
+    case 'performance_metrics.collect':
+      await executeRuntimePerformanceMetricsCommand(command, context);
+      return;
+    default:
+      await context.reportStatus({
+        status: 'unsupported',
+        errorCode: 'unsupported_runtime_command',
+        message: command.type
+      });
+  }
 }
 
 type RuntimeConversationListDuplicateFanDecoration = NonNullable<
@@ -13407,6 +16389,23 @@ function normalizeRuntimeWhatsAppDuplicateFanTitlePhone(value: unknown) {
   return digits.length >= 5 && digits.length <= 18 ? digits : '';
 }
 
+
+function normalizeRuntimeTelegramDuplicateFanExternalUid(row: RuntimeConversationListDecorationsRequestV1['rows'][number]) {
+  return normalizeRuntimeTelegramContactUid(row.peerId) || normalizeRuntimeTelegramContactUid(row.conversationId);
+}
+
+function normalizeRuntimeTelegramDuplicateFanUsername(row: RuntimeConversationListDecorationsRequestV1['rows'][number]) {
+  return (
+    normalizeRuntimeTelegramUsername(row.username) ||
+    normalizeRuntimeTelegramUsername(row.peerId) ||
+    normalizeRuntimeTelegramUsername(row.conversationId)
+  );
+}
+
+function isRuntimeTelegramDuplicateFanUserRow(row: RuntimeConversationListDecorationsRequestV1['rows'][number]) {
+  return normalizeRuntimeTelegramConversationKind(row) === 'user';
+}
+
 function buildRuntimeWhatsAppDuplicateFanSelfContext(
   request: RuntimeConversationListDecorationsRequestV1
 ): RuntimeWhatsAppDuplicateFanSelfContext {
@@ -13441,6 +16440,8 @@ function isRuntimeWhatsAppDuplicateFanSelfMatch(
     match.businessAccountDisplayName,
     target.accountId,
     target.instanceId,
+    target.externalUid,
+    target.username,
     target.phone,
     target.displayName
   ];
@@ -13520,6 +16521,8 @@ function buildRuntimeWhatsAppDuplicateFanMatchMergeKey(match: DesktopDuplicateFa
       match.businessAccountDisplayName ||
       target.accountId ||
       target.instanceId ||
+      target.externalUid ||
+      target.username ||
       target.phone ||
       target.displayName
   );
@@ -13534,9 +16537,10 @@ function buildRuntimeWhatsAppDuplicateFanMatchMergeKey(match: DesktopDuplicateFa
 
 function mergeRuntimeWhatsAppDuplicateFanDecorations(
   phoneHit: RuntimeConversationListDuplicateFanDecoration | undefined,
-  externalUidHit: RuntimeConversationListDuplicateFanDecoration | undefined
+  externalUidHit: RuntimeConversationListDuplicateFanDecoration | undefined,
+  usernameHit?: RuntimeConversationListDuplicateFanDecoration | undefined
 ): RuntimeConversationListDuplicateFanDecoration | null {
-  const hits = [phoneHit, externalUidHit].filter(Boolean) as RuntimeConversationListDuplicateFanDecoration[];
+  const hits = [phoneHit, externalUidHit, usernameHit].filter(Boolean) as RuntimeConversationListDuplicateFanDecoration[];
   if (!hits.length) {
     return null;
   }
@@ -13560,9 +16564,11 @@ function mergeRuntimeWhatsAppDuplicateFanDecorations(
 
   return {
     duplicated: true,
-    matchedBy: phoneHit ? 'phone' : 'whatsapp_id',
+    matchedBy: phoneHit?.matchedBy || externalUidHit?.matchedBy || usernameHit?.matchedBy || 'phone',
     matchCount: sortedMatches.length,
-    normalizedValue: normalizeRuntimeContactProfilePanelText(phoneHit?.normalizedValue || externalUidHit?.normalizedValue),
+    normalizedValue: normalizeRuntimeContactProfilePanelText(
+      phoneHit?.normalizedValue || externalUidHit?.normalizedValue || usernameHit?.normalizedValue
+    ),
     label: '重粉',
     tooltip: '查看重粉记录',
     matches: sortedMatches
@@ -13587,6 +16593,7 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
   candidates: RuntimeWhatsAppDuplicateFanCandidate[]
 ) {
   const hits = new Map<string, RuntimeConversationListDuplicateFanDecoration>();
+  const platform = request.platform === 'telegram' ? 'telegram' : 'whatsapp';
   const submittedCandidates = candidates.slice(0, RUNTIME_WHATSAPP_DUPLICATE_FAN_BATCH_LIMIT);
   if (!submittedCandidates.length) {
     return hits;
@@ -13595,9 +16602,9 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
 
   try {
     const response = await duplicateFanRuntime.checkBatch({
-      batchId: 'runtime-whatsapp-duplicate-fan-' + detectionMode + '-' + Date.now(),
+      batchId: 'runtime-' + platform + '-duplicate-fan-' + detectionMode + '-' + Date.now(),
       detectionMode,
-      platform: 'whatsapp',
+      platform,
       sourceMode: 'manual',
       currentAccountId: request.accountId,
       currentInstanceId: request.accountId,
@@ -13606,7 +16613,7 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
         sourceIndex: candidate.sourceIndex,
         rawInput: candidate.rawInput,
         inputKind,
-        platform: 'whatsapp',
+        platform,
         normalizedValue: candidate.normalizedValue
       }))
     });
@@ -13628,7 +16635,7 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
       hits.set(candidate.conversationId, buildRuntimeWhatsAppDuplicateFanDecoration({ ...item, matches: filteredMatches }, matchedBy));
     }
   } catch (error) {
-    console.warn('[runtime-bridge] whatsapp duplicate fan decoration check skipped', {
+    console.warn('[runtime-bridge] duplicate fan decoration check skipped', {
       platform: request.platform,
       accountId: request.accountId,
       detectionMode,
@@ -13660,21 +16667,29 @@ async function enrichRuntimeWhatsAppDuplicateFanDecorations(
   request: RuntimeConversationListDecorationsRequestV1,
   result: RuntimeConversationListDecorationsResultV1
 ): Promise<RuntimeConversationListDecorationsResultV1> {
-  if (request.platform !== 'whatsapp' || !Array.isArray(request.rows) || request.rows.length === 0) {
+  if ((request.platform !== 'whatsapp' && request.platform !== 'telegram') || !Array.isArray(request.rows) || request.rows.length === 0) {
     return result;
   }
 
   const externalUidCandidates: RuntimeWhatsAppDuplicateFanCandidate[] = [];
+  const usernameCandidates: RuntimeWhatsAppDuplicateFanCandidate[] = [];
   const phoneCandidates: RuntimeWhatsAppDuplicateFanCandidate[] = [];
   const seenExternalUids = new Set<string>();
+  const seenUsernames = new Set<string>();
   const seenConversationPhones = new Set<string>();
+  const platform = request.platform === 'telegram' ? 'telegram' : 'whatsapp';
 
   for (const row of request.rows) {
     const conversationId = normalizeRuntimeContactProfilePanelText(row.conversationId);
     if (!conversationId) {
       continue;
     }
-    const externalUid = normalizeRuntimeWhatsAppDuplicateFanExternalUid(row);
+    if (platform === 'telegram' && !isRuntimeTelegramDuplicateFanUserRow(row)) {
+      continue;
+    }
+    const externalUid = platform === 'telegram'
+      ? normalizeRuntimeTelegramDuplicateFanExternalUid(row)
+      : normalizeRuntimeWhatsAppDuplicateFanExternalUid(row);
     if (externalUid && !seenExternalUids.has(externalUid)) {
       seenExternalUids.add(externalUid);
       externalUidCandidates.push({
@@ -13684,10 +16699,25 @@ async function enrichRuntimeWhatsAppDuplicateFanDecorations(
         sourceIndex: externalUidCandidates.length
       });
     }
+    if (platform === 'telegram') {
+      const username = normalizeRuntimeTelegramDuplicateFanUsername(row);
+      if (username) {
+        const conversationUsernameKey = conversationId + '|' + username;
+        if (!seenUsernames.has(conversationUsernameKey)) {
+          seenUsernames.add(conversationUsernameKey);
+          usernameCandidates.push({
+            conversationId,
+            rawInput: username,
+            normalizedValue: username,
+            sourceIndex: usernameCandidates.length
+          });
+        }
+      }
+    }
     const phoneSources = [
       normalizeRuntimeWhatsAppDuplicateFanPhone(row.phone),
       normalizeRuntimeWhatsAppDuplicateFanPhone(row.titlePhone),
-      normalizeRuntimeWhatsAppDuplicateFanPhone(row.peerId || row.conversationId),
+      platform === 'whatsapp' ? normalizeRuntimeWhatsAppDuplicateFanPhone(row.peerId || row.conversationId) : '',
       normalizeRuntimeWhatsAppDuplicateFanTitlePhone(row.title)
     ].filter(Boolean);
     for (const phone of phoneSources) {
@@ -13705,17 +16735,24 @@ async function enrichRuntimeWhatsAppDuplicateFanDecorations(
     }
   }
 
-  if (!externalUidCandidates.length && !phoneCandidates.length) {
+  if (!externalUidCandidates.length && !usernameCandidates.length && !phoneCandidates.length) {
     return result;
   }
 
-  const [externalUidHits, phoneHits] = await Promise.all([
+  const [externalUidHits, usernameHits, phoneHits] = await Promise.all([
     checkRuntimeWhatsAppDuplicateFanCandidates(
       request,
       'external_uid',
       'external_uid',
-      'whatsapp_id',
+      platform === 'telegram' ? 'telegram_id' : 'whatsapp_id',
       externalUidCandidates
+    ),
+    checkRuntimeWhatsAppDuplicateFanCandidates(
+      request,
+      'username',
+      'username',
+      'username',
+      usernameCandidates
     ),
     checkRuntimeWhatsAppDuplicateFanCandidates(
       request,
@@ -13725,7 +16762,7 @@ async function enrichRuntimeWhatsAppDuplicateFanDecorations(
       phoneCandidates
     )
   ]);
-  if (!externalUidHits.size && !phoneHits.size) {
+  if (!externalUidHits.size && !usernameHits.size && !phoneHits.size) {
     return result;
   }
 
@@ -13736,11 +16773,12 @@ async function enrichRuntimeWhatsAppDuplicateFanDecorations(
       decorationsByConversationId.set(conversationId, decoration);
     }
   }
-  const duplicateFanConversationIds = new Set([...phoneHits.keys(), ...externalUidHits.keys()]);
+  const duplicateFanConversationIds = new Set([...phoneHits.keys(), ...externalUidHits.keys(), ...usernameHits.keys()]);
   for (const conversationId of duplicateFanConversationIds) {
     const duplicateFan = mergeRuntimeWhatsAppDuplicateFanDecorations(
       phoneHits.get(conversationId),
-      externalUidHits.get(conversationId)
+      externalUidHits.get(conversationId),
+      usernameHits.get(conversationId)
     );
     if (!duplicateFan) {
       continue;
@@ -14009,6 +17047,25 @@ async function refreshActiveRuntimeWindows() {
   for (const binding of bindings) {
     await closeRuntimeWindow(binding.platform);
     await ensureRuntimeWindow(binding);
+  }
+}
+
+async function refreshWorkspacePageRuntimePlugins() {
+  for (const handle of workspaceBrowserViewHandles.values()) {
+    const platform = handle.binding.platform;
+    if (!isRuntimePlatform(platform) || !shouldUseWorkspacePageRuntime(platform)) {
+      continue;
+    }
+    if (!handle.binding.runtimeBinding || handle.view.webContents.isDestroyed()) {
+      continue;
+    }
+
+    handle.binding = {
+      ...handle.binding,
+      runtimeSelectionSignature: getRuntimePageSelectionSignature(platform)
+    };
+    syncWorkspaceRuntimeController(handle);
+    maybeInjectWorkspacePageRuntimeWithOptions(handle, true);
   }
 }
 
@@ -14305,6 +17362,7 @@ async function markWorkspaceProxyApplyResult(binding: WorkspaceBrowserBinding, e
     cachedAvatarUrl: instance.cachedAvatarUrl ?? null,
     cachedDisplayName: instance.cachedDisplayName ?? null,
     cachedUid: instance.cachedUid ?? null,
+    remark: instance.remark ?? null,
     remarkColor: instance.remarkColor ?? null,
     accountLanguage: instance.accountLanguage ?? null,
     customerLanguage: instance.customerLanguage ?? null,
@@ -14528,7 +17586,7 @@ function detachAllWorkspaceBrowserViews(
   reason: WorkspaceBrowserLifecycleReason,
   details: WorkspaceBrowserLifecycleDetails = {}
 ) {
-  for (const handle of workspaceBrowserViewHandles.values()) {
+  for (const handle of listWorkspaceBrowserViewHandles()) {
     if (exceptInstanceId && handle.binding.instanceId === exceptInstanceId) {
       continue;
     }
@@ -14554,7 +17612,10 @@ function destroyWorkspaceBrowserView(
   resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
   clearWorkspaceBrowserRecoveryState(handle.binding.instanceId);
   detachWorkspaceBrowserView(handle, `destroy:${reason}`, details);
-  workspaceBrowserViewHandles.delete(handle.binding.instanceId);
+  if (workspaceBrowserViewHandles.get(handle.binding.instanceId) === handle) {
+    workspaceBrowserViewHandles.delete(handle.binding.instanceId);
+  }
+  workspaceBrowserViewAllHandles.delete(handle);
   clearWorkspaceRuntimePreferredColorSchemeState(handle);
   if (handle.runtimeControllerKey) {
     runtimeInjectionControllers.delete(handle.runtimeControllerKey);
@@ -14580,8 +17641,34 @@ async function disposeWorkspaceBrowserViews(
   reason: WorkspaceBrowserLifecycleReason,
   details: WorkspaceBrowserLifecycleDetails = {}
 ) {
-  for (const handle of Array.from(workspaceBrowserViewHandles.values())) {
+  for (const handle of listWorkspaceBrowserViewHandles()) {
     destroyWorkspaceBrowserView(handle, reason, details);
+  }
+}
+
+function cleanupDuplicateWorkspaceBrowserViewHandles(
+  canonicalHandle: WorkspaceBrowserViewHandle,
+  reason: WorkspaceBrowserLifecycleReason,
+  details: WorkspaceBrowserLifecycleDetails = {}
+) {
+  for (const handle of listWorkspaceBrowserViewHandles()) {
+    if (handle === canonicalHandle) {
+      continue;
+    }
+    const sameInstance = handle.binding.instanceId === canonicalHandle.binding.instanceId;
+    const samePartition =
+      handle.binding.partitionKey &&
+      handle.binding.partitionKey === canonicalHandle.binding.partitionKey;
+    if (!sameInstance && !samePartition) {
+      continue;
+    }
+    destroyWorkspaceBrowserView(handle, reason, {
+      ...details,
+      canonicalInstanceId: canonicalHandle.binding.instanceId,
+      canonicalGeneration: canonicalHandle.generation,
+      duplicateSameInstance: sameInstance,
+      duplicateSamePartition: Boolean(samePartition)
+    });
   }
 }
 
@@ -15066,7 +18153,7 @@ function scheduleWorkspaceTakeoverRecoveryProbe(handle: WorkspaceBrowserViewHand
 }
 
 function enforceWorkspaceBrowserPoolLimit(targetInstanceId: string) {
-  while (workspaceBrowserViewHandles.size >= WORKSPACE_BROWSER_KEEPALIVE_LIMIT) {
+  while (workspaceBrowserViewHandles.size >= getWorkspaceBrowserKeepaliveLimit()) {
     const evictionCandidate = Array.from(workspaceBrowserViewHandles.values())
       .filter((handle) => handle.binding.instanceId !== targetInstanceId)
       .sort((left, right) => left.lastActivatedAt - right.lastActivatedAt)[0];
@@ -15399,23 +18486,17 @@ function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, bindin
   handle.navigationPromise = navigationPromise;
 }
 
-async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Promise<WorkspaceBrowserViewHandle> {
+async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding): Promise<WorkspaceBrowserViewHandle> {
   const existingHandle = workspaceBrowserViewHandles.get(binding.instanceId);
-  if (
-    existingHandle &&
-    !existingHandle.view.webContents.isDestroyed() &&
-    existingHandle.binding.partitionKey === binding.partitionKey &&
-    existingHandle.binding.userAgent === binding.userAgent &&
-    existingHandle.binding.proxyBindingSignature === binding.proxyBindingSignature &&
-    Boolean(existingHandle.binding.runtimeBinding) === Boolean(binding.runtimeBinding)
-  ) {
-    existingHandle.binding = binding;
-    syncWorkspaceRuntimeController(existingHandle);
-    applyManagedBrowserUserAgentToWebContents(existingHandle.view.webContents, binding.userAgent);
-    ensureWorkspaceManagedBrowserRequestHeaderHook(existingHandle.view.webContents.session, binding);
-    existingHandle.lastActivatedAt = Date.now();
-    void applyWorkspaceRuntimeThemeToHandle(existingHandle);
-    return existingHandle;
+  if (canReuseWorkspaceBrowserViewHandle(existingHandle, binding)) {
+    const reusableHandle = existingHandle as WorkspaceBrowserViewHandle;
+    applyWorkspaceBrowserBindingToHandle(reusableHandle, binding);
+    cleanupDuplicateWorkspaceBrowserViewHandles(
+      reusableHandle,
+      'duplicate_workspace_browser_handle_cleanup',
+      { source: 'create_reuse_existing_handle' }
+    );
+    return reusableHandle;
   }
 
   if (existingHandle) {
@@ -15610,6 +18691,27 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
       exitCode: details.exitCode
     });
   });
+  view.webContents.on('unresponsive', () => {
+    clearWorkspaceBrowserLoadWatch(binding.instanceId);
+    const actualUrl = view.webContents.isDestroyed() ? null : view.webContents.getURL();
+    console.warn('[workspace-browser] unresponsive', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      url: redactWorkspaceUrlForLog(actualUrl)
+    });
+    scheduleWorkspaceBrowserHardResync(binding.instanceId, [0, 620, 1400], 'webcontents_unresponsive', {
+      actualUrl: redactWorkspaceUrlForLog(actualUrl),
+      recoveryLevel: 'L3',
+      recoveryAction: 'hard_rebuild'
+    });
+  });
+  view.webContents.on('responsive', () => {
+    console.info('[workspace-browser] responsive', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      url: redactWorkspaceUrlForLog(view.webContents.isDestroyed() ? null : view.webContents.getURL())
+    });
+  });
   view.webContents.on('console-message', (_event, level, message) => {
     if (!message.includes('[kt4-workspace-autofix]')) {
       return;
@@ -15623,6 +18725,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   });
 
   workspaceBrowserViewHandles.set(binding.instanceId, handle);
+  workspaceBrowserViewAllHandles.add(handle);
   logWorkspaceBrowserLifecycle('info', 'create', handle, 'create_workspace_browser_view', {
     sourceUrl: binding.sourceUrl,
     partitionKey: binding.partitionKey,
@@ -15631,8 +18734,54 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     hasRuntimeBinding: Boolean(binding.runtimeBinding)
   });
   void applyWorkspaceRuntimeThemeToHandle(handle);
+  cleanupDuplicateWorkspaceBrowserViewHandles(handle, 'duplicate_workspace_browser_handle_cleanup', {
+    source: 'after_create_workspace_browser_view'
+  });
 
   return handle;
+}
+
+async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Promise<WorkspaceBrowserViewHandle> {
+  const existingHandle = workspaceBrowserViewHandles.get(binding.instanceId);
+  if (canReuseWorkspaceBrowserViewHandle(existingHandle, binding)) {
+    applyWorkspaceBrowserBindingToHandle(existingHandle as WorkspaceBrowserViewHandle, binding);
+    cleanupDuplicateWorkspaceBrowserViewHandles(
+      existingHandle as WorkspaceBrowserViewHandle,
+      'duplicate_workspace_browser_handle_cleanup',
+      { source: 'ensure_reuse_existing_handle' }
+    );
+    return existingHandle as WorkspaceBrowserViewHandle;
+  }
+
+  const ensureKey = buildWorkspaceBrowserEnsureKey(binding);
+  const inFlight = workspaceBrowserViewEnsureInFlight.get(ensureKey);
+  if (inFlight) {
+    console.info('[workspace-browser] ensure in-flight reuse', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      partitionKey: binding.partitionKey
+    });
+    const inFlightHandle = await inFlight;
+    const latestHandle = workspaceBrowserViewHandles.get(binding.instanceId) ?? inFlightHandle;
+    if (canReuseWorkspaceBrowserViewHandle(latestHandle, binding)) {
+      applyWorkspaceBrowserBindingToHandle(latestHandle, binding);
+      cleanupDuplicateWorkspaceBrowserViewHandles(latestHandle, 'duplicate_workspace_browser_handle_cleanup', {
+        source: 'ensure_reuse_in_flight_handle'
+      });
+      return latestHandle;
+    }
+    return ensureWorkspaceBrowserView(binding);
+  }
+
+  const createPromise = createWorkspaceBrowserViewHandle(binding);
+  workspaceBrowserViewEnsureInFlight.set(ensureKey, createPromise);
+  try {
+    return await createPromise;
+  } finally {
+    if (workspaceBrowserViewEnsureInFlight.get(ensureKey) === createPromise) {
+      workspaceBrowserViewEnsureInFlight.delete(ensureKey);
+    }
+  }
 }
 
 async function syncWorkspaceBrowserView(args: {
@@ -15667,7 +18816,7 @@ async function syncWorkspaceBrowserView(args: {
       instanceId: args.instanceId,
       bounds: bounds ?? null,
       poolSize: workspaceBrowserViewHandles.size,
-      keepaliveLimit: WORKSPACE_BROWSER_KEEPALIVE_LIMIT,
+      keepaliveLimit: getWorkspaceBrowserKeepaliveLimit(),
       activeWorkspaceBrowserInstanceId,
       availableMemoryMb: resolveWorkspaceBrowserAvailableMemoryMb()
     });
@@ -15745,6 +18894,103 @@ async function syncWorkspaceBrowserView(args: {
   scheduleWorkspaceTelegramIdentityProbe(nextHandle);
   scheduleWorkspaceTelegramConversationProbe(nextHandle);
   activeWorkspaceBrowserInstanceId = nextHandle.binding.instanceId;
+}
+
+async function warmWorkspaceBrowserView(args: {
+  userId: string;
+  platform: string;
+  instanceId: string;
+}): Promise<WorkspaceBrowserWarmResult> {
+  const instance = localPersistenceRuntime.resolvePlatformInstance({
+    userId: args.userId,
+    instanceId: args.instanceId
+  });
+  if (!instance || instance.archivedAt || instance.status === 'archived') {
+    return {
+      status: 'skipped',
+      platform: args.platform,
+      instanceId: args.instanceId,
+      message: 'platform_instance_missing_or_archived',
+      warmedAt: new Date().toISOString()
+    };
+  }
+  if (instance.platform !== args.platform) {
+    return {
+      status: 'skipped',
+      platform: instance.platform,
+      instanceId: instance.instanceId,
+      message: 'platform_instance_mismatch',
+      warmedAt: new Date().toISOString()
+    };
+  }
+  if (instance.status !== 'authenticated') {
+    return {
+      status: 'skipped',
+      platform: instance.platform,
+      instanceId: instance.instanceId,
+      message: 'platform_instance_not_authenticated',
+      warmedAt: new Date().toISOString()
+    };
+  }
+  if (!isRuntimePlatform(instance.platform)) {
+    return {
+      status: 'skipped',
+      platform: instance.platform,
+      instanceId: instance.instanceId,
+      message: 'unsupported_runtime_platform',
+      warmedAt: new Date().toISOString()
+    };
+  }
+
+  const binding = createWorkspaceBrowserBinding({
+    userId: args.userId,
+    instance
+  });
+  const handle = await ensureWorkspaceBrowserView(binding);
+  const actualUrl = handle.view.webContents.isDestroyed() ? null : handle.view.webContents.getURL();
+  const shouldNavigate =
+    !actualUrl ||
+    actualUrl === 'about:blank' ||
+    handle.currentUrl !== binding.sourceUrl ||
+    !isWorkspaceMainFrameNavigationAllowed(actualUrl, binding);
+
+  if (shouldNavigate) {
+    navigateWorkspaceBrowserView(handle, binding);
+    if (handle.navigationPromise) {
+      await handle.navigationPromise;
+    }
+  } else {
+    await applyWorkspaceAutofix(handle.view, binding).catch((error) => {
+      console.warn('[workspace-browser] warm autofix failed', {
+        instanceId: binding.instanceId,
+        platform: binding.platform,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+    maybeInjectWorkspacePageRuntime(handle);
+    void applyWorkspaceRuntimeThemeToHandle(handle);
+  }
+
+  scheduleWorkspacePageRuntimeValidation(handle, [220, 720, 1600]);
+  scheduleWorkspaceTelegramIdentityProbe(handle);
+  scheduleWorkspaceTelegramConversationProbe(handle);
+  scheduleWorkspacePlatformErrorRecoveryProbe(handle, [1200, 2800]);
+  scheduleWorkspaceTakeoverRecoveryProbe(handle);
+  logWorkspaceBrowserLifecycle('info', 'warm', handle, 'warm_workspace_browser', {
+    actualUrl: redactWorkspaceUrlForLog(actualUrl),
+    sourceUrl: binding.sourceUrl,
+    attached: handle.attached,
+    poolSize: workspaceBrowserViewHandles.size,
+    keepaliveLimit: getWorkspaceBrowserKeepaliveLimit()
+  });
+
+  return {
+    status: 'ready',
+    platform: instance.platform,
+    instanceId: instance.instanceId,
+    url: handle.view.webContents.isDestroyed() ? null : handle.view.webContents.getURL(),
+    warmedAt: new Date().toISOString()
+  };
 }
 
 function findRuntimeInjectionController(target: { platform: string; viewId: string; accountId: string }) {
@@ -15877,10 +19123,12 @@ ipcMain.handle(
   }
 );
 
-type RuntimeQuickPhraseMediaReplyType = 'image' | 'voice';
+type RuntimeQuickPhraseMediaReplyType = 'image' | 'voice' | 'video';
 
 interface RuntimeQuickPhraseMediaSendRequest extends RuntimeBridgeTargetMetaV1 {
   occurredAt: string;
+  conversationKey?: string;
+  conversationTitle?: string;
   replyType: RuntimeQuickPhraseMediaReplyType;
   assetId: string;
   fileName?: string;
@@ -15889,8 +19137,14 @@ interface RuntimeQuickPhraseMediaSendRequest extends RuntimeBridgeTargetMetaV1 {
 
 interface RuntimeQuickPhraseMediaSendResult {
   ok: boolean;
-  method: 'host_media_file_input' | 'host_media_button' | 'host_quick_phrase_media_send';
+  method:
+    | 'host_media_file_input'
+    | 'host_media_button'
+    | 'host_quick_phrase_media_send'
+    | 'whatsapp_internal_voice'
+    | 'telegram_internal_voice';
   error?: string;
+  diagnostics?: unknown;
 }
 
 interface DownloadedQuickPhraseMediaFile {
@@ -15898,10 +19152,12 @@ interface DownloadedQuickPhraseMediaFile {
   fileName: string;
   mimeType: string;
   replyType: RuntimeQuickPhraseMediaReplyType;
+  expectedConversationKey?: string;
+  expectedConversationTitle?: string;
 }
 
 function normalizeQuickPhraseMediaReplyType(value: unknown): RuntimeQuickPhraseMediaReplyType {
-  return value === 'voice' ? 'voice' : 'image';
+  return value === 'voice' ? 'voice' : value === 'video' ? 'video' : 'image';
 }
 
 function resolveQuickPhraseMediaExtension(
@@ -15924,7 +19180,10 @@ function resolveQuickPhraseMediaExtension(
   if (normalizedMimeType.includes('mpeg')) {
     return '.mp3';
   }
-  return replyType === 'voice' ? '.ogg' : '.png';
+  if (normalizedMimeType.includes('mp4')) {
+    return '.mp4';
+  }
+  return replyType === 'voice' ? '.ogg' : replyType === 'video' ? '.mp4' : '.png';
 }
 
 function sanitizeQuickPhraseMediaFileName(
@@ -15932,7 +19191,12 @@ function sanitizeQuickPhraseMediaFileName(
   replyType: RuntimeQuickPhraseMediaReplyType,
   mimeType?: string | null
 ) {
-  const fallback = replyType === 'voice' ? 'quick-phrase-voice' : 'quick-phrase-image';
+  const fallback =
+    replyType === 'voice'
+      ? 'quick-phrase-voice'
+      : replyType === 'video'
+        ? 'quick-phrase-video'
+        : 'quick-phrase-image';
   const basename = path.basename(`${rawFileName ?? ''}`.trim() || fallback);
   const sanitized = basename
     .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
@@ -15969,7 +19233,10 @@ async function downloadQuickPhraseMediaToTempFile(
     throw new Error(`quick_phrase_media_download_failed:${response.status}`);
   }
   const responseMimeType = response.headers.get('content-type') || '';
-  const mimeType = `${request.mimeType ?? ''}`.trim() || responseMimeType || (replyType === 'voice' ? 'audio/ogg' : 'image/png');
+  const mimeType =
+    `${request.mimeType ?? ''}`.trim() ||
+    responseMimeType ||
+    (replyType === 'voice' ? 'audio/ogg' : replyType === 'video' ? 'video/mp4' : 'image/png');
   const content = Buffer.from(await response.arrayBuffer());
   if (content.length <= 0) {
     throw new Error('quick_phrase_media_download_empty');
@@ -15991,6 +19258,671 @@ async function downloadQuickPhraseMediaToTempFile(
   };
 }
 
+async function setWhatsAppVisualMediaFileByChooser(
+  contents: WebContents,
+  filePath: string
+): Promise<{ ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }> {
+  const debuggerApi = contents.debugger;
+  let interceptEnabled = false;
+  type VisualMediaTarget = {
+    ok?: boolean;
+    action?: 'click_attach' | 'click_visual_media';
+    rect?: unknown;
+    error?: string;
+    diagnostics?: unknown;
+    target?: unknown;
+    inputsBeforeChooser?: unknown;
+  };
+  const locateVisualMediaTargetScript = `(() => {
+    const isVisibleElement = (element, options = {}) => {
+      if (!(element instanceof HTMLElement) || element.hidden) {
+        return false;
+      }
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      const opacity = Number.parseFloat(style.opacity || '1');
+      return rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        (options.allowTransparent === true || (Number.isFinite(opacity) && opacity > 0.1));
+    };
+    const source = (element) => [
+      element.getAttribute('aria-label') || '',
+      element.getAttribute('title') || '',
+      element.getAttribute('data-testid') || '',
+      element.getAttribute('data-icon') || '',
+      element.getAttribute('id') || '',
+      element.getAttribute('role') || '',
+      element.getAttribute('class') || '',
+      String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+    ].join(' ').toLowerCase();
+    const rectValues = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)];
+    };
+    const normalizeButton = (node) => {
+      if (!(node instanceof HTMLElement)) {
+        return null;
+      }
+      if (node.matches('button, [role="button"], [role="menuitem"], [tabindex]')) {
+        return node;
+      }
+      const closest = node.closest('button, [role="button"], [role="menuitem"], [tabindex]');
+      return closest instanceof HTMLElement ? closest : null;
+    };
+    const summarize = (element) => ({
+      tag: element.tagName,
+      role: element.getAttribute('role') || '',
+      ariaLabel: element.getAttribute('aria-label') || '',
+      dataIcon: element.getAttribute('data-icon') || '',
+      text: String(element.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 160),
+      source: source(element).slice(0, 260),
+      rect: rectValues(element)
+    });
+    const listInputs = () => Array.from(document.querySelectorAll('input[type="file"]'))
+      .map((input, index) => {
+        const values = [];
+        let node = input;
+        for (let depth = 0; node instanceof HTMLElement && depth < 8; depth += 1) {
+          values.push(source(node).slice(0, 160));
+          node = node.parentElement;
+        }
+        return {
+          index,
+          accept: input instanceof HTMLInputElement ? input.accept : '',
+          multiple: input instanceof HTMLInputElement ? input.multiple : false,
+          parentSource: values
+        };
+      });
+    const visualMediaScore = (button) => {
+      const rect = button.getBoundingClientRect();
+      const text = source(button);
+      const role = button.getAttribute('role') || '';
+      const hasVisualLabel = /(照片和视频|photo\\s*(and|&)\\s*video|photos\\s*(and|&)\\s*videos|photo.*video|image.*video|ic-filter-filled)/i.test(text);
+      if (!hasVisualLabel) {
+        return -100;
+      }
+      let score = 0;
+      if (/(照片和视频|photo\\s*(and|&)\\s*video|photos\\s*(and|&)\\s*videos|photo.*video|image.*video)/i.test(text)) {
+        score += 100;
+      }
+      if (/视频通话|video\\s*call|videocam|ic-videocam/i.test(text)) {
+        score -= 300;
+      }
+      if (/文档|document|文件/i.test(text)) {
+        score -= 300;
+      }
+      if (role === 'menuitem') {
+        score += 80;
+      }
+      if (rect.width > 0 && rect.width <= 260 && rect.height > 0 && rect.height <= 90) {
+        score += 60;
+      } else {
+        score -= 240;
+      }
+      if (/ic-filter-filled|照片和视频|photo.*video|photos.*videos/i.test(text)) {
+        score += 30;
+      }
+      if (/app-wrapper|conversation-panel|chat-list|kt4-|duplicate-fan/i.test(text)) {
+        score -= 300;
+      }
+      return score;
+    };
+    const findVisualMediaItem = () => Array.from(document.querySelectorAll('button, [role="menuitem"], [role="button"], [tabindex]'))
+      .map(normalizeButton)
+      .filter((button, index, list) => button && list.indexOf(button) === index)
+      .filter((button) => button instanceof HTMLElement && isVisibleElement(button, { allowTransparent: true }))
+      .map((button) => ({ button, score: visualMediaScore(button) }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score)[0]?.button || null;
+    const attachScore = (button) => {
+      const rect = button.getBoundingClientRect();
+      const text = source(button);
+      const hasAttachLabel = /(^|\s)(附加|attach)(\s|$)/i.test(text);
+      const hasAttachIcon = /plus-rounded|clip|paperclip/i.test(text);
+      if (!hasAttachLabel && !hasAttachIcon) {
+        return -100;
+      }
+      let score = 0;
+      if (/附加|attach/i.test(text)) {
+        score += 120;
+      }
+      if (/plus-rounded|clip|paperclip/i.test(text)) {
+        score += 40;
+      }
+      if (rect.width <= 84 && rect.height <= 84) {
+        score += 30;
+      } else {
+        score -= 160;
+      }
+      if (rect.y > window.innerHeight * 0.65) {
+        score += 30;
+      }
+      if (/person-add|添加联系人|add contact|新列表|new list|new-chat|新聊天|chat-list|app-wrapper|conversation-panel-messages|kt4-|duplicate-fan/i.test(text)) {
+        score -= 220;
+      }
+      return score;
+    };
+    const findAttachButton = () => Array.from(document.querySelectorAll('button, [role="button"], [tabindex]'))
+      .map(normalizeButton)
+      .filter((button, index, list) => button && list.indexOf(button) === index)
+      .filter((button) => button instanceof HTMLElement && isVisibleElement(button))
+      .map((button) => ({ button, score: attachScore(button) }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score)[0]?.button || null;
+    const visualItem = findVisualMediaItem();
+    if (visualItem instanceof HTMLElement) {
+      return {
+        ok: true,
+        action: 'click_visual_media',
+        rect: rectValues(visualItem),
+        target: summarize(visualItem),
+        inputsBeforeChooser: listInputs()
+      };
+    }
+    const attachButton = findAttachButton();
+    if (attachButton instanceof HTMLElement) {
+      return {
+        ok: true,
+        action: 'click_attach',
+        rect: rectValues(attachButton),
+        target: summarize(attachButton),
+        inputsBeforeChooser: listInputs()
+      };
+    }
+    return {
+      ok: false,
+      error: 'whatsapp_attach_button_not_found',
+      diagnostics: { inputs: listInputs() }
+    };
+  })()`;
+  const collectVisualMediaDiagnosticsScript = `(() => {
+    const isVisibleElement = (element) => {
+      if (!(element instanceof HTMLElement) || element.hidden) return false;
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+    };
+    const source = (element) => [
+      element.getAttribute('aria-label') || '',
+      element.getAttribute('title') || '',
+      element.getAttribute('data-testid') || '',
+      element.getAttribute('data-icon') || '',
+      element.getAttribute('role') || '',
+      element.getAttribute('class') || '',
+      String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+    ].join(' ').toLowerCase();
+    const rectValues = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)];
+    };
+    return {
+      menuCandidates: Array.from(document.querySelectorAll('button, [role="menuitem"], [role="button"], [tabindex]'))
+        .filter((node) => node instanceof HTMLElement && isVisibleElement(node))
+        .map((node) => ({ source: source(node).slice(0, 260), rect: rectValues(node) }))
+        .filter((item) => /(文档|照片|图片|视频|photo|image|video|document|media)/i.test(item.source))
+        .slice(0, 30)
+    };
+  })()`;
+  const installHiddenVisualMediaMenuStyleScript = `(() => {
+    const styleId = 'kt4-whatsapp-visual-media-menu-hidden';
+    let style = document.getElementById(styleId);
+    if (!(style instanceof HTMLStyleElement)) {
+      style = document.createElement('style');
+      style.id = styleId;
+      document.documentElement.appendChild(style);
+    }
+    style.textContent = [
+      '[role="menu"] {',
+      '  opacity: 0 !important;',
+      '  pointer-events: none !important;',
+      '  transition: none !important;',
+      '}'
+    ].join('\\n');
+    return true;
+  })()`;
+  const removeHiddenVisualMediaMenuStyleScript = `(() => {
+    document.getElementById('kt4-whatsapp-visual-media-menu-hidden')?.remove();
+    return true;
+  })()`;
+  const invokeVisualMediaMenuItemScript = `(() => {
+    const isRenderableElement = (element) => {
+      if (!(element instanceof HTMLElement) || element.hidden) {
+        return false;
+      }
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      return rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden';
+    };
+    const source = (element) => [
+      element.getAttribute('aria-label') || '',
+      element.getAttribute('title') || '',
+      element.getAttribute('data-testid') || '',
+      element.getAttribute('data-icon') || '',
+      element.getAttribute('id') || '',
+      element.getAttribute('role') || '',
+      element.getAttribute('class') || '',
+      String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+    ].join(' ').toLowerCase();
+    const rectValues = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)];
+    };
+    const normalizeButton = (node) => {
+      if (!(node instanceof HTMLElement)) {
+        return null;
+      }
+      if (node.matches('button, [role="button"], [role="menuitem"], [tabindex]')) {
+        return node;
+      }
+      const closest = node.closest('button, [role="button"], [role="menuitem"], [tabindex]');
+      return closest instanceof HTMLElement ? closest : null;
+    };
+    const visualMediaScore = (button) => {
+      const rect = button.getBoundingClientRect();
+      const text = source(button);
+      const role = button.getAttribute('role') || '';
+      const hasVisualLabel = /(照片和视频|photo\\s*(and|&)\\s*video|photos\\s*(and|&)\\s*videos|photo.*video|image.*video|ic-filter-filled)/i.test(text);
+      if (!hasVisualLabel) {
+        return -100;
+      }
+      let score = 0;
+      if (/(照片和视频|photo\\s*(and|&)\\s*video|photos\\s*(and|&)\\s*videos|photo.*video|image.*video)/i.test(text)) {
+        score += 100;
+      }
+      if (/视频通话|video\\s*call|videocam|ic-videocam/i.test(text)) {
+        score -= 300;
+      }
+      if (/文档|document|文件/i.test(text)) {
+        score -= 300;
+      }
+      if (role === 'menuitem') {
+        score += 80;
+      }
+      if (rect.width > 0 && rect.width <= 260 && rect.height > 0 && rect.height <= 90) {
+        score += 60;
+      } else {
+        score -= 240;
+      }
+      if (/ic-filter-filled|照片和视频|photo.*video|photos.*videos/i.test(text)) {
+        score += 30;
+      }
+      if (/app-wrapper|conversation-panel|chat-list|kt4-|duplicate-fan/i.test(text)) {
+        score -= 300;
+      }
+      return score;
+    };
+    const visualItem = Array.from(document.querySelectorAll('button, [role="menuitem"], [role="button"], [tabindex]'))
+      .map(normalizeButton)
+      .filter((button, index, list) => button && list.indexOf(button) === index)
+      .filter((button) => button instanceof HTMLElement && isRenderableElement(button))
+      .map((button) => ({ button, score: visualMediaScore(button) }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score)[0];
+    if (!visualItem || !(visualItem.button instanceof HTMLElement)) {
+      return { ok: false, error: 'whatsapp_visual_media_menu_item_not_found' };
+    }
+    const button = visualItem.button;
+    const reactKeys = Object.getOwnPropertyNames(button).filter((key) => key.startsWith('__react'));
+    const reactPropsKey = reactKeys.find((key) => key.startsWith('__reactProps'));
+    const onClick = reactPropsKey ? button[reactPropsKey]?.onClick : null;
+    if (typeof onClick === 'function') {
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true, view: window });
+      onClick.call(button, event);
+      return {
+        ok: true,
+        method: 'react_onclick',
+        rect: rectValues(button),
+        target: source(button).slice(0, 260)
+      };
+    }
+    button.click();
+    return {
+      ok: true,
+      method: 'element_click',
+      rect: rectValues(button),
+      target: source(button).slice(0, 260)
+    };
+  })()`;
+  const dispatchMouseClick = async (rect: unknown) => {
+    const values = Array.isArray(rect) ? rect.map((value) => Number(value)) : [];
+    if (values.length < 4 || values.some((value) => !Number.isFinite(value))) {
+      throw new Error('whatsapp_visual_media_click_rect_invalid');
+    }
+    const x = Math.round(values[0] + values[2] / 2);
+    const y = Math.round(values[1] + values[3] / 2);
+    await debuggerApi.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
+    await debuggerApi.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await debuggerApi.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  };
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const locateVisualMediaTarget = () => contents.executeJavaScript(
+    locateVisualMediaTargetScript,
+    true
+  ) as Promise<VisualMediaTarget | null>;
+  try {
+    await debuggerApi.sendCommand('Page.enable').catch(() => undefined);
+    await debuggerApi.sendCommand('Input.setIgnoreInputEvents', { ignore: false }).catch(() => undefined);
+    await debuggerApi.sendCommand('DOM.enable').catch(() => undefined);
+    await contents.executeJavaScript(installHiddenVisualMediaMenuStyleScript, true).catch(() => undefined);
+    await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true });
+    interceptEnabled = true;
+
+    const chooserResult = await new Promise<
+      { ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }
+    >((resolve) => {
+      let settled = false;
+      let openDiagnostics: unknown = null;
+      const finish = (
+        result: { ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }
+      ) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        debuggerApi.removeListener('message', onMessage);
+        resolve(result);
+      };
+      const onMessage = (_event: unknown, method: string, params: unknown) => {
+        if (method !== 'Page.fileChooserOpened') {
+          return;
+        }
+        const payload = params && typeof params === 'object' ? params as { backendNodeId?: unknown; mode?: unknown } : {};
+        const backendNodeId = Number(payload.backendNodeId);
+        if (Number.isFinite(backendNodeId) && backendNodeId > 0) {
+          finish({
+            ok: true,
+            backendNodeId,
+            mode: typeof payload.mode === 'string' ? payload.mode : undefined
+          });
+          return;
+        }
+        finish({
+          ok: false,
+          error: 'whatsapp_visual_media_file_chooser_node_missing',
+          diagnostics: payload
+        });
+      };
+      const timer = setTimeout(() => {
+        finish({
+          ok: false,
+          error: 'whatsapp_visual_media_file_chooser_not_opened',
+          diagnostics: openDiagnostics
+        });
+      }, 5000);
+      debuggerApi.on('message', onMessage);
+      void (async () => {
+        let target = await locateVisualMediaTarget();
+        openDiagnostics = target;
+        if (!target || target.ok !== true) {
+          finish({
+            ok: false,
+            error: typeof target?.error === 'string' ? target.error : 'whatsapp_visual_media_target_not_found',
+            diagnostics: target
+          });
+          return;
+        }
+        if (target.action === 'click_attach') {
+          await dispatchMouseClick(target.rect);
+          await sleep(520);
+          const visualTarget = await locateVisualMediaTarget();
+          openDiagnostics = { clickedAttach: target, visualTarget };
+          if (!visualTarget || visualTarget.ok !== true || visualTarget.action !== 'click_visual_media') {
+            const diagnostics = await contents.executeJavaScript(collectVisualMediaDiagnosticsScript, true)
+              .catch(() => null);
+            finish({
+              ok: false,
+              error: 'whatsapp_visual_media_menu_item_not_found',
+              diagnostics: { clickedAttach: target, visualTarget, diagnostics }
+            });
+            return;
+          }
+          target = visualTarget;
+        }
+        if (target.action !== 'click_visual_media') {
+          finish({
+            ok: false,
+            error: 'whatsapp_visual_media_menu_item_not_found',
+            diagnostics: target
+          });
+          return;
+        }
+        const invokeResult = await contents.executeJavaScript(invokeVisualMediaMenuItemScript, true)
+          .catch((error) => ({
+            ok: false,
+            error: 'whatsapp_visual_media_invoke_exception',
+            diagnostics: error instanceof Error ? error.message : String(error)
+          }));
+        openDiagnostics = { target, invokeResult };
+        if (!invokeResult || invokeResult.ok !== true) {
+          finish({
+            ok: false,
+            error: typeof invokeResult?.error === 'string'
+              ? invokeResult.error
+              : 'whatsapp_visual_media_menu_item_not_found',
+            diagnostics: { target, invokeResult }
+          });
+        }
+      })().catch((error) => {
+        finish({
+          ok: false,
+          error: 'whatsapp_visual_media_click_exception',
+          diagnostics: error instanceof Error ? error.message : String(error)
+        });
+      });
+    });
+
+    if (!chooserResult.ok) {
+      return chooserResult;
+    }
+    await debuggerApi.sendCommand('DOM.setFileInputFiles', {
+      backendNodeId: chooserResult.backendNodeId,
+      files: [filePath]
+    });
+    return chooserResult;
+  } catch (error) {
+    return {
+      ok: false,
+      error: 'whatsapp_visual_media_file_input_failed',
+      diagnostics: error instanceof Error ? error.message : String(error)
+    };
+  } finally {
+    await contents.executeJavaScript(removeHiddenVisualMediaMenuStyleScript, true).catch(() => undefined);
+    if (interceptEnabled) {
+      await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => undefined);
+    }
+  }
+}
+
+async function setTelegramVisualMediaFileByChooser(
+  contents: WebContents,
+  filePath: string
+): Promise<{ ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }> {
+  const debuggerApi = contents.debugger;
+  let interceptEnabled = false;
+  const invokeTelegramPhotoVideoChooserScript = `(async () => {
+    const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+    const isRenderableElement = (element, options = {}) => {
+      if (!(element instanceof HTMLElement) || element.hidden) {
+        return false;
+      }
+      const rect = element.getBoundingClientRect();
+      const style = window.getComputedStyle(element);
+      const opacity = Number.parseFloat(style.opacity || '1');
+      return rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        (options.allowTransparent === true || (Number.isFinite(opacity) && opacity > 0.1));
+    };
+    const rectValues = (element) => {
+      const rect = element.getBoundingClientRect();
+      return [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)];
+    };
+    const source = (element) => [
+      element.getAttribute('aria-label') || '',
+      element.getAttribute('title') || '',
+      element.getAttribute('id') || '',
+      element.getAttribute('class') || '',
+      String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+    ].join(' ').toLowerCase();
+    const menu = document.querySelector('.AttachMenu');
+    if (!(menu instanceof HTMLElement)) {
+      return { ok: false, error: 'telegram_attach_menu_not_found' };
+    }
+    const attachButton = menu.querySelector('#attach-menu-button, .AttachMenu--button');
+    if (!(attachButton instanceof HTMLElement)) {
+      return { ok: false, error: 'telegram_attach_button_not_found' };
+    }
+    const isMenuOpen = () => Boolean(menu.querySelector('.menu-container.open, .menu-container.shown'));
+    if (!isMenuOpen()) {
+      for (const eventName of ['mouseenter', 'mouseover', 'pointerenter', 'pointerover']) {
+        attachButton.dispatchEvent(new MouseEvent(eventName, { bubbles: true, cancelable: true, view: window }));
+      }
+      attachButton.click();
+      const startedAt = Date.now();
+      while (!isMenuOpen() && Date.now() - startedAt < 1200) {
+        await sleep(80);
+      }
+    }
+    const menuItems = Array.from(menu.querySelectorAll('[role="menuitem"], .MenuItem'))
+      .filter((node) => node instanceof HTMLElement && isRenderableElement(node, { allowTransparent: true }));
+    const visualItem = menuItems.find((node) => {
+      const text = source(node);
+      return /photo\\s*or\\s*video|photo.*video|image.*video|照片|视频/.test(text) &&
+        !/file|document|文档|文件/.test(text);
+    });
+    if (!(visualItem instanceof HTMLElement)) {
+      return {
+        ok: false,
+        error: 'telegram_photo_video_menu_item_not_found',
+        diagnostics: {
+          menuOpen: isMenuOpen(),
+          items: menuItems.map((node) => ({
+            source: source(node).slice(0, 220),
+            rect: rectValues(node)
+          }))
+        }
+      };
+    }
+    const reactKeys = Object.getOwnPropertyNames(visualItem).filter((key) => key.startsWith('__react'));
+    const reactPropsKey = reactKeys.find((key) => key.startsWith('__reactProps'));
+    const onClick = reactPropsKey ? visualItem[reactPropsKey]?.onClick : null;
+    if (typeof onClick === 'function') {
+      onClick.call(visualItem, new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      return {
+        ok: true,
+        method: 'react_onclick',
+        target: source(visualItem).slice(0, 220),
+        rect: rectValues(visualItem)
+      };
+    }
+    visualItem.click();
+    return {
+      ok: true,
+      method: 'element_click',
+      target: source(visualItem).slice(0, 220),
+      rect: rectValues(visualItem)
+    };
+  })()`;
+  try {
+    await debuggerApi.sendCommand('Page.enable').catch(() => undefined);
+    await debuggerApi.sendCommand('DOM.enable').catch(() => undefined);
+    await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true });
+    interceptEnabled = true;
+
+    const chooserResult = await new Promise<
+      { ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }
+    >((resolve) => {
+      let settled = false;
+      let openDiagnostics: unknown = null;
+      const finish = (
+        result: { ok: true; backendNodeId: number; mode?: string } | { ok: false; error: string; diagnostics?: unknown }
+      ) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        debuggerApi.removeListener('message', onMessage);
+        resolve(result);
+      };
+      const onMessage = (_event: unknown, method: string, params: unknown) => {
+        if (method !== 'Page.fileChooserOpened') {
+          return;
+        }
+        const payload = params && typeof params === 'object' ? params as { backendNodeId?: unknown; mode?: unknown } : {};
+        const backendNodeId = Number(payload.backendNodeId);
+        if (Number.isFinite(backendNodeId) && backendNodeId > 0) {
+          finish({
+            ok: true,
+            backendNodeId,
+            mode: typeof payload.mode === 'string' ? payload.mode : undefined
+          });
+          return;
+        }
+        finish({
+          ok: false,
+          error: 'telegram_visual_media_file_chooser_node_missing',
+          diagnostics: payload
+        });
+      };
+      const timer = setTimeout(() => {
+        finish({
+          ok: false,
+          error: 'telegram_visual_media_file_chooser_not_opened',
+          diagnostics: openDiagnostics
+        });
+      }, 5000);
+      debuggerApi.on('message', onMessage);
+      void contents.executeJavaScript(invokeTelegramPhotoVideoChooserScript, true)
+        .then((result) => {
+          openDiagnostics = result;
+          if (!result || result.ok !== true) {
+            finish({
+              ok: false,
+              error: typeof result?.error === 'string'
+                ? result.error
+                : 'telegram_photo_video_menu_item_not_found',
+              diagnostics: result
+            });
+          }
+        })
+        .catch((error) => {
+          finish({
+            ok: false,
+            error: 'telegram_visual_media_click_exception',
+            diagnostics: error instanceof Error ? error.message : String(error)
+          });
+        });
+    });
+
+    if (!chooserResult.ok) {
+      return chooserResult;
+    }
+    await debuggerApi.sendCommand('DOM.setFileInputFiles', {
+      backendNodeId: chooserResult.backendNodeId,
+      files: [filePath]
+    });
+    return chooserResult;
+  } catch (error) {
+    return {
+      ok: false,
+      error: 'telegram_visual_media_file_input_failed',
+      diagnostics: error instanceof Error ? error.message : String(error)
+    };
+  } finally {
+    if (interceptEnabled) {
+      await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => undefined);
+    }
+  }
+}
+
 async function sendRuntimeQuickPhraseMediaFile(
   handle: WorkspaceBrowserViewHandle,
   media: DownloadedQuickPhraseMediaFile
@@ -15998,6 +19930,74 @@ async function sendRuntimeQuickPhraseMediaFile(
   const contents = handle.view.webContents;
   const debuggerApi = contents.debugger;
   let attachedForMedia = false;
+  const expectedConversationKey = `${media.expectedConversationKey ?? ''}`.trim();
+  const expectedConversationTitle = `${media.expectedConversationTitle ?? ''}`.trim();
+
+  const assertConversationUnchanged = async (stage: string) => {
+    if (!expectedConversationKey && !expectedConversationTitle) {
+      return true;
+    }
+    try {
+      const currentKey = await contents.executeJavaScript(
+        `(() => {
+          const platform = ${JSON.stringify(handle.binding.platform)};
+          const values = [];
+          const push = (value) => {
+            const text = String(value || '').trim();
+            if (text) values.push(text);
+          };
+          const readText = (selector) => {
+            try {
+              const node = document.querySelector(selector);
+              return node ? String(node.textContent || '').trim() : '';
+            } catch (_error) {
+              return '';
+            }
+          };
+          if (platform === 'whatsapp') {
+            push(location.pathname.replace(/^\\//, ''));
+            push(readText('#main header [title]'));
+            push(readText('#main header span[title]'));
+            const main = document.querySelector('#main');
+            push(main && main.getAttribute('data-id'));
+          } else {
+            push(location.hash.replace(/^#/, ''));
+            push(location.pathname.replace(/^\\//, ''));
+            push(readText('#MiddleColumn header [title]'));
+            push(readText('#MiddleColumn header .peer-title'));
+            push(readText('.middle-column-header [title]'));
+          }
+          return values.join(' | ');
+        })()`,
+        true
+      );
+      const normalizedCurrent = String(currentKey || '').toLowerCase();
+      const expectedValues = [expectedConversationTitle, expectedConversationKey]
+        .map((value) => value.trim().toLowerCase())
+        .filter((value) => value.length >= 3);
+      if (
+        !normalizedCurrent ||
+        expectedValues.length === 0 ||
+        expectedValues.some((expectedValue) => normalizedCurrent.includes(expectedValue))
+      ) {
+        return true;
+      }
+      if (!expectedConversationTitle) {
+        return true;
+      }
+      console.warn('[runtime-bridge] quick phrase media conversation check inconclusive', {
+        platform: handle.binding.platform,
+        instanceId: handle.binding.instanceId,
+        stage,
+        expectedConversationKey,
+        expectedConversationTitle,
+        currentKey
+      });
+      return true;
+    } catch {
+      return true;
+    }
+  };
 
   if (primaryWindow && !primaryWindow.isDestroyed() && isWorkspaceBrowserViewActuallyAttached(handle)) {
     primaryWindow.setTopBrowserView(handle.view);
@@ -16005,18 +20005,257 @@ async function sendRuntimeQuickPhraseMediaFile(
   contents.focus();
 
   try {
+    if (handle.binding.platform === 'telegram' && media.replyType === 'voice') {
+      if (!(await assertConversationUnchanged('before_telegram_voice_send'))) {
+        return {
+          ok: false,
+          method: 'telegram_internal_voice',
+          error: 'conversation_changed'
+        };
+      }
+      const content = await readFile(media.filePath);
+      const voiceResult = await contents.executeJavaScript(
+        `(async () => {
+          const sender = window.__kt4SendTelegramQuickPhraseVoice;
+          if (typeof sender !== 'function') {
+            return { ok: false, method: 'telegram_internal_voice', error: 'telegram_voice_bridge_unavailable' };
+          }
+          return await sender({
+            conversationId: ${JSON.stringify(expectedConversationKey)},
+            conversationKey: ${JSON.stringify(expectedConversationKey)},
+            conversationTitle: ${JSON.stringify(expectedConversationTitle)},
+            fileName: ${JSON.stringify(media.fileName)},
+            mimeType: ${JSON.stringify(media.mimeType)},
+            size: ${JSON.stringify(content.length)},
+            dataBase64: ${JSON.stringify(content.toString('base64'))}
+          });
+        })()`,
+        true
+      ) as RuntimeQuickPhraseMediaSendResult | null;
+      if (voiceResult && !voiceResult.ok) {
+        console.warn('[runtime-bridge] quick phrase telegram voice send failed', {
+          platform: handle.binding.platform,
+          instanceId: handle.binding.instanceId,
+          method: voiceResult.method,
+          error: voiceResult.error,
+          diagnostics: voiceResult.diagnostics
+        });
+      }
+      if (voiceResult?.ok && !(await assertConversationUnchanged('after_telegram_voice_send'))) {
+        return {
+          ok: false,
+          method: 'telegram_internal_voice',
+          error: 'conversation_changed'
+        };
+      }
+      return {
+        ok: voiceResult?.ok === true,
+        method: voiceResult?.method ?? 'telegram_internal_voice',
+        ...(voiceResult?.error ? { error: voiceResult.error } : {})
+      };
+    }
+
+    if (handle.binding.platform === 'whatsapp' && media.replyType === 'voice') {
+      if (!(await assertConversationUnchanged('before_whatsapp_voice_send'))) {
+        return {
+          ok: false,
+          method: 'whatsapp_internal_voice',
+          error: 'conversation_changed'
+        };
+      }
+      const content = await readFile(media.filePath);
+      const voiceResult = await contents.executeJavaScript(
+        `(async () => {
+          const sender = window.__kt4SendWhatsAppQuickPhraseVoice;
+          if (typeof sender !== 'function') {
+            return { ok: false, method: 'whatsapp_internal_voice', error: 'whatsapp_voice_bridge_unavailable' };
+          }
+          return await sender({
+            conversationId: ${JSON.stringify(expectedConversationKey)},
+            conversationKey: ${JSON.stringify(expectedConversationKey)},
+            conversationTitle: ${JSON.stringify(expectedConversationTitle)},
+            fileName: ${JSON.stringify(media.fileName)},
+            mimeType: ${JSON.stringify(media.mimeType)},
+            size: ${JSON.stringify(content.length)},
+            dataBase64: ${JSON.stringify(content.toString('base64'))}
+          });
+        })()`,
+        true
+      ) as RuntimeQuickPhraseMediaSendResult | null;
+      if (voiceResult && !voiceResult.ok) {
+        console.warn('[runtime-bridge] quick phrase whatsapp voice send failed', {
+          platform: handle.binding.platform,
+          instanceId: handle.binding.instanceId,
+          method: voiceResult.method,
+          error: voiceResult.error,
+          diagnostics: voiceResult.diagnostics
+        });
+      }
+      if (voiceResult?.ok && !(await assertConversationUnchanged('after_whatsapp_voice_send'))) {
+        return {
+          ok: false,
+          method: 'whatsapp_internal_voice',
+          error: 'conversation_changed'
+        };
+      }
+      return {
+        ok: voiceResult?.ok === true,
+        method: voiceResult?.method ?? 'whatsapp_internal_voice',
+        ...(voiceResult?.error ? { error: voiceResult.error } : {})
+      };
+    }
+
     if (!debuggerApi.isAttached()) {
       debuggerApi.attach('1.3');
       attachedForMedia = true;
     }
 
-    const token = `kt4-media-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const platform = handle.binding.platform;
-    const prepareResult = await contents.executeJavaScript(
-      `(() => {
+    const useWhatsAppVisualMediaChooser =
+      platform === 'whatsapp' && (media.replyType === 'image' || media.replyType === 'video');
+    const useTelegramVisualMediaChooser =
+      platform === 'telegram' && (media.replyType === 'image' || media.replyType === 'video');
+    if (!(await assertConversationUnchanged('before_file_input'))) {
+      return {
+        ok: false,
+        method: 'host_quick_phrase_media_send',
+        error: 'conversation_changed'
+      };
+    }
+    if (useWhatsAppVisualMediaChooser) {
+      const chooserResult = await setWhatsAppVisualMediaFileByChooser(contents, media.filePath);
+      if (!chooserResult.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: chooserResult.error,
+          diagnostics: chooserResult.diagnostics
+        };
+      }
+    } else if (useTelegramVisualMediaChooser) {
+      const chooserResult = await setTelegramVisualMediaFileByChooser(contents, media.filePath);
+      if (!chooserResult.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: chooserResult.error,
+          diagnostics: chooserResult.diagnostics
+        };
+      }
+    } else {
+      const token = `kt4-media-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const prepareResult = await contents.executeJavaScript(
+        `(async () => {
         const token = ${JSON.stringify(token)};
         const replyType = ${JSON.stringify(media.replyType)};
         const platform = ${JSON.stringify(platform)};
+        const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+        const isVisibleElement = (element) => {
+          if (!(element instanceof HTMLElement) || element.hidden) {
+            return false;
+          }
+          const rect = element.getBoundingClientRect();
+          const style = window.getComputedStyle(element);
+          const opacity = Number.parseFloat(style.opacity || '1');
+          return rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            Number.isFinite(opacity) &&
+            opacity > 0.1;
+        };
+        const normalizeButton = (node) => {
+          if (!(node instanceof HTMLElement)) {
+            return null;
+          }
+          if (node.matches('button, [role="button"], [tabindex]')) {
+            return node;
+          }
+          const closest = node.closest('button, [role="button"], [tabindex]');
+          return closest instanceof HTMLElement ? closest : null;
+        };
+        const elementSource = (element) => [
+          element.getAttribute('aria-label') || '',
+          element.getAttribute('title') || '',
+          element.getAttribute('data-testid') || '',
+          element.getAttribute('data-icon') || '',
+          element.getAttribute('id') || '',
+          element.getAttribute('class') || '',
+          String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+        ].join(' ').toLowerCase();
+        const inputSource = (input) => {
+          const values = [];
+          let node = input;
+          for (let depth = 0; node instanceof HTMLElement && depth < 10; depth += 1) {
+            values.push(elementSource(node));
+            node = node.parentElement;
+          }
+          return values.join(' ');
+        };
+        const isWhatsAppVisualMedia = () => platform === 'whatsapp' && (replyType === 'image' || replyType === 'video');
+        const hasWhatsAppVideoPreview = () => {
+          if (platform !== 'whatsapp') {
+            return false;
+          }
+          const visibleVideos = Array.from(document.querySelectorAll('video'))
+            .filter((node) => isVisibleElement(node));
+          if (visibleVideos.length > 0) {
+            return true;
+          }
+          const hasCaptionInput = Array.from(document.querySelectorAll('[data-testid="media-caption-input-container"], [role="textbox"][aria-label*="输入消息"]'))
+            .some((node) => isVisibleElement(node));
+          const hasVideoThumbnail = Array.from(document.querySelectorAll('[aria-label*="视频缩略图"], [data-testid*="video" i], [data-icon*="video" i]'))
+            .some((node) => isVisibleElement(node));
+          const hasMediaSend = Array.from(document.querySelectorAll('button, [role="button"], [aria-label]'))
+            .some((node) => isVisibleElement(node) && /发送\\s*\\d+\\s*项|send\\s+\\d+\\s+selected/i.test(elementSource(node)));
+          return hasCaptionInput && (hasVideoThumbnail || hasMediaSend);
+        };
+        const clickAttachMenu = async () => {
+          const selectors = platform === 'telegram'
+            ? [
+                'button[aria-label*="Attach" i]',
+                '[role="button"][aria-label*="Attach" i]',
+                'button[title*="Attach" i]',
+                '.AttachMenu button',
+                '.btn-icon:has(.icon-attach)',
+                'button:has(.icon-attach)',
+                '[class*="attach" i]'
+              ]
+            : [
+                '[data-testid*="attach" i]',
+                '[aria-label*="Attach" i]',
+                '[title*="Attach" i]',
+                'span[data-icon="plus"]',
+                'span[data-icon*="plus" i]',
+                '[data-icon*="plus" i]',
+                'span[data-icon*="add" i]',
+                'span[data-icon="clip"]',
+                'span[data-icon*="clip" i]',
+                'span[data-icon*="attach" i]',
+                '[role="button"]:has(span[data-icon="plus"])',
+                '[role="button"]:has(span[data-icon*="plus" i])',
+                '[role="button"]:has([data-icon*="add" i])',
+                '[role="button"]:has(span[data-icon*="clip" i])',
+                '[role="button"]:has(span[data-icon*="attach" i])'
+              ];
+          for (const selector of selectors) {
+            let nodes = [];
+            try {
+              nodes = Array.from(document.querySelectorAll(selector));
+            } catch (_error) {
+              nodes = [];
+            }
+            for (const node of nodes) {
+              const button = normalizeButton(node);
+              if (button && isVisibleElement(button)) {
+                button.click();
+                await sleep(260);
+                return true;
+              }
+            }
+          }
+          return false;
+        };
         const scoreInput = (input) => {
           if (!(input instanceof HTMLInputElement) || input.type !== 'file' || input.disabled) {
             return -100;
@@ -16032,7 +20271,17 @@ async function sendRuntimeQuickPhraseMediaFile(
             input.getAttribute('title') || '',
             input.getAttribute('data-testid') || '',
             input.getAttribute('class') || ''
-          ].join(' ').toLowerCase();
+          ].join(' ').toLowerCase() + ' ' + inputSource(input);
+          const sourceText = source.trim();
+          const mediaSource = /media|photo|image|video|caption|drawer|gallery|相册|照片|图片|视频|媒体/.test(source);
+          const documentSource = /document|file|文件|文档/.test(source);
+          const mediaAccept = /image|photo|png|jpe?g|webp|video|mp4/.test(accept);
+          if (isWhatsAppVisualMedia() && documentSource && /\\*/.test(accept) && !mediaAccept) {
+            return -100;
+          }
+          if (isWhatsAppVisualMedia() && /\\*/.test(accept) && !mediaSource && !sourceText) {
+            return -100;
+          }
           let score = 0;
           if (replyType === 'image') {
             if (/image|photo|png|jpe?g|webp/.test(accept + ' ' + source)) {
@@ -16042,6 +20291,22 @@ async function sendRuntimeQuickPhraseMediaFile(
               score += 3;
             }
             if (/audio|ogg|opus/.test(accept) && !/image|photo/.test(accept)) {
+              score -= 8;
+            }
+            if (platform === 'whatsapp' && mediaSource) {
+              score += 14;
+            }
+            if (platform === 'whatsapp' && documentSource && !mediaSource) {
+              score -= 10;
+            }
+          } else if (replyType === 'video') {
+            if (/video|mp4/.test(accept + ' ' + source)) {
+              score += 12;
+            }
+            if (!accept || /\\*|application|file|document/.test(accept)) {
+              score += 6;
+            }
+            if (/audio|ogg|opus/.test(accept) && !/video|mp4|application|\\*/.test(accept)) {
               score -= 8;
             }
           } else {
@@ -16055,34 +20320,58 @@ async function sendRuntimeQuickPhraseMediaFile(
               score -= 10;
             }
           }
-          if (/attach|attachment|file|media|document|photo|image|audio|voice/.test(source)) {
+          if (/attach|attachment|file|media|document|photo|image|audio|voice|video/.test(source)) {
             score += 2;
           }
           if (input.multiple) {
             score += 1;
           }
           if (platform === 'whatsapp' && /document|file|attach/.test(source)) {
-            score += replyType === 'voice' ? 4 : 1;
+            score += replyType === 'voice' ? 4 : replyType === 'video' ? 2 : 1;
+          }
+          if (platform === 'whatsapp' && replyType === 'video' && mediaSource) {
+            score += 14;
+          }
+          if (platform === 'whatsapp' && replyType === 'video' && documentSource && !mediaSource) {
+            score -= 10;
           }
           if (platform === 'telegram' && /file|media|attach|document/.test(source)) {
             score += 2;
           }
           return score;
         };
-        const candidates = Array.from(document.querySelectorAll('input[type="file"]'))
+        const collectCandidates = () => Array.from(document.querySelectorAll('input[type="file"]'))
           .map((input) => ({
             input,
             score: scoreInput(input),
-            accept: input instanceof HTMLInputElement ? String(input.accept || '') : ''
+            accept: input instanceof HTMLInputElement ? String(input.accept || '') : '',
+            source: input instanceof HTMLInputElement ? inputSource(input) : ''
           }))
           .filter((entry) => entry.score >= 0)
           .sort((left, right) => right.score - left.score);
+        if (platform === 'whatsapp' && replyType === 'video' && !hasWhatsAppVideoPreview()) {
+          await clickAttachMenu();
+          await sleep(520);
+        }
+        let candidates = collectCandidates();
+        if (candidates.length === 0) {
+          await clickAttachMenu();
+          const startedAt = Date.now();
+          while (Date.now() - startedAt < 2400) {
+            candidates = collectCandidates();
+            if (candidates.length > 0) {
+              break;
+            }
+            await sleep(120);
+          }
+        }
         const selected = candidates[0];
         if (!selected || !(selected.input instanceof HTMLInputElement)) {
           return {
             ok: false,
             error: 'media_file_input_not_found',
-            count: document.querySelectorAll('input[type="file"]').length
+            count: document.querySelectorAll('input[type="file"]').length,
+            candidateCount: candidates.length
           };
         }
         selected.input.setAttribute('data-kt4-quick-phrase-media-token', token);
@@ -16091,45 +20380,46 @@ async function sendRuntimeQuickPhraseMediaFile(
           token,
           score: selected.score,
           accept: selected.accept,
+          source: selected.source,
           count: candidates.length
         };
-      })()`,
-      true
-    ) as { ok?: boolean; error?: string; token?: string; count?: number; score?: number; accept?: string } | null;
+        })()`,
+        true
+      ) as { ok?: boolean; error?: string; token?: string; count?: number; score?: number; accept?: string; source?: string } | null;
 
-    if (!prepareResult?.ok) {
-      return {
-        ok: false,
-        method: 'host_media_file_input',
-        error: prepareResult?.error ?? 'media_file_input_not_found'
-      };
-    }
+      if (!prepareResult?.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: prepareResult?.error ?? 'media_file_input_not_found'
+        };
+      }
 
-    const documentResult = await debuggerApi.sendCommand('DOM.getDocument', {
-      depth: -1,
-      pierce: true
-    }) as { root?: { nodeId?: number } };
-    const rootNodeId = Number(documentResult?.root?.nodeId);
-    if (!Number.isFinite(rootNodeId) || rootNodeId <= 0) {
-      throw new Error('media_dom_root_unavailable');
-    }
-    const selector = `input[data-kt4-quick-phrase-media-token="${token}"]`;
-    const queryResult = await debuggerApi.sendCommand('DOM.querySelector', {
-      nodeId: rootNodeId,
-      selector
-    }) as { nodeId?: number };
-    const inputNodeId = Number(queryResult?.nodeId);
-    if (!Number.isFinite(inputNodeId) || inputNodeId <= 0) {
-      throw new Error('media_file_input_node_unavailable');
-    }
+      const documentResult = await debuggerApi.sendCommand('DOM.getDocument', {
+        depth: -1,
+        pierce: true
+      }) as { root?: { nodeId?: number } };
+      const rootNodeId = Number(documentResult?.root?.nodeId);
+      if (!Number.isFinite(rootNodeId) || rootNodeId <= 0) {
+        throw new Error('media_dom_root_unavailable');
+      }
+      const selector = `input[data-kt4-quick-phrase-media-token="${token}"]`;
+      const queryResult = await debuggerApi.sendCommand('DOM.querySelector', {
+        nodeId: rootNodeId,
+        selector
+      }) as { nodeId?: number };
+      const inputNodeId = Number(queryResult?.nodeId);
+      if (!Number.isFinite(inputNodeId) || inputNodeId <= 0) {
+        throw new Error('media_file_input_node_unavailable');
+      }
 
-    await debuggerApi.sendCommand('DOM.setFileInputFiles', {
-      nodeId: inputNodeId,
-      files: [media.filePath]
-    });
+      await debuggerApi.sendCommand('DOM.setFileInputFiles', {
+        nodeId: inputNodeId,
+        files: [media.filePath]
+      });
 
-    const changeResult = await contents.executeJavaScript(
-      `(() => {
+      const changeResult = await contents.executeJavaScript(
+        `(() => {
         const token = ${JSON.stringify(token)};
         const input = document.querySelector('input[data-kt4-quick-phrase-media-token="' + token + '"]');
         if (!(input instanceof HTMLInputElement)) {
@@ -16142,14 +20432,152 @@ async function sendRuntimeQuickPhraseMediaFile(
           input.dispatchEvent(new Event('change', { bubbles: true }));
         }
         return { ok: true, valueLength: String(input.value || '').length, files: input.files ? input.files.length : 0 };
-      })()`,
-      true
-    ) as { ok?: boolean; error?: string } | null;
-    if (!changeResult?.ok) {
+        })()`,
+        true
+      ) as { ok?: boolean; error?: string } | null;
+      if (!changeResult?.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: changeResult?.error ?? 'media_file_input_change_failed'
+        };
+      }
+    }
+
+    if (platform === 'whatsapp' && media.replyType === 'video') {
+      const previewResult = await contents.executeJavaScript(
+        `(async () => {
+          const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+          const isVisibleElement = (element) => {
+            if (!(element instanceof HTMLElement) || element.hidden) {
+              return false;
+            }
+            const rect = element.getBoundingClientRect();
+            const style = window.getComputedStyle(element);
+            const opacity = Number.parseFloat(style.opacity || '1');
+            return rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              Number.isFinite(opacity) &&
+              opacity > 0.1;
+          };
+          const source = (element) => [
+            element.getAttribute('aria-label') || '',
+            element.getAttribute('title') || '',
+            element.getAttribute('data-testid') || '',
+            element.getAttribute('data-icon') || '',
+            element.getAttribute('class') || '',
+            String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+          ].join(' ').toLowerCase();
+          const collect = () => {
+            const videoCount = Array.from(document.querySelectorAll('video')).filter(isVisibleElement).length;
+            const captionCount = Array.from(document.querySelectorAll('[data-testid="media-caption-input-container"], [role="textbox"][aria-label*="输入消息"]')).filter(isVisibleElement).length;
+            const thumbnailCount = Array.from(document.querySelectorAll('[aria-label*="视频缩略图"], [data-testid*="video" i], [data-icon*="video" i]')).filter(isVisibleElement).length;
+            const sendButtons = Array.from(document.querySelectorAll('button, [role="button"], [aria-label]'))
+              .filter((node) => isVisibleElement(node) && /发送\\s*\\d+\\s*项|send\\s+\\d+\\s+selected/i.test(source(node)));
+            return {
+              videoCount,
+              captionCount,
+              thumbnailCount,
+              mediaSendButtonCount: sendButtons.length,
+              ok: videoCount > 0 || (captionCount > 0 && (thumbnailCount > 0 || sendButtons.length > 0))
+            };
+          };
+          const startedAt = Date.now();
+          let snapshot = collect();
+          while (!snapshot.ok && Date.now() - startedAt < 8000) {
+            await sleep(160);
+            snapshot = collect();
+          }
+          return snapshot;
+        })()`,
+        true
+      ) as { ok?: boolean; videoCount?: number; captionCount?: number; thumbnailCount?: number; mediaSendButtonCount?: number } | null;
+      if (!previewResult?.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: 'whatsapp_video_preview_not_ready',
+          diagnostics: previewResult ?? null
+        };
+      }
+    }
+
+    if (platform === 'telegram' && (media.replyType === 'image' || media.replyType === 'video')) {
+      const previewResult = await contents.executeJavaScript(
+        `(async () => {
+          const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+          const isVisibleElement = (element) => {
+            if (!(element instanceof HTMLElement) || element.hidden) {
+              return false;
+            }
+            const rect = element.getBoundingClientRect();
+            const style = window.getComputedStyle(element);
+            const opacity = Number.parseFloat(style.opacity || '1');
+            return rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              Number.isFinite(opacity) &&
+              opacity > 0.1;
+          };
+          const source = (element) => [
+            element.getAttribute('aria-label') || '',
+            element.getAttribute('title') || '',
+            element.getAttribute('id') || '',
+            element.getAttribute('class') || '',
+            String(element.textContent || '').replace(/\\s+/g, ' ').trim()
+          ].join(' ').toLowerCase();
+          const hasSendIcon = (element) => Array.from(element.querySelectorAll('.icon-send, [class*="icon-send"], [class*="send" i]'))
+            .some((node) => isVisibleElement(node));
+          const collect = () => {
+            const roots = [
+              ...Array.from(document.querySelectorAll('.modal-dialog, .Modal, .media-viewer, .MediaViewer, .preview, [role="dialog"], [aria-modal="true"]')),
+              ...Array.from(document.querySelectorAll('.Composer, #MiddleColumn'))
+            ].filter((node) => node instanceof HTMLElement && isVisibleElement(node));
+            const mediaNodes = Array.from(document.querySelectorAll('video, img, canvas'))
+              .filter((node) => node instanceof HTMLElement && isVisibleElement(node));
+            const sendButtons = roots.flatMap((root) => Array.from(root.querySelectorAll('button, [role="button"], .Button')))
+              .filter((node, index, list) => node instanceof HTMLElement && list.indexOf(node) === index)
+              .filter((node) => {
+                const text = source(node);
+                if (/voice|record|microphone|mic|audio|attach|attachment|emoji|cancel|close|back/.test(text)) {
+                  return false;
+                }
+                return hasSendIcon(node) || /\\bsend\\b|发送|btn-send|paper-?plane/.test(text);
+              });
+            return {
+              mediaCount: mediaNodes.length,
+              sendButtonCount: sendButtons.length,
+              ok: mediaNodes.length > 0 && sendButtons.length > 0
+            };
+          };
+          const startedAt = Date.now();
+          let snapshot = collect();
+          while (!snapshot.ok && Date.now() - startedAt < 8000) {
+            await sleep(160);
+            snapshot = collect();
+          }
+          return snapshot;
+        })()`,
+        true
+      ) as { ok?: boolean; mediaCount?: number; sendButtonCount?: number } | null;
+      if (!previewResult?.ok) {
+        return {
+          ok: false,
+          method: 'host_media_file_input',
+          error: 'telegram_visual_media_preview_not_ready',
+          diagnostics: previewResult ?? null
+        };
+      }
+    }
+
+    if (!(await assertConversationUnchanged('after_file_input_change'))) {
       return {
         ok: false,
-        method: 'host_media_file_input',
-        error: changeResult?.error ?? 'media_file_input_change_failed'
+        method: 'host_quick_phrase_media_send',
+        error: 'conversation_changed'
       };
     }
 
@@ -16175,10 +20603,21 @@ async function sendRuntimeQuickPhraseMediaFile(
           if (!(node instanceof HTMLElement)) {
             return null;
           }
-          if (node.matches('button, [role="button"]')) {
+          if (
+            node.matches('button, [role="button"]') ||
+            /send|发送|paper-?plane|wds-ic-send-filled/i.test([
+              node.getAttribute('aria-label') || '',
+              node.getAttribute('title') || '',
+              node.getAttribute('data-testid') || '',
+              node.getAttribute('data-icon') || '',
+              node.getAttribute('class') || ''
+            ].join(' '))
+          ) {
             return node;
           }
-          const closest = node.closest('button, [role="button"]');
+          const closest = node.closest(
+            'button, [role="button"], [aria-label*="Send" i], [aria-label*="发送"], [title*="Send" i], [data-testid*="send" i], [data-icon*="send" i], [class*="send" i]'
+          );
           return closest instanceof HTMLElement ? closest : null;
         };
         const buttonSource = (button) => [
@@ -16218,12 +20657,16 @@ async function sendRuntimeQuickPhraseMediaFile(
             return null;
           }
           const source = buttonSource(button);
+          const isRecordingControl = /voice|record|microphone|mic|audio/.test(source);
           const explicitSend = /\\bsend\\b|发送|send-message|btn-send|paper-?plane|wds-ic-send-filled/.test(source);
           const sendIcon = hasVisibleSendIcon(button);
+          if (isRecordingControl && !sendIcon) {
+            return null;
+          }
           if (!explicitSend && !sendIcon) {
             return null;
           }
-          if (/search|attach|attachment|emoji|voice|record|microphone|mic|audio|camera|schedule|cancel|close|back|edit|sticker|plus|menu/.test(source) && !explicitSend && !sendIcon) {
+          if (/search|attach|attachment|emoji|camera|schedule|cancel|close|back|edit|sticker|plus|menu/.test(source) && !sendIcon) {
             return null;
           }
           return button;
@@ -16232,33 +20675,52 @@ async function sendRuntimeQuickPhraseMediaFile(
           ? [
               'button[aria-label*="Send" i]',
               '[role="button"][aria-label*="Send" i]',
+              '[aria-label*="Send" i]',
               'button[aria-label*="发送"]',
               '[role="button"][aria-label*="发送"]',
+              '[aria-label*="发送"]',
               'button[title*="Send" i]',
               '[role="button"][title*="Send" i]',
+              '[title*="Send" i]',
               '.btn-send',
               '[class*="btn-send"]',
               'button:has(.icon-send)',
               '.Button:has(.icon-send)',
+              '.icon-send',
               'button[class*="send" i]',
-              '[role="button"][class*="send" i]'
+              '[role="button"][class*="send" i]',
+              '[class*="send" i]'
             ]
           : [
               'div[role="button"][aria-label*="Send" i]',
               'button[aria-label*="Send" i]',
+              '[aria-label*="Send" i]',
               '[role="button"][aria-label*="发送"]',
               'button[aria-label*="发送"]',
+              '[aria-label*="发送"]',
               'div[role="button"]:has(span[data-icon*="send" i])',
               'button:has(span[data-icon*="send" i])',
+              '[data-icon="send"]',
+              '[data-icon="wds-ic-send-filled"]',
               '[data-icon*="send" i]',
-              '[data-testid*="send" i]'
+              '[data-testid*="send" i]',
+              '[class*="send" i]'
             ];
         const findButton = () => {
           const scopedRoots = [
             ...Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], [data-testid*="media" i], [data-testid*="conversation" i]')),
-            document
+            ...Array.from(document.querySelectorAll('[class*="modal" i], [class*="preview" i], [class*="attachment" i], [class*="media" i]'))
           ];
+          scopedRoots.push(document);
+          const visitedRoots = new Set();
           for (const root of scopedRoots) {
+            if (visitedRoots.has(root)) {
+              continue;
+            }
+            visitedRoots.add(root);
+            if (root !== document && root instanceof HTMLElement && !isVisibleElement(root)) {
+              continue;
+            }
             for (const selector of selectors) {
               let nodes = [];
               try {
@@ -16276,6 +20738,40 @@ async function sendRuntimeQuickPhraseMediaFile(
           }
           return null;
         };
+        const collectSendDiagnostics = () => {
+          const summarize = (node) => {
+            const element = node instanceof HTMLElement ? node : null;
+            if (!element) {
+              return null;
+            }
+            const rect = element.getBoundingClientRect();
+            return {
+              tag: element.tagName,
+              role: element.getAttribute('role') || '',
+              ariaLabel: element.getAttribute('aria-label') || '',
+              title: element.getAttribute('title') || '',
+              dataTestId: element.getAttribute('data-testid') || '',
+              dataIcon: element.getAttribute('data-icon') || '',
+              className: String(element.getAttribute('class') || '').slice(0, 160),
+              text: String(element.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 80),
+              rect: [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)]
+            };
+          };
+          const candidates = [];
+          for (const selector of selectors) {
+            try {
+              for (const node of Array.from(document.querySelectorAll(selector)).slice(0, 12)) {
+                const summary = summarize(node);
+                if (summary) {
+                  candidates.push({ selector, ...summary });
+                }
+              }
+            } catch (_error) {
+              // Ignore unsupported selectors in the embedded web app.
+            }
+          }
+          return candidates.slice(0, 20);
+        };
         const startedAt = Date.now();
         let button = findButton();
         while (!(button instanceof HTMLElement) && Date.now() - startedAt < 8000) {
@@ -16283,7 +20779,12 @@ async function sendRuntimeQuickPhraseMediaFile(
           button = findButton();
         }
         if (!(button instanceof HTMLElement)) {
-          return { ok: false, method: 'host_media_button', error: 'media_send_button_not_found' };
+          return {
+            ok: false,
+            method: 'host_media_button',
+            error: 'media_send_button_not_found',
+            diagnostics: collectSendDiagnostics()
+          };
         }
         button.click();
         await sleep(500);
@@ -16291,6 +20792,24 @@ async function sendRuntimeQuickPhraseMediaFile(
       })()`,
       true
     ) as RuntimeQuickPhraseMediaSendResult | null;
+
+    if (sendResult && !sendResult.ok) {
+      console.warn('[runtime-bridge] quick phrase media send failed', {
+        platform: handle.binding.platform,
+        instanceId: handle.binding.instanceId,
+        method: sendResult.method,
+        error: sendResult.error,
+        diagnostics: sendResult.diagnostics
+      });
+    }
+
+    if (sendResult?.ok && !(await assertConversationUnchanged('after_send_button'))) {
+      return {
+        ok: false,
+        method: 'host_quick_phrase_media_send',
+        error: 'conversation_changed'
+      };
+    }
 
     return {
       ok: sendResult?.ok === true,
@@ -16334,7 +20853,11 @@ async function triggerRuntimeQuickPhraseMediaSend(
 
   try {
     const media = await downloadQuickPhraseMediaToTempFile(request);
-    return sendRuntimeQuickPhraseMediaFile(handle, media);
+    return sendRuntimeQuickPhraseMediaFile(handle, {
+      ...media,
+      expectedConversationKey: request.conversationKey,
+      expectedConversationTitle: request.conversationTitle
+    });
   } catch (error) {
     return {
       ok: false,
@@ -17620,6 +22143,55 @@ function closeQuickPhraseEditWindow() {
   }
 }
 
+function normalizePlatformAutoRestorePromptResult(
+  result: PlatformAutoRestorePromptWindowResult | PlatformAutoRestorePromptAction
+): PlatformAutoRestorePromptWindowResult {
+  if (typeof result === 'string') {
+    return { action: result };
+  }
+  const action: PlatformAutoRestorePromptAction =
+    result.action === 'restore' || result.action === 'closed' ? result.action : 'later';
+  const selectedInstanceIds = Array.isArray(result.selectedInstanceIds)
+    ? Array.from(new Set(result.selectedInstanceIds.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim())))
+    : undefined;
+  const normalizeCount = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : undefined;
+  return {
+    action,
+    selectedInstanceIds,
+    completedInPrompt: Boolean(result.completedInPrompt),
+    successCount: normalizeCount(result.successCount),
+    failedCount: normalizeCount(result.failedCount),
+    skippedCount: normalizeCount(result.skippedCount),
+    unconfirmedCount: normalizeCount(result.unconfirmedCount)
+  };
+}
+
+function settlePlatformAutoRestorePromptWindow(result: PlatformAutoRestorePromptWindowResult | PlatformAutoRestorePromptAction) {
+  const currentHandle = platformAutoRestorePromptWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+  const normalizedResult = normalizePlatformAutoRestorePromptResult(result);
+
+  if (!currentHandle.settled) {
+    currentHandle.settled = true;
+    currentHandle.resolve(normalizedResult);
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (platformAutoRestorePromptWindowHandle === currentHandle) {
+    platformAutoRestorePromptWindowHandle = null;
+  }
+}
+
+function closePlatformAutoRestorePromptWindow() {
+  settlePlatformAutoRestorePromptWindow('later');
+}
+
 function syncSupportFeedbackWindowTheme(theme: DesktopWindowTheme) {
   const currentHandle = supportFeedbackWindowHandle;
   if (!currentHandle || currentHandle.window.isDestroyed()) {
@@ -17677,6 +22249,21 @@ function syncQuickPhraseEditWindowTheme(theme: DesktopWindowTheme) {
   };
   currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
   currentHandle.window.webContents.send('kt4-desktop:quick-phrase-edit-window-theme-changed', { theme });
+}
+
+function syncPlatformAutoRestorePromptWindowTheme(theme: DesktopWindowTheme) {
+  const currentHandle = platformAutoRestorePromptWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  currentHandle.theme = theme;
+  currentHandle.payload = {
+    ...currentHandle.payload,
+    theme
+  };
+  currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
+  currentHandle.window.webContents.send('kt4-desktop:platform-auto-restore-prompt-theme-changed', { theme });
 }
 
 function broadcastQuickPhraseSaved(phrase: QuickPhraseV1) {
@@ -17811,17 +22398,20 @@ async function openLanguagePickerWindow(
 }
 
 async function openLoginProxySettingsWindow(
-  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme; panel?: ProxySettingsWindowPanel },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
   if (!resolvedParent || resolvedParent.isDestroyed()) {
     throw new Error('main_window_unavailable');
   }
+  const panel = resolveProxySettingsWindowPanel(args.panel);
+  const isLoginProxyPanel = panel === 'login-proxy';
 
   if (loginProxySettingsWindowHandle) {
     if (
       loginProxySettingsWindowHandle.locale === args.locale &&
+      loginProxySettingsWindowHandle.panel === panel &&
       !loginProxySettingsWindowHandle.window.isDestroyed()
     ) {
       loginProxySettingsWindowHandle.window.show();
@@ -17835,7 +22425,7 @@ async function openLoginProxySettingsWindow(
   const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
   const proxyWindow = createThemedChildWindow({
     parent: resolvedParent,
-    modal: true,
+    modal: isLoginProxyPanel,
     frame: false,
     transparent: false,
     roundedCorners: true,
@@ -17845,9 +22435,9 @@ async function openLoginProxySettingsWindow(
     skipTaskbar: true,
     alwaysOnTop: false,
     width: 780,
-    height: 700,
+    height: panel === 'business-dns' ? 560 : 700,
     minWidth: 720,
-    minHeight: 640,
+    minHeight: panel === 'business-dns' ? 520 : 640,
     backgroundColor: windowBackgroundColor,
     maximizable: false,
     minimizable: false,
@@ -17857,7 +22447,8 @@ async function openLoginProxySettingsWindow(
 
   const handle: LoginProxySettingsWindowHandle = {
     window: proxyWindow,
-    locale: args.locale
+    locale: args.locale,
+    panel
   };
   loginProxySettingsWindowHandle = handle;
 
@@ -17877,7 +22468,8 @@ async function openLoginProxySettingsWindow(
 
   void loadRendererWindow(proxyWindow, buildThemedRendererQuery({
     modal: 'login-proxy-settings',
-    locale: args.locale
+    locale: args.locale,
+    panel
   }, theme)).catch((error) => {
     if (!proxyWindow.isDestroyed()) {
       proxyWindow.destroy();
@@ -18054,6 +22646,101 @@ async function openAppUpdateWindow(
       appUpdateWindowHandle = null;
     }
     console.error('[app-update] failed to load update window', error);
+  });
+}
+
+async function openAppUpdateWindowAndCheck(
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme }
+): Promise<DesktopAppUpdateStateV1> {
+  await openAppUpdateWindow(args, primaryWindow);
+  return getAppUpdateRuntime().checkForUpdates({ manual: true });
+}
+
+async function openPluginDiagnosticsWindow(
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+
+  if (pluginDiagnosticsWindowHandle) {
+    if (
+      pluginDiagnosticsWindowHandle.locale === args.locale &&
+      !pluginDiagnosticsWindowHandle.window.isDestroyed()
+    ) {
+      if (pluginDiagnosticsWindowHandle.theme !== theme) {
+        pluginDiagnosticsWindowHandle.theme = theme;
+        pluginDiagnosticsWindowHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
+      }
+      pluginDiagnosticsWindowHandle.window.show();
+      pluginDiagnosticsWindowHandle.window.focus();
+      return;
+    }
+    if (!pluginDiagnosticsWindowHandle.window.isDestroyed()) {
+      pluginDiagnosticsWindowHandle.window.close();
+    }
+    pluginDiagnosticsWindowHandle = null;
+  }
+
+  const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
+  const diagnosticsWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: false,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    resizable: true,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: false,
+    width: 760,
+    height: 620,
+    minWidth: 640,
+    minHeight: 520,
+    backgroundColor: windowBackgroundColor,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: isChineseDesktopUiLocale(args.locale) ? '插件自检' : 'Plugin self-check'
+  });
+
+  const handle: PluginDiagnosticsWindowHandle = {
+    window: diagnosticsWindow,
+    locale: args.locale,
+    theme
+  };
+  pluginDiagnosticsWindowHandle = handle;
+
+  diagnosticsWindow.on('closed', () => {
+    if (pluginDiagnosticsWindowHandle === handle) {
+      pluginDiagnosticsWindowHandle = null;
+    }
+  });
+
+  diagnosticsWindow.once('ready-to-show', () => {
+    if (!diagnosticsWindow.isDestroyed() && !resolvedParent.isDestroyed()) {
+      centerChildWindowInParent(diagnosticsWindow, resolvedParent, 0);
+      diagnosticsWindow.show();
+      diagnosticsWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(diagnosticsWindow, buildThemedRendererQuery({
+    modal: 'plugin-diagnostics',
+    locale: args.locale
+  }, theme)).catch((error) => {
+    if (!diagnosticsWindow.isDestroyed()) {
+      diagnosticsWindow.destroy();
+    }
+    if (pluginDiagnosticsWindowHandle === handle) {
+      pluginDiagnosticsWindowHandle = null;
+    }
+    console.error('[plugin-diagnostics] failed to load diagnostics window', error);
   });
 }
 
@@ -18365,7 +23052,7 @@ async function openQuickPhraseEditWindow(
     locale?: DesktopBrandLocale | null;
     theme?: DesktopWindowTheme | string | null;
     platform?: string | null;
-    defaultReplyType?: 'text' | 'image' | 'voice' | null;
+    defaultReplyType?: 'text' | 'image' | 'voice' | 'video' | null;
     defaultCategoryId?: string | null;
     defaultTags?: string[] | null;
     defaultPlatformScope?: string[] | null;
@@ -18391,7 +23078,9 @@ async function openQuickPhraseEditWindow(
     theme,
     platform: typeof args.platform === 'string' ? args.platform.trim() || null : null,
     defaultReplyType:
-      args.defaultReplyType === 'image' || args.defaultReplyType === 'voice' ? args.defaultReplyType : 'text',
+      args.defaultReplyType === 'image' || args.defaultReplyType === 'voice' || args.defaultReplyType === 'video'
+        ? args.defaultReplyType
+        : 'text',
     defaultCategoryId: typeof args.defaultCategoryId === 'string' ? args.defaultCategoryId : '',
     defaultTags: Array.isArray(args.defaultTags)
       ? args.defaultTags.map((item) => String(item).trim()).filter(Boolean)
@@ -18480,6 +23169,155 @@ async function openQuickPhraseEditWindow(
       quickPhraseEditWindowHandle = null;
     }
     console.error('[quick-phrase-edit] failed to load edit window', error);
+  });
+}
+
+function normalizePlatformAutoRestorePromptAccounts(
+  accounts: unknown
+): PlatformAutoRestorePromptAccountPayload[] {
+  if (!Array.isArray(accounts)) {
+    return [];
+  }
+  const normalized: PlatformAutoRestorePromptAccountPayload[] = [];
+  for (const item of accounts) {
+    const raw = item as Partial<PlatformAutoRestorePromptAccountPayload>;
+    const platform = typeof raw.platform === 'string' ? raw.platform.trim() : '';
+    const instanceId = typeof raw.instanceId === 'string' ? raw.instanceId.trim() : '';
+    if (!platform || !instanceId) {
+      continue;
+    }
+    const platformLabel = typeof raw.platformLabel === 'string' && raw.platformLabel.trim()
+      ? raw.platformLabel.trim()
+      : platform;
+    const title = typeof raw.title === 'string' && raw.title.trim()
+      ? raw.title.trim()
+      : instanceId;
+    const subtitle = typeof raw.subtitle === 'string' && raw.subtitle.trim()
+      ? raw.subtitle.trim()
+      : null;
+    const avatarUrl = typeof raw.avatarUrl === 'string' && raw.avatarUrl.trim()
+      ? raw.avatarUrl.trim()
+      : null;
+    const avatarLetters = typeof raw.avatarLetters === 'string' && raw.avatarLetters.trim()
+      ? raw.avatarLetters.trim()
+      : null;
+    const avatarColor = typeof raw.avatarColor === 'string' && raw.avatarColor.trim()
+      ? raw.avatarColor.trim()
+      : null;
+    normalized.push({
+      platform,
+      platformLabel,
+      instanceId,
+      title,
+      subtitle,
+      avatarUrl,
+      avatarLetters,
+      avatarColor
+    });
+  }
+  return normalized;
+}
+
+async function openPlatformAutoRestorePromptWindow(
+  args: {
+    locale?: DesktopBrandLocale | null;
+    theme?: DesktopWindowTheme | string | null;
+    accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
+  },
+  parentWindow?: BrowserWindow | null
+): Promise<PlatformAutoRestorePromptWindowResult> {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  if (platformAutoRestorePromptWindowHandle) {
+    settlePlatformAutoRestorePromptWindow('closed');
+  }
+
+  const locale = normalizeDesktopBrandLocale(args.locale) ?? resolveDesktopBrandLocale();
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+  const accounts = normalizePlatformAutoRestorePromptAccounts(args.accounts);
+  const payload: PlatformAutoRestorePromptWindowPayload = {
+    locale,
+    theme,
+    accounts,
+    keepAliveRecommendationCount: getWorkspaceBrowserKeepaliveLimit(),
+    performanceAssessmentAvailable: true,
+    nonce: Date.now()
+  };
+
+  const title = isChineseDesktopUiLocale(locale) ? '恢复社交账号' : 'Restore social accounts';
+  const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
+
+  return new Promise<PlatformAutoRestorePromptWindowResult>((resolve) => {
+    const promptWindow = createThemedChildWindow({
+      parent: resolvedParent,
+      modal: true,
+      frame: false,
+      transparent: false,
+      roundedCorners: true,
+      hasShadow: true,
+      resizable: false,
+      movable: true,
+      skipTaskbar: true,
+      alwaysOnTop: false,
+      width: 700,
+      height: 640,
+      minWidth: 620,
+      minHeight: 540,
+      backgroundColor: windowBackgroundColor,
+      maximizable: false,
+      minimizable: false,
+      fullscreenable: false,
+      title
+    });
+    applyZoomFactorToWebContents(promptWindow.webContents, getCurrentWorkspaceZoomFactor());
+
+    const handle: PlatformAutoRestorePromptWindowHandle = {
+      window: promptWindow,
+      locale,
+      theme,
+      payload,
+      resolve,
+      settled: false
+    };
+    platformAutoRestorePromptWindowHandle = handle;
+
+    promptWindow.on('closed', () => {
+      if (platformAutoRestorePromptWindowHandle === handle) {
+        platformAutoRestorePromptWindowHandle = null;
+      }
+      if (!handle.settled) {
+        handle.settled = true;
+        resolve({ action: 'closed' });
+      }
+    });
+
+    promptWindow.once('ready-to-show', () => {
+      if (!promptWindow.isDestroyed() && !resolvedParent.isDestroyed()) {
+        centerChildWindowInParent(promptWindow, resolvedParent, 0);
+        promptWindow.show();
+        promptWindow.focus();
+      }
+    });
+
+    void loadRendererWindow(promptWindow, buildThemedRendererQuery({
+      modal: 'platform-auto-restore-prompt',
+      locale
+    }, theme)).catch((error) => {
+      if (!handle.settled) {
+        handle.settled = true;
+        resolve({ action: 'closed' });
+      }
+      if (!promptWindow.isDestroyed()) {
+        promptWindow.destroy();
+      }
+      if (platformAutoRestorePromptWindowHandle === handle) {
+        platformAutoRestorePromptWindowHandle = null;
+      }
+      console.error('[platform-auto-restore-prompt] failed to load prompt window', error);
+    });
   });
 }
 
@@ -18915,7 +23753,7 @@ async function openPlatformPortDialogWindow(
 
 
 ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
-  if (signal.type === 'duplicate_fan_detail_request' && signal.platform === 'whatsapp') {
+  if (signal.type === 'duplicate_fan_detail_request' && (signal.platform === 'whatsapp' || signal.platform === 'telegram')) {
     await openWhatsAppDuplicateFanDetailWindow({
       ...signal.payload,
       locale: signal.payload.locale ?? 'zh-CN',
@@ -18932,6 +23770,9 @@ ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
             conversationId: signal.payload.conversationId,
             peerId: signal.payload.peerId,
             title: signal.payload.title,
+            username: signal.payload.username,
+            phone: signal.payload.phone,
+            titlePhone: signal.payload.titlePhone,
             kind: signal.payload.kind,
             avatarUrl: signal.payload.avatarUrl,
             avatarInitials: signal.payload.avatarInitials,
@@ -20499,6 +25340,43 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:plugin-apply-official-updates',
+  async (
+    _event,
+    args?: {
+      correlationId?: string;
+      overrides?: Partial<RegistryResolveRequestV1>;
+      forceCleanupPendingTasks?: boolean;
+    }
+  ): Promise<HostPluginResolutionSnapshot> => {
+    try {
+      const cleanupResults = await cleanupPluginUpdatePendingTasks({
+        force: args?.forceCleanupPendingTasks === true
+      });
+      assertPluginUpdateCleanupReady(cleanupResults);
+      await pluginResolutionRuntime.applyOfficialUpdate(args);
+      pluginResolutionRuntime.markOfficialUpdateReinjecting();
+      await syncRuntimePluginPlans();
+      pluginResolutionRuntime.markOfficialUpdateSucceeded('applied_and_reinjected');
+      return pluginResolutionRuntime.snapshot();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'plugin_update_apply_failed';
+      const rolledBack = pluginResolutionRuntime.rollbackOfficialUpdate(reason);
+      if (rolledBack) {
+        try {
+          await syncRuntimePluginPlans();
+        } catch (rollbackError) {
+          console.warn('[plugin-runtime] rollback plan sync failed', {
+            error: rollbackError instanceof Error ? rollbackError.message : String(rollbackError)
+          });
+        }
+      }
+      throw error;
+    }
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:plugin-create-debug-session',
   async (
     _event,
@@ -20703,6 +25581,24 @@ ipcMain.handle('kt4-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSna
   return snapshot;
 });
 
+ipcMain.handle(
+  'kt4-desktop:switch-active-context',
+  async (_event, args: { contextId: string }): Promise<DesktopAuthSnapshotV1> => {
+    const snapshot = await authRuntime.switchActiveContext(args);
+    if (snapshot.status === 'authenticated' && snapshot.userId) {
+      runtimeIdentityRuntime.clear();
+      await runtimeIdentityRuntime.sync('desktop-auth-context-switch');
+      runtimeContext.identity = {
+        ...runtimeContext.identity,
+        deviceId: runtimeIdentityRuntime.deviceId()
+      };
+      entitlementRuntime.clear();
+      broadcastEntitlementStatusBarChanged('desktop-context-switch-entitlement-reset', entitlementRuntime.snapshot());
+    }
+    return snapshot;
+  }
+);
+
 ipcMain.handle('kt4-desktop:set-ui-locale', async (_event, args: { locale?: string } | string) => {
   const locale = normalizeDesktopBrandLocale(typeof args === 'string' ? args : args?.locale);
   if (locale && isDesktopBrandLocaleAvailable(locale)) {
@@ -20785,6 +25681,10 @@ ipcMain.handle('kt4-desktop:get-my-team-overview', async (): Promise<DesktopTeam
   return getMyTeamOverview();
 });
 
+ipcMain.handle('kt4-desktop:get-my-team-membership-overview', async (): Promise<DesktopTeamOverviewV1> => {
+  return getMyTeamMembershipOverview();
+});
+
 ipcMain.handle(
   'kt4-desktop:create-my-team',
   async (_event, request: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1> => {
@@ -20829,6 +25729,62 @@ ipcMain.handle(
 
 ipcMain.handle('kt4-desktop:get-local-persistence-snapshot', async (): Promise<DesktopLocalPersistenceSnapshotV1> => {
   return localPersistenceRuntime.snapshot();
+});
+
+async function persistBusinessDnsPreference(
+  businessDns: NonNullable<DesktopLocalPersistenceSnapshotV1['workspacePreference']>['businessDns']
+) {
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    throw new Error('auth_required');
+  }
+  const snapshot = await localPersistenceRuntime.setWorkspacePreference({
+    userId: authSnapshot.userId,
+    businessDns
+  });
+  setBusinessDnsRuntimePreference(snapshot.workspacePreference?.businessDns);
+  return snapshot;
+}
+
+ipcMain.handle('kt4-desktop:set-business-dns-mode', async (_event, mode: DesktopBusinessDnsModeV1) => {
+  const current = localPersistenceRuntime.snapshot().workspacePreference?.businessDns;
+  const selectedProviderId =
+    mode === 'enabled'
+      ? current?.selectedProviderId ?? current?.recommendedProviderId ?? 'cloudflare'
+      : current?.selectedProviderId ?? null;
+  return persistBusinessDnsPreference({
+    mode: mode === 'off' || mode === 'enabled' ? mode : 'auto',
+    selectedProviderId,
+    recommendedProviderId: current?.recommendedProviderId ?? null,
+    lastCheckedAt: current?.lastCheckedAt ?? null,
+    lastError: current?.lastError ?? null,
+    results: current?.results ?? []
+  });
+});
+
+ipcMain.handle('kt4-desktop:set-business-dns-provider', async (_event, providerId: DesktopBusinessDnsProviderIdV1) => {
+  const current = localPersistenceRuntime.snapshot().workspacePreference?.businessDns;
+  if (current?.mode !== 'enabled') {
+    throw new Error('business_dns_manual_selection_requires_enabled_mode');
+  }
+  const candidate = current.results.find((result) => result.providerId === providerId);
+  if (!candidate?.selectable || providerId === 'system') {
+    throw new Error('business_dns_provider_not_selectable');
+  }
+  return persistBusinessDnsPreference({
+    ...current,
+    selectedProviderId: providerId,
+    results: current.results.map((result) => ({
+      ...result,
+      selected: result.providerId === providerId
+    }))
+  });
+});
+
+ipcMain.handle('kt4-desktop:refresh-business-dns-probe', async () => {
+  setBusinessDnsRuntimePreference(localPersistenceRuntime.snapshot().workspacePreference?.businessDns);
+  const preference = await probeBusinessDnsProviders({ force: true });
+  return persistBusinessDnsPreference(preference);
 });
 
 ipcMain.handle(
@@ -21299,6 +26255,30 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:valid-contact-get-ticket-stats-tree',
+  async (
+    _event,
+    args: { ticketId: string }
+  ): Promise<DesktopValidContactTicketStatsTreeResponseV1> => duplicateFanRuntime.getValidContactTicketStatsTree(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-list-added-contacts',
+  async (
+    _event,
+    args: DesktopValidContactAddedContactListRequestV1
+  ): Promise<DesktopValidContactAddedContactListResponseV1> => duplicateFanRuntime.listValidContactAddedContacts(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-sync-runtime-contacts',
+  async (
+    _event,
+    args?: { platform?: RuntimePlatform | 'all' | string; accountId?: string }
+  ): Promise<RuntimeContactSnapshotSyncResult> => syncRuntimeContactSnapshotsForValidContact(args)
+);
+
+ipcMain.handle(
   'kt4-desktop:valid-contact-list-platform-account-candidates',
   async (
     _event,
@@ -21312,6 +26292,31 @@ ipcMain.handle(
     _event,
     args: DesktopValidContactBindSelectedPlatformAccountRequestV1
   ): Promise<DesktopValidContactAccountBindingListResponseV1> => duplicateFanRuntime.bindSelectedPlatformAccountToTicket(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-patch-ticket-account-binding',
+  async (
+    _event,
+    args: DesktopValidContactPatchAccountBindingRequestV1
+  ): Promise<DesktopValidContactAccountBindingV1> => duplicateFanRuntime.patchTicketAccountBinding(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-patch-ticket-account-binding-snapshot',
+  async (
+    _event,
+    args: DesktopValidContactPatchAccountBindingSnapshotRequestV1
+  ): Promise<DesktopValidContactAccountBindingV1> => duplicateFanRuntime.patchTicketAccountBindingSnapshot(args)
+);
+
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-delete-ticket-account-binding',
+  async (
+    _event,
+    args: DesktopValidContactDeleteAccountBindingRequestV1
+  ): Promise<DesktopValidContactDeleteAccountBindingResponseV1> => duplicateFanRuntime.deleteTicketAccountBinding(args)
 );
 
 ipcMain.handle(
@@ -21512,6 +26517,7 @@ ipcMain.handle(
     args: {
       locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
+      panel?: ProxySettingsWindowPanel;
     }
   ) => {
     await openLoginProxySettingsWindow(args, BrowserWindow.fromWebContents(event.sender));
@@ -21541,6 +26547,39 @@ ipcMain.handle(
     }
   ) => {
     await openAppUpdateWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:open-app-update-window-and-check',
+  async (
+    _event,
+    args: {
+      locale: DesktopBrandLocale;
+      theme?: DesktopWindowTheme;
+    }
+  ): Promise<DesktopAppUpdateStateV1> => {
+    return openAppUpdateWindowAndCheck(args);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:open-plugin-diagnostics-window',
+  async (
+    event,
+    args: {
+      locale: DesktopBrandLocale;
+      theme?: DesktopWindowTheme;
+    }
+  ) => {
+    await openPluginDiagnosticsWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:get-plugin-diagnostics-report',
+  async (): Promise<DeviceRuntimeDiagnosticReportRequest> => {
+    return buildPluginDiagnosticsReport({ manual: true });
   }
 );
 
@@ -21595,6 +26634,10 @@ ipcMain.handle(
   }
 );
 
+ipcMain.handle('kt4-desktop:load-more-app-update-history', async (): Promise<DesktopAppUpdateStateV1> => {
+  return getAppUpdateRuntime().loadMoreUpdateHistory();
+});
+
 ipcMain.handle('kt4-desktop:download-app-update', async (): Promise<DesktopAppUpdateStateV1> => {
   return getAppUpdateRuntime().downloadUpdate();
 });
@@ -21611,8 +26654,8 @@ ipcMain.handle('kt4-desktop:cancel-app-update-download', async (): Promise<Deskt
   return getAppUpdateRuntime().cancelDownload();
 });
 
-ipcMain.handle('kt4-desktop:open-downloaded-app-update', async (): Promise<DesktopAppUpdateStateV1> => {
-  return getAppUpdateRuntime().openDownloadedUpdate();
+ipcMain.handle('kt4-desktop:open-downloaded-app-update', async (event): Promise<DesktopAppUpdateStateV1> => {
+  return confirmAndOpenDownloadedAppUpdate(BrowserWindow.fromWebContents(event.sender));
 });
 
 ipcMain.handle(
@@ -21674,7 +26717,7 @@ ipcMain.handle(
       locale?: DesktopBrandLocale | null;
       theme?: DesktopWindowTheme | string | null;
       platform?: string | null;
-      defaultReplyType?: 'text' | 'image' | 'voice' | null;
+      defaultReplyType?: 'text' | 'image' | 'voice' | 'video' | null;
       defaultCategoryId?: string | null;
       defaultTags?: string[] | null;
       defaultPlatformScope?: string[] | null;
@@ -21703,6 +26746,46 @@ ipcMain.handle(
     }
   }
 );
+
+ipcMain.handle(
+  'kt4-desktop:open-platform-auto-restore-prompt-window',
+  async (
+    event,
+    args: {
+      locale?: DesktopBrandLocale | null;
+      theme?: DesktopWindowTheme | string | null;
+      accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
+    }
+  ): Promise<PlatformAutoRestorePromptWindowResult> => {
+    return openPlatformAutoRestorePromptWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:get-platform-auto-restore-prompt-window-payload',
+  async (): Promise<PlatformAutoRestorePromptWindowPayload | null> => {
+    return platformAutoRestorePromptWindowHandle?.payload ?? null;
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:submit-platform-auto-restore-prompt-window',
+  async (_event, args?: Partial<PlatformAutoRestorePromptWindowResult> | null): Promise<void> => {
+    settlePlatformAutoRestorePromptWindow({
+      action: args?.action === 'restore' ? 'restore' : 'later',
+      selectedInstanceIds: args?.selectedInstanceIds,
+      completedInPrompt: Boolean(args?.completedInPrompt),
+      successCount: args?.successCount,
+      failedCount: args?.failedCount,
+      skippedCount: args?.skippedCount,
+      unconfirmedCount: args?.unconfirmedCount
+    });
+  }
+);
+
+ipcMain.handle('kt4-desktop:close-platform-auto-restore-prompt-window', async (): Promise<void> => {
+  closePlatformAutoRestorePromptWindow();
+});
 
 ipcMain.handle(
   'kt4-desktop:open-announcements-panel',
@@ -21818,6 +26901,7 @@ ipcMain.handle(
         userId: authSnapshot.userId,
         platform: currentHandle.payload.dialog.platformId,
         displayName: args.draft.displayName,
+        remark: args.draft.remark.trim() || null,
         remarkColor: args.draft.remarkColor,
         accountLanguage: args.draft.accountLanguage || null,
         customerLanguage: args.draft.customerLanguage || null,
@@ -21846,43 +26930,75 @@ ipcMain.handle(
         .at(-1);
       selectedInstanceId = createdInstance?.instanceId ?? null;
     } else if (currentHandle.payload.dialog.type === 'edit') {
+      const instanceId = currentHandle.payload.dialog.instanceId!;
+      const previousInstance = localPersistenceRuntime.resolvePlatformInstance({
+        userId: authSnapshot.userId,
+        instanceId
+      });
+      const previousBinding = previousInstance
+        ? createWorkspaceBrowserBinding({ userId: authSnapshot.userId, instance: previousInstance })
+        : null;
+      const nextSourceUrl = args.draft.sourceUrl.trim() || null;
+      const nextManualProxyId = args.draft.proxyAssignmentMode === 'manual' ? args.draft.manualProxyId : null;
+      const nextResolvedProxyId = resolveSocialProxyIdForAssignment(
+        authSnapshot.userId,
+        args.draft.proxyAssignmentMode,
+        args.draft.manualProxyId,
+        instanceId
+      );
+      const normalizeNullableText = (value: string | null | undefined) => {
+        const normalized = `${value ?? ''}`.trim();
+        return normalized || null;
+      };
+      const proxyBindingChanged =
+        !previousInstance ||
+        normalizeNullableText(previousInstance.proxyMode) !== normalizeNullableText(args.draft.proxyMode) ||
+        normalizeNullableText(previousInstance.proxyAssignmentMode) !== normalizeNullableText(args.draft.proxyAssignmentMode) ||
+        normalizeNullableText(previousInstance.manualProxyId) !== normalizeNullableText(nextManualProxyId) ||
+        normalizeNullableText(previousInstance.resolvedProxyId) !== normalizeNullableText(nextResolvedProxyId);
+      const requiresWorkspaceRebuild =
+        normalizeNullableText(previousInstance?.sourceUrl) !== nextSourceUrl ||
+        normalizeNullableText(previousInstance?.proxyMode) !== normalizeNullableText(args.draft.proxyMode) ||
+        normalizeNullableText(previousInstance?.proxyAssignmentMode) !== normalizeNullableText(args.draft.proxyAssignmentMode) ||
+        normalizeNullableText(previousInstance?.manualProxyId) !== normalizeNullableText(nextManualProxyId) ||
+        normalizeNullableText(previousInstance?.resolvedProxyId) !== normalizeNullableText(nextResolvedProxyId) ||
+        normalizeNullableText(previousInstance?.userAgent) !== normalizeNullableText(args.draft.userAgent) ||
+        normalizeNullableText(previousInstance?.timezone) !== normalizeNullableText(args.draft.timezone) ||
+        normalizeNullableText(previousInstance?.geoLocation) !== normalizeNullableText(args.draft.geoLocation);
       localPersistence = await localPersistenceRuntime.updatePlatformInstance({
         userId: authSnapshot.userId,
-        instanceId: currentHandle.payload.dialog.instanceId!,
-        displayName: args.draft.displayName,
+        instanceId,
+        displayName: previousInstance?.displayName ?? args.draft.displayName,
+        remark: args.draft.remark.trim() || null,
         remarkColor: args.draft.remarkColor,
         accountLanguage: args.draft.accountLanguage || null,
         customerLanguage: args.draft.customerLanguage || null,
-        sourceUrl: args.draft.sourceUrl.trim() || null,
+        sourceUrl: nextSourceUrl,
         proxyMode: args.draft.proxyMode,
         proxyAssignmentMode: args.draft.proxyAssignmentMode,
-        manualProxyId: args.draft.proxyAssignmentMode === 'manual' ? args.draft.manualProxyId : null,
-        resolvedProxyId: resolveSocialProxyIdForAssignment(
-          authSnapshot.userId,
-          args.draft.proxyAssignmentMode,
-          args.draft.manualProxyId,
-          currentHandle.payload.dialog.instanceId ?? null
-        ),
-        proxyBindingPending: true,
-        proxyLastApplyError: null,
+        manualProxyId: nextManualProxyId,
+        resolvedProxyId: nextResolvedProxyId,
+        proxyBindingPending: proxyBindingChanged ? true : previousInstance?.proxyBindingPending ?? false,
+        proxyLastApplyError: proxyBindingChanged ? null : previousInstance?.proxyLastApplyError ?? null,
         userAgent: args.draft.userAgent.trim() || null,
         timezone: args.draft.timezone || null,
         geoLocation: args.draft.geoLocation.trim() || null
       });
-      const activeHandle = Array.from(runtimeWindowHandles.values()).find(
-        (handle) => handle.binding.instanceId === currentHandle.payload.dialog.instanceId
+      const nextInstance = localPersistence.instances.find(
+        (instance) => instance.instanceId === instanceId
       );
-      if (activeHandle) {
-        await closeRuntimeWindow(activeHandle.binding.platform);
-      }
-      const workspaceHandle = workspaceBrowserViewHandles.get(currentHandle.payload.dialog.instanceId!);
-      if (workspaceHandle) {
-        destroyWorkspaceBrowserView(workspaceHandle, 'platform_instance_update_requires_rebuild', {
-          source: 'platform_port_dialog_edit',
-          instanceId: currentHandle.payload.dialog.instanceId ?? null
+      const nextBinding = nextInstance
+        ? createWorkspaceBrowserBinding({ userId: authSnapshot.userId, instance: nextInstance })
+        : null;
+      if (requiresWorkspaceRebuild) {
+        await maybeRebuildWorkspaceBrowserForPlatformInstanceUpdate({
+          instanceId,
+          previousBinding,
+          nextBinding,
+          source: 'platform_port_dialog_edit'
         });
       }
-      selectedInstanceId = currentHandle.payload.dialog.instanceId ?? null;
+      selectedInstanceId = instanceId;
     } else {
       const activeHandle = Array.from(runtimeWindowHandles.values()).find(
         (handle) => handle.binding.instanceId === currentHandle.payload.dialog.instanceId
@@ -21938,6 +27054,7 @@ ipcMain.handle(
       platform: string;
       displayName?: string;
       navVisible?: boolean;
+      remark?: string | null;
       remarkColor?: string | null;
       accountLanguage?: string | null;
       customerLanguage?: string | null;
@@ -21959,6 +27076,7 @@ ipcMain.handle(
       platform: args.platform,
       displayName: args.displayName,
       navVisible: args.navVisible,
+      remark: args.remark,
       remarkColor: args.remarkColor,
       accountLanguage: args.accountLanguage,
       customerLanguage: args.customerLanguage,
@@ -21985,6 +27103,7 @@ ipcMain.handle(
       cachedAvatarUrl?: string | null;
       cachedDisplayName?: string | null;
       cachedUid?: string | null;
+      remark?: string | null;
       status?: 'placeholder' | 'initialized' | 'authenticated' | 'expired' | 'archived';
       remarkColor?: string | null;
       accountLanguage?: string | null;
@@ -22010,6 +27129,10 @@ ipcMain.handle(
         ? undefined
         : (await resolvePlatformIdentityAvatarUrl(instance?.platform ?? '', args.cachedAvatarUrl)) ?? null;
 
+    const previousBinding = instance
+      ? createWorkspaceBrowserBinding({ userId: authSnapshot.userId, instance })
+      : null;
+
     const snapshot = await localPersistenceRuntime.updatePlatformInstance({
       userId: authSnapshot.userId,
       instanceId: args.instanceId,
@@ -22018,6 +27141,7 @@ ipcMain.handle(
       cachedAvatarUrl: nextCachedAvatarUrl,
       cachedDisplayName: args.cachedDisplayName,
       cachedUid: args.cachedUid,
+      remark: args.remark,
       remarkColor: args.remarkColor,
       accountLanguage: args.accountLanguage,
       customerLanguage: args.customerLanguage,
@@ -22028,19 +27152,16 @@ ipcMain.handle(
       geoLocation: args.geoLocation
     });
 
-    const activeHandle = Array.from(runtimeWindowHandles.values()).find(
-      (handle) => handle.binding.instanceId === args.instanceId
-    );
-    if (activeHandle) {
-      await closeRuntimeWindow(activeHandle.binding.platform);
-    }
-    const workspaceHandle = workspaceBrowserViewHandles.get(args.instanceId);
-    if (workspaceHandle) {
-      destroyWorkspaceBrowserView(workspaceHandle, 'platform_instance_update_requires_rebuild', {
-        source: 'update_platform_instance',
-        instanceId: args.instanceId
-      });
-    }
+    const nextInstance = snapshot.instances.find((item) => item.instanceId === args.instanceId);
+    const nextBinding = nextInstance
+      ? createWorkspaceBrowserBinding({ userId: authSnapshot.userId, instance: nextInstance })
+      : null;
+    await maybeRebuildWorkspaceBrowserForPlatformInstanceUpdate({
+      instanceId: args.instanceId,
+      previousBinding,
+      nextBinding,
+      source: 'update_platform_instance'
+    });
 
     return snapshot;
   }
@@ -22179,6 +27300,22 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:warm-platform-instance',
+  async (_event, args: { platform: string; instanceId: string }): Promise<WorkspaceBrowserWarmResult> => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+
+    return warmWorkspaceBrowserView({
+      userId: authSnapshot.userId,
+      platform: args.platform,
+      instanceId: args.instanceId
+    });
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:set-workspace-runtime-theme',
   async (_event, args?: { theme?: DesktopWindowTheme | string | null }): Promise<void> => {
     workspaceRuntimeTheme = resolveDesktopWindowTheme(args?.theme ?? null);
@@ -22187,6 +27324,7 @@ ipcMain.handle(
     syncDuplicateFanDetectionWindowTheme(workspaceRuntimeTheme);
     syncWhatsAppDuplicateFanDetailWindowTheme(workspaceRuntimeTheme);
     syncQuickPhraseEditWindowTheme(workspaceRuntimeTheme);
+    syncPlatformAutoRestorePromptWindowTheme(workspaceRuntimeTheme);
     await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
 );

@@ -3,6 +3,8 @@ import type {
   CreateQuickPhraseRequestV1,
   DeleteQuickPhraseCategoryResponseV1,
   DeleteQuickPhraseResponseV1,
+  QuickPhraseBatchDeleteRequestV1,
+  QuickPhraseBatchDeleteResultV1,
   QuickPhraseCapabilitySnapshotV1,
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
@@ -121,6 +123,22 @@ export function registerQuickPhraseIpcHandlers(
 
   registerQuickPhraseHandle(
     ipcMain,
+    'kt4-desktop:quick-phrase-batch-delete-preview',
+    async (_event, args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1> => {
+      return runtime.previewBatchDelete(args);
+    }
+  );
+
+  registerQuickPhraseHandle(
+    ipcMain,
+    'kt4-desktop:quick-phrase-batch-delete',
+    async (_event, args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1> => {
+      return runtime.batchDelete(args);
+    }
+  );
+
+  registerQuickPhraseHandle(
+    ipcMain,
     'kt4-desktop:quick-phrase-reorder',
     async (_event, args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1> => {
       return runtime.reorderPhrases(args);
@@ -140,15 +158,17 @@ export function registerQuickPhraseIpcHandlers(
     'kt4-desktop:quick-phrase-select-media',
     async (
       event,
-      args?: { replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'> }
+      args?: { replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'> }
     ): Promise<QuickPhraseMediaUploadResultV1 | null> => {
-      const replyType = args?.replyType === 'voice' ? 'voice' : 'image';
+      const replyType = args?.replyType === 'voice' ? 'voice' : args?.replyType === 'video' ? 'video' : 'image';
       const dialogOptions = {
         properties: ['openFile'] as Array<'openFile'>,
         filters: [
           replyType === 'voice'
             ? { name: 'OGG voice', extensions: ['ogg'] }
-            : { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }
+            : replyType === 'video'
+              ? { name: 'MP4 video', extensions: ['mp4'] }
+              : { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }
         ]
       };
       const ownerWindow = BrowserWindow.fromWebContents(event.sender);

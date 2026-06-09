@@ -34,7 +34,7 @@ export interface QuickPhraseCategoryV1 {
 }
 
 export type QuickPhraseStatusV1 = 'enabled' | 'disabled';
-export type QuickPhraseReplyTypeV1 = 'text' | 'image' | 'voice';
+export type QuickPhraseReplyTypeV1 = 'text' | 'image' | 'voice' | 'video';
 
 export interface QuickPhraseMediaV1 {
   assetId?: string;
@@ -47,7 +47,7 @@ export interface QuickPhraseMediaV1 {
 }
 
 export interface QuickPhraseMediaUploadResultV1 {
-  replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+  replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
   mediaAssetId: string;
   mediaObjectKey: string;
   mediaMimeType: string;
@@ -171,6 +171,47 @@ export interface QuickPhraseTitleGenerateResultV1 {
 
 export interface DeleteQuickPhraseResponseV1 {
   id: string;
+}
+
+export type QuickPhraseBatchDeleteModeV1 = 'selected' | 'filter';
+
+export interface QuickPhraseBatchDeleteFilterV1 {
+  q?: string;
+  categoryId?: string;
+  status?: QuickPhraseStatusV1;
+  platform?: string;
+  replyType?: QuickPhraseReplyTypeV1;
+  tag?: string;
+  ownerQuery?: string;
+}
+
+export interface QuickPhraseBatchDeleteRequestV1 {
+  mode: QuickPhraseBatchDeleteModeV1;
+  ids?: string[];
+  filter?: QuickPhraseBatchDeleteFilterV1;
+  previewToken?: string;
+  requestId?: string;
+  confirmText?: string;
+}
+
+export interface QuickPhraseBatchDeleteReasonV1 {
+  code: string;
+  count: number;
+  message: string;
+}
+
+export interface QuickPhraseBatchDeleteResultV1 {
+  mode: QuickPhraseBatchDeleteModeV1;
+  matched: number;
+  deleted: number;
+  skipped: number;
+  failed: number;
+  previewToken?: string;
+  requestId?: string;
+  deleteBatchId?: string;
+  phraseIds?: string[];
+  reasons?: QuickPhraseBatchDeleteReasonV1[];
+  createdAt: string;
 }
 
 export interface ReorderQuickPhrasesRequestV1 {

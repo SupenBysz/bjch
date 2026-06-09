@@ -1,7 +1,7 @@
 import { normalizeDesktopUiLocale, resolveDateTimeLocale } from './i18n/locales';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ActionIcon, Badge, Button, Group, Progress, Stack, Switch, Text, Tooltip } from '@mantine/core';
-import { IconDownload, IconRefresh, IconShieldCheck, IconX } from '@tabler/icons-react';
+import { IconCheck, IconCopy, IconDownload, IconRefresh, IconShieldCheck, IconX } from '@tabler/icons-react';
 import type { DesktopAppUpdatePackageV1, DesktopAppUpdateStateV1 } from '@kt4/contracts';
 import {
   ThemedWindowShell,
@@ -13,13 +13,12 @@ import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 import { t } from './i18n/t';
 
 type Locale = import('./i18n/locales').DesktopUiLocale;
-const INITIAL_HISTORY_VISIBLE_COUNT = 10;
-const HISTORY_PAGE_SIZE = 10;
 
 interface AppUpdateBridgeApi {
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
   setBetaAppUpdateEnabled(args: { enabled: boolean }): Promise<DesktopAppUpdateStateV1>;
+  loadMoreAppUpdateHistory?(): Promise<DesktopAppUpdateStateV1>;
   downloadAppUpdate(): Promise<DesktopAppUpdateStateV1>;
   openAppUpdatePackageDownload(args: { package: DesktopAppUpdatePackageV1 }): Promise<void>;
   cancelAppUpdateDownload(): Promise<DesktopAppUpdateStateV1>;
@@ -78,21 +77,40 @@ function selectMatchingHistoryPackage(
   return packages.find((item) => item.platform === state.platform && item.arch === state.arch) ?? null;
 }
 
+function clampProgressPercent(value: number | null | undefined) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+  return Math.min(100, Math.max(0, value));
+}
+
+function formatProgressPercent(value: number) {
+  return `${Math.round(value)}%`;
+}
+
+function isDownloadRetryable(errorCode: DesktopAppUpdateStateV1['errorCode']) {
+  return errorCode === 'download_failed' ||
+    errorCode === 'download_cancelled' ||
+    errorCode === 'checksum_failed';
+}
+
 export function AppUpdateWindowApp() {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get('locale'));
   const [theme, setTheme] = useState<DesktopWindowTheme>(() => resolveWindowThemeFromLocation());
   const [state, setState] = useState<DesktopAppUpdateStateV1 | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [visibleHistoryCount, setVisibleHistoryCount] = useState(INITIAL_HISTORY_VISIBLE_COUNT);
+  const [historyPageLoading, setHistoryPageLoading] = useState(false);
   const [openingHistoryDownloadVersion, setOpeningHistoryDownloadVersion] = useState<string | null>(null);
+  const [copiedDownloadKey, setCopiedDownloadKey] = useState<string | null>(null);
   const [betaPreferenceSaving, setBetaPreferenceSaving] = useState(false);
+  const [installStarting, setInstallStarting] = useState(false);
   const bodyRef = useRef<HTMLElement | null>(null);
   const bridge = (window as unknown as { kt4Desktop?: AppUpdateBridgeApi }).kt4Desktop;
   useRemoteDesktopLanguageMessages(bridge, locale);
   const busy = state?.status === 'checking' || state?.status === 'downloading' || state?.status === 'verifying';
   const packageInfo = state?.package ?? null;
-  const progress = state?.progress?.percent ?? 0;
+  const progressPercent = clampProgressPercent(state?.progress?.percent);
   const notes = useMemo(() => state?.releaseNotes?.filter((item) => item.trim()) ?? [], [state?.releaseNotes]);
   const historyItems = useMemo(() => {
     const latestVersion = state?.latestVersion?.trim() ?? null;
@@ -108,11 +126,8 @@ export function AppUpdateWindowApp() {
         return true;
       });
   }, [state?.latestVersion, state?.updateHistory]);
-  const visibleHistoryItems = useMemo(
-    () => historyItems.slice(0, visibleHistoryCount),
-    [historyItems, visibleHistoryCount]
-  );
-  const hasMoreHistory = visibleHistoryCount < historyItems.length;
+  const visibleHistoryItems = historyItems;
+  const hasMoreHistory = Boolean(state?.updateHistoryHasMore);
   const isHistoryLoading = !state ||
     (!state.updateHistoryLoadedAt &&
       !state.updateHistoryErrorMessage &&
@@ -151,19 +166,26 @@ export function AppUpdateWindowApp() {
     };
   }, [bridge]);
 
-  useEffect(() => {
-    setVisibleHistoryCount(INITIAL_HISTORY_VISIBLE_COUNT);
-  }, [state?.latestVersion, state?.updateHistory]);
-
   const handleHistoryScroll = useCallback(() => {
     const body = bodyRef.current;
-    if (!body || !hasMoreHistory) {
+    if (!body || !hasMoreHistory || historyPageLoading || !bridge?.loadMoreAppUpdateHistory) {
       return;
     }
     if (body.scrollTop + body.clientHeight >= body.scrollHeight - 24) {
-      setVisibleHistoryCount((count) => Math.min(count + HISTORY_PAGE_SIZE, historyItems.length));
+      setHistoryPageLoading(true);
+      bridge.loadMoreAppUpdateHistory()
+        .then((next) => {
+          setState(next);
+          setError(null);
+        })
+        .catch((loadError) => {
+          setError(normalizeDesktopBridgeError(loadError));
+        })
+        .finally(() => {
+          setHistoryPageLoading(false);
+        });
     }
-  }, [hasMoreHistory, historyItems.length]);
+  }, [bridge, hasMoreHistory, historyPageLoading]);
 
   const runAction = async (action: () => Promise<DesktopAppUpdateStateV1>) => {
     setError(null);
@@ -194,6 +216,28 @@ export function AppUpdateWindowApp() {
     setError(t(locale, 'appUpdate.historyDownloadUnavailable'));
   };
 
+  const copyPackageDownloadLink = async (key: string, packageInfo: DesktopAppUpdatePackageV1 | null | undefined) => {
+    const downloadUrl = packageInfo?.downloadUrl?.trim();
+    if (!downloadUrl) {
+      showHistoryPackageDownloadUnavailable();
+      return;
+    }
+    if (!navigator.clipboard?.writeText) {
+      setError(t(locale, 'appUpdate.copyDownloadLinkFailed'));
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(downloadUrl);
+      setCopiedDownloadKey(key);
+      window.setTimeout(() => {
+        setCopiedDownloadKey((current) => (current === key ? null : current));
+      }, 1800);
+      setError(null);
+    } catch {
+      setError(t(locale, 'appUpdate.copyDownloadLinkFailed'));
+    }
+  };
+
   const updateBetaPreference = async (enabled: boolean) => {
     if (!bridge?.setBetaAppUpdateEnabled) {
       setError('preload bridge unavailable');
@@ -208,6 +252,105 @@ export function AppUpdateWindowApp() {
     } finally {
       setBetaPreferenceSaving(false);
     }
+  };
+
+  const restartAndInstall = async () => {
+    if (!bridge?.openDownloadedAppUpdate || installStarting) {
+      return;
+    }
+    setError(null);
+    setInstallStarting(true);
+    try {
+      setState(await bridge.openDownloadedAppUpdate());
+    } catch (installError) {
+      setError(normalizeDesktopBridgeError(installError));
+    } finally {
+      setInstallStarting(false);
+    }
+  };
+
+  const retryFailedUpdate = async () => {
+    if (!bridge || !state) {
+      throw new Error('preload bridge unavailable');
+    }
+    if (isDownloadRetryable(state.errorCode) && state.package) {
+      return bridge.downloadAppUpdate();
+    }
+    if (state.errorCode === 'open_installer_failed') {
+      return bridge.openDownloadedAppUpdate();
+    }
+    return bridge.checkForAppUpdate({ manual: true });
+  };
+
+  const primaryActionLabel = (() => {
+    switch (state?.status) {
+      case 'checking':
+        return `${t(locale, 'appUpdate.status.checking')}...`;
+      case 'downloading':
+        return progressPercent == null
+          ? `${t(locale, 'appUpdate.status.downloading')}...`
+          : `${t(locale, 'appUpdate.status.downloading')} ${formatProgressPercent(progressPercent)}`;
+      case 'verifying':
+        return `${t(locale, 'appUpdate.status.verifying')}...`;
+      case 'available':
+        return t(locale, 'appUpdate.download');
+      case 'ready_to_install':
+        return t(locale, 'appUpdate.openInstaller');
+      case 'failed':
+        return `${t(locale, 'appUpdate.status.failed')} · ${t(locale, 'common.retry')}`;
+      case 'not_available':
+        return t(locale, 'appUpdate.upToDateCheckAgain');
+      default:
+        return t(locale, 'appUpdate.checkAgain');
+    }
+  })();
+
+  const primaryActionIcon = (() => {
+    switch (state?.status) {
+      case 'available':
+      case 'downloading':
+        return <IconDownload size={15} />;
+      case 'ready_to_install':
+        return null;
+      default:
+        return <IconRefresh size={15} />;
+    }
+  })();
+
+  const primaryActionDisabled = !bridge ||
+    installStarting ||
+    state?.status === 'checking' ||
+    state?.status === 'downloading' ||
+    state?.status === 'verifying';
+  const primaryActionIndeterminate = state?.status === 'checking' ||
+    state?.status === 'verifying' ||
+    (state?.status === 'downloading' && progressPercent == null);
+  const primaryActionClassName = [
+    'app-update-window__primary-action',
+    state?.status === 'downloading' ? 'app-update-window__primary-action--progress' : '',
+    primaryActionIndeterminate ? 'app-update-window__primary-action--indeterminate' : '',
+    state?.status === 'failed' ? 'app-update-window__primary-action--failed' : ''
+  ].filter(Boolean).join(' ');
+  const primaryActionStyle = {
+    '--app-update-action-progress': `${state?.status === 'downloading' && progressPercent != null ? progressPercent : 0}%`
+  } as CSSProperties;
+  const runPrimaryAction = () => {
+    if (!bridge || primaryActionDisabled) {
+      return;
+    }
+    if (state?.status === 'available') {
+      void runAction(() => bridge.downloadAppUpdate());
+      return;
+    }
+    if (state?.status === 'ready_to_install') {
+      void restartAndInstall();
+      return;
+    }
+    if (state?.status === 'failed') {
+      void runAction(retryFailedUpdate);
+      return;
+    }
+    void runAction(() => bridge.checkForAppUpdate({ manual: true }));
   };
 
   const actions = (
@@ -228,30 +371,15 @@ export function AppUpdateWindowApp() {
         </Button>
       ) : null}
       <Button
-        leftSection={<IconRefresh size={15} />}
-        variant="light"
-        loading={state?.status === 'checking'}
-        disabled={!bridge || state?.status === 'downloading' || state?.status === 'verifying'}
-        onClick={() => void runAction(() => bridge!.checkForAppUpdate({ manual: true }))}
+        leftSection={primaryActionIcon}
+        variant={state?.status === 'failed' ? 'light' : 'filled'}
+        className={primaryActionClassName}
+        style={primaryActionStyle}
+        disabled={primaryActionDisabled}
+        onClick={runPrimaryAction}
       >
-        {isCurrentVersionNotes
-          ? t(locale, 'appUpdate.upToDateCheckAgain')
-          : t(locale, 'appUpdate.checkAgain')}
+        <span className="app-update-window__primary-action-label">{primaryActionLabel}</span>
       </Button>
-      {state?.status === 'available' ? (
-        <Button
-          leftSection={<IconDownload size={15} />}
-          disabled={!bridge}
-          onClick={() => void runAction(() => bridge!.downloadAppUpdate())}
-        >
-          {t(locale, 'appUpdate.download')}
-        </Button>
-      ) : null}
-      {state?.status === 'ready_to_install' ? (
-        <Button disabled={!bridge} onClick={() => void runAction(() => bridge!.openDownloadedAppUpdate())}>
-          {t(locale, 'appUpdate.openInstaller')}
-        </Button>
-      ) : null}
     </Group>
   );
 
@@ -320,7 +448,30 @@ export function AppUpdateWindowApp() {
                     {!isCurrentVersionNotes ? (
                       <>
                         <Text size="sm" c="dimmed">{packageInfo ? `${packageInfo.platform} / ${packageInfo.arch}` : '-'}</Text>
-                        <Text size="sm" c="dimmed">{formatBytes(packageInfo?.size)}</Text>
+                        <Group gap={6} justify="flex-end" wrap="nowrap">
+                          <Text size="sm" c="dimmed">{formatBytes(packageInfo?.size)}</Text>
+                          <Tooltip
+                            label={packageInfo
+                              ? t(locale, copiedDownloadKey === 'latest' ? 'appUpdate.copyDownloadLinkDone' : 'appUpdate.copyDownloadLink')
+                              : t(locale, 'appUpdate.historyDownloadUnavailable')}
+                            withArrow
+                            openDelay={120}
+                          >
+                            <ActionIcon
+                              type="button"
+                              size="sm"
+                              radius="xl"
+                              variant={packageInfo ? 'light' : 'subtle'}
+                              color={copiedDownloadKey === 'latest' ? 'green' : packageInfo ? 'blue' : 'gray'}
+                              aria-label={packageInfo
+                                ? t(locale, 'appUpdate.copyDownloadLink')
+                                : t(locale, 'appUpdate.historyDownloadUnavailable')}
+                              onClick={() => void copyPackageDownloadLink('latest', packageInfo)}
+                            >
+                              {copiedDownloadKey === 'latest' ? <IconCheck size={13} /> : <IconCopy size={13} />}
+                            </ActionIcon>
+                          </Tooltip>
+                        </Group>
                       </>
                     ) : null}
                   </div>
@@ -342,25 +493,13 @@ export function AppUpdateWindowApp() {
               </div>
             ) : null}
 
-            {state?.status === 'downloading' || state?.status === 'verifying' ? (
-              <div className="app-update-window__progress">
-                <Group justify="space-between" mb={6}>
-                  <Text size="sm" fw={700}>{state.status === 'verifying' ? t(locale, 'appUpdate.verifying') : t(locale, 'appUpdate.downloading')}</Text>
-                  <Text size="sm" c="dimmed">
-                    {state.progress?.percent == null ? formatBytes(state.progress?.receivedBytes) : `${state.progress.percent.toFixed(1)}%`}
-                  </Text>
-                </Group>
-                <Progress value={progress} animated={state.status === 'downloading'} radius="xl" />
-              </div>
-            ) : null}
-
             {state ? (
               <div className="app-update-window__history">
                 <Group justify="space-between" align="center" wrap="nowrap" mb={8}>
                   <Text size="sm" fw={800}>{t(locale, 'appUpdate.historyTitle')}</Text>
                   {historyItems.length ? (
                     <Badge color="gray" variant="light">
-                      {visibleHistoryItems.length}/{historyItems.length}
+                      {visibleHistoryItems.length}/{state.updateHistoryTotal ?? historyItems.length}
                     </Badge>
                   ) : null}
                 </Group>
@@ -412,6 +551,27 @@ export function AppUpdateWindowApp() {
                                   <IconDownload size={13} />
                                 </ActionIcon>
                               </Tooltip>
+                              <Tooltip
+                                label={itemPackage
+                                  ? t(locale, copiedDownloadKey === `history:${item.version}` ? 'appUpdate.copyDownloadLinkDone' : 'appUpdate.copyDownloadLink')
+                                  : t(locale, 'appUpdate.historyDownloadUnavailable')}
+                                withArrow
+                                openDelay={120}
+                              >
+                                <ActionIcon
+                                  type="button"
+                                  size="sm"
+                                  radius="xl"
+                                  variant={itemPackage ? 'light' : 'subtle'}
+                                  color={copiedDownloadKey === `history:${item.version}` ? 'green' : itemPackage ? 'blue' : 'gray'}
+                                  aria-label={itemPackage
+                                    ? t(locale, 'appUpdate.copyDownloadLink')
+                                    : t(locale, 'appUpdate.historyDownloadUnavailable')}
+                                  onClick={() => void copyPackageDownloadLink(`history:${item.version}`, itemPackage)}
+                                >
+                                  {copiedDownloadKey === `history:${item.version}` ? <IconCheck size={13} /> : <IconCopy size={13} />}
+                                </ActionIcon>
+                              </Tooltip>
                             </Group>
                             <Group gap="xs" justify="flex-end" wrap="nowrap" className="app-update-window__history-action">
                               <Text size="xs" c="dimmed" ta="right">{formatTime(item.publishedAt, locale)}</Text>
@@ -430,7 +590,9 @@ export function AppUpdateWindowApp() {
                       );
                     })}
                     <Text className="app-update-window__history-end">
-                      {hasMoreHistory
+                      {historyPageLoading
+                        ? t(locale, 'appUpdate.historyLoading')
+                        : hasMoreHistory
                         ? t(locale, 'appUpdate.historyScrollForMore')
                         : t(locale, 'appUpdate.historyNoMore')}
                     </Text>

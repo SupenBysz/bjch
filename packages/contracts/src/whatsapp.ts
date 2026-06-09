@@ -8,6 +8,9 @@ export interface WhatsAppAccountSnapshotV1 {
   displayName?: string;
   businessName?: string;
   avatarUrl?: string;
+  avatarAssetId?: string;
+  avatarSha256?: string;
+  avatarUploadedAt?: string;
   avatarSource?: string;
   avatarTrusted?: boolean;
   avatarInitials?: string;

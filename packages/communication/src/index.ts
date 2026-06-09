@@ -1,6 +1,7 @@
 export * from './client';
 export * from './kt4-client';
 export * from './network-log';
+export * from './business-dns';
 export * from './auth-client';
 export * from './consumption-mode-client';
 export * from './device-runtime-client';

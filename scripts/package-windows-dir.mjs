@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { packager } from '@electron/packager';
 import { createRequire } from 'node:module';
 import { writeDesktopPackageEnvDefaults } from './desktop-package-env-defaults.mjs';
+import { signWindowsAppDirectory, verifyWindowsSignatureForRelease } from './windows-code-signing.mjs';
 
 const SUPPORTED_ARCHES = new Set(['x64', 'arm64']);
 const arch = process.argv[2] ?? 'x64';
@@ -163,5 +164,8 @@ await packager({
 });
 
 const outputResourcesDir = path.join(rootDir, 'release', `bjch-win32-${arch}`, 'resources');
+const outputAppDir = path.join(rootDir, 'release', `bjch-win32-${arch}`);
+await signWindowsAppDirectory({ appDir: outputAppDir });
+await verifyWindowsSignatureForRelease(path.join(outputAppDir, 'bjch.exe'), 'Windows app executable');
 copyPackagedEnvDefaults(outputResourcesDir);
 writeStartupSecurityManifest(outputResourcesDir);

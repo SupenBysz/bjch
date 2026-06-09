@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   DesktopAppUpdateArchV1,
@@ -21,7 +21,13 @@ const APP_UPDATE_DOWNLOAD_DIR = 'updates';
 const DEFAULT_CHANNEL = 'stable';
 const BETA_CHANNEL = 'beta';
 const DEFAULT_AUTO_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const UPDATE_HISTORY_PAGE_SIZE = 10;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
+const UPDATE_DOWNLOAD_CHUNK_CONCURRENCY = 8;
+const UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES = 1024 * 1024;
+const UPDATE_DOWNLOAD_CHUNK_RETRY_LIMIT = 3;
+const UPDATE_DOWNLOAD_DISK_SPACE_BUFFER_BYTES = 128 * 1024 * 1024;
+const activeAppUpdateDownloadLocks = new Set<string>();
 
 type FetchLike = typeof fetch;
 
@@ -37,6 +43,7 @@ export interface DesktopAppUpdateRuntimeOptions {
   autoCheckIntervalMs?: number;
   fetchImpl?: FetchLike;
   now?: () => Date;
+  getAccessToken?: () => string | null | undefined;
   openPath: (filePath: string) => Promise<string>;
   onStateChanged?: (state: DesktopAppUpdateStateV1) => void;
 }
@@ -49,6 +56,36 @@ interface PersistedUpdateState {
   lastAutoCheckAtByChannel?: Record<string, string | null | undefined>;
 }
 
+interface UpdateRangeCapability {
+  supported: boolean;
+  size: number | null;
+  etag?: string | null;
+  lastModified?: string | null;
+  reason?: string;
+}
+
+interface UpdateDownloadChunk {
+  index: number;
+  start: number;
+  end: number;
+}
+
+interface UpdateDownloadCacheMeta {
+  schemaVersion: 1;
+  version: string;
+  channel: string;
+  platform: NodeJS.Platform;
+  arch: NodeJS.Architecture;
+  fileName: string;
+  sha256: string;
+  size: number;
+  downloadUrl: string;
+  etag?: string | null;
+  lastModified?: string | null;
+  chunks: Array<UpdateDownloadChunk & { completed?: boolean; bytes?: number }>;
+  updatedAt: string;
+}
+
 export interface DesktopAppUpdateRuntime {
   getState(): DesktopAppUpdateStateV1;
   checkForUpdates(request?: DesktopAppUpdateCheckRequestV1): Promise<DesktopAppUpdateStateV1>;
@@ -57,6 +94,7 @@ export interface DesktopAppUpdateRuntime {
   openDownloadedUpdate(): Promise<DesktopAppUpdateStateV1>;
   ignoreVersion(version?: string | null): Promise<DesktopAppUpdateStateV1>;
   setBetaUpdatesEnabled(request: DesktopAppUpdateBetaPreferenceRequestV1): Promise<DesktopAppUpdateStateV1>;
+  loadMoreUpdateHistory(): Promise<DesktopAppUpdateStateV1>;
 }
 
 export function compareDesktopAppVersions(left: string, right: string) {
@@ -150,7 +188,11 @@ export function normalizeDesktopAppUpdateHistoryManifest(input: unknown): Deskto
     schemaVersion: 1,
     channel,
     generatedAt,
-    versions: uniqueVersions
+    versions: uniqueVersions,
+    total: normalizeOptionalInteger(source.total),
+    limit: normalizeOptionalInteger(source.limit),
+    offset: normalizeOptionalInteger(source.offset),
+    hasMore: Boolean(source.hasMore)
   };
 }
 
@@ -159,7 +201,10 @@ export function createDesktopAppUpdateRuntime(
 ): DesktopAppUpdateRuntime {
   const now = options.now ?? (() => new Date());
   const fetchImpl = options.fetchImpl ?? fetch;
-  const defaultChannel = normalizeUpdateChannel(options.channel) || DEFAULT_CHANNEL;
+  const configuredDefaultChannel = normalizeUpdateChannel(options.channel);
+  const defaultChannel = configuredDefaultChannel === BETA_CHANNEL
+    ? DEFAULT_CHANNEL
+    : configuredDefaultChannel || DEFAULT_CHANNEL;
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
   const manifestUrl = options.manifestUrl?.trim() || null;
@@ -172,9 +217,11 @@ export function createDesktopAppUpdateRuntime(
   let selectedPackage: DesktopAppUpdatePackageV1 | null = null;
   let downloadedFilePath: string | null = null;
   let abortController: AbortController | null = null;
+  let currentHistoryUrl: string | null = null;
   let state: DesktopAppUpdateStateV1 = createBaseState('idle');
+  let persistedStateLoadPromise: Promise<void> | null = null;
 
-  void loadPersistedState().catch(() => undefined);
+  void ensurePersistedStateLoaded().catch(() => undefined);
 
   function createBaseState(status: DesktopAppUpdateStateV1['status']): DesktopAppUpdateStateV1 {
     const channel = resolvePreferredUpdateChannel();
@@ -190,6 +237,10 @@ export function createDesktopAppUpdateRuntime(
       updateHistory: [],
       updateHistoryLoadedAt: null,
       updateHistoryErrorMessage: null,
+      updateHistoryTotal: 0,
+      updateHistoryLimit: UPDATE_HISTORY_PAGE_SIZE,
+      updateHistoryOffset: 0,
+      updateHistoryHasMore: false,
       ignoredVersion: resolveIgnoredVersionForChannel(channel)
     };
   }
@@ -209,6 +260,13 @@ export function createDesktopAppUpdateRuntime(
     return state;
   }
 
+  function ensurePersistedStateLoaded() {
+    if (!persistedStateLoadPromise) {
+      persistedStateLoadPromise = loadPersistedState();
+    }
+    return persistedStateLoadPromise;
+  }
+
   async function loadPersistedState() {
     try {
       const parsed = JSON.parse(await readFile(statePath, 'utf8')) as PersistedUpdateState;
@@ -225,7 +283,7 @@ export function createDesktopAppUpdateRuntime(
       persisted = {
         ignoredVersion: legacyIgnoredVersion,
         lastAutoCheckAt: legacyLastAutoCheckAt,
-        betaUpdatesEnabled: Boolean(parsed.betaUpdatesEnabled),
+        betaUpdatesEnabled: parsed.betaUpdatesEnabled === true,
         ignoredVersionsByChannel,
         lastAutoCheckAtByChannel
       };
@@ -330,7 +388,7 @@ export function createDesktopAppUpdateRuntime(
 
   async function checkForUpdates(request: DesktopAppUpdateCheckRequestV1 = {}) {
     const manual = Boolean(request.manual);
-    await loadPersistedState();
+    await ensurePersistedStateLoaded();
     const preferredChannel = resolvePreferredUpdateChannel();
     if (!manual && shouldSkipAutoCheck(preferredChannel)) {
       return state;
@@ -404,7 +462,7 @@ export function createDesktopAppUpdateRuntime(
 
     const response = await fetchImpl(channelManifestUrl, {
       method: 'GET',
-      headers: { accept: 'application/json' }
+      headers: buildUpdateRequestHeaders()
     });
     if (!response.ok) {
       throw createUpdateError('network_failed', `manifest request failed: ${response.status}`);
@@ -499,8 +557,12 @@ export function createDesktopAppUpdateRuntime(
     const packageVersion = state.latestVersion ?? options.currentVersion;
     const targetDir = path.join(downloadRoot, sanitizePathSegment(state.channel || DEFAULT_CHANNEL), sanitizePathSegment(packageVersion));
     const targetFilePath = path.join(targetDir, sanitizeFileName(selectedPackage.fileName));
+    const lockKey = buildUpdateDownloadLockKey(selectedPackage, state.channel || DEFAULT_CHANNEL, packageVersion);
+    if (activeAppUpdateDownloadLocks.has(lockKey)) {
+      return state;
+    }
+    activeAppUpdateDownloadLocks.add(lockKey);
     await mkdir(targetDir, { recursive: true });
-    await rm(targetFilePath, { force: true }).catch(() => undefined);
 
     try {
       updateState({
@@ -509,26 +571,36 @@ export function createDesktopAppUpdateRuntime(
         errorCode: null,
         errorMessage: null
       });
-      const response = await fetchImpl(selectedPackage.downloadUrl, {
-        method: 'GET',
-        signal: abortController.signal
-      });
-      if (!response.ok) {
-        throw createUpdateError('download_failed', `download request failed: ${response.status}`);
+      let activePackage = selectedPackage;
+      let totalBytes = activePackage.size;
+      try {
+        totalBytes = await downloadPackageToFile(activePackage, packageVersion, targetDir, targetFilePath, abortController.signal);
+      } catch (error) {
+        if (!isRefreshableDownloadUrlError(error)) {
+          throw error;
+        }
+        const refreshedPackage = await refreshSelectedPackageForDownload(activePackage);
+        activePackage = refreshedPackage;
+        selectedPackage = refreshedPackage;
+        updateState({ package: refreshedPackage });
+        totalBytes = await downloadPackageToFile(refreshedPackage, packageVersion, targetDir, targetFilePath, abortController.signal);
       }
-      const contentLength = Number.parseInt(response.headers.get('content-length') ?? '', 10);
-      const totalBytes = Number.isFinite(contentLength) && contentLength > 0 ? contentLength : selectedPackage.size;
-      await writeResponseBody(response, targetFilePath, totalBytes);
 
       updateState({
         status: 'verifying',
         progress: createProgress(totalBytes, totalBytes)
       });
       const digest = await calculateSha256(targetFilePath);
-      if (digest.toLowerCase() !== selectedPackage.sha256.toLowerCase()) {
+      if (digest.toLowerCase() !== activePackage.sha256.toLowerCase()) {
         await rm(targetFilePath, { force: true }).catch(() => undefined);
         downloadedFilePath = null;
         return fail('checksum_failed', 'Downloaded update failed integrity verification.');
+      }
+      const downloadedStats = await stat(targetFilePath);
+      if (downloadedStats.size !== activePackage.size) {
+        await rm(targetFilePath, { force: true }).catch(() => undefined);
+        downloadedFilePath = null;
+        return fail('checksum_failed', 'Downloaded update size does not match manifest.');
       }
 
       downloadedFilePath = targetFilePath;
@@ -548,6 +620,7 @@ export function createDesktopAppUpdateRuntime(
       return fail(code, normalizeUpdateErrorMessage(error));
     } finally {
       abortController = null;
+      activeAppUpdateDownloadLocks.delete(lockKey);
     }
   }
 
@@ -591,7 +664,7 @@ export function createDesktopAppUpdateRuntime(
   }
 
   async function setBetaUpdatesEnabled(request: DesktopAppUpdateBetaPreferenceRequestV1) {
-    await loadPersistedState();
+    await ensurePersistedStateLoaded();
     persisted.betaUpdatesEnabled = Boolean(request.enabled);
     selectedPackage = null;
     downloadedFilePath = null;
@@ -606,6 +679,10 @@ export function createDesktopAppUpdateRuntime(
       updateHistory: [],
       updateHistoryLoadedAt: null,
       updateHistoryErrorMessage: null,
+      updateHistoryTotal: 0,
+      updateHistoryLimit: UPDATE_HISTORY_PAGE_SIZE,
+      updateHistoryOffset: 0,
+      updateHistoryHasMore: false,
       minSupportedVersion: null,
       package: null,
       progress: null,
@@ -616,45 +693,94 @@ export function createDesktopAppUpdateRuntime(
 
   async function loadUpdateHistory(manifest: DesktopAppUpdateManifestV1, checkedAt: string, sourceManifestUrl?: string | null): Promise<Pick<
     DesktopAppUpdateStateV1,
-    'updateHistory' | 'updateHistoryLoadedAt' | 'updateHistoryErrorMessage'
+    'updateHistory' | 'updateHistoryLoadedAt' | 'updateHistoryErrorMessage' | 'updateHistoryTotal' | 'updateHistoryLimit' | 'updateHistoryOffset' | 'updateHistoryHasMore'
   >> {
     const historyUrl = resolveHistoryUrl(manifest, sourceManifestUrl);
+    currentHistoryUrl = historyUrl;
     if (!historyUrl) {
       return {
         updateHistory: [],
         updateHistoryLoadedAt: checkedAt,
-        updateHistoryErrorMessage: null
+        updateHistoryErrorMessage: null,
+        updateHistoryTotal: 0,
+        updateHistoryLimit: UPDATE_HISTORY_PAGE_SIZE,
+        updateHistoryOffset: 0,
+        updateHistoryHasMore: false
       };
     }
     if (!isHttpsUrl(historyUrl)) {
       return {
         updateHistory: [],
         updateHistoryLoadedAt: checkedAt,
-        updateHistoryErrorMessage: 'Update history URL must use HTTPS.'
+        updateHistoryErrorMessage: 'Update history URL must use HTTPS.',
+        updateHistoryTotal: 0,
+        updateHistoryLimit: UPDATE_HISTORY_PAGE_SIZE,
+        updateHistoryOffset: 0,
+        updateHistoryHasMore: false
       };
     }
 
     try {
-      const response = await fetchImpl(historyUrl, {
-        method: 'GET',
-        headers: { accept: 'application/json' }
-      });
-      if (!response.ok) {
-        throw createUpdateError('network_failed', `history request failed: ${response.status}`);
-      }
-      const history = normalizeDesktopAppUpdateHistoryManifest(await response.json());
+      const history = await fetchUpdateHistoryPage(historyUrl, UPDATE_HISTORY_PAGE_SIZE, 0);
       return {
         updateHistory: history.versions,
         updateHistoryLoadedAt: checkedAt,
-        updateHistoryErrorMessage: null
+        updateHistoryErrorMessage: null,
+        updateHistoryTotal: history.total ?? history.versions.length,
+        updateHistoryLimit: history.limit ?? UPDATE_HISTORY_PAGE_SIZE,
+        updateHistoryOffset: history.offset ?? 0,
+        updateHistoryHasMore: Boolean(history.hasMore)
       };
     } catch (error) {
       return {
         updateHistory: [],
         updateHistoryLoadedAt: checkedAt,
-        updateHistoryErrorMessage: normalizeUpdateErrorMessage(error)
+        updateHistoryErrorMessage: normalizeUpdateErrorMessage(error),
+        updateHistoryTotal: 0,
+        updateHistoryLimit: UPDATE_HISTORY_PAGE_SIZE,
+        updateHistoryOffset: 0,
+        updateHistoryHasMore: false
       };
     }
+  }
+
+  async function loadMoreUpdateHistory() {
+    if (!currentHistoryUrl || !state.updateHistoryHasMore) {
+      return state;
+    }
+    const currentItems = state.updateHistory ?? [];
+    const nextLimit = state.updateHistoryLimit && state.updateHistoryLimit > 0
+      ? state.updateHistoryLimit
+      : UPDATE_HISTORY_PAGE_SIZE;
+    const nextOffset = (state.updateHistoryOffset ?? 0) + currentItems.length;
+    try {
+      const history = await fetchUpdateHistoryPage(currentHistoryUrl, nextLimit, nextOffset);
+      return updateState({
+        updateHistory: mergeUpdateHistoryEntries(currentItems, history.versions),
+        updateHistoryLoadedAt: now().toISOString(),
+        updateHistoryErrorMessage: null,
+        updateHistoryTotal: history.total ?? state.updateHistoryTotal ?? currentItems.length,
+        updateHistoryLimit: history.limit ?? nextLimit,
+        updateHistoryOffset: history.offset ?? nextOffset,
+        updateHistoryHasMore: Boolean(history.hasMore)
+      });
+    } catch (error) {
+      return updateState({
+        updateHistoryErrorMessage: normalizeUpdateErrorMessage(error),
+        updateHistoryHasMore: false
+      });
+    }
+  }
+
+  async function fetchUpdateHistoryPage(historyUrl: string, limit: number, offset: number) {
+    const response = await fetchImpl(withHistoryPageParams(historyUrl, limit, offset), {
+      method: 'GET',
+      headers: buildUpdateRequestHeaders()
+    });
+    if (!response.ok) {
+      throw createUpdateError('network_failed', `history request failed: ${response.status}`);
+    }
+    return normalizeDesktopAppUpdateHistoryManifest(await response.json());
   }
 
   function resolveHistoryUrl(manifest: DesktopAppUpdateManifestV1, sourceManifestUrl?: string | null) {
@@ -681,6 +807,16 @@ export function createDesktopAppUpdateRuntime(
     }
   }
 
+  function buildUpdateRequestHeaders() {
+    const headers: Record<string, string> = { accept: 'application/json' };
+    const accessToken = options.getAccessToken?.()?.trim();
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+      headers['Cache-Control'] = 'no-cache';
+    }
+    return headers;
+  }
+
   function fail(
     code: DesktopAppUpdateErrorCodeV1,
     message: string,
@@ -693,6 +829,295 @@ export function createDesktopAppUpdateRuntime(
       errorMessage: message,
       ...extra
     });
+  }
+
+  async function refreshSelectedPackageForDownload(currentPackage: DesktopAppUpdatePackageV1) {
+    const channel = state.channel || resolvePreferredUpdateChannel();
+    const channelManifestUrl = resolveManifestUrlForChannel(channel);
+    if (!channelManifestUrl) {
+      throw createUpdateError('update_service_not_configured', 'Update service is not configured.');
+    }
+    const response = await fetchImpl(channelManifestUrl, {
+      method: 'GET',
+      headers: buildUpdateRequestHeaders()
+    });
+    if (!response.ok) {
+      throw createUpdateError('network_failed', `manifest refresh failed: ${response.status}`);
+    }
+    const manifest = normalizeDesktopAppUpdateManifest(await response.json());
+    const refreshedPackage = selectDesktopAppUpdatePackage(manifest, platform, arch);
+    if (!refreshedPackage) {
+      throw createUpdateError('no_matching_package', 'No update package matches this device.');
+    }
+    validatePackage(refreshedPackage);
+    if (
+      refreshedPackage.fileName !== currentPackage.fileName ||
+      refreshedPackage.sha256.toLowerCase() !== currentPackage.sha256.toLowerCase() ||
+      refreshedPackage.size !== currentPackage.size
+    ) {
+      throw createUpdateError('download_failed', 'Refreshed update package identity does not match current download.');
+    }
+    return refreshedPackage;
+  }
+
+  async function downloadPackageToFile(
+    packageInfo: DesktopAppUpdatePackageV1,
+    version: string,
+    targetDir: string,
+    targetFilePath: string,
+    signal: AbortSignal
+  ) {
+    const existingDigest = await calculateSha256(targetFilePath).catch(() => null);
+    if (existingDigest?.toLowerCase() === packageInfo.sha256.toLowerCase()) {
+      const existingStats = await stat(targetFilePath);
+      if (existingStats.size === packageInfo.size) {
+        updateState({ progress: createProgress(packageInfo.size, packageInfo.size) });
+        return packageInfo.size;
+      }
+    }
+    await rm(targetFilePath, { force: true }).catch(() => undefined);
+    await ensureDownloadDiskSpace(targetDir, packageInfo.size);
+
+    const rangeCapability = await probeRangeCapability(packageInfo.downloadUrl, signal);
+    const rangeSize = rangeCapability.size ?? packageInfo.size;
+    if (rangeSize !== packageInfo.size) {
+      throw createUpdateError('download_failed', 'Download package size does not match manifest.');
+    }
+    if (rangeCapability.supported && rangeSize >= UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES) {
+      return downloadPackageWithRangeParts(packageInfo, version, targetDir, targetFilePath, rangeCapability, signal);
+    }
+    return downloadPackageSingleConnection(packageInfo, targetFilePath, signal);
+  }
+
+  async function downloadPackageSingleConnection(
+    packageInfo: DesktopAppUpdatePackageV1,
+    targetFilePath: string,
+    signal: AbortSignal
+  ) {
+    const temporaryPath = `${targetFilePath}.download`;
+    await rm(temporaryPath, { force: true }).catch(() => undefined);
+    try {
+      const response = await fetchImpl(packageInfo.downloadUrl, {
+        method: 'GET',
+        headers: buildUpdateDownloadHeaders(),
+        signal
+      });
+      if (!response.ok) {
+        throw createDownloadHttpError(response.status, `download request failed: ${response.status}`);
+      }
+      const contentLength = Number.parseInt(response.headers.get('content-length') ?? '', 10);
+      const totalBytes = Number.isFinite(contentLength) && contentLength > 0 ? contentLength : packageInfo.size;
+      if (totalBytes !== packageInfo.size) {
+        throw createUpdateError('download_failed', 'Download package size does not match manifest.');
+      }
+      await writeResponseBody(response, temporaryPath, totalBytes);
+      await assertFileSize(temporaryPath, packageInfo.size);
+      await rm(targetFilePath, { force: true }).catch(() => undefined);
+      await rename(temporaryPath, targetFilePath);
+      return totalBytes;
+    } catch (error) {
+      await rm(temporaryPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async function downloadPackageWithRangeParts(
+    packageInfo: DesktopAppUpdatePackageV1,
+    version: string,
+    targetDir: string,
+    targetFilePath: string,
+    rangeCapability: UpdateRangeCapability,
+    signal: AbortSignal
+  ) {
+    const chunks = buildUpdateDownloadChunks(packageInfo.size);
+    const cacheDir = path.join(targetDir, `.parts-${buildUpdateDownloadCacheKey(packageInfo, state.channel || DEFAULT_CHANNEL, version)}`);
+    const metaPath = path.join(cacheDir, 'download-meta.json');
+    const channel = state.channel || DEFAULT_CHANNEL;
+    await prepareRangeDownloadCache(cacheDir, metaPath, packageInfo, version, channel, chunks, rangeCapability);
+
+    const chunkBytes = new Map<number, number>();
+    const pendingChunks: UpdateDownloadChunk[] = [];
+    for (const chunk of chunks) {
+      const expectedBytes = chunk.end - chunk.start + 1;
+      const partPath = resolveChunkPartPath(cacheDir, chunk.index);
+      const existingBytes = await stat(partPath).then((item) => item.size).catch(() => 0);
+      if (existingBytes === expectedBytes) {
+        chunkBytes.set(chunk.index, expectedBytes);
+        continue;
+      }
+      if (existingBytes > expectedBytes) {
+        await rm(partPath, { force: true }).catch(() => undefined);
+        chunkBytes.set(chunk.index, 0);
+      } else {
+        chunkBytes.set(chunk.index, existingBytes);
+      }
+      pendingChunks.push(chunk);
+    }
+    reportMultipartDownloadProgress(packageInfo.size, chunkBytes);
+
+    let cursor = 0;
+    const workerCount = Math.min(UPDATE_DOWNLOAD_CHUNK_CONCURRENCY, Math.max(1, pendingChunks.length));
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (cursor < pendingChunks.length) {
+        const nextChunk = pendingChunks[cursor];
+        cursor += 1;
+        await downloadRangeChunkWithRetry(packageInfo, cacheDir, nextChunk, chunkBytes, signal);
+      }
+    }));
+
+    await writeDownloadCacheMeta(metaPath, buildDownloadCacheMeta(packageInfo, version, channel, chunks, rangeCapability));
+    await assembleRangeParts(cacheDir, chunks, targetFilePath, packageInfo.size);
+    return packageInfo.size;
+  }
+
+  async function probeRangeCapability(downloadUrl: string, signal: AbortSignal): Promise<UpdateRangeCapability> {
+    try {
+      const head = await fetchImpl(downloadUrl, {
+        method: 'HEAD',
+        headers: buildUpdateDownloadHeaders(),
+        signal
+      });
+      if (head.ok) {
+        const headSize = parseContentLength(head.headers.get('content-length'));
+        if (head.headers.get('accept-ranges')?.toLowerCase().includes('bytes') && headSize) {
+          return {
+            supported: true,
+            size: headSize,
+            etag: head.headers.get('etag'),
+            lastModified: head.headers.get('last-modified')
+          };
+        }
+      } else if (isRefreshableDownloadStatus(head.status)) {
+        throw createDownloadHttpError(head.status, `download probe failed: ${head.status}`);
+      }
+    } catch (error) {
+      if (isRefreshableDownloadUrlError(error) || (error as { name?: string })?.name === 'AbortError') {
+        throw error;
+      }
+    }
+
+    const rangeProbe = await fetchImpl(downloadUrl, {
+      method: 'GET',
+      headers: buildUpdateDownloadHeaders({ Range: 'bytes=0-0' }),
+      signal
+    });
+    if (rangeProbe.status === 206) {
+      const contentRange = parseContentRange(rangeProbe.headers.get('content-range'));
+      await discardResponseBody(rangeProbe);
+      if (contentRange?.total) {
+        return {
+          supported: true,
+          size: contentRange.total,
+          etag: rangeProbe.headers.get('etag'),
+          lastModified: rangeProbe.headers.get('last-modified')
+        };
+      }
+    }
+    if (isRefreshableDownloadStatus(rangeProbe.status)) {
+      await discardResponseBody(rangeProbe);
+      throw createDownloadHttpError(rangeProbe.status, `download probe failed: ${rangeProbe.status}`);
+    }
+    await discardResponseBody(rangeProbe);
+    return {
+      supported: false,
+      size: parseContentLength(rangeProbe.headers.get('content-length')),
+      reason: `range probe returned ${rangeProbe.status}`
+    };
+  }
+
+  async function downloadRangeChunkWithRetry(
+    packageInfo: DesktopAppUpdatePackageV1,
+    cacheDir: string,
+    chunk: UpdateDownloadChunk,
+    chunkBytes: Map<number, number>,
+    signal: AbortSignal
+  ) {
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= UPDATE_DOWNLOAD_CHUNK_RETRY_LIMIT; attempt += 1) {
+      try {
+        await downloadRangeChunk(packageInfo, cacheDir, chunk, chunkBytes, signal);
+        return;
+      } catch (error) {
+        if ((error as { name?: string })?.name === 'AbortError' || isRefreshableDownloadUrlError(error)) {
+          throw error;
+        }
+        lastError = error;
+      }
+    }
+    throw lastError ?? createUpdateError('download_failed', 'range download failed');
+  }
+
+  async function downloadRangeChunk(
+    packageInfo: DesktopAppUpdatePackageV1,
+    cacheDir: string,
+    chunk: UpdateDownloadChunk,
+    chunkBytes: Map<number, number>,
+    signal: AbortSignal
+  ) {
+    const partPath = resolveChunkPartPath(cacheDir, chunk.index);
+    const expectedBytes = chunk.end - chunk.start + 1;
+    let existingBytes = await stat(partPath).then((item) => item.size).catch(() => 0);
+    if (existingBytes === expectedBytes) {
+      chunkBytes.set(chunk.index, expectedBytes);
+      reportMultipartDownloadProgress(packageInfo.size, chunkBytes);
+      return;
+    }
+    if (existingBytes > expectedBytes) {
+      await rm(partPath, { force: true }).catch(() => undefined);
+      existingBytes = 0;
+      chunkBytes.set(chunk.index, 0);
+    }
+    const rangeStart = chunk.start + existingBytes;
+    const response = await fetchImpl(packageInfo.downloadUrl, {
+      method: 'GET',
+      headers: buildUpdateDownloadHeaders({ Range: `bytes=${rangeStart}-${chunk.end}` }),
+      signal
+    });
+    if (response.status !== 206) {
+      await discardResponseBody(response);
+      if (isRefreshableDownloadStatus(response.status)) {
+        throw createDownloadHttpError(response.status, `range download failed: ${response.status}`);
+      }
+      throw createUpdateError('download_failed', `range download failed: ${response.status}`);
+    }
+    const contentRange = parseContentRange(response.headers.get('content-range'));
+    if (!contentRange || contentRange.start !== rangeStart || contentRange.end !== chunk.end || contentRange.total !== packageInfo.size) {
+      await discardResponseBody(response);
+      throw createUpdateError('download_failed', 'range response does not match requested package chunk.');
+    }
+
+    const stream = createWriteStream(partPath, { flags: existingBytes > 0 ? 'a' : 'w' });
+    let receivedBytes = existingBytes;
+    try {
+      await writeResponseToStream(response, stream, (bytes) => {
+        receivedBytes += bytes;
+        chunkBytes.set(chunk.index, receivedBytes);
+        reportMultipartDownloadProgress(packageInfo.size, chunkBytes);
+      });
+    } finally {
+      await closeWriteStream(stream);
+    }
+    await assertFileSize(partPath, expectedBytes);
+    chunkBytes.set(chunk.index, expectedBytes);
+    reportMultipartDownloadProgress(packageInfo.size, chunkBytes);
+  }
+
+  function reportMultipartDownloadProgress(totalBytes: number, chunkBytes: Map<number, number>) {
+    const receivedBytes = Array.from(chunkBytes.values()).reduce((total, value) => total + Math.max(0, value), 0);
+    updateState({ progress: createProgress(Math.min(receivedBytes, totalBytes), totalBytes) });
+  }
+
+  function buildUpdateDownloadHeaders(extra: Record<string, string> = {}) {
+    const headers: Record<string, string> = {
+      accept: 'application/octet-stream,*/*',
+      ...extra
+    };
+    const accessToken = options.getAccessToken?.()?.trim();
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+      headers['Cache-Control'] = 'no-cache';
+    }
+    return headers;
   }
 
   async function writeResponseBody(response: Response, targetFilePath: string, totalBytes: number | null) {
@@ -708,24 +1133,12 @@ export function createDesktopAppUpdateRuntime(
     const stream = createWriteStream(targetFilePath, { flags: 'wx' });
     let receivedBytes = 0;
     try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          break;
-        }
-        const chunk = Buffer.from(value);
-        receivedBytes += chunk.byteLength;
-        await new Promise<void>((resolve, reject) => {
-          stream.write(chunk, (error) => (error ? reject(error) : resolve()));
-        });
+      await writeResponseToStream(response, stream, (bytes) => {
+        receivedBytes += bytes;
         updateState({ progress: createProgress(receivedBytes, totalBytes) });
-      }
+      }, reader);
     } finally {
-      await new Promise<void>((resolve, reject) => {
-        stream.once('error', reject);
-        stream.end(resolve);
-      });
-      reader.releaseLock();
+      await closeWriteStream(stream);
     }
   }
 
@@ -738,7 +1151,8 @@ export function createDesktopAppUpdateRuntime(
     cancelDownload,
     openDownloadedUpdate,
     ignoreVersion,
-    setBetaUpdatesEnabled
+    setBetaUpdatesEnabled,
+    loadMoreUpdateHistory
   };
 }
 
@@ -760,6 +1174,15 @@ function normalizeRequiredString(value: unknown, fieldName: string) {
 
 function normalizeOptionalString(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function normalizeOptionalInteger(value: unknown) {
+  const parsed = typeof value === 'number'
+    ? value
+    : typeof value === 'string'
+      ? Number.parseInt(value, 10)
+      : Number.NaN;
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : undefined;
 }
 
 function normalizeUpdateChannel(value: unknown) {
@@ -814,6 +1237,29 @@ export function deriveDesktopAppUpdateManifestUrlForChannel(
 
 function deriveManifestUrlForChannel(baseManifestUrl: string | null, targetChannel: string, baseChannel: string) {
   return deriveDesktopAppUpdateManifestUrlForChannel(baseManifestUrl, targetChannel, baseChannel);
+}
+
+function withHistoryPageParams(historyUrl: string, limit: number, offset: number) {
+  const url = new URL(historyUrl);
+  url.searchParams.set('limit', String(Math.max(1, Math.min(100, Math.floor(limit)))));
+  url.searchParams.set('offset', String(Math.max(0, Math.floor(offset))));
+  return url.toString();
+}
+
+function mergeUpdateHistoryEntries(
+  currentItems: DesktopAppUpdateHistoryEntryV1[],
+  nextItems: DesktopAppUpdateHistoryEntryV1[]
+) {
+  const byVersion = new Map<string, DesktopAppUpdateHistoryEntryV1>();
+  for (const item of [...currentItems, ...nextItems]) {
+    const key = item.version.trim().toLowerCase();
+    if (!key || byVersion.has(key)) {
+      continue;
+    }
+    byVersion.set(key, item);
+  }
+  return Array.from(byVersion.values())
+    .sort((left, right) => compareDesktopAppVersions(right.version, left.version));
 }
 
 function normalizeReleaseNotes(value: unknown) {
@@ -902,8 +1348,252 @@ function createProgress(receivedBytes: number, totalBytes: number | null): Deskt
 
 async function calculateSha256(filePath: string) {
   const hash = createHash('sha256');
-  hash.update(await readFile(filePath));
+  for await (const chunk of createReadStream(filePath)) {
+    hash.update(chunk);
+  }
   return hash.digest('hex');
+}
+
+function parseContentLength(value: string | null) {
+  const parsed = Number.parseInt(value ?? '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function parseContentRange(value: string | null) {
+  const match = /^bytes\s+(\d+)-(\d+)\/(\d+)$/i.exec(value ?? '');
+  if (!match) {
+    return null;
+  }
+  const start = Number.parseInt(match[1], 10);
+  const end = Number.parseInt(match[2], 10);
+  const total = Number.parseInt(match[3], 10);
+  if (![start, end, total].every((item) => Number.isFinite(item)) || start > end || total <= 0) {
+    return null;
+  }
+  return { start, end, total };
+}
+
+function buildUpdateDownloadChunks(totalBytes: number): UpdateDownloadChunk[] {
+  const chunkCount = totalBytes >= UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES
+    ? UPDATE_DOWNLOAD_CHUNK_CONCURRENCY
+    : 1;
+  const chunkSize = Math.ceil(totalBytes / chunkCount);
+  const chunks: UpdateDownloadChunk[] = [];
+  for (let index = 0; index < chunkCount; index += 1) {
+    const start = index * chunkSize;
+    const end = Math.min(totalBytes - 1, start + chunkSize - 1);
+    if (start <= end) {
+      chunks.push({ index, start, end });
+    }
+  }
+  return chunks;
+}
+
+function buildUpdateDownloadCacheKey(pkg: DesktopAppUpdatePackageV1, channel: string, version: string) {
+  return createHash('sha256')
+    .update([
+      channel,
+      version,
+      pkg.platform,
+      pkg.arch,
+      pkg.fileName,
+      pkg.sha256,
+      String(pkg.size)
+    ].join('|'))
+    .digest('hex')
+    .slice(0, 24);
+}
+
+function buildUpdateDownloadLockKey(pkg: DesktopAppUpdatePackageV1, channel: string, version: string) {
+  return `${channel}:${version}:${pkg.platform}:${pkg.arch}:${pkg.sha256}`;
+}
+
+function resolveChunkPartPath(cacheDir: string, index: number) {
+  return path.join(cacheDir, `${String(index).padStart(3, '0')}.part`);
+}
+
+async function prepareRangeDownloadCache(
+  cacheDir: string,
+  metaPath: string,
+  packageInfo: DesktopAppUpdatePackageV1,
+  version: string,
+  channel: string,
+  chunks: UpdateDownloadChunk[],
+  rangeCapability: UpdateRangeCapability
+) {
+  const meta = await readDownloadCacheMeta(metaPath);
+  if (meta && isSameDownloadCacheIdentity(meta, packageInfo, version, channel)) {
+    await writeDownloadCacheMeta(metaPath, {
+      ...meta,
+      downloadUrl: packageInfo.downloadUrl,
+      etag: rangeCapability.etag ?? meta.etag ?? null,
+      lastModified: rangeCapability.lastModified ?? meta.lastModified ?? null,
+      chunks: chunks.map((chunk) => ({ ...chunk })),
+      updatedAt: new Date().toISOString()
+    });
+    return;
+  }
+  await rm(cacheDir, { recursive: true, force: true }).catch(() => undefined);
+  await mkdir(cacheDir, { recursive: true });
+  await writeDownloadCacheMeta(metaPath, buildDownloadCacheMeta(packageInfo, version, channel, chunks, rangeCapability));
+}
+
+async function readDownloadCacheMeta(metaPath: string): Promise<UpdateDownloadCacheMeta | null> {
+  try {
+    const parsed = JSON.parse(await readFile(metaPath, 'utf8')) as UpdateDownloadCacheMeta;
+    return parsed?.schemaVersion === 1 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isSameDownloadCacheIdentity(
+  meta: UpdateDownloadCacheMeta,
+  packageInfo: DesktopAppUpdatePackageV1,
+  version: string,
+  channel: string
+) {
+  return meta.version === version &&
+    meta.channel === channel &&
+    meta.platform === packageInfo.platform &&
+    meta.arch === packageInfo.arch &&
+    meta.fileName === packageInfo.fileName &&
+    meta.sha256.toLowerCase() === packageInfo.sha256.toLowerCase() &&
+    meta.size === packageInfo.size;
+}
+
+function buildDownloadCacheMeta(
+  packageInfo: DesktopAppUpdatePackageV1,
+  version: string,
+  channel: string,
+  chunks: UpdateDownloadChunk[],
+  rangeCapability: UpdateRangeCapability
+): UpdateDownloadCacheMeta {
+  return {
+    schemaVersion: 1,
+    version,
+    channel,
+    platform: packageInfo.platform,
+    arch: packageInfo.arch,
+    fileName: packageInfo.fileName,
+    sha256: packageInfo.sha256.toLowerCase(),
+    size: packageInfo.size,
+    downloadUrl: packageInfo.downloadUrl,
+    etag: rangeCapability.etag ?? null,
+    lastModified: rangeCapability.lastModified ?? null,
+    chunks: chunks.map((chunk) => ({ ...chunk })),
+    updatedAt: new Date().toISOString()
+  };
+}
+
+async function writeDownloadCacheMeta(metaPath: string, meta: UpdateDownloadCacheMeta) {
+  await mkdir(path.dirname(metaPath), { recursive: true });
+  await writeFile(metaPath, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+}
+
+async function assembleRangeParts(
+  cacheDir: string,
+  chunks: UpdateDownloadChunk[],
+  targetFilePath: string,
+  totalBytes: number
+) {
+  const assemblingPath = `${targetFilePath}.assembling`;
+  await rm(assemblingPath, { force: true }).catch(() => undefined);
+  const output = createWriteStream(assemblingPath, { flags: 'wx' });
+  try {
+    for (const chunk of chunks) {
+      const partPath = resolveChunkPartPath(cacheDir, chunk.index);
+      await assertFileSize(partPath, chunk.end - chunk.start + 1);
+      await appendFileToStream(partPath, output);
+    }
+  } finally {
+    await closeWriteStream(output);
+  }
+  await assertFileSize(assemblingPath, totalBytes);
+  await rm(targetFilePath, { force: true }).catch(() => undefined);
+  await rename(assemblingPath, targetFilePath);
+}
+
+async function appendFileToStream(filePath: string, output: ReturnType<typeof createWriteStream>) {
+  for await (const chunk of createReadStream(filePath)) {
+    await writeBufferToStream(output, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+}
+
+async function assertFileSize(filePath: string, expectedBytes: number) {
+  const item = await stat(filePath);
+  if (item.size !== expectedBytes) {
+    throw createUpdateError('download_failed', `downloaded file size mismatch: expected ${expectedBytes}, got ${item.size}`);
+  }
+}
+
+async function ensureDownloadDiskSpace(targetDir: string, packageSize: number) {
+  try {
+    await mkdir(targetDir, { recursive: true });
+    const stats = await statfs(targetDir);
+    const availableBytes = Number(stats.bavail) * Number(stats.bsize);
+    const requiredBytes = packageSize + Math.min(Math.ceil(packageSize * 0.2), UPDATE_DOWNLOAD_DISK_SPACE_BUFFER_BYTES);
+    if (Number.isFinite(availableBytes) && availableBytes > 0 && availableBytes < requiredBytes) {
+      throw createUpdateError('download_failed', 'Insufficient disk space for update package.');
+    }
+  } catch (error) {
+    if (resolveUpdateErrorCode(error, 'download_failed') === 'download_failed' && /Insufficient disk space/i.test(normalizeUpdateErrorMessage(error))) {
+      throw error;
+    }
+  }
+}
+
+async function writeResponseToStream(
+  response: Response,
+  stream: ReturnType<typeof createWriteStream>,
+  onChunk: (bytes: number) => void,
+  existingReader?: ReadableStreamDefaultReader<Uint8Array>
+) {
+  const body = response.body;
+  if (!body && !existingReader) {
+    const buffer = Buffer.from(await response.arrayBuffer());
+    await writeBufferToStream(stream, buffer);
+    onChunk(buffer.byteLength);
+    return;
+  }
+  const reader = existingReader ?? body!.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      const chunk = Buffer.from(value);
+      await writeBufferToStream(stream, chunk);
+      onChunk(chunk.byteLength);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function writeBufferToStream(stream: ReturnType<typeof createWriteStream>, buffer: Buffer) {
+  if (!buffer.byteLength) {
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    stream.write(buffer, (error) => (error ? reject(error) : resolve()));
+  });
+}
+
+async function closeWriteStream(stream: ReturnType<typeof createWriteStream>) {
+  await new Promise<void>((resolve, reject) => {
+    stream.once('error', reject);
+    stream.end(resolve);
+  });
+}
+
+async function discardResponseBody(response: Response) {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Best effort only; the caller already has enough response metadata.
+  }
 }
 
 function sanitizeFileName(value: string) {
@@ -919,6 +1609,24 @@ function createUpdateError(code: DesktopAppUpdateErrorCodeV1, message: string) {
   const error = new Error(message) as Error & { code: DesktopAppUpdateErrorCodeV1 };
   error.code = code;
   return error;
+}
+
+function createDownloadHttpError(status: number, message: string) {
+  const error = createUpdateError('download_failed', message) as Error & {
+    httpStatus?: number;
+    refreshDownloadUrl?: boolean;
+  };
+  error.httpStatus = status;
+  error.refreshDownloadUrl = isRefreshableDownloadStatus(status);
+  return error;
+}
+
+function isRefreshableDownloadStatus(status: number) {
+  return status === 401 || status === 403 || status === 404;
+}
+
+function isRefreshableDownloadUrlError(error: unknown) {
+  return Boolean((error as { refreshDownloadUrl?: boolean })?.refreshDownloadUrl);
 }
 
 function resolveUpdateErrorCode(error: unknown, fallback: DesktopAppUpdateErrorCodeV1): DesktopAppUpdateErrorCodeV1 {

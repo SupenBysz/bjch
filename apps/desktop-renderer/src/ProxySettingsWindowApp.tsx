@@ -4,9 +4,12 @@ import {
   type DesktopUiLocalizedText,
 } from './i18n/locales';
 import { resolveDefaultBurmeseTextFromPair } from './i18n/default-burmese-text';
-import { useEffect, useState } from "react";
-import { IconSettings, IconX } from "@tabler/icons-react";
+import { type CSSProperties, useEffect, useState } from "react";
+import { IconRefresh, IconSettings, IconX } from "@tabler/icons-react";
 import type {
+  DesktopBusinessDnsModeV1,
+  DesktopBusinessDnsPreferenceV1,
+  DesktopBusinessDnsProviderIdV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopSocialProxyConfigV1,
   DesktopSocialProxyProtocolV1,
@@ -18,6 +21,7 @@ import {
 } from "./components/shared/window-appearance";
 
 export type ProxySettingsLocale = import('./i18n/locales').DesktopUiLocale;
+export type ProxySettingsWindowPanel = "login-proxy" | "proxy" | "business-dns";
 
 type LoginProxyConfig = {
   enabled: boolean;
@@ -46,6 +50,9 @@ export type ProxySettingsBridgeApi = {
   setDefaultProxyAssignmentMode(
     mode: "direct" | "auto",
   ): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setBusinessDnsMode(mode: DesktopBusinessDnsModeV1): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setBusinessDnsProvider(providerId: DesktopBusinessDnsProviderIdV1): Promise<DesktopLocalPersistenceSnapshotV1>;
+  refreshBusinessDnsProbe(): Promise<DesktopLocalPersistenceSnapshotV1>;
   upsertSocialProxyConfig(args: {
     id?: string;
     name: string;
@@ -94,6 +101,15 @@ const DEFAULT_SOCIAL_PROXY_DRAFT: SocialProxyDraft = {
   remark: "",
 };
 
+const DEFAULT_BUSINESS_DNS_PREFERENCE: DesktopBusinessDnsPreferenceV1 = {
+  mode: "auto",
+  selectedProviderId: null,
+  recommendedProviderId: null,
+  lastCheckedAt: null,
+  lastError: null,
+  results: [],
+};
+
 type ProxyWindowCopyKey =
   | "title"
   | "subtitle"
@@ -110,6 +126,28 @@ type ProxyWindowCopyKey =
   | "password"
   | "hostPlaceholder"
   | "defaultStrategy"
+  | "businessDnsTitle"
+  | "businessDnsDescription"
+  | "businessDnsMode"
+  | "businessDnsOff"
+  | "businessDnsAuto"
+  | "businessDnsEnabled"
+  | "businessDnsOffDescription"
+  | "businessDnsAutoDescription"
+  | "businessDnsEnabledDescription"
+  | "businessDnsDetection"
+  | "refreshDetection"
+  | "detecting"
+  | "recentDetection"
+  | "notDetected"
+  | "recommended"
+  | "normal"
+  | "slow"
+  | "timeout"
+  | "unavailable"
+  | "businessDnsSelectionHintAuto"
+  | "businessDnsSelectionHintEnabled"
+  | "businessDnsRefreshFailed"
   | "directDefault"
   | "autoDefault"
   | "proxyName"
@@ -146,6 +184,13 @@ type ProxyWindowCopyKey =
 
 type ProxyWindowCopy = Record<ProxyWindowCopyKey, string>;
 
+function resolveProxySettingsWindowPanel(value: string | null): ProxySettingsWindowPanel {
+  if (value === "proxy" || value === "business-dns") {
+    return value;
+  }
+  return "login-proxy";
+}
+
 function proxyText(
   zhCN: string,
   enUS: string,
@@ -174,9 +219,9 @@ function proxyText(
 }
 
 const PROXY_WINDOW_TEXT = {
-  title: proxyText("代理管理", "Proxy Management", "代理管理", "プロキシ管理", "프록시 관리", "จัดการพร็อกซี", "Quản lý proxy", "Manajemen proksi", "Gestión de proxy", "Gerenciar proxy"),
-  subtitle: proxyText("代理配置与端口绑定。", "Proxy configs and port binding.", "代理設定與端口綁定。", "プロキシ設定とポート割り当て。", "프록시 설정과 포트 연결.", "การตั้งค่าพร็อกซีและการผูกพอร์ต", "Cấu hình proxy và gán cổng.", "Konfigurasi proksi dan pengikatan port.", "Configuración de proxy y asignación de puertos.", "Configurações de proxy e vínculo de portas."),
-  network: proxyText("网络与代理", "Network & Proxy", "網路與代理", "ネットワークとプロキシ", "네트워크 및 프록시", "เครือข่ายและพร็อกซี", "Mạng và proxy", "Jaringan & proksi", "Red y proxy", "Rede e proxy"),
+  title: proxyText("代理设置", "Proxy Settings", "代理設定", "プロキシ設定", "프록시 설정", "ตั้งค่าพร็อกซี", "Cài đặt proxy", "Pengaturan proksi", "Ajustes de proxy", "Configurações de proxy"),
+  subtitle: proxyText("配置业务 DNS 优化、社交代理和连接检测。", "Configure business DNS optimization, social proxies, and connection checks.", "設定業務 DNS 優化、社交代理與連線檢測。", "業務 DNS 最適化、ソーシャルプロキシ、接続確認を設定します。", "업무 DNS 최적화, 소셜 프록시, 연결 검사를 설정합니다.", "ตั้งค่า DNS ธุรกิจ พร็อกซีโซเชียล และการตรวจเชื่อมต่อ", "Cấu hình DNS nghiệp vụ, proxy mạng xã hội và kiểm tra kết nối.", "Konfigurasi DNS bisnis, proksi sosial, dan cek koneksi.", "Configura DNS de negocio, proxies sociales y comprobación de conexión.", "Configure DNS de negócios, proxies sociais e verificação de conexão."),
+  network: proxyText("代理设置", "Proxy Settings", "代理設定", "プロキシ設定", "프록시 설정", "ตั้งค่าพร็อกซี", "Cài đặt proxy", "Pengaturan proksi", "Ajustes de proxy", "Configurações de proxy"),
   enabled: proxyText("启用代理", "Enable Proxy", "啟用代理", "プロキシを有効化", "프록시 사용", "เปิดใช้พร็อกซี", "Bật proxy", "Aktifkan proksi", "Activar proxy", "Ativar proxy"),
   enabledStatus: proxyText("已启用", "Enabled", "已啟用", "有効", "사용 중", "เปิดใช้แล้ว", "Đã bật", "Aktif", "Activado", "Ativado"),
   disabledStatus: proxyText("未启用", "Disabled", "未啟用", "無効", "사용 안 함", "ปิดอยู่", "Đã tắt", "Nonaktif", "Desactivado", "Desativado"),
@@ -189,6 +234,28 @@ const PROXY_WINDOW_TEXT = {
   password: proxyText("密码", "Password", "密碼", "パスワード", "비밀번호", "รหัสผ่าน", "Mật khẩu", "Kata sandi", "Contraseña", "Senha"),
   hostPlaceholder: proxyText("请输入代理地址", "Enter proxy host", "請輸入代理地址", "プロキシホストを入力", "프록시 호스트 입력", "ป้อนโฮสต์พร็อกซี", "Nhập máy chủ proxy", "Masukkan host proksi", "Introduce el host proxy", "Informe o host do proxy"),
   defaultStrategy: proxyText("新端口默认策略", "Default strategy for new ports", "新端口預設策略", "新規ポートの既定策略", "새 포트 기본 전략", "กลยุทธ์เริ่มต้นสำหรับพอร์ตใหม่", "Chiến lược mặc định cho cổng mới", "Strategi default port baru", "Estrategia predeterminada para puertos nuevos", "Estratégia padrão para novas portas"),
+  businessDnsTitle: proxyText("业务 DNS 优化", "Business DNS Optimization", "業務 DNS 優化", "業務 DNS 最適化", "업무 DNS 최적화", "เพิ่มประสิทธิภาพ DNS ธุรกิจ", "Tối ưu DNS nghiệp vụ", "Optimasi DNS bisnis", "Optimización DNS de negocio", "Otimização DNS de negócios"),
+  businessDnsDescription: proxyText("仅优化客户端访问业务服务时的 DNS 解析，不影响社交平台网页访问。", "Only optimizes DNS for business services. Social web pages are not affected.", "僅優化客戶端訪問業務服務時的 DNS 解析，不影響社交平台網頁訪問。", "業務サービスへの DNS 解決のみ最適化し、ソーシャルページには影響しません。", "업무 서비스 DNS만 최적화하며 소셜 웹에는 영향을 주지 않습니다.", "ปรับ DNS เฉพาะบริการธุรกิจ ไม่กระทบเว็บโซเชียล", "Chỉ tối ưu DNS dịch vụ nghiệp vụ, không ảnh hưởng trang mạng xã hội.", "Hanya mengoptimalkan DNS layanan bisnis, tidak memengaruhi web sosial.", "Solo optimiza DNS de servicios; no afecta páginas sociales.", "Otimiza apenas DNS de serviços, sem afetar páginas sociais."),
+  businessDnsMode: proxyText("优化模式", "Mode", "優化模式", "モード", "모드", "โหมด", "Chế độ", "Mode", "Modo", "Modo"),
+  businessDnsOff: proxyText("关闭", "Off", "關閉", "オフ", "끄기", "ปิด", "Tắt", "Mati", "Desactivado", "Desativado"),
+  businessDnsAuto: proxyText("自动", "Auto", "自動", "自動", "자동", "อัตโนมัติ", "Tự động", "Otomatis", "Automático", "Automático"),
+  businessDnsEnabled: proxyText("启用", "Enabled", "啟用", "有効", "사용", "เปิดใช้", "Bật", "Aktif", "Activado", "Ativado"),
+  businessDnsOffDescription: proxyText("使用系统默认 DNS，不进行业务 DNS 优化。", "Use system DNS without business DNS optimization.", "使用系統預設 DNS，不進行業務 DNS 優化。", "システム DNS を使用し、最適化しません。", "시스템 DNS를 사용하고 최적화하지 않습니다.", "ใช้ DNS ระบบ ไม่ปรับ DNS ธุรกิจ", "Dùng DNS hệ thống, không tối ưu DNS nghiệp vụ.", "Gunakan DNS sistem tanpa optimasi.", "Usa DNS del sistema sin optimización.", "Usa DNS do sistema sem otimização."),
+  businessDnsAutoDescription: proxyText("自动检测业务连接质量，并选择当前更稳定的 DNS 服务。", "Detect business connection quality and select the most stable DNS automatically.", "自動檢測業務連線品質，並選擇目前更穩定的 DNS 服務。", "接続品質を検出し、安定した DNS を自動選択します。", "업무 연결 품질을 감지하고 안정적인 DNS를 자동 선택합니다.", "ตรวจคุณภาพและเลือก DNS ที่เสถียรกว่าอัตโนมัติ", "Tự kiểm tra và chọn DNS ổn định hơn.", "Deteksi otomatis dan pilih DNS lebih stabil.", "Detecta y elige el DNS más estable.", "Detecta e escolhe o DNS mais estável."),
+  businessDnsEnabledDescription: proxyText("手动指定业务 DNS 服务。若所选服务异常，客户端会临时使用备用解析保障连接。", "Manually choose a business DNS provider. The client may temporarily fall back when it fails.", "手動指定業務 DNS 服務。若所選服務異常，客戶端會臨時使用備用解析保障連線。", "DNS を手動指定します。異常時は一時的に代替解析を使用します。", "DNS를 직접 지정하며 실패 시 임시 대체 해석을 사용합니다.", "เลือก DNS เอง หากผิดปกติจะใช้สำรองชั่วคราว", "Chọn DNS thủ công; lỗi sẽ tạm dùng dự phòng.", "Pilih DNS manual; gagal akan memakai cadangan sementara.", "Elige DNS manual; si falla usa reserva temporal.", "Escolha DNS manual; se falhar usa reserva temporária."),
+  businessDnsDetection: proxyText("业务 DNS 检测", "Business DNS Check", "業務 DNS 檢測", "業務 DNS 確認", "업무 DNS 검사", "ตรวจ DNS ธุรกิจ", "Kiểm tra DNS nghiệp vụ", "Cek DNS bisnis", "Comprobación DNS", "Verificação DNS"),
+  refreshDetection: proxyText("刷新检测", "Refresh Check", "刷新檢測", "再確認", "새로 검사", "ตรวจใหม่", "Kiểm tra lại", "Periksa ulang", "Actualizar", "Atualizar"),
+  detecting: proxyText("检测中", "Checking", "檢測中", "確認中", "검사 중", "กำลังตรวจ", "Đang kiểm tra", "Memeriksa", "Comprobando", "Verificando"),
+  recentDetection: proxyText("最近检测", "Last checked", "最近檢測", "最終確認", "최근 검사", "ตรวจล่าสุด", "Lần kiểm tra gần nhất", "Terakhir diperiksa", "Última comprobación", "Última verificação"),
+  notDetected: proxyText("未检测", "Not checked", "未檢測", "未確認", "미검사", "ยังไม่ตรวจ", "Chưa kiểm tra", "Belum diperiksa", "Sin comprobar", "Não verificado"),
+  recommended: proxyText("推荐", "Recommended", "推薦", "推奨", "추천", "แนะนำ", "Khuyến nghị", "Direkomendasikan", "Recomendado", "Recomendado"),
+  normal: proxyText("正常", "OK", "正常", "正常", "정상", "ปกติ", "Bình thường", "Normal", "Normal", "Normal"),
+  slow: proxyText("较慢", "Slow", "較慢", "遅い", "느림", "ช้า", "Chậm", "Lambat", "Lento", "Lento"),
+  timeout: proxyText("超时", "Timeout", "逾時", "タイムアウト", "시간 초과", "หมดเวลา", "Quá thời gian", "Timeout", "Tiempo agotado", "Tempo esgotado"),
+  unavailable: proxyText("不可用", "Unavailable", "不可用", "利用不可", "사용 불가", "ใช้ไม่ได้", "Không khả dụng", "Tidak tersedia", "No disponible", "Indisponível"),
+  businessDnsSelectionHintAuto: proxyText("自动模式会勾选当前最佳结果。", "Auto mode selects the best result.", "自動模式會勾選目前最佳結果。", "自動モードは最適結果を選択します。", "자동 모드는 최적 결과를 선택합니다.", "โหมดอัตโนมัติจะเลือกผลดีที่สุด", "Tự động sẽ chọn kết quả tốt nhất.", "Mode otomatis memilih hasil terbaik.", "El modo automático elige el mejor resultado.", "O modo automático escolhe o melhor resultado."),
+  businessDnsSelectionHintEnabled: proxyText("启用模式可手动选择可用厂商。", "Enabled mode lets you choose an available provider.", "啟用模式可手動選擇可用廠商。", "有効モードでは利用可能な事業者を選択できます。", "사용 모드에서는 사용 가능한 제공자를 선택할 수 있습니다.", "โหมดเปิดใช้เลือกผู้ให้บริการได้", "Chế độ bật cho phép chọn nhà cung cấp.", "Mode aktif dapat memilih penyedia.", "El modo activado permite elegir proveedor.", "O modo ativado permite escolher provedor."),
+  businessDnsRefreshFailed: proxyText("业务 DNS 检测失败", "Business DNS check failed", "業務 DNS 檢測失敗", "業務 DNS 確認失敗", "업무 DNS 검사 실패", "ตรวจ DNS ล้มเหลว", "Kiểm tra DNS thất bại", "Cek DNS gagal", "Error de comprobación DNS", "Falha na verificação DNS"),
   directDefault: proxyText("默认直连", "Direct by default", "預設直連", "既定で直結", "기본 직결", "เชื่อมต่อตรงเป็นค่าเริ่มต้น", "Mặc định kết nối trực tiếp", "Default langsung", "Directo por defecto", "Direto por padrão"),
   autoDefault: proxyText("默认自动分配", "Auto assign by default", "預設自動分配", "既定で自動割り当て", "기본 자동 할당", "จัดสรรอัตโนมัติเป็นค่าเริ่มต้น", "Mặc định tự động phân bổ", "Default otomatis", "Asignar automáticamente por defecto", "Atribuição automática por padrão"),
   proxyName: proxyText("配置名称", "Config name", "設定名稱", "設定名", "설정 이름", "ชื่อการตั้งค่า", "Tên cấu hình", "Nama konfigurasi", "Nombre de configuración", "Nome da configuração"),
@@ -322,6 +389,46 @@ function formatProxyStatus(
   return copy.unchecked;
 }
 
+function formatBusinessDnsStatus(
+  status: DesktopBusinessDnsPreferenceV1["results"][number]["status"],
+  copy: ProxyWindowCopy,
+) {
+  if (status === "recommended") {
+    return copy.recommended;
+  }
+  if (status === "slow") {
+    return copy.slow;
+  }
+  if (status === "timeout") {
+    return copy.timeout;
+  }
+  if (status === "unavailable") {
+    return copy.unavailable;
+  }
+  return copy.normal;
+}
+
+function formatBusinessDnsCheckedAt(value: string | null | undefined, copy: ProxyWindowCopy) {
+  if (!value) {
+    return copy.notDetected;
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return copy.notDetected;
+  }
+  return date.toLocaleString();
+}
+
+function resolveBusinessDnsModeDescription(mode: DesktopBusinessDnsModeV1, copy: ProxyWindowCopy) {
+  if (mode === "enabled") {
+    return copy.businessDnsEnabledDescription;
+  }
+  if (mode === "off") {
+    return copy.businessDnsOffDescription;
+  }
+  return copy.businessDnsAutoDescription;
+}
+
 export function ProxyManagementPanel({
   bridge,
   embedded = false,
@@ -329,6 +436,10 @@ export function ProxyManagementPanel({
   onClose,
   openAddProxySignal = 0,
   openDefaultStrategySignal = 0,
+  showLoginProxy = true,
+  showBusinessDns = false,
+  showSocialProxies = true,
+  onLocalPersistenceChange,
 }: {
   bridge?: ProxySettingsBridgeApi;
   embedded?: boolean;
@@ -337,6 +448,10 @@ export function ProxyManagementPanel({
   onClose?: () => void;
   openAddProxySignal?: number;
   openDefaultStrategySignal?: number;
+  showLoginProxy?: boolean;
+  showBusinessDns?: boolean;
+  showSocialProxies?: boolean;
+  onLocalPersistenceChange?: (snapshot: DesktopLocalPersistenceSnapshotV1) => void;
 }) {
   const copy = resolveProxyWindowCopy(locale);
   const [draft, setDraft] = useState<LoginProxyConfig>(() => loadProxyConfig());
@@ -355,10 +470,22 @@ export function ProxyManagementPanel({
   const [savingSocial, setSavingSocial] = useState(false);
   const [savingDefaultStrategy, setSavingDefaultStrategy] = useState(false);
   const [testingProxyId, setTestingProxyId] = useState<string | null>(null);
+  const [refreshingBusinessDns, setRefreshingBusinessDns] = useState(false);
   const socialProxies = localPersistence?.socialProxies ?? [];
   const defaultProxyAssignmentMode =
     localPersistence?.workspacePreference?.defaultProxyAssignmentMode ??
     "direct";
+  const businessDns =
+    localPersistence?.workspacePreference?.businessDns ??
+    DEFAULT_BUSINESS_DNS_PREFERENCE;
+  const businessDnsSelectionHint =
+    businessDns.mode === "enabled"
+      ? copy.businessDnsSelectionHintEnabled
+      : businessDns.mode === "off"
+        ? copy.businessDnsOffDescription
+      : copy.businessDnsSelectionHintAuto;
+  const businessDnsModeIndex =
+    businessDns.mode === "enabled" ? 1 : businessDns.mode === "off" ? 2 : 0;
 
   useEffect(() => {
     let active = true;
@@ -369,6 +496,7 @@ export function ProxyManagementPanel({
       const snapshot = await bridge.getLocalPersistenceSnapshot();
       if (active) {
         setLocalPersistence(snapshot);
+        onLocalPersistenceChange?.(snapshot);
       }
     }
     void load();
@@ -457,6 +585,7 @@ export function ProxyManagementPanel({
         remark: socialDraft.remark.trim() || null,
       });
       setLocalPersistence(snapshot);
+      onLocalPersistenceChange?.(snapshot);
       setSocialDraft(DEFAULT_SOCIAL_PROXY_DRAFT);
       setIsSocialEditorOpen(false);
     } catch (error) {
@@ -478,9 +607,45 @@ export function ProxyManagementPanel({
     try {
       const snapshot = await bridge.setDefaultProxyAssignmentMode(mode);
       setLocalPersistence(snapshot);
+      onLocalPersistenceChange?.(snapshot);
       setIsDefaultStrategyEditorOpen(false);
     } finally {
       setSavingDefaultStrategy(false);
+    }
+  }
+
+  async function handleSetBusinessDnsMode(mode: DesktopBusinessDnsModeV1) {
+    if (!bridge?.setBusinessDnsMode) {
+      return;
+    }
+    const snapshot = await bridge.setBusinessDnsMode(mode);
+    setLocalPersistence(snapshot);
+    onLocalPersistenceChange?.(snapshot);
+  }
+
+  async function handleSelectBusinessDnsProvider(providerId: DesktopBusinessDnsProviderIdV1) {
+    if (!bridge?.setBusinessDnsProvider || businessDns.mode !== "enabled") {
+      return;
+    }
+    const snapshot = await bridge.setBusinessDnsProvider(providerId);
+    setLocalPersistence(snapshot);
+    onLocalPersistenceChange?.(snapshot);
+  }
+
+  async function handleRefreshBusinessDnsProbe() {
+    if (!bridge?.refreshBusinessDnsProbe || businessDns.mode === "off") {
+      return;
+    }
+    setRefreshingBusinessDns(true);
+    setSocialError(null);
+    try {
+      const snapshot = await bridge.refreshBusinessDnsProbe();
+      setLocalPersistence(snapshot);
+      onLocalPersistenceChange?.(snapshot);
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : copy.businessDnsRefreshFailed);
+    } finally {
+      setRefreshingBusinessDns(false);
     }
   }
 
@@ -491,6 +656,7 @@ export function ProxyManagementPanel({
     try {
       const snapshot = await bridge.deleteSocialProxyConfig({ id });
       setLocalPersistence(snapshot);
+      onLocalPersistenceChange?.(snapshot);
       setSocialDraft((current) =>
         current.id === id ? DEFAULT_SOCIAL_PROXY_DRAFT : current,
       );
@@ -515,6 +681,7 @@ export function ProxyManagementPanel({
       enabled: !proxy.enabled,
     });
     setLocalPersistence(snapshot);
+    onLocalPersistenceChange?.(snapshot);
   }
 
   async function handleTestSocialProxy(id: string) {
@@ -526,6 +693,7 @@ export function ProxyManagementPanel({
     try {
       const snapshot = await bridge.testSocialProxyConfig({ id });
       setLocalPersistence(snapshot);
+      onLocalPersistenceChange?.(snapshot);
     } catch (error) {
       setSocialError(
         error instanceof Error
@@ -544,7 +712,7 @@ export function ProxyManagementPanel({
       className="login-proxy-modal-body"
       data-embedded={embedded ? "true" : "false"}
     >
-      {!embedded ? (
+      {!embedded && showLoginProxy ? (
         <>
           <section className="login-proxy-modal__summary login-proxy-modal__summary--login-proxy">
             <div className="login-proxy-modal__eyebrow">
@@ -658,6 +826,98 @@ export function ProxyManagementPanel({
         </>
       ) : null}
 
+      {showBusinessDns ? (
+      <article className="login-proxy-modal__body-panel login-proxy-modal__body-panel--business-dns">
+        <div className="login-proxy-modal__grid login-proxy-modal__grid--business-dns">
+          <fieldset className="login-proxy-modal__business-dns-mode">
+            <legend>{copy.businessDnsMode}</legend>
+            <div
+              className="login-proxy-modal__business-dns-mode-options"
+              style={{
+                "--business-dns-mode-index": businessDnsModeIndex,
+              } as CSSProperties}
+            >
+              {([
+                ["auto", copy.businessDnsAuto],
+                ["enabled", copy.businessDnsEnabled],
+                ["off", copy.businessDnsOff],
+              ] as Array<[DesktopBusinessDnsModeV1, string]>).map(([mode, label]) => (
+                <label
+                  className="login-proxy-modal__business-dns-mode-option"
+                  data-checked={businessDns.mode === mode ? "true" : "false"}
+                  key={mode}
+                >
+                  <input
+                    type="radio"
+                    name="business-dns-mode"
+                    value={mode}
+                    checked={businessDns.mode === mode}
+                    onChange={() => void handleSetBusinessDnsMode(mode)}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="login-proxy-modal__business-dns-summary">
+            <strong>{resolveBusinessDnsModeDescription(businessDns.mode, copy)}</strong>
+            <span>
+              {copy.recentDetection}：{formatBusinessDnsCheckedAt(businessDns.lastCheckedAt, copy)}
+            </span>
+          </div>
+        </div>
+
+          <div className="login-proxy-modal__business-dns-list">
+            <div className="login-proxy-modal__business-dns-list-head">
+              <div>
+                <span>{copy.businessDnsDetection}</span>
+                <small>{businessDnsSelectionHint}</small>
+              </div>
+              <button
+                className="login-proxy-modal__action login-proxy-modal__action--compact"
+                type="button"
+                disabled={refreshingBusinessDns || businessDns.mode === "off"}
+                onClick={() => void handleRefreshBusinessDnsProbe()}
+              >
+                <IconRefresh size={14} stroke={1.9} />
+                {refreshingBusinessDns ? copy.detecting : copy.refreshDetection}
+              </button>
+            </div>
+            {businessDns.results.length ? (
+              businessDns.results.map((result) => {
+                const selectable = businessDns.mode === "enabled" && result.selectable && result.providerId !== "system";
+                return (
+                  <button
+                    className="login-proxy-modal__business-dns-row"
+                    type="button"
+                    key={result.providerId}
+                    data-selected={result.selected ? "true" : "false"}
+                    data-selectable={selectable ? "true" : "false"}
+                    disabled={!selectable}
+                    onClick={() => void handleSelectBusinessDnsProvider(result.providerId)}
+                  >
+                    <span className="login-proxy-modal__business-dns-radio" aria-hidden="true" />
+                    <strong>{result.providerName}</strong>
+                    <span>
+                      {typeof result.latencyMs === "number" ? `${result.latencyMs} ms` : copy.timeout}
+                    </span>
+                    <em data-status={result.status}>{formatBusinessDnsStatus(result.status, copy)}</em>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="login-proxy-modal__business-dns-empty">
+                {copy.notDetected}
+              </div>
+            )}
+            {socialError ? (
+              <p className="login-proxy-modal__error">{socialError}</p>
+            ) : null}
+          </div>
+      </article>
+      ) : null}
+
+      {showSocialProxies ? (
       <article className="login-proxy-modal__body-panel login-proxy-modal__body-panel--social-proxies">
         {!embedded ? (
           <div className="login-proxy-modal__subhead login-proxy-modal__subhead--list">
@@ -774,8 +1034,9 @@ export function ProxyManagementPanel({
         </div>
 
       </article>
+      ) : null}
 
-      {isSocialEditorOpen ? (
+      {showSocialProxies && isSocialEditorOpen ? (
         <div className="login-proxy-modal__editor-backdrop" role="presentation">
           <section
             className="login-proxy-modal__editor"
@@ -936,7 +1197,7 @@ export function ProxyManagementPanel({
         </div>
       ) : null}
 
-      {isDefaultStrategyEditorOpen ? (
+      {showSocialProxies && isDefaultStrategyEditorOpen ? (
         <div className="login-proxy-modal__editor-backdrop" role="presentation">
           <section
             className="login-proxy-modal__editor login-proxy-modal__editor--compact"
@@ -997,7 +1258,7 @@ export function ProxyManagementPanel({
         </div>
       ) : null}
 
-      {!embedded ? (
+      {!embedded && showLoginProxy ? (
         <footer className="login-proxy-modal__footer">
           <button
             className="login-proxy-modal__dismiss"
@@ -1025,11 +1286,34 @@ export function ProxySettingsWindowApp() {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get("locale"));
   const theme = resolveWindowThemeFromLocation();
+  const panel = resolveProxySettingsWindowPanel(params.get("panel"));
   const copy = resolveProxyWindowCopy(locale);
+  const panelTitle =
+    panel === "business-dns" ? copy.businessDnsTitle : copy.title;
+  const panelSubtitle =
+    panel === "business-dns"
+      ? copy.businessDnsDescription
+      : panel === "proxy"
+        ? resolveDesktopUiLocalizedText(
+            locale,
+            proxyText(
+              "配置社交平台代理和连接检测。",
+              "Configure social proxies and connection checks.",
+              "設定社交平台代理與連線檢測。",
+              "ソーシャルプロキシと接続確認を設定します。",
+              "소셜 프록시와 연결 검사를 설정합니다.",
+              "ตั้งค่าพร็อกซีโซเชียลและการตรวจเชื่อมต่อ",
+              "Cấu hình proxy mạng xã hội và kiểm tra kết nối.",
+              "Konfigurasi proksi sosial dan cek koneksi.",
+              "Configura proxies sociales y comprobación de conexión.",
+              "Configure proxies sociais e verificação de conexão.",
+            ),
+          )
+        : copy.subtitle;
 
   useEffect(() => {
-    document.title = copy.title;
-  }, [copy.title]);
+    document.title = panelTitle;
+  }, [panelTitle]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1052,13 +1336,13 @@ export function ProxySettingsWindowApp() {
       <section
         className="login-proxy-window"
         role="dialog"
-        aria-modal="true"
-        aria-label={copy.title}
+        aria-modal={panel === "login-proxy"}
+        aria-label={panelTitle}
       >
         <header className="login-proxy-window__header window-drag-region">
           <div className="login-proxy-window__heading">
-            <h1>{copy.title}</h1>
-            <p>{copy.subtitle}</p>
+            <h1>{panelTitle}</h1>
+            <p>{panelSubtitle}</p>
           </div>
           <button
             type="button"
@@ -1076,6 +1360,9 @@ export function ProxySettingsWindowApp() {
             locale={locale}
             theme={theme}
             onClose={() => window.close()}
+            showLoginProxy={panel === "login-proxy"}
+            showBusinessDns={panel === "business-dns"}
+            showSocialProxies={panel !== "business-dns"}
           />
         </main>
       </section>

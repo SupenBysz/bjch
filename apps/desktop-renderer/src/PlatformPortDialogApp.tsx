@@ -166,14 +166,15 @@ export function PlatformPortDialogApp() {
     setSubmitting(true);
     setError(null);
     try {
-      const nextDisplayName = draft.displayName.trim();
-      if (payload.dialog.type !== 'archive' && !nextDisplayName) {
-        throw new Error(isChineseDesktopUiLocale(locale) ? '备注不能为空' : 'Port remark is required');
-      }
       if (payload.dialog.type !== 'archive' && draft.proxyAssignmentMode === 'manual' && !draft.manualProxyId) {
         throw new Error(isChineseDesktopUiLocale(locale) ? '请选择代理配置' : 'Select a proxy config');
       }
-      await bridge.submitPlatformPortDialog({ draft: { ...draft, displayName: nextDisplayName } });
+      await bridge.submitPlatformPortDialog({
+        draft: {
+          ...draft,
+          remark: draft.remark.trim()
+        }
+      });
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : isChineseDesktopUiLocale(locale) ? '端口设置保存失败' : 'Failed to save port settings');
       setSubmitting(false);
@@ -246,14 +247,14 @@ export function PlatformPortDialogApp() {
                 </div>
                 <label className="field platform-port-form__field">
                   <div className="platform-port-form__field-head">
-                    <span>{isChineseDesktopUiLocale(locale) ? '备注' : 'Remark'}</span>
+                    <span>{isChineseDesktopUiLocale(locale) ? '端口备注' : 'Port remark'}</span>
                     <span className="platform-port-form__field-meta">{isChineseDesktopUiLocale(locale) ? '备注颜色' : 'Remark color'}</span>
                   </div>
                   <div className="platform-port-form__inline-control">
                     <input
-                      value={draft.displayName}
-                      onChange={(event) => setDraft((current) => (current ? { ...current, displayName: event.target.value } : current))}
-                      placeholder={isChineseDesktopUiLocale(locale) ? '请输入端口备注' : 'Enter port remark'}
+                      value={draft.remark}
+                      onChange={(event) => setDraft((current) => (current ? { ...current, remark: event.target.value } : current))}
+                      placeholder={isChineseDesktopUiLocale(locale) ? '选填，显示在端口信息中' : 'Optional, shown in port info'}
                     />
                     <input
                       className="field-color-input platform-port-form__color-input"

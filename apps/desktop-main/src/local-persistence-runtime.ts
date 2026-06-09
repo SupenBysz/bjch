@@ -10,6 +10,11 @@ import type {
   DesktopPlatformInstanceV1,
   DesktopWorkspacePreferenceSnapshotV1,
   DesktopSocialProxyAssignmentModeV1,
+  DesktopBusinessDnsModeV1,
+  DesktopBusinessDnsPreferenceV1,
+  DesktopBusinessDnsProbeResultV1,
+  DesktopBusinessDnsProbeStatusV1,
+  DesktopBusinessDnsProviderIdV1,
   DesktopSocialProxyCheckStatusV1,
   DesktopSocialProxyConfigV1,
   DesktopSocialProxyProtocolV1,
@@ -20,7 +25,7 @@ import type {
   ComposerTranslationChannelV1
 } from '@kt4/contracts';
 
-const STORAGE_VERSION = 6;
+const STORAGE_VERSION = 7;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');
 const PARTITION_PATTERN = 'persist:kt4.<userId>.<platform>.<instanceId>';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
@@ -59,6 +64,7 @@ interface SetWorkspacePreferenceArgs {
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
   mainWindowAlwaysOnTop?: boolean;
   defaultProxyAssignmentMode?: Exclude<DesktopSocialProxyAssignmentModeV1, 'manual'> | null;
+  businessDns?: DesktopBusinessDnsPreferenceV1 | null;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
@@ -80,6 +86,7 @@ interface CreatePlatformInstanceArgs {
   platform: string;
   displayName?: string;
   navVisible?: boolean;
+  remark?: string | null;
   remarkColor?: string | null;
   accountLanguage?: string | null;
   customerLanguage?: string | null;
@@ -105,6 +112,7 @@ interface UpdatePlatformInstanceArgs {
   cachedAvatarUrl?: string | null;
   cachedDisplayName?: string | null;
   cachedUid?: string | null;
+  remark?: string | null;
   remarkColor?: string | null;
   accountLanguage?: string | null;
   customerLanguage?: string | null;
@@ -186,6 +194,7 @@ interface PlatformInstanceRow {
   platform: string;
   display_name: string;
   nav_visible?: number | null;
+  remark?: string | null;
   remark_color?: string | null;
   account_language?: string | null;
   customer_language?: string | null;
@@ -298,6 +307,69 @@ function normalizeDefaultProxyAssignmentMode(value: unknown): Exclude<DesktopSoc
   return value === 'auto' ? 'auto' : 'direct';
 }
 
+function normalizeBusinessDnsMode(value: unknown): DesktopBusinessDnsModeV1 {
+  return value === 'off' || value === 'enabled' || value === 'auto' ? value : 'auto';
+}
+
+function normalizeBusinessDnsProviderId(value: unknown): DesktopBusinessDnsProviderIdV1 | null {
+  return value === 'system' || value === 'cloudflare' || value === 'google' || value === 'ali' || value === 'tencent'
+    ? value
+    : null;
+}
+
+function normalizeBusinessDnsProbeStatus(value: unknown): DesktopBusinessDnsProbeStatusV1 {
+  return value === 'recommended' || value === 'slow' || value === 'timeout' || value === 'unavailable' || value === 'ok'
+    ? value
+    : 'unavailable';
+}
+
+function normalizeBusinessDnsResults(value: unknown): DesktopBusinessDnsProbeResultV1[] {
+  const parsed = typeof value === 'string' && value.trim()
+    ? (() => {
+        try {
+          return JSON.parse(value) as unknown;
+        } catch {
+          return [];
+        }
+      })()
+    : value;
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  return parsed
+    .map((item): DesktopBusinessDnsProbeResultV1 | null => {
+      if (!item || typeof item !== 'object') {
+        return null;
+      }
+      const record = item as Partial<DesktopBusinessDnsProbeResultV1>;
+      const providerId = normalizeBusinessDnsProviderId(record.providerId);
+      if (!providerId) {
+        return null;
+      }
+      return {
+        providerId,
+        providerName: `${record.providerName ?? ''}`.trim() || providerId,
+        latencyMs: typeof record.latencyMs === 'number' && Number.isFinite(record.latencyMs) ? Math.max(0, Math.round(record.latencyMs)) : null,
+        status: normalizeBusinessDnsProbeStatus(record.status),
+        checkedAt: `${record.checkedAt ?? ''}`.trim() || new Date().toISOString(),
+        selected: record.selected === true,
+        selectable: record.selectable !== false
+      } satisfies DesktopBusinessDnsProbeResultV1;
+    })
+    .filter((item): item is DesktopBusinessDnsProbeResultV1 => Boolean(item));
+}
+
+function normalizeBusinessDnsPreference(value?: DesktopBusinessDnsPreferenceV1 | null): DesktopBusinessDnsPreferenceV1 {
+  return {
+    mode: normalizeBusinessDnsMode(value?.mode),
+    selectedProviderId: normalizeBusinessDnsProviderId(value?.selectedProviderId),
+    recommendedProviderId: normalizeBusinessDnsProviderId(value?.recommendedProviderId),
+    lastCheckedAt: value?.lastCheckedAt ?? null,
+    lastError: value?.lastError ?? null,
+    results: normalizeBusinessDnsResults(value?.results)
+  };
+}
+
 function normalizeProxyPort(value: unknown): number {
   const parsed = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10);
   return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : 0;
@@ -370,6 +442,7 @@ function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): Desktop
       composerTranslationChannel: 'local-provider',
       mainWindowAlwaysOnTop: false,
       defaultProxyAssignmentMode: 'direct',
+      businessDns: normalizeBusinessDnsPreference(),
       lastSection: 'home'
     },
     instances: []
@@ -463,6 +536,7 @@ function mapPlatformInstance(row: PlatformInstanceRow): DesktopPlatformInstanceV
     platform: row.platform,
     displayName: row.display_name,
     navVisible: Boolean(row.nav_visible),
+    remark: row.remark ?? null,
     remarkColor: row.remark_color ?? null,
     accountLanguage: row.account_language ?? null,
     customerLanguage: row.customer_language ?? null,
@@ -539,6 +613,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         composer_translation_channel TEXT,
         main_window_always_on_top INTEGER NOT NULL DEFAULT 0,
         default_proxy_assignment_mode TEXT NOT NULL DEFAULT 'direct',
+        business_dns_mode TEXT NOT NULL DEFAULT 'auto',
+        business_dns_selected_provider TEXT,
+        business_dns_recommended_provider TEXT,
+        business_dns_last_checked_at TEXT,
+        business_dns_last_error TEXT,
+        business_dns_results TEXT,
         last_section TEXT,
         last_platform TEXT,
         last_instance_id TEXT,
@@ -551,6 +631,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         platform TEXT NOT NULL,
         display_name TEXT NOT NULL,
         nav_visible INTEGER NOT NULL DEFAULT 0,
+        remark TEXT,
         remark_color TEXT,
         account_language TEXT,
         customer_language TEXT,
@@ -663,6 +744,24 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     if (!workspacePreferenceColumns.has('default_proxy_assignment_mode')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN default_proxy_assignment_mode TEXT NOT NULL DEFAULT 'direct'`);
     }
+    if (!workspacePreferenceColumns.has('business_dns_mode')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN business_dns_mode TEXT NOT NULL DEFAULT 'auto'`);
+    }
+    if (!workspacePreferenceColumns.has('business_dns_selected_provider')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN business_dns_selected_provider TEXT`);
+    }
+    if (!workspacePreferenceColumns.has('business_dns_recommended_provider')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN business_dns_recommended_provider TEXT`);
+    }
+    if (!workspacePreferenceColumns.has('business_dns_last_checked_at')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN business_dns_last_checked_at TEXT`);
+    }
+    if (!workspacePreferenceColumns.has('business_dns_last_error')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN business_dns_last_error TEXT`);
+    }
+    if (!workspacePreferenceColumns.has('business_dns_results')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN business_dns_results TEXT`);
+    }
     if (!workspacePreferenceColumns.has('last_section')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN last_section TEXT`);
     }
@@ -677,6 +776,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     );
     const requiredColumns: Array<[string, string]> = [
       ['nav_visible', 'INTEGER NOT NULL DEFAULT 0'],
+      ['remark', 'TEXT'],
       ['remark_color', 'TEXT'],
       ['account_language', 'TEXT'],
       ['customer_language', 'TEXT'],
@@ -728,6 +828,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         composerTranslationChannel: 'local-provider',
         mainWindowAlwaysOnTop: false,
         defaultProxyAssignmentMode: 'direct',
+        businessDns: normalizeBusinessDnsPreference(),
         lastSection: 'home',
         lastPlatform: null,
         lastInstanceId: null
@@ -746,6 +847,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           composer_translation_channel,
           main_window_always_on_top,
           default_proxy_assignment_mode,
+          business_dns_mode,
+          business_dns_selected_provider,
+          business_dns_recommended_provider,
+          business_dns_last_checked_at,
+          business_dns_last_error,
+          business_dns_results,
           last_section,
           last_platform,
           last_instance_id
@@ -763,6 +870,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           composer_translation_channel?: string | null;
           main_window_always_on_top?: number | null;
           default_proxy_assignment_mode?: string | null;
+          business_dns_mode?: string | null;
+          business_dns_selected_provider?: string | null;
+          business_dns_recommended_provider?: string | null;
+          business_dns_last_checked_at?: string | null;
+          business_dns_last_error?: string | null;
+          business_dns_results?: string | null;
           last_section?: string | null;
           last_platform?: string | null;
           last_instance_id?: string | null;
@@ -781,6 +894,14 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       composerTranslationChannel: normalizeComposerTranslationChannel(row?.composer_translation_channel),
       mainWindowAlwaysOnTop: Boolean(row?.main_window_always_on_top),
       defaultProxyAssignmentMode: normalizeDefaultProxyAssignmentMode(row?.default_proxy_assignment_mode),
+      businessDns: normalizeBusinessDnsPreference({
+        mode: normalizeBusinessDnsMode(row?.business_dns_mode),
+        selectedProviderId: normalizeBusinessDnsProviderId(row?.business_dns_selected_provider),
+        recommendedProviderId: normalizeBusinessDnsProviderId(row?.business_dns_recommended_provider),
+        lastCheckedAt: row?.business_dns_last_checked_at ?? null,
+        lastError: row?.business_dns_last_error ?? null,
+        results: normalizeBusinessDnsResults(row?.business_dns_results)
+      }),
       lastSection:
         row?.last_section === 'platform' ||
         row?.last_section === 'user' ||
@@ -807,6 +928,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           platform,
           display_name,
           nav_visible,
+          remark,
           remark_color,
           account_language,
           customer_language,
@@ -967,6 +1089,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           const nextDefaultProxyAssignmentMode = Object.prototype.hasOwnProperty.call(args, 'defaultProxyAssignmentMode')
             ? normalizeDefaultProxyAssignmentMode(args.defaultProxyAssignmentMode)
             : snapshot.workspacePreference?.defaultProxyAssignmentMode ?? 'direct';
+          const nextBusinessDns = Object.prototype.hasOwnProperty.call(args, 'businessDns')
+            ? normalizeBusinessDnsPreference(args.businessDns)
+            : normalizeBusinessDnsPreference(snapshot.workspacePreference?.businessDns);
           db.prepare(`
             INSERT INTO workspace_preference (
               user_id,
@@ -979,12 +1104,18 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               composer_translation_channel,
               main_window_always_on_top,
               default_proxy_assignment_mode,
+              business_dns_mode,
+              business_dns_selected_provider,
+              business_dns_recommended_provider,
+              business_dns_last_checked_at,
+              business_dns_last_error,
+              business_dns_results,
               last_section,
               last_platform,
               last_instance_id,
               updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               secondary_nav_mode = excluded.secondary_nav_mode,
               secondary_nav_width = excluded.secondary_nav_width,
@@ -995,6 +1126,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               composer_translation_channel = excluded.composer_translation_channel,
               main_window_always_on_top = excluded.main_window_always_on_top,
               default_proxy_assignment_mode = excluded.default_proxy_assignment_mode,
+              business_dns_mode = excluded.business_dns_mode,
+              business_dns_selected_provider = excluded.business_dns_selected_provider,
+              business_dns_recommended_provider = excluded.business_dns_recommended_provider,
+              business_dns_last_checked_at = excluded.business_dns_last_checked_at,
+              business_dns_last_error = excluded.business_dns_last_error,
+              business_dns_results = excluded.business_dns_results,
               last_section = excluded.last_section,
               last_platform = excluded.last_platform,
               last_instance_id = excluded.last_instance_id,
@@ -1010,6 +1147,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             nextComposerTranslationChannel,
             nextMainWindowAlwaysOnTop ? 1 : 0,
             nextDefaultProxyAssignmentMode,
+            nextBusinessDns.mode,
+            nextBusinessDns.selectedProviderId ?? null,
+            nextBusinessDns.recommendedProviderId ?? null,
+            nextBusinessDns.lastCheckedAt ?? null,
+            nextBusinessDns.lastError ?? null,
+            JSON.stringify(nextBusinessDns.results),
             args.lastSection ?? snapshot.workspacePreference?.lastSection ?? 'home',
             args.lastPlatform ?? snapshot.workspacePreference?.lastPlatform ?? null,
             args.lastInstanceId ?? snapshot.workspacePreference?.lastInstanceId ?? null,
@@ -1381,6 +1524,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       ensureSchema(db);
 
       const now = new Date().toISOString();
+      const currentBusinessDns = normalizeBusinessDnsPreference(snapshot.workspacePreference?.businessDns);
       if (args.instanceId) {
         db.prepare(`
           UPDATE platform_instance
@@ -1401,12 +1545,18 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           composer_translation_channel,
           main_window_always_on_top,
           default_proxy_assignment_mode,
+          business_dns_mode,
+          business_dns_selected_provider,
+          business_dns_recommended_provider,
+          business_dns_last_checked_at,
+          business_dns_last_error,
+          business_dns_results,
           last_section,
           last_platform,
           last_instance_id,
           updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           secondary_nav_mode = excluded.secondary_nav_mode,
           secondary_nav_width = excluded.secondary_nav_width,
@@ -1417,6 +1567,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           composer_translation_channel = excluded.composer_translation_channel,
           main_window_always_on_top = excluded.main_window_always_on_top,
           default_proxy_assignment_mode = excluded.default_proxy_assignment_mode,
+          business_dns_mode = excluded.business_dns_mode,
+          business_dns_selected_provider = excluded.business_dns_selected_provider,
+          business_dns_recommended_provider = excluded.business_dns_recommended_provider,
+          business_dns_last_checked_at = excluded.business_dns_last_checked_at,
+          business_dns_last_error = excluded.business_dns_last_error,
+          business_dns_results = excluded.business_dns_results,
           last_section = excluded.last_section,
           last_platform = excluded.last_platform,
           last_instance_id = excluded.last_instance_id,
@@ -1432,6 +1588,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         snapshot.workspacePreference?.composerTranslationChannel ?? 'local-provider',
         snapshot.workspacePreference?.mainWindowAlwaysOnTop === true ? 1 : 0,
         snapshot.workspacePreference?.defaultProxyAssignmentMode ?? 'direct',
+        currentBusinessDns.mode,
+        currentBusinessDns.selectedProviderId ?? null,
+        currentBusinessDns.recommendedProviderId ?? null,
+        currentBusinessDns.lastCheckedAt ?? null,
+        currentBusinessDns.lastError ?? null,
+        JSON.stringify(currentBusinessDns.results),
         'platform',
         args.platform,
         args.instanceId ?? null,
@@ -1468,6 +1630,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           platform,
           display_name,
           nav_visible,
+          remark,
           remark_color,
           account_language,
           customer_language,
@@ -1487,13 +1650,14 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           sort_order,
           created_at,
           updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         instanceId,
         args.userId,
         platform,
         displayName,
         navVisible ? 1 : 0,
+        args.remark?.trim() || null,
         args.remarkColor ?? null,
         args.accountLanguage ?? null,
         args.customerLanguage ?? null,
@@ -1523,6 +1687,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         platform,
         displayName,
         navVisible,
+        remark: args.remark?.trim() || null,
         remarkColor: args.remarkColor ?? null,
         accountLanguage: args.accountLanguage ?? null,
         customerLanguage: args.customerLanguage ?? null,
@@ -1561,6 +1726,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             cached_avatar_url,
             cached_display_name,
             cached_uid,
+            remark,
+            remark_color,
+            account_language,
+            customer_language,
+            source_url,
+            proxy_mode,
             status,
             proxy_assignment_mode,
             manual_proxy_id,
@@ -1568,6 +1739,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             proxy_binding_pending,
             proxy_last_applied_at,
             proxy_last_apply_error,
+            user_agent,
+            timezone,
+            geo_location,
             last_auth_at,
             last_offline_at
           FROM platform_instance
@@ -1578,6 +1752,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             cached_avatar_url?: string | null;
             cached_display_name?: string | null;
             cached_uid?: string | null;
+            remark?: string | null;
+            remark_color?: string | null;
+            account_language?: string | null;
+            customer_language?: string | null;
+            source_url?: string | null;
+            proxy_mode?: string | null;
             status?: DesktopPlatformInstanceStatusV1;
             proxy_assignment_mode?: string | null;
             manual_proxy_id?: string | null;
@@ -1585,6 +1765,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             proxy_binding_pending?: number | null;
             proxy_last_applied_at?: string | null;
             proxy_last_apply_error?: string | null;
+            user_agent?: string | null;
+            timezone?: string | null;
+            geo_location?: string | null;
             last_auth_at?: string | null;
             last_offline_at?: string | null;
           }
@@ -1607,6 +1790,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           cached_avatar_url = ?,
           cached_display_name = ?,
           cached_uid = ?,
+          remark = ?,
           remark_color = ?,
           account_language = ?,
           customer_language = ?,
@@ -1631,12 +1815,13 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         args.cachedAvatarUrl === undefined ? currentRow?.cached_avatar_url ?? null : args.cachedAvatarUrl,
         args.cachedDisplayName === undefined ? currentRow?.cached_display_name ?? null : args.cachedDisplayName,
         args.cachedUid === undefined ? currentRow?.cached_uid ?? null : args.cachedUid,
-        args.remarkColor ?? null,
-        args.accountLanguage ?? null,
-        args.customerLanguage ?? null,
-        args.sourceUrl ?? null,
-        args.proxyMode ?? null,
-        normalizeProxyAssignmentMode(args.proxyAssignmentMode ?? currentRow?.proxy_assignment_mode ?? args.proxyMode),
+        args.remark === undefined ? currentRow?.remark ?? null : args.remark?.trim() || null,
+        args.remarkColor === undefined ? currentRow?.remark_color ?? null : args.remarkColor,
+        args.accountLanguage === undefined ? currentRow?.account_language ?? null : args.accountLanguage,
+        args.customerLanguage === undefined ? currentRow?.customer_language ?? null : args.customerLanguage,
+        args.sourceUrl === undefined ? currentRow?.source_url ?? null : args.sourceUrl,
+        args.proxyMode === undefined ? currentRow?.proxy_mode ?? null : args.proxyMode,
+        normalizeProxyAssignmentMode(args.proxyAssignmentMode ?? currentRow?.proxy_assignment_mode ?? args.proxyMode ?? currentRow?.proxy_mode),
         args.manualProxyId === undefined ? currentRow?.manual_proxy_id ?? null : args.manualProxyId?.trim() || null,
         args.resolvedProxyId === undefined ? currentRow?.resolved_proxy_id ?? null : args.resolvedProxyId?.trim() || null,
         args.proxyBindingPending === undefined
@@ -1648,9 +1833,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             : 0,
         args.proxyLastAppliedAt === undefined ? currentRow?.proxy_last_applied_at ?? null : args.proxyLastAppliedAt,
         args.proxyLastApplyError === undefined ? currentRow?.proxy_last_apply_error ?? null : args.proxyLastApplyError,
-        args.userAgent ?? null,
-        args.timezone ?? null,
-        args.geoLocation ?? null,
+        args.userAgent === undefined ? currentRow?.user_agent ?? null : args.userAgent,
+        args.timezone === undefined ? currentRow?.timezone ?? null : args.timezone,
+        args.geoLocation === undefined ? currentRow?.geo_location ?? null : args.geoLocation,
         nextLastAuthAt,
         nextLastOfflineAt,
         now,

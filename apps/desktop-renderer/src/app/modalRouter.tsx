@@ -48,8 +48,16 @@ const MODAL_COMPONENTS: Record<string, ComponentType> = {
   'app-update': lazy(() =>
     import('../AppUpdateWindowApp').then((module) => ({ default: module.AppUpdateWindowApp }))
   ),
+  'plugin-diagnostics': lazy(() =>
+    import('../PluginDiagnosticsWindowApp').then((module) => ({ default: module.PluginDiagnosticsWindowApp }))
+  ),
   'quick-phrase-edit': lazy(() =>
     import('../QuickPhraseEditWindowApp').then((module) => ({ default: module.QuickPhraseEditWindowApp }))
+  ),
+  'platform-auto-restore-prompt': lazy(() =>
+    import('../PlatformAutoRestorePromptWindowApp').then((module) => ({
+      default: module.PlatformAutoRestorePromptWindowApp
+    }))
   )
 };
 

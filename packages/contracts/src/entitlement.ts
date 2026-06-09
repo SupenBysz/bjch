@@ -29,6 +29,9 @@ export interface DesktopResourceAvailabilityV1 {
   displayScope?: DesktopResourceDisplayScopeV1 | string;
   effectiveMode?: string;
   availableAmount?: number;
+  displayAmount?: number;
+  displayUnit?: string;
+  remainingDays?: number;
   validUntil?: string;
 }
 

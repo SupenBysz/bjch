@@ -7,12 +7,20 @@ export interface TelegramAccountSnapshotV1 {
   username?: string;
   displayName?: string;
   phone?: string;
+  avatarUrl?: string;
+  avatarSource?: string;
+  avatarTrusted?: boolean;
+  avatarInitials?: string;
+  avatarColor?: string;
 }
 
 export interface TelegramConversationSnapshotV1 {
   conversationId: string;
   peerId: string;
   title: string;
+  username?: string;
+  phone?: string;
+  titlePhone?: string;
   kind: 'user' | 'group' | 'channel' | 'bot';
   avatarUrl?: string;
   avatarInitials?: string;

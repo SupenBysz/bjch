@@ -7,6 +7,7 @@ import type {
   ClientAnnouncementV1
 } from '@kt4/contracts';
 import { ThemedWindowShell, resolveWindowThemeFromLocation, type DesktopWindowTheme } from './components/shared/window-appearance';
+import { AnnouncementTextWithAction } from './components/shared/AnnouncementContent';
 import announcementIcon from './assets/home/home-announcement-icon.png';
 import announcementIconFlipped from './assets/home/home-announcement-icon-flipped.png';
 import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
@@ -27,6 +28,9 @@ interface AnnouncementDetailBridgeApi {
   }): Promise<unknown>;
   resizeAnnouncementDetail(args: { height: number }): Promise<void>;
   setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<unknown>;
+  openAppUpdateWindow?(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
+  openAppUpdateWindowAndCheck?(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<unknown>;
+  checkForAppUpdate?(args?: { manual?: boolean }): Promise<unknown>;
   getUiLanguageMessages?(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; messages?: Record<string, string> }>;
 }
 
@@ -172,6 +176,16 @@ export function AnnouncementDetailApp() {
     if (item.action.type === 'internal_route' && item.action.route === 'quick-phrases') {
       void bridge?.setWorkspaceSection('home');
       window.close();
+      return;
+    }
+    if (item.action.type === 'internal_route' && item.action.route === 'app-update') {
+      if (typeof bridge?.openAppUpdateWindowAndCheck === 'function') {
+        void bridge.openAppUpdateWindowAndCheck({ locale: uiLocale, theme });
+      } else {
+        void bridge?.openAppUpdateWindow?.({ locale: uiLocale, theme })
+          .then(() => bridge?.checkForAppUpdate?.({ manual: true }));
+      }
+      window.close();
     }
   }
 
@@ -219,12 +233,26 @@ export function AnnouncementDetailApp() {
               {displaySummary ? (
                 <section className="announcement-detail-window__summary" aria-label={summaryLabel}>
                   <span className="announcement-detail-window__section-label">{summaryLabel}</span>
-                  <p>{displaySummary}</p>
+                  <AnnouncementTextWithAction
+                    as="p"
+                    text={displaySummary}
+                    item={item}
+                    locale={uiLocale}
+                    onAction={handleAction}
+                    actionClassName="announcement-detail-window__inline-action"
+                  />
                 </section>
               ) : null}
               <article className="announcement-detail-window__content" aria-label={bodyLabel}>
                 {displaySummary ? <span className="announcement-detail-window__section-label">{bodyLabel}</span> : null}
-                <p>{displayBody}</p>
+                <AnnouncementTextWithAction
+                  as="p"
+                  text={displayBody}
+                  item={item}
+                  locale={uiLocale}
+                  onAction={handleAction}
+                  actionClassName="announcement-detail-window__inline-action"
+                />
               </article>
             </>
           ) : (

@@ -48,11 +48,20 @@ import type {
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactAccountBindingV1,
+  DesktopValidContactAddedContactListRequestV1,
+  DesktopValidContactAddedContactListResponseV1,
+  DesktopValidContactPlatformV1,
   DesktopValidContactBindableTicketListRequestV1,
   DesktopValidContactBindableTicketListResponseV1,
+  DesktopValidContactTicketStatsTreeResponseV1,
   DesktopValidContactPlatformAccountCandidateListRequestV1,
   DesktopValidContactPlatformAccountCandidateListResponseV1,
   DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactDeleteAccountBindingRequestV1,
+  DesktopValidContactDeleteAccountBindingResponseV1,
+  DesktopValidContactPatchAccountBindingRequestV1,
+  DesktopValidContactPatchAccountBindingSnapshotRequestV1,
   DesktopSupportAttachmentPreviewV1,
   Kt4InvitationAcceptRequestV1,
   Kt4InvitationAcceptResultV1,
@@ -74,6 +83,8 @@ import type {
   PatchContactTagsRequestV1,
   CreateQuickPhraseCategoryRequestV1,
   CreateQuickPhraseRequestV1,
+  QuickPhraseBatchDeleteRequestV1,
+  QuickPhraseBatchDeleteResultV1,
   QuickPhraseCapabilitySnapshotV1,
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
@@ -101,6 +112,8 @@ import type {
 import type { HostPluginResolutionSnapshot, HostRuntimeSnapshot } from '@kt4/host-core';
 import type {
   DesktopAuthSnapshotV1,
+  DesktopBusinessDnsModeV1,
+  DesktopBusinessDnsProviderIdV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopNetworkEgressProbeV1,
@@ -151,6 +164,7 @@ type DesktopConsumptionModeSwitchResult = {
 };
 
 type DesktopWindowTheme = 'light' | 'dark';
+type DesktopProxySettingsWindowPanel = 'login-proxy' | 'proxy' | 'business-dns';
 
 export interface QuickPhraseEditWindowPayload {
   mode?: 'create' | 'edit';
@@ -163,6 +177,38 @@ export interface QuickPhraseEditWindowPayload {
   defaultTags?: string[];
   defaultPlatformScope?: string[];
   nonce?: number;
+}
+
+export interface PlatformAutoRestorePromptAccountPayload {
+  platform: string;
+  platformLabel: string;
+  instanceId: string;
+  title: string;
+  subtitle?: string | null;
+  avatarUrl?: string | null;
+  avatarLetters?: string | null;
+  avatarColor?: string | null;
+}
+
+export interface PlatformAutoRestorePromptWindowPayload {
+  locale: DesktopUiLocale;
+  theme?: DesktopWindowTheme;
+  accounts: PlatformAutoRestorePromptAccountPayload[];
+  keepAliveRecommendationCount?: number | null;
+  performanceAssessmentAvailable?: boolean;
+  nonce?: number;
+}
+
+export type PlatformAutoRestorePromptAction = 'restore' | 'later' | 'closed';
+
+export interface PlatformAutoRestorePromptWindowResult {
+  action: PlatformAutoRestorePromptAction;
+  selectedInstanceIds?: string[];
+  completedInPrompt?: boolean;
+  successCount?: number;
+  failedCount?: number;
+  skippedCount?: number;
+  unconfirmedCount?: number;
 }
 
 export interface DesktopAuthSessionExpiredPayload {
@@ -689,6 +735,7 @@ export interface DesktopBridgeApi {
   getUiLanguageMessages(args: { locale: DesktopUiLocale }): Promise<DesktopUiLanguageMessagesSnapshot>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
+  switchActiveContext(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   verifyRegisterInvitation(args: Kt4InvitationVerifyRequestV1): Promise<Kt4InvitationVerifyResultV1>;
   registerAccount(args: Kt4InvitationAcceptRequestV1): Promise<Kt4InvitationAcceptResultV1>;
   changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
@@ -703,6 +750,7 @@ export interface DesktopBridgeApi {
   }): Promise<DesktopConsumptionModeSwitchResult>;
   listMyTeams(): Promise<DesktopTeamSummaryV1[]>;
   getMyTeamOverview(): Promise<DesktopTeamOverviewV1>;
+  getMyTeamMembershipOverview(): Promise<DesktopTeamOverviewV1>;
   createMyTeam(args: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1>;
   getMyTeamDetail(args: { teamId: string }): Promise<DesktopTeamDetailV1>;
   listMyTeamMembers(args: { teamId: string }): Promise<DesktopTeamMemberV1[]>;
@@ -711,6 +759,9 @@ export interface DesktopBridgeApi {
   removeMyTeamMember(args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   setDefaultProxyAssignmentMode(mode: 'direct' | 'auto'): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setBusinessDnsMode(mode: DesktopBusinessDnsModeV1): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setBusinessDnsProvider(providerId: DesktopBusinessDnsProviderIdV1): Promise<DesktopLocalPersistenceSnapshotV1>;
+  refreshBusinessDnsProbe(): Promise<DesktopLocalPersistenceSnapshotV1>;
   upsertSocialProxyConfig(args: {
     id?: string;
     name: string;
@@ -772,6 +823,7 @@ export interface DesktopBridgeApi {
   openLoginProxySettingsWindow(args: {
     locale: DesktopUiLocale;
     theme?: DesktopWindowTheme;
+    panel?: DesktopProxySettingsWindowPanel;
   }): Promise<void>;
   openRegisterAccountWindow(args: {
     locale: DesktopUiLocale;
@@ -838,12 +890,45 @@ export interface DesktopBridgeApi {
   listBindableValidContactTickets(
     args: DesktopValidContactBindableTicketListRequestV1
   ): Promise<DesktopValidContactBindableTicketListResponseV1>;
+  syncValidContactRuntimeContacts(args?: {
+    platform?: DesktopValidContactPlatformV1 | 'all';
+    accountId?: string;
+  }): Promise<{
+    ok: boolean;
+    status: string;
+    contactCount: number;
+    uploadedCount: number;
+    accounts: Array<{
+      platform: DesktopValidContactPlatformV1;
+      accountId: string;
+      currentAccountDisplayName?: string;
+      currentAccountUid?: string;
+      currentAccountPhone?: string;
+      contactCount: number;
+      uploadedCount: number;
+    }>;
+    errorCode?: string;
+    message?: string;
+  }>;
   listValidContactPlatformAccountCandidates(
     args: DesktopValidContactPlatformAccountCandidateListRequestV1
   ): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
+  getValidContactTicketStatsTree(args: { ticketId: string }): Promise<DesktopValidContactTicketStatsTreeResponseV1>;
+  listValidContactAddedContacts(
+    args: DesktopValidContactAddedContactListRequestV1
+  ): Promise<DesktopValidContactAddedContactListResponseV1>;
   bindSelectedValidContactPlatformAccountToTicket(
     args: DesktopValidContactBindSelectedPlatformAccountRequestV1
   ): Promise<DesktopValidContactAccountBindingListResponseV1>;
+  patchValidContactTicketAccountBinding(
+    args: DesktopValidContactPatchAccountBindingRequestV1
+  ): Promise<DesktopValidContactAccountBindingV1>;
+  patchValidContactTicketAccountBindingSnapshot(
+    args: DesktopValidContactPatchAccountBindingSnapshotRequestV1
+  ): Promise<DesktopValidContactAccountBindingV1>;
+  deleteValidContactTicketAccountBinding(
+    args: DesktopValidContactDeleteAccountBindingRequestV1
+  ): Promise<DesktopValidContactDeleteAccountBindingResponseV1>;
   getDuplicateFanWorkbenchSnapshot(): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
   importDuplicateFanCurrentItems(
     args: DesktopDuplicateFanWorkbenchImportRequestV1
@@ -881,6 +966,7 @@ export interface DesktopBridgeApi {
     platform: string;
     displayName?: string;
     navVisible?: boolean;
+    remark?: string | null;
     remarkColor?: string | null;
     accountLanguage?: string | null;
     customerLanguage?: string | null;
@@ -897,6 +983,7 @@ export interface DesktopBridgeApi {
     cachedAvatarUrl?: string | null;
     cachedDisplayName?: string | null;
     cachedUid?: string | null;
+    remark?: string | null;
     remarkColor?: string | null;
     accountLanguage?: string | null;
     customerLanguage?: string | null;
@@ -911,6 +998,17 @@ export interface DesktopBridgeApi {
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   refreshPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  warmPlatformInstance(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    status: 'ready' | 'skipped';
+    platform: string;
+    instanceId: string;
+    message?: string;
+    url?: string | null;
+    warmedAt?: string;
+  }>;
   openWhatsAppDirectChatByPhone(args: { instanceId: string; phone: string }): Promise<{ status: 'ok' }>;
   setWorkspaceBrowserState(args: {
     requestId: number;
@@ -929,6 +1027,11 @@ export interface DesktopBridgeApi {
     correlationId?: string;
     overrides?: Partial<RegistryResolveRequestV1>;
   }): Promise<RegistryResolveResponseV1>;
+  applyPluginUpdates(args?: {
+    correlationId?: string;
+    overrides?: Partial<RegistryResolveRequestV1>;
+    forceCleanupPendingTasks?: boolean;
+  }): Promise<HostPluginResolutionSnapshot>;
   createAndAttachPluginDebugOverride(args: {
     pluginId: string;
     platform?: string;
@@ -942,6 +1045,7 @@ export interface DesktopBridgeApi {
   }): Promise<DebugSessionV1 | undefined>;
   clearPluginDebugOverride(): Promise<HostPluginResolutionSnapshot>;
   getPluginResolutionSnapshot(): Promise<HostPluginResolutionSnapshot>;
+  getPluginDiagnosticsReport(): Promise<unknown>;
   upsertContactProfileAccount(args: {
     accountId: string;
     payload: ContactProfileAccountSnapshotV1;
@@ -987,6 +1091,17 @@ export interface DesktopBridgeApi {
     platform?: string | null;
     instanceId?: string | null;
   }): Promise<void>;
+  requestConversationListDecorations(args: {
+    platform: string;
+    accountId: string;
+    viewId?: string;
+    rows: ContactConversationListLookupV1[];
+    currentAccountDisplayName?: string;
+    currentAccountUid?: string;
+    currentAccountPhone?: string;
+    force?: boolean;
+    decorationMode?: 'all' | 'contact_only' | 'duplicate_only';
+  }): Promise<RuntimeConversationListDecorationsResultV1>;
   getContactTagSchema(args?: { version?: string | null }): Promise<ContactTagSchemaV1>;
   upsertContactTagSchema(args: { payload: ContactTagSchemaV1 }): Promise<ContactTagSchemaV1>;
   getContactTags(args: { accountId: string; contactId: string }): Promise<ContactTagsResponseV1>;
@@ -1011,10 +1126,12 @@ export interface DesktopBridgeApi {
     payload: UpdateQuickPhraseRequestV1;
   }): Promise<QuickPhraseV1>;
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
+  previewQuickPhraseBatchDelete(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
+  batchDeleteQuickPhrase(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
   selectQuickPhraseMedia(args: {
-    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
   }): Promise<QuickPhraseMediaUploadResultV1 | null>;
   getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   listQuickPhraseCustomerSendStates(
@@ -1040,13 +1157,20 @@ export interface DesktopBridgeApi {
   sendWorkspaceQuickPhraseMedia(args: {
     platform: string;
     instanceId: string;
-    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+    conversationKey?: string;
+    conversationTitle?: string;
+    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
     assetId: string;
     fileName?: string;
     mimeType?: string;
   }): Promise<{
     ok: boolean;
-    method: 'host_media_file_input' | 'host_media_button' | 'host_quick_phrase_media_send';
+    method:
+      | 'host_media_file_input'
+      | 'host_media_button'
+      | 'host_quick_phrase_media_send'
+      | 'whatsapp_internal_voice'
+      | 'telegram_internal_voice';
     error?: string;
   }>;
   openWorkspaceCustomerPortraitPanel(args: {
@@ -1079,6 +1203,12 @@ export interface DesktopBridgeApi {
   getQuickPhraseEditWindowPayload(): Promise<QuickPhraseEditWindowPayload | null>;
   closeQuickPhraseEditWindow(): Promise<void>;
   notifyQuickPhraseEditWindowSaved(args: { phrase: QuickPhraseV1 }): Promise<void>;
+  openPlatformAutoRestorePromptWindow(
+    args: PlatformAutoRestorePromptWindowPayload
+  ): Promise<PlatformAutoRestorePromptWindowResult>;
+  getPlatformAutoRestorePromptWindowPayload(): Promise<PlatformAutoRestorePromptWindowPayload | null>;
+  submitPlatformAutoRestorePromptWindow(args: PlatformAutoRestorePromptWindowResult): Promise<void>;
+  closePlatformAutoRestorePromptWindow(): Promise<void>;
   onQuickPhraseCapabilityChanged(
     listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void
   ): () => void;
@@ -1089,6 +1219,9 @@ export interface DesktopBridgeApi {
     listener: (payload: QuickPhraseEditWindowPayload) => void
   ): () => void;
   onQuickPhraseEditWindowThemeChanged(
+    listener: (payload: { theme: DesktopWindowTheme }) => void
+  ): () => void;
+  onPlatformAutoRestorePromptWindowThemeChanged(
     listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
   onSupportFeedbackThemeChanged(
@@ -1111,9 +1244,12 @@ export interface DesktopBridgeApi {
   }): Promise<DesktopWorkspaceRuntimeReinjectResult>;
   openSupportFeedbackWindow(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
   openAppUpdateWindow(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
+  openAppUpdateWindowAndCheck(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<DesktopAppUpdateStateV1>;
+  openPluginDiagnosticsWindow(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
   setBetaAppUpdateEnabled(args: { enabled: boolean }): Promise<DesktopAppUpdateStateV1>;
+  loadMoreAppUpdateHistory(): Promise<DesktopAppUpdateStateV1>;
   downloadAppUpdate(): Promise<DesktopAppUpdateStateV1>;
   openAppUpdatePackageDownload(args: { package: DesktopAppUpdatePackageV1 }): Promise<void>;
   cancelAppUpdateDownload(): Promise<DesktopAppUpdateStateV1>;
@@ -1432,6 +1568,9 @@ const bridgeApi: DesktopBridgeApi = {
   async login(args) {
     return invokeDesktopChannel('auth-login', args);
   },
+  async switchActiveContext(args) {
+    return invokeDesktopChannel('switch-active-context', args);
+  },
   async changePassword(args) {
     return invokeDesktopChannel('auth-change-password', args);
   },
@@ -1456,6 +1595,9 @@ const bridgeApi: DesktopBridgeApi = {
   async getMyTeamOverview() {
     return invokeDesktopChannel('get-my-team-overview');
   },
+  async getMyTeamMembershipOverview() {
+    return invokeDesktopChannel('get-my-team-membership-overview');
+  },
   async createMyTeam(args) {
     return invokeDesktopChannel('create-my-team', args);
   },
@@ -1479,6 +1621,15 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setDefaultProxyAssignmentMode(mode) {
     return invokeDesktopChannel('set-default-proxy-assignment-mode', mode);
+  },
+  async setBusinessDnsMode(mode) {
+    return invokeDesktopChannel('set-business-dns-mode', mode);
+  },
+  async setBusinessDnsProvider(providerId) {
+    return invokeDesktopChannel('set-business-dns-provider', providerId);
+  },
+  async refreshBusinessDnsProbe() {
+    return invokeDesktopChannel('refresh-business-dns-probe');
   },
   async upsertSocialProxyConfig(args) {
     return invokeDesktopChannel('upsert-social-proxy-config', args);
@@ -1627,11 +1778,29 @@ const bridgeApi: DesktopBridgeApi = {
   async listBindableValidContactTickets(args) {
     return invokeDesktopChannel('valid-contact-list-bindable-tickets', args);
   },
+  async syncValidContactRuntimeContacts(args) {
+    return invokeDesktopChannel('valid-contact-sync-runtime-contacts', args);
+  },
   async listValidContactPlatformAccountCandidates(args) {
     return invokeDesktopChannel('valid-contact-list-platform-account-candidates', args);
   },
+  async getValidContactTicketStatsTree(args) {
+    return invokeDesktopChannel('valid-contact-get-ticket-stats-tree', args);
+  },
+  async listValidContactAddedContacts(args) {
+    return invokeDesktopChannel('valid-contact-list-added-contacts', args);
+  },
   async bindSelectedValidContactPlatformAccountToTicket(args) {
     return invokeDesktopChannel('valid-contact-bind-selected-platform-account-to-ticket', args);
+  },
+  async patchValidContactTicketAccountBinding(args) {
+    return invokeDesktopChannel('valid-contact-patch-ticket-account-binding', args);
+  },
+  async patchValidContactTicketAccountBindingSnapshot(args) {
+    return invokeDesktopChannel('valid-contact-patch-ticket-account-binding-snapshot', args);
+  },
+  async deleteValidContactTicketAccountBinding(args) {
+    return invokeDesktopChannel('valid-contact-delete-ticket-account-binding', args);
   },
   async getDuplicateFanWorkbenchSnapshot() {
     return invokeDesktopChannel('duplicate-fan-workbench-snapshot');
@@ -1714,6 +1883,9 @@ const bridgeApi: DesktopBridgeApi = {
   async refreshPlatformInstance(args) {
     return invokeDesktopChannel('refresh-platform-instance', args);
   },
+  async warmPlatformInstance(args) {
+    return invokeDesktopChannel('warm-platform-instance', args);
+  },
   async openWhatsAppDirectChatByPhone(args) {
     return invokeDesktopChannel('open-whatsapp-direct-chat-by-phone', args);
   },
@@ -1726,6 +1898,9 @@ const bridgeApi: DesktopBridgeApi = {
   async resolvePluginRegistry(args) {
     return invokeDesktopChannel('plugin-resolve-official', args);
   },
+  async applyPluginUpdates(args) {
+    return invokeDesktopChannel('plugin-apply-official-updates', args);
+  },
   async createAndAttachPluginDebugOverride(args) {
     return invokeDesktopChannel('plugin-create-debug-session', args);
   },
@@ -1737,6 +1912,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getPluginResolutionSnapshot() {
     return invokeDesktopChannel('get-plugin-resolution-snapshot');
+  },
+  async getPluginDiagnosticsReport() {
+    return invokeDesktopChannel('get-plugin-diagnostics-report');
   },
   async upsertContactProfileAccount(args) {
     return invokeDesktopChannel('contact-profile-upsert-account', args);
@@ -1780,6 +1958,31 @@ const bridgeApi: DesktopBridgeApi = {
   async refreshContactProfileConversationDecorations(args) {
     await invokeDesktopChannel('contact-profile-refresh-conversation-decorations', args);
   },
+  async requestConversationListDecorations(args) {
+    const platform = typeof args?.platform === 'string' ? args.platform.trim() : '';
+    const accountId = typeof args?.accountId === 'string' ? args.accountId.trim() : '';
+    const viewId =
+      typeof args?.viewId === 'string' && args.viewId.trim()
+        ? args.viewId.trim()
+        : platform && accountId
+          ? `${platform}-workspace-${accountId}`
+          : '';
+    return invokeDesktopChannel('runtime-request-conversation-list-decorations', {
+      platform,
+      accountId,
+      viewId,
+      occurredAt: new Date().toISOString(),
+      currentAccountDisplayName: typeof args?.currentAccountDisplayName === 'string' ? args.currentAccountDisplayName : undefined,
+      currentAccountUid: typeof args?.currentAccountUid === 'string' ? args.currentAccountUid : undefined,
+      currentAccountPhone: typeof args?.currentAccountPhone === 'string' ? args.currentAccountPhone : undefined,
+      rows: Array.isArray(args?.rows) ? args.rows : [],
+      force: args?.force === true,
+      decorationMode:
+        args?.decorationMode === 'contact_only' || args?.decorationMode === 'duplicate_only'
+          ? args.decorationMode
+          : 'all'
+    });
+  },
   async getContactTagSchema(args) {
     return invokeDesktopChannel('contact-profile-get-tag-schema', args);
   },
@@ -1821,6 +2024,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async deleteQuickPhrase(args) {
     return invokeDesktopChannel('quick-phrase-delete', args);
+  },
+  async previewQuickPhraseBatchDelete(args) {
+    return invokeDesktopChannel('quick-phrase-batch-delete-preview', args);
+  },
+  async batchDeleteQuickPhrase(args) {
+    return invokeDesktopChannel('quick-phrase-batch-delete', args);
   },
   async reorderQuickPhrases(args) {
     return invokeDesktopChannel('quick-phrase-reorder', args);
@@ -1874,7 +2083,9 @@ const bridgeApi: DesktopBridgeApi = {
       accountId: instanceId,
       instanceId,
       viewId: `${platform}-workspace-${instanceId}`,
-      replyType: args?.replyType === 'voice' ? 'voice' : 'image',
+      conversationKey: String(args?.conversationKey ?? '').trim(),
+      conversationTitle: String(args?.conversationTitle ?? '').trim(),
+      replyType: args?.replyType === 'voice' ? 'voice' : args?.replyType === 'video' ? 'video' : 'image',
       assetId: String(args?.assetId ?? '').trim(),
       fileName: String(args?.fileName ?? '').trim(),
       mimeType: String(args?.mimeType ?? '').trim(),
@@ -1941,6 +2152,18 @@ const bridgeApi: DesktopBridgeApi = {
   async notifyQuickPhraseEditWindowSaved(args) {
     return invokeDesktopChannel('notify-quick-phrase-edit-window-saved', args);
   },
+  async openPlatformAutoRestorePromptWindow(args) {
+    return invokeDesktopChannel('open-platform-auto-restore-prompt-window', args);
+  },
+  async getPlatformAutoRestorePromptWindowPayload() {
+    return invokeDesktopChannel('get-platform-auto-restore-prompt-window-payload');
+  },
+  async submitPlatformAutoRestorePromptWindow(args) {
+    await invokeDesktopChannel('submit-platform-auto-restore-prompt-window', args);
+  },
+  async closePlatformAutoRestorePromptWindow() {
+    await invokeDesktopChannel('close-platform-auto-restore-prompt-window');
+  },
   onAnnouncementSnapshotChanged(listener) {
     const handler = (
       _event: Electron.IpcRendererEvent,
@@ -1986,6 +2209,15 @@ const bridgeApi: DesktopBridgeApi = {
     };
     return onDesktopChannel('quick-phrase-edit-window-theme-changed', handler);
   },
+  onPlatformAutoRestorePromptWindowThemeChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { theme: DesktopWindowTheme }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('platform-auto-restore-prompt-theme-changed', handler);
+  },
   onSupportFeedbackThemeChanged(listener) {
     const handler = (
       _event: Electron.IpcRendererEvent,
@@ -2019,6 +2251,12 @@ const bridgeApi: DesktopBridgeApi = {
   async openAppUpdateWindow(args) {
     return invokeDesktopChannel('open-app-update-window', args);
   },
+  async openAppUpdateWindowAndCheck(args) {
+    return invokeDesktopChannel('open-app-update-window-and-check', args);
+  },
+  async openPluginDiagnosticsWindow(args) {
+    return invokeDesktopChannel('open-plugin-diagnostics-window', args);
+  },
   async getAppUpdateState() {
     return invokeDesktopChannel('get-app-update-state');
   },
@@ -2027,6 +2265,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setBetaAppUpdateEnabled(args) {
     return invokeDesktopChannel('set-beta-app-update-enabled', args);
+  },
+  async loadMoreAppUpdateHistory() {
+    return invokeDesktopChannel('load-more-app-update-history');
   },
   async downloadAppUpdate() {
     return invokeDesktopChannel('download-app-update');

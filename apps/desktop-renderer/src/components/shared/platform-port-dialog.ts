@@ -179,6 +179,7 @@ export function resolveDefaultPortDraft(
 ): DesktopPlatformPortDialogDraftV1 {
   return {
     displayName: resolveDefaultPortName(platformLabel, nextIndex),
+    remark: '',
     remarkColor: PORT_REMARK_COLORS[0],
     accountLanguage: 'zh-CN',
     customerLanguage: 'en-US',
@@ -195,6 +196,7 @@ export function resolveDefaultPortDraft(
 export function mapInstanceToPortDraft(instance: DesktopPlatformInstanceV1): DesktopPlatformPortDialogDraftV1 {
   return {
     displayName: instance.displayName,
+    remark: instance.remark ?? '',
     remarkColor: instance.remarkColor ?? PORT_REMARK_COLORS[0],
     accountLanguage: instance.accountLanguage ?? '',
     customerLanguage: instance.customerLanguage ?? '',

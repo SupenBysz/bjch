@@ -1,8 +1,16 @@
-import type { TranslationModeV1, TranslationObservedConsumptionModeV1, TranslationRequestV1, TranslationResultV1 } from '@kt4/contracts';
+import type {
+  TranslationModeV1,
+  TranslationObservedConsumptionModeV1,
+  TranslationRequestV1,
+  TranslationResultV1,
+  VoiceTranslationRequestV1,
+  VoiceTranslationResultV1
+} from '@kt4/contracts';
 import { sanitizeHttpHeaders } from '@kt4/communication';
 import type { TranslationProvider } from '@kt4/translation';
 
 export const REMOTE_RUNTIME_GATEWAY_PATH = '/api/v1/translations/dispatch';
+export const REMOTE_RUNTIME_VOICE_GATEWAY_PATH = '/api/v1/translations/voice';
 
 interface RemoteRuntimeDispatchRequest {
   requestId: string;
@@ -75,10 +83,36 @@ interface RemoteRuntimeGatewayEnvelope {
   trace_id?: string;
 }
 
+interface RemoteRuntimeVoiceGatewayEnvelope {
+  code?: string;
+  message?: string;
+  data?: VoiceTranslationResultV1;
+  trace_id?: string;
+}
+
+function stringifyVoiceGatewayRequest(request: VoiceTranslationRequestV1) {
+  const audio = request.audio ?? {};
+  const gatewayAudio: Record<string, unknown> = { ...audio };
+  const explicitDataUrl = `${(audio as { dataUrl?: string }).dataUrl ?? ''}`.trim();
+  const contractDataURL = `${audio.dataURL ?? ''}`.trim();
+  delete gatewayAudio.dataURL;
+  if (contractDataURL || explicitDataUrl) {
+    gatewayAudio.dataUrl = contractDataURL || explicitDataUrl;
+  }
+
+  const gatewayRequest: Record<string, unknown> = { ...request, audio: gatewayAudio };
+  const platformAccountId = `${request.accountId ?? ''}`.trim();
+  delete gatewayRequest.accountId;
+  if (platformAccountId) {
+    gatewayRequest.platformAccountId = platformAccountId;
+  }
+  return JSON.stringify(gatewayRequest);
+}
+
 interface RemoteRuntimeResponseLike {
   ok: boolean;
   status: number;
-  json(): Promise<RemoteRuntimeGatewayEnvelope>;
+  json(): Promise<unknown>;
 }
 
 type RemoteRuntimeFetch = (
@@ -107,6 +141,10 @@ export interface RemoteRuntimeTranslationProviderOptions {
   supportsReplySuggestions?: boolean;
   timeoutMs?: number;
   clientVersion?: string;
+}
+
+export interface RemoteRuntimeVoiceTranslationClient {
+  translateVoice(request: VoiceTranslationRequestV1): Promise<VoiceTranslationResultV1>;
 }
 
 function buildGatewayRequest(
@@ -147,11 +185,24 @@ function resolveGatewayURL(baseURL?: string) {
   return `${normalized}${REMOTE_RUNTIME_GATEWAY_PATH}`;
 }
 
+function resolveVoiceGatewayURL(baseURL?: string) {
+  const normalized = `${baseURL ?? ''}`.trim().replace(/\/$/, '');
+  if (!normalized) {
+    return '';
+  }
+
+  return `${normalized}${REMOTE_RUNTIME_VOICE_GATEWAY_PATH}`;
+}
+
 function buildTraceID(
   request: TranslationRequestV1,
   providerHint: RemoteRuntimeDispatchRequest['providerHint']
 ) {
   return `desktop-${providerHint}-${request.requestId}`;
+}
+
+function buildVoiceTraceID(request: VoiceTranslationRequestV1) {
+  return `desktop-voice-${request.requestId}`;
 }
 
 function buildRemoteRuntimeUnavailableReason(input: {
@@ -175,12 +226,33 @@ function buildRemoteRuntimeUnavailableReason(input: {
     .join(':');
 }
 
+function buildRemoteRuntimeVoiceUnavailableReason(input: {
+  request: VoiceTranslationRequestV1;
+  code: string;
+  message: string;
+  baseURL: string;
+  traceID?: string;
+}) {
+  return [
+    'remote_runtime_voice_unavailable',
+    input.code,
+    `message=${input.message}`,
+    `base=${input.baseURL || '(empty)'}`,
+    `path=${REMOTE_RUNTIME_VOICE_GATEWAY_PATH}`,
+    `conversationId=${input.request.conversationId}`,
+    `requestId=${input.request.requestId}`,
+    input.traceID ? `traceId=${input.traceID}` : ''
+  ]
+    .filter(Boolean)
+    .join(':');
+}
+
 function asErrorMessage(value: unknown, fallback: string) {
   const normalized = `${value ?? ''}`.trim();
   return normalized || fallback;
 }
 
-function isRetryableGatewayAuthFailure(status: number, envelope?: RemoteRuntimeGatewayEnvelope | null) {
+function isRetryableGatewayAuthFailure(status: number, envelope?: { code?: string; message?: string } | null) {
   if (status !== 401) {
     return false;
   }
@@ -347,6 +419,219 @@ function assertSuccessfulDispatch(
   };
 }
 
+function assertSuccessfulVoiceDispatch(
+  request: VoiceTranslationRequestV1,
+  gatewayBaseURL: string,
+  envelope: RemoteRuntimeVoiceGatewayEnvelope
+): VoiceTranslationResultV1 {
+  const code = `${envelope.code ?? ''}`.trim();
+  const message = `${envelope.message ?? ''}`.trim();
+  const result = envelope.data;
+
+  if (!result || !result.usage) {
+    throw new Error(
+      buildRemoteRuntimeVoiceUnavailableReason({
+        request,
+        code: 'invalid_gateway_response',
+        message: 'missing data payload',
+        baseURL: gatewayBaseURL,
+        traceID: envelope.trace_id
+      })
+    );
+  }
+
+  const normalizedCode = code.toLocaleLowerCase();
+  if (normalizedCode && normalizedCode !== 'ok' && !normalizedCode.endsWith('_completed')) {
+    throw new Error(
+      buildRemoteRuntimeVoiceUnavailableReason({
+        request,
+        code,
+        message: asErrorMessage(message, 'voice translation gateway returned failure'),
+        baseURL: gatewayBaseURL,
+        traceID: envelope.trace_id
+      })
+    );
+  }
+
+  if (result.status === 'failed' || result.usage.success === false) {
+    throw new Error(
+      buildRemoteRuntimeVoiceUnavailableReason({
+        request,
+        code: result.errorCode || code || 'voice_translation_failed',
+        message: asErrorMessage(result.errorMessage || message, 'voice translation completed with failure'),
+        baseURL: gatewayBaseURL,
+        traceID: envelope.trace_id
+      })
+    );
+  }
+
+  if (
+    (result.status === 'completed' || result.status === 'succeeded') &&
+    `${result.translatedText ?? ''}`.trim().length === 0
+  ) {
+    throw new Error(
+      buildRemoteRuntimeVoiceUnavailableReason({
+        request,
+        code: 'invalid_gateway_response',
+        message: 'voice translation response is missing translated text',
+        baseURL: gatewayBaseURL,
+        traceID: envelope.trace_id
+      })
+    );
+  }
+
+  return {
+    ...result,
+    requestId: result.requestId || request.requestId,
+    targetLang: result.targetLang || request.targetLang
+  };
+}
+
+export function createRemoteRuntimeVoiceTranslationClient(
+  options: RemoteRuntimeTranslationProviderOptions = {}
+): RemoteRuntimeVoiceTranslationClient {
+  const fetchImpl = options.fetchImpl ?? (globalThis.fetch as RemoteRuntimeFetch | undefined);
+  const timeoutMs = typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs)
+    ? Math.max(5_000, Math.min(120_000, Math.floor(options.timeoutMs)))
+    : 60_000;
+
+  return {
+    async translateVoice(request) {
+      const gatewayURL = resolveVoiceGatewayURL(options.gatewayBaseUrl);
+      if (!gatewayURL) {
+        throw new Error(
+          buildRemoteRuntimeVoiceUnavailableReason({
+            request,
+            code: 'missing_kt4_gateway_base_url',
+            message: 'KT4 gateway base url is not configured',
+            baseURL: `${options.gatewayBaseUrl ?? ''}`.trim()
+          })
+        );
+      }
+
+      if (!fetchImpl) {
+        throw new Error(
+          buildRemoteRuntimeVoiceUnavailableReason({
+            request,
+            code: 'missing_fetch_impl',
+            message: 'fetch implementation is unavailable',
+            baseURL: `${options.gatewayBaseUrl ?? ''}`.trim()
+          })
+        );
+      }
+
+      const traceID = buildVoiceTraceID(request);
+      const correlationID = request.requestId;
+      const gatewayRequestBody = stringifyVoiceGatewayRequest(request);
+      const buildHeaders = (accessToken?: string) => {
+        const headers: Record<string, string> = sanitizeHttpHeaders({
+          'Content-Type': 'application/json',
+          'X-Trace-ID': traceID,
+          'X-Correlation-Id': correlationID,
+          ...(options.clientVersion ? { 'X-KT4-Client-Version': options.clientVersion } : {})
+        });
+        if (accessToken?.trim()) {
+          headers.Authorization = `Bearer ${accessToken.trim()}`;
+        }
+        return headers;
+      };
+      const dispatch = async (accessToken?: string) => {
+        let response: RemoteRuntimeResponseLike;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => {
+          controller.abort();
+        }, timeoutMs);
+        try {
+          response = await fetchImpl(gatewayURL, {
+            method: 'POST',
+            headers: buildHeaders(accessToken),
+            body: gatewayRequestBody,
+            signal: controller.signal
+          });
+        } catch (error) {
+          const timeoutError =
+            error instanceof Error &&
+            (error.name === 'AbortError' || /abort|timeout/i.test(error.message));
+          throw new Error(
+            buildRemoteRuntimeVoiceUnavailableReason({
+              request,
+              code: timeoutError ? 'gateway_request_timeout' : 'gateway_request_failed',
+              message: timeoutError
+                ? `gateway request timed out after ${timeoutMs}ms`
+                : asErrorMessage(error instanceof Error ? error.message : error, 'gateway request failed'),
+              baseURL: `${options.gatewayBaseUrl ?? ''}`.trim(),
+              traceID
+            })
+          );
+        } finally {
+          clearTimeout(timeout);
+        }
+
+        let envelope: RemoteRuntimeVoiceGatewayEnvelope;
+        try {
+          envelope = await response.json() as RemoteRuntimeVoiceGatewayEnvelope;
+        } catch (error) {
+          throw new Error(
+            buildRemoteRuntimeVoiceUnavailableReason({
+              request,
+              code: 'invalid_gateway_response',
+              message: asErrorMessage(error instanceof Error ? error.message : error, 'gateway response is not valid json'),
+              baseURL: `${options.gatewayBaseUrl ?? ''}`.trim(),
+              traceID
+            })
+          );
+        }
+        return { response, envelope };
+      };
+
+      const accessToken = options.getAccessToken?.();
+      let dispatchResult = await dispatch(accessToken);
+      const initialAuthFailure =
+        !dispatchResult.response.ok &&
+        isRetryableGatewayAuthFailure(dispatchResult.response.status, dispatchResult.envelope);
+      if (
+        initialAuthFailure &&
+        options.refreshAccessToken
+      ) {
+        const refreshedAccessToken = `${await options.refreshAccessToken().catch(() => undefined) ?? ''}`.trim();
+        if (refreshedAccessToken) {
+          dispatchResult = await dispatch(refreshedAccessToken);
+        }
+      }
+      const { response, envelope } = dispatchResult;
+
+      if (
+        initialAuthFailure &&
+        !response.ok &&
+        isRetryableGatewayAuthFailure(response.status, envelope)
+      ) {
+        const code = `${envelope.code ?? ''}`.trim();
+        const message = asErrorMessage(envelope.message, `gateway returned http ${response.status}`);
+        options.onAuthSessionExpired?.({
+          reason: 'translation_gateway_auth_expired',
+          source: 'remote-runtime:voice',
+          message: code ? `${code}:${message}` : message
+        });
+        throw new Error('auth_session_expired');
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          buildRemoteRuntimeVoiceUnavailableReason({
+            request,
+            code: `${envelope.code ?? ''}`.trim() || 'gateway_http_error',
+            message: asErrorMessage(envelope.message, `gateway returned http ${response.status}`),
+            baseURL: `${options.gatewayBaseUrl ?? ''}`.trim(),
+            traceID: envelope.trace_id || traceID
+          })
+        );
+      }
+
+      return assertSuccessfulVoiceDispatch(request, `${options.gatewayBaseUrl ?? ''}`.trim(), envelope);
+    }
+  };
+}
+
 export function createRemoteRuntimeTranslationProvider(
   options: RemoteRuntimeTranslationProviderOptions = {}
 ): TranslationProvider {
@@ -439,7 +724,7 @@ export function createRemoteRuntimeTranslationProvider(
 
         let envelope: RemoteRuntimeGatewayEnvelope;
         try {
-          envelope = await response.json();
+          envelope = await response.json() as RemoteRuntimeGatewayEnvelope;
         } catch (error) {
           throw new Error(
             buildRemoteRuntimeUnavailableReason({

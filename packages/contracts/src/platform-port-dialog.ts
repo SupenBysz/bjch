@@ -9,6 +9,7 @@ export type DesktopPlatformPortDialogModeV1 = 'create' | 'edit' | 'archive';
 
 export interface DesktopPlatformPortDialogDraftV1 {
   displayName: string;
+  remark: string;
   remarkColor: string;
   accountLanguage: string;
   customerLanguage: string;

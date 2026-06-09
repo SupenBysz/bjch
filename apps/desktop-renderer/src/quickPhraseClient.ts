@@ -1,6 +1,8 @@
 import type {
   CreateQuickPhraseCategoryRequestV1,
   CreateQuickPhraseRequestV1,
+  QuickPhraseBatchDeleteRequestV1,
+  QuickPhraseBatchDeleteResultV1,
   QuickPhraseCapabilitySnapshotV1,
   QuickPhraseCategoryListResponseV1,
   QuickPhraseCategoryV1,
@@ -37,10 +39,12 @@ export interface QuickPhraseDesktopBridge {
     payload: UpdateQuickPhraseRequestV1;
   }): Promise<QuickPhraseV1>;
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
+  previewQuickPhraseBatchDelete(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
+  batchDeleteQuickPhrase(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
   selectQuickPhraseMedia(args: {
-    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
   }): Promise<QuickPhraseMediaUploadResultV1 | null>;
   getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
@@ -82,6 +86,18 @@ export function normalizeQuickPhraseError(error: unknown) {
   const lower = message.toLowerCase();
   if (lower.includes('quick_phrase_conflict')) {
     return '当前分类下已存在相同标题和内容的话术';
+  }
+  if (lower.includes('batch_delete_requires_filter') || lower.includes('batch delete filter is required')) {
+    return '请先设置筛选条件后再批量删除';
+  }
+  if (lower.includes('batch_delete_requires_ids') || lower.includes('phrase ids are required')) {
+    return '请先选择要删除的话术';
+  }
+  if (lower.includes('batch_delete_preview_mismatch') || lower.includes('preview token mismatch')) {
+    return '删除预览已失效，请重新预览后再提交';
+  }
+  if (lower.includes('batch_delete_preview_required')) {
+    return '请先预览删除范围后再提交';
   }
   if (lower.includes('quick_phrase_capability_read_only')) {
     return '快捷话术当前为只读状态，不能执行写操作';
@@ -129,10 +145,16 @@ export const quickPhraseClient = {
   deletePhrase(phraseId: string) {
     return getQuickPhraseBridge().deleteQuickPhrase({ phraseId });
   },
+  previewBatchDelete(payload: QuickPhraseBatchDeleteRequestV1) {
+    return getQuickPhraseBridge().previewQuickPhraseBatchDelete(payload);
+  },
+  batchDelete(payload: QuickPhraseBatchDeleteRequestV1) {
+    return getQuickPhraseBridge().batchDeleteQuickPhrase(payload);
+  },
   reorderPhrases(payload: ReorderQuickPhrasesRequestV1) {
     return getQuickPhraseBridge().reorderQuickPhrases(payload);
   },
-  selectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>) {
+  selectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>) {
     return getQuickPhraseBridge().selectQuickPhraseMedia({ replyType });
   },
   getMediaPreview(assetId: string, ttlSeconds?: number) {
