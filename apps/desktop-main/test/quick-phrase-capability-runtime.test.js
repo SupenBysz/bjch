@@ -26,3 +26,32 @@ test('quick phrase capability can be force refreshed after a disabled snapshot',
   const getCapabilitySnippet = source.slice(getCapabilityStart, getCapabilityStart + 900);
   assert.match(getCapabilitySnippet, /!forceRefresh\s*&&\s*\(\s*capability\.status === 'uninstalled'/);
 });
+
+
+test('quick phrase media supports the unified compatible format set', () => {
+  const runtimeSource = readSource('apps/desktop-main/src/quick-phrase-runtime.ts');
+  const ipcSource = readSource('apps/desktop-main/src/quick-phrase-ipc.ts');
+  const indexSource = readSource('apps/desktop-main/src/index.ts');
+
+  assert.match(runtimeSource, /QUICK_PHRASE_VOICE_EXTENSIONS = new Set\(\['\.ogg', '\.opus', '\.mp3', '\.m4a', '\.aac', '\.wav', '\.amr'\]\)/);
+  assert.match(runtimeSource, /QUICK_PHRASE_VIDEO_EXTENSIONS = new Set\(\['\.mp4', '\.3gp', '\.mov', '\.m4v'\]\)/);
+  assert.match(runtimeSource, /'\.opus': 'audio\/ogg'/);
+  assert.match(runtimeSource, /'\.mp3': 'audio\/mpeg'/);
+  assert.match(runtimeSource, /'\.m4a': 'audio\/mp4'/);
+  assert.match(runtimeSource, /'\.aac': 'audio\/aac'/);
+  assert.match(runtimeSource, /'\.wav': 'audio\/wav'/);
+  assert.match(runtimeSource, /'\.amr': 'audio\/amr'/);
+  assert.match(runtimeSource, /'\.3gp': 'video\/3gp'/);
+  assert.match(runtimeSource, /'\.mov': 'video\/quicktime'/);
+  assert.match(runtimeSource, /'\.m4v': 'video\/x-m4v'/);
+  assert.match(runtimeSource, /function validateVoiceSignature/);
+  assert.match(runtimeSource, /function validateVideoSignature/);
+  assert.match(runtimeSource, /function readVoiceDurationSeconds/);
+  assert.doesNotMatch(runtimeSource, /quick_phrase_voice_duration_unavailable/);
+  assert.match(ipcSource, /extensions: \['ogg', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'amr'\]/);
+  assert.match(ipcSource, /extensions: \['mp4', '3gp', 'mov', 'm4v'\]/);
+  assert.match(indexSource, /function isQuickPhraseVoiceBubbleMedia/);
+  assert.match(indexSource, /extension === '\.opus'/);
+  assert.match(indexSource, /telegram' && isQuickPhraseVoiceBubbleMedia\(media\)/);
+  assert.match(indexSource, /whatsapp' && isQuickPhraseVoiceBubbleMedia\(media\)/);
+});

@@ -5007,7 +5007,10 @@ function workspaceText(locale: Locale, key: WorkspaceUiTextKey, values?: Record<
 }
 
 function formatQuickPhraseSeconds(seconds?: number | null) {
-  const value = Math.max(0, Math.floor(Number(seconds ?? 0)));
+  const value = Math.floor(Number(seconds ?? 0));
+  if (!Number.isFinite(value) || value <= 0) {
+    return '--';
+  }
   return `${value}s`;
 }
 

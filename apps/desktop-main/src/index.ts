@@ -19180,13 +19180,48 @@ function resolveQuickPhraseMediaExtension(
   if (normalizedMimeType.includes('ogg')) {
     return '.ogg';
   }
-  if (normalizedMimeType.includes('mpeg')) {
+  if (normalizedMimeType.includes('opus')) {
+    return '.opus';
+  }
+  if (normalizedMimeType.includes('mpeg') || normalizedMimeType.includes('mp3')) {
     return '.mp3';
+  }
+  if (normalizedMimeType.includes('m4a') || normalizedMimeType.includes('audio/mp4')) {
+    return '.m4a';
+  }
+  if (normalizedMimeType.includes('aac')) {
+    return '.aac';
+  }
+  if (normalizedMimeType.includes('wav')) {
+    return '.wav';
+  }
+  if (normalizedMimeType.includes('amr')) {
+    return '.amr';
   }
   if (normalizedMimeType.includes('mp4')) {
     return '.mp4';
   }
+  if (normalizedMimeType.includes('3gp')) {
+    return '.3gp';
+  }
+  if (normalizedMimeType.includes('quicktime')) {
+    return '.mov';
+  }
+  if (normalizedMimeType.includes('x-m4v') || normalizedMimeType.includes('m4v')) {
+    return '.m4v';
+  }
   return replyType === 'voice' ? '.ogg' : replyType === 'video' ? '.mp4' : '.png';
+}
+
+function isQuickPhraseVoiceBubbleMedia(media: DownloadedQuickPhraseMediaFile) {
+  const normalizedMimeType = `${media.mimeType ?? ''}`.trim().toLowerCase();
+  const extension = path.extname(`${media.fileName ?? ''}`).toLowerCase();
+  return media.replyType === 'voice' && (
+    extension === '.ogg' ||
+    extension === '.opus' ||
+    normalizedMimeType.includes('ogg') ||
+    normalizedMimeType.includes('opus')
+  );
 }
 
 function sanitizeQuickPhraseMediaFileName(
@@ -20008,7 +20043,7 @@ async function sendRuntimeQuickPhraseMediaFile(
   contents.focus();
 
   try {
-    if (handle.binding.platform === 'telegram' && media.replyType === 'voice') {
+    if (handle.binding.platform === 'telegram' && isQuickPhraseVoiceBubbleMedia(media)) {
       if (!(await assertConversationUnchanged('before_telegram_voice_send'))) {
         return {
           ok: false,
@@ -20058,7 +20093,7 @@ async function sendRuntimeQuickPhraseMediaFile(
       };
     }
 
-    if (handle.binding.platform === 'whatsapp' && media.replyType === 'voice') {
+    if (handle.binding.platform === 'whatsapp' && isQuickPhraseVoiceBubbleMedia(media)) {
       if (!(await assertConversationUnchanged('before_whatsapp_voice_send'))) {
         return {
           ok: false,

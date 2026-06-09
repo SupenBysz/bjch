@@ -1,4 +1,4 @@
-import { resolveDesktopUiLocalizedText } from './i18n/locales';
+import { isChineseDesktopUiLocale, resolveDesktopUiLocalizedText } from './i18n/locales';
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
@@ -1141,17 +1141,17 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'pt-BR': 'Selecionar imagem'
   },
   selectVoice: {
-    'zh-CN': '选择OGG',
-    'en-US': 'Select OGG',
-    'zh-TW': '選擇OGG',
-    'ja-JP': 'OGGを選択',
-    'ko-KR': 'OGG 선택',
-    'th-TH': 'เลือก OGG',
-    'vi-VN': 'Chọn OGG',
-    'id-ID': 'Pilih OGG',
-        'my': 'OGG ကိုရွေးချယ်ပါ။',
-'es-ES': 'Elegir OGG',
-    'pt-BR': 'Selecionar OGG'
+    'zh-CN': '选择语音',
+    'en-US': 'Select audio',
+    'zh-TW': '選擇語音',
+    'ja-JP': '音声を選択',
+    'ko-KR': '음성 선택',
+    'th-TH': 'เลือกเสียง',
+    'vi-VN': 'Chọn âm thanh',
+    'id-ID': 'Pilih audio',
+        'my': 'အသံကို ရွေးချယ်ပါ။',
+'es-ES': 'Elegir audio',
+    'pt-BR': 'Selecionar áudio'
   },
   selectVideo: {
     'zh-CN': '选择MP4',
@@ -1422,7 +1422,10 @@ function quickPhraseReplyTypeLabel(locale: Locale, replyType?: QuickPhraseReplyT
 }
 
 function formatDurationSeconds(seconds?: number | null) {
-  const value = Math.max(0, Math.floor(Number(seconds ?? 0)));
+  const value = Math.floor(Number(seconds ?? 0));
+  if (!Number.isFinite(value) || value <= 0) {
+    return '--';
+  }
   return `${value}s`;
 }
 
@@ -1994,9 +1997,13 @@ export function QuickPhraseEditorForm({
                 {draft.mediaFileName
                   ? quickPhraseText(locale, 'mediaSelected', { name: draft.mediaFileName })
                   : draft.replyType === 'voice'
-                    ? 'OGG'
+                    ? isChineseDesktopUiLocale(locale)
+                      ? '推荐 OGG、MP3、M4A，兼容 OPUS、AAC、WAV、AMR'
+                      : 'Recommended: OGG, MP3, M4A. Also supports OPUS, AAC, WAV, AMR'
                     : draft.replyType === 'video'
-                      ? 'MP4'
+                      ? isChineseDesktopUiLocale(locale)
+                        ? '推荐 MP4，兼容 3GP、MOV、M4V'
+                        : 'Recommended: MP4. Also supports 3GP, MOV, M4V'
                     : 'JPG, PNG, WebP'}
               </Text>
               {draft.replyType === 'voice' && draft.durationSeconds ? (

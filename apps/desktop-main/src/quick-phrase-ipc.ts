@@ -165,9 +165,9 @@ export function registerQuickPhraseIpcHandlers(
         properties: ['openFile'] as Array<'openFile'>,
         filters: [
           replyType === 'voice'
-            ? { name: 'OGG voice', extensions: ['ogg'] }
+            ? { name: 'Audio voice', extensions: ['ogg', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'amr'] }
             : replyType === 'video'
-              ? { name: 'MP4 video', extensions: ['mp4'] }
+              ? { name: 'Video', extensions: ['mp4', '3gp', 'mov', 'm4v'] }
               : { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }
         ]
       };

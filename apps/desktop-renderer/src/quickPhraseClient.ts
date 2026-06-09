@@ -87,6 +87,24 @@ export function normalizeQuickPhraseError(error: unknown) {
   if (lower.includes('quick_phrase_conflict')) {
     return '当前分类下已存在相同标题和内容的话术';
   }
+  if (lower.includes('quick_phrase_voice_type_invalid')) {
+    return '暂不支持该音频格式，请选择 OGG、OPUS、MP3、M4A、AAC、WAV 或 AMR 文件';
+  }
+  if (lower.includes('quick_phrase_voice_signature_invalid')) {
+    return '音频文件无法识别，请重新选择';
+  }
+  if (lower.includes('quick_phrase_voice_file_size_invalid')) {
+    return '音频文件过大，请重新选择';
+  }
+  if (lower.includes('quick_phrase_video_type_invalid') || lower.includes('quick_phrase_video_mp4_required')) {
+    return '暂不支持该视频格式，请选择 MP4、3GP、MOV 或 M4V 文件';
+  }
+  if (lower.includes('quick_phrase_video_signature_invalid') || lower.includes('quick_phrase_video_mp4_signature_invalid')) {
+    return '视频文件无法识别，请重新选择';
+  }
+  if (lower.includes('quick_phrase_video_file_size_invalid')) {
+    return '视频文件过大，请重新选择';
+  }
   if (lower.includes('batch_delete_requires_filter') || lower.includes('batch delete filter is required')) {
     return '请先设置筛选条件后再批量删除';
   }

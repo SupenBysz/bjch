@@ -70,6 +70,23 @@ const QUICK_PHRASE_CAPABILITY_TTL_MS = 15_000;
 const QUICK_PHRASE_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const QUICK_PHRASE_MAX_VOICE_BYTES = 20 * 1024 * 1024;
 const QUICK_PHRASE_MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const QUICK_PHRASE_VOICE_EXTENSIONS = new Set(['.ogg', '.opus', '.mp3', '.m4a', '.aac', '.wav', '.amr']);
+const QUICK_PHRASE_VIDEO_EXTENSIONS = new Set(['.mp4', '.3gp', '.mov', '.m4v']);
+const QUICK_PHRASE_VOICE_MIME_BY_EXTENSION: Record<string, string> = {
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.wav': 'audio/wav',
+  '.amr': 'audio/amr'
+};
+const QUICK_PHRASE_VIDEO_MIME_BY_EXTENSION: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.3gp': 'video/3gp',
+  '.mov': 'video/quicktime',
+  '.m4v': 'video/x-m4v'
+};
 type QuickPhraseMediaReplyType = Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
 
 function buildCorrelationId(prefix: string) {
@@ -138,10 +155,10 @@ function normalizeErrorMessage(error: unknown) {
 function inferMediaMimeType(filePath: string, replyType: QuickPhraseMediaReplyType) {
   const extension = path.extname(filePath).toLowerCase();
   if (replyType === 'voice') {
-    return extension === '.ogg' ? 'audio/ogg' : 'application/octet-stream';
+    return QUICK_PHRASE_VOICE_MIME_BY_EXTENSION[extension] ?? 'application/octet-stream';
   }
   if (replyType === 'video') {
-    return extension === '.mp4' ? 'video/mp4' : 'application/octet-stream';
+    return QUICK_PHRASE_VIDEO_MIME_BY_EXTENSION[extension] ?? 'application/octet-stream';
   }
   switch (extension) {
     case '.jpg':
@@ -159,8 +176,8 @@ function inferMediaMimeType(filePath: string, replyType: QuickPhraseMediaReplyTy
 function validateMediaFile(filePath: string, replyType: QuickPhraseMediaReplyType, size: number) {
   const extension = path.extname(filePath).toLowerCase();
   if (replyType === 'voice') {
-    if (extension !== '.ogg') {
-      throw new Error('quick_phrase_voice_ogg_required');
+    if (!QUICK_PHRASE_VOICE_EXTENSIONS.has(extension)) {
+      throw new Error('quick_phrase_voice_type_invalid');
     }
     if (size <= 0 || size > QUICK_PHRASE_MAX_VOICE_BYTES) {
       throw new Error('quick_phrase_voice_file_size_invalid');
@@ -168,8 +185,8 @@ function validateMediaFile(filePath: string, replyType: QuickPhraseMediaReplyTyp
     return;
   }
   if (replyType === 'video') {
-    if (extension !== '.mp4') {
-      throw new Error('quick_phrase_video_mp4_required');
+    if (!QUICK_PHRASE_VIDEO_EXTENSIONS.has(extension)) {
+      throw new Error('quick_phrase_video_type_invalid');
     }
     if (size <= 0 || size > QUICK_PHRASE_MAX_VIDEO_BYTES) {
       throw new Error('quick_phrase_video_file_size_invalid');
@@ -184,9 +201,63 @@ function validateMediaFile(filePath: string, replyType: QuickPhraseMediaReplyTyp
   }
 }
 
-function validateMp4Signature(content: Buffer) {
-  if (content.length < 12 || content.toString('ascii', 4, 8) !== 'ftyp') {
-    throw new Error('quick_phrase_video_mp4_signature_invalid');
+function validateVideoSignature(content: Buffer, extension: string) {
+  const atomType = content.length >= 12 ? content.toString('ascii', 4, 8) : '';
+  if (extension === '.mov') {
+    if (!['ftyp', 'moov', 'mdat', 'free', 'wide'].includes(atomType)) {
+      throw new Error('quick_phrase_video_signature_invalid');
+    }
+    return;
+  }
+  if (content.length < 12 || atomType !== 'ftyp') {
+    throw new Error('quick_phrase_video_signature_invalid');
+  }
+}
+
+function validateVoiceSignature(content: Buffer, extension: string) {
+  if (extension === '.ogg' || extension === '.opus') {
+    if (content.length < 4 || content.toString('ascii', 0, 4) !== 'OggS') {
+      throw new Error('quick_phrase_voice_signature_invalid');
+    }
+    return;
+  }
+  if (extension === '.mp3') {
+    const hasId3 = content.length >= 3 && content.toString('ascii', 0, 3) === 'ID3';
+    const hasFrameSync = content.length >= 2 && content[0] === 0xff && (content[1] & 0xe0) === 0xe0;
+    if (!hasId3 && !hasFrameSync) {
+      throw new Error('quick_phrase_voice_signature_invalid');
+    }
+    return;
+  }
+  if (extension === '.m4a') {
+    if (content.length < 12 || content.toString('ascii', 4, 8) !== 'ftyp') {
+      throw new Error('quick_phrase_voice_signature_invalid');
+    }
+    return;
+  }
+  if (extension === '.aac') {
+    const hasAdtsSync = content.length >= 2 && content[0] === 0xff && (content[1] & 0xf0) === 0xf0;
+    const hasId3 = content.length >= 3 && content.toString('ascii', 0, 3) === 'ID3';
+    if (!hasAdtsSync && !hasId3) {
+      throw new Error('quick_phrase_voice_signature_invalid');
+    }
+    return;
+  }
+  if (extension === '.wav') {
+    const isWave = content.length >= 12 &&
+      content.toString('ascii', 0, 4) === 'RIFF' &&
+      content.toString('ascii', 8, 12) === 'WAVE';
+    if (!isWave) {
+      throw new Error('quick_phrase_voice_signature_invalid');
+    }
+    return;
+  }
+  if (extension === '.amr') {
+    const isAmr = content.length >= 6 && content.toString('ascii', 0, 6) === '#!AMR\n';
+    const isAmrWb = content.length >= 9 && content.toString('ascii', 0, 9) === '#!AMR-WB\n';
+    if (!isAmr && !isAmrWb) {
+      throw new Error('quick_phrase_voice_signature_invalid');
+    }
   }
 }
 
@@ -213,6 +284,41 @@ function readOggDurationSeconds(content: Buffer) {
     return 0;
   }
   return Math.max(1, Math.ceil(Number(maxGranule) / 48_000));
+}
+
+function readWavDurationSeconds(content: Buffer) {
+  if (content.length < 44 || content.toString('ascii', 0, 4) !== 'RIFF' || content.toString('ascii', 8, 12) !== 'WAVE') {
+    return 0;
+  }
+  let offset = 12;
+  let byteRate = 0;
+  let dataSize = 0;
+  while (offset + 8 <= content.length) {
+    const chunkId = content.toString('ascii', offset, offset + 4);
+    const chunkSize = content.readUInt32LE(offset + 4);
+    const chunkDataOffset = offset + 8;
+    if (chunkId === 'fmt ' && chunkDataOffset + 16 <= content.length) {
+      byteRate = content.readUInt32LE(chunkDataOffset + 8);
+    } else if (chunkId === 'data') {
+      dataSize = chunkSize;
+      break;
+    }
+    offset = chunkDataOffset + chunkSize + (chunkSize % 2);
+  }
+  if (byteRate <= 0 || dataSize <= 0) {
+    return 0;
+  }
+  return Math.max(1, Math.ceil(dataSize / byteRate));
+}
+
+function readVoiceDurationSeconds(content: Buffer, extension: string) {
+  if (extension === '.ogg' || extension === '.opus') {
+    return readOggDurationSeconds(content);
+  }
+  if (extension === '.wav') {
+    return readWavDurationSeconds(content);
+  }
+  return 0;
 }
 
 function resolveCapabilityFromError(error: unknown): QuickPhraseCapabilitySnapshotV1 | null {
@@ -632,16 +738,18 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
         }
         validateMediaFile(filePath, replyType, fileStat.size);
         const content = await readFile(filePath);
+        if (replyType === 'voice') {
+          validateVoiceSignature(content, path.extname(filePath).toLowerCase());
+        }
         if (replyType === 'video') {
-          validateMp4Signature(content);
+          validateVideoSignature(content, path.extname(filePath).toLowerCase());
         }
         const sha256 = createHash('sha256').update(content).digest('hex');
         const mimeType = inferMediaMimeType(filePath, replyType);
         const fileName = path.basename(filePath);
-        const durationSeconds = replyType === 'voice' ? readOggDurationSeconds(content) : undefined;
-        if (replyType === 'voice' && !durationSeconds) {
-          throw new Error('quick_phrase_voice_duration_unavailable');
-        }
+        const durationSeconds = replyType === 'voice'
+          ? readVoiceDurationSeconds(content, path.extname(filePath).toLowerCase()) || undefined
+          : undefined;
         const auth = await buildAssetAuthContext();
         const uploadSession = await options.assetClient.createUploadSession(
           {
