@@ -510,6 +510,8 @@ export async function resolveConversationTranslationPreviewContext(input: {
   selectedProvider?: 'google-local' | 'gogopad-local';
   availableProviders?: string[];
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
+  translationPreferenceScope?: 'conversation' | 'workspace';
+  translationPreferenceUpdatedAt?: string | null;
 }): Promise<ConversationTranslationPreviewContextV1> {
   const sourceLang = PREVIEW_SOURCE_LANG;
   const sourceLangLabel = resolvePreviewLanguageLabel(sourceLang);
@@ -576,6 +578,8 @@ export async function resolveConversationTranslationPreviewContext(input: {
     selectedProviderLabel: PROVIDER_LABELS[selectedProvider],
     availableLocalProviders,
     composerTranslationChannel,
+    translationPreferenceScope: input.translationPreferenceScope === 'conversation' ? 'conversation' : 'workspace',
+    translationPreferenceUpdatedAt: input.translationPreferenceUpdatedAt ?? null,
     availableTranslationChannels,
     enabled: Boolean(targetLang),
     disabledReason: targetLang

@@ -22,10 +22,14 @@ import type {
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
   DesktopQuickPhraseCustomerSendStatusV1,
-  ComposerTranslationChannelV1
+  ComposerTranslationChannelV1,
+  DesktopConversationTranslationPreferenceKeyV1,
+  DesktopConversationTranslationPreferenceUpsertRequestV1,
+  DesktopConversationTranslationPreferenceV1,
+  TranslationLocalProviderIdV1
 } from '@kt4/contracts';
 
-const STORAGE_VERSION = 7;
+const STORAGE_VERSION = 8;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');
 const PARTITION_PATTERN = 'persist:kt4.<userId>.<platform>.<instanceId>';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
@@ -172,6 +176,14 @@ type QuickPhraseCustomerSendStateUpsertArgs = DesktopQuickPhraseCustomerSendStat
   userId: string;
 };
 
+type ConversationTranslationPreferenceKeyArgs = DesktopConversationTranslationPreferenceKeyV1 & {
+  userId: string;
+};
+
+type ConversationTranslationPreferenceUpsertArgs = DesktopConversationTranslationPreferenceUpsertRequestV1 & {
+  userId: string;
+};
+
 interface ArchivePlatformInstanceArgs {
   userId: string;
   instanceId: string;
@@ -259,6 +271,22 @@ interface QuickPhraseCustomerSendStateRow {
   updated_at: string;
 }
 
+interface ConversationTranslationPreferenceRow {
+  id: string;
+  user_id: string;
+  platform: string;
+  account_id: string;
+  conversation_key: string;
+  conversation_id?: string | null;
+  peer_id?: string | null;
+  title?: string | null;
+  provider?: string | null;
+  composer_translation_channel?: string | null;
+  source?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface LocalPersistenceRuntime {
   snapshot(): DesktopLocalPersistenceSnapshotV1;
   restore(args?: RestoreArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -273,6 +301,13 @@ export interface LocalPersistenceRuntime {
   updateSocialProxyCheckResult(args: UpdateSocialProxyCheckResultArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   listQuickPhraseCustomerSendStates(args: QuickPhraseCustomerSendStateListArgs): DesktopQuickPhraseCustomerSendStateV1[];
   upsertQuickPhraseCustomerSendState(args: QuickPhraseCustomerSendStateUpsertArgs): DesktopQuickPhraseCustomerSendStateV1;
+  getConversationTranslationPreference(
+    args: ConversationTranslationPreferenceKeyArgs
+  ): DesktopConversationTranslationPreferenceV1 | null;
+  setConversationTranslationPreference(
+    args: ConversationTranslationPreferenceUpsertArgs
+  ): DesktopConversationTranslationPreferenceV1;
+  deleteConversationTranslationPreference(args: ConversationTranslationPreferenceKeyArgs): boolean;
   activatePlatformInstance(args: ActivatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   createPlatformInstance(args: CreatePlatformInstanceArgs): Promise<DesktopPlatformInstanceV1>;
   updatePlatformInstance(args: UpdatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -489,6 +524,41 @@ function normalizeComposerTranslationChannel(value?: string | null): ComposerTra
     return 'source-original';
   }
   return 'local-provider';
+}
+
+function normalizeTranslationLocalProvider(value?: string | null): TranslationLocalProviderIdV1 {
+  return value === 'gogopad-local' ? 'gogopad-local' : 'google-local';
+}
+
+function normalizeConversationTranslationPreferenceText(value?: string | null) {
+  return `${value ?? ''}`.trim();
+}
+
+function buildConversationTranslationPreferenceKey(args: DesktopConversationTranslationPreferenceKeyV1): string {
+  return (
+    normalizeConversationTranslationPreferenceText(args.conversationId) ||
+    normalizeConversationTranslationPreferenceText(args.peerId) ||
+    normalizeConversationTranslationPreferenceText(args.title)
+  );
+}
+
+function mapConversationTranslationPreference(
+  row: ConversationTranslationPreferenceRow
+): DesktopConversationTranslationPreferenceV1 {
+  return {
+    id: row.id,
+    platform: row.platform,
+    accountId: row.account_id,
+    conversationKey: row.conversation_key,
+    conversationId: row.conversation_id ?? null,
+    peerId: row.peer_id ?? null,
+    title: row.title ?? null,
+    provider: normalizeTranslationLocalProvider(row.provider),
+    composerTranslationChannel: normalizeComposerTranslationChannel(row.composer_translation_channel),
+    source: 'manual',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
 }
 
 
@@ -708,6 +778,26 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
       CREATE INDEX IF NOT EXISTS idx_quick_phrase_customer_send_state_lookup
       ON quick_phrase_customer_send_state (user_id, platform, instance_id, conversation_key, phrase_id);
+
+      CREATE TABLE IF NOT EXISTS conversation_translation_preference (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        conversation_key TEXT NOT NULL,
+        conversation_id TEXT,
+        peer_id TEXT,
+        title TEXT,
+        provider TEXT NOT NULL,
+        composer_translation_channel TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'manual',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(user_id, platform, account_id, conversation_key)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_conversation_translation_preference_lookup
+      ON conversation_translation_preference (user_id, platform, account_id, conversation_key);
     `);
 
     const workspacePreferenceColumns = new Set(
@@ -1517,6 +1607,152 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         throw new Error('quick_phrase_customer_send_state_upsert_failed');
       }
       return mapQuickPhraseCustomerSendState(row);
+    },
+    getConversationTranslationPreference(args) {
+      const userId = normalizeConversationTranslationPreferenceText(args.userId);
+      const platform = normalizeConversationTranslationPreferenceText(args.platform).toLowerCase();
+      const accountId = normalizeConversationTranslationPreferenceText(args.accountId);
+      const conversationKey = buildConversationTranslationPreferenceKey(args);
+      if (!userId || !platform || !accountId || !conversationKey) {
+        return null;
+      }
+      const db = getDatabase();
+      ensureSchema(db);
+      const row = db
+        .prepare(`
+          SELECT
+            id,
+            user_id,
+            platform,
+            account_id,
+            conversation_key,
+            conversation_id,
+            peer_id,
+            title,
+            provider,
+            composer_translation_channel,
+            source,
+            created_at,
+            updated_at
+          FROM conversation_translation_preference
+          WHERE user_id = ?
+            AND platform = ?
+            AND account_id = ?
+            AND conversation_key = ?
+        `)
+        .get(userId, platform, accountId, conversationKey) as ConversationTranslationPreferenceRow | undefined;
+      return row ? mapConversationTranslationPreference(row) : null;
+    },
+    setConversationTranslationPreference(args) {
+      const userId = normalizeConversationTranslationPreferenceText(args.userId);
+      const platform = normalizeConversationTranslationPreferenceText(args.platform).toLowerCase();
+      const accountId = normalizeConversationTranslationPreferenceText(args.accountId);
+      const conversationKey = buildConversationTranslationPreferenceKey(args);
+      if (!userId || !platform || !accountId || !conversationKey) {
+        throw new Error('conversation_translation_preference_key_required');
+      }
+      const db = getDatabase();
+      ensureSchema(db);
+      const now = new Date().toISOString();
+      const existing = db
+        .prepare(`
+          SELECT id, created_at
+          FROM conversation_translation_preference
+          WHERE user_id = ?
+            AND platform = ?
+            AND account_id = ?
+            AND conversation_key = ?
+        `)
+        .get(userId, platform, accountId, conversationKey) as { id?: string; created_at?: string } | undefined;
+      const id = existing?.id ?? randomUUID();
+      const createdAt = existing?.created_at ?? now;
+      db.prepare(`
+        INSERT INTO conversation_translation_preference (
+          id,
+          user_id,
+          platform,
+          account_id,
+          conversation_key,
+          conversation_id,
+          peer_id,
+          title,
+          provider,
+          composer_translation_channel,
+          source,
+          created_at,
+          updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)
+        ON CONFLICT(user_id, platform, account_id, conversation_key) DO UPDATE SET
+          conversation_id = excluded.conversation_id,
+          peer_id = excluded.peer_id,
+          title = excluded.title,
+          provider = excluded.provider,
+          composer_translation_channel = excluded.composer_translation_channel,
+          source = 'manual',
+          updated_at = excluded.updated_at
+      `).run(
+        id,
+        userId,
+        platform,
+        accountId,
+        conversationKey,
+        normalizeConversationTranslationPreferenceText(args.conversationId) || null,
+        normalizeConversationTranslationPreferenceText(args.peerId) || null,
+        normalizeConversationTranslationPreferenceText(args.title) || null,
+        normalizeTranslationLocalProvider(args.provider),
+        normalizeComposerTranslationChannel(args.composerTranslationChannel),
+        createdAt,
+        now
+      );
+      const row = db
+        .prepare(`
+          SELECT
+            id,
+            user_id,
+            platform,
+            account_id,
+            conversation_key,
+            conversation_id,
+            peer_id,
+            title,
+            provider,
+            composer_translation_channel,
+            source,
+            created_at,
+            updated_at
+          FROM conversation_translation_preference
+          WHERE user_id = ?
+            AND platform = ?
+            AND account_id = ?
+            AND conversation_key = ?
+        `)
+        .get(userId, platform, accountId, conversationKey) as ConversationTranslationPreferenceRow | undefined;
+      if (!row) {
+        throw new Error('conversation_translation_preference_upsert_failed');
+      }
+      return mapConversationTranslationPreference(row);
+    },
+    deleteConversationTranslationPreference(args) {
+      const userId = normalizeConversationTranslationPreferenceText(args.userId);
+      const platform = normalizeConversationTranslationPreferenceText(args.platform).toLowerCase();
+      const accountId = normalizeConversationTranslationPreferenceText(args.accountId);
+      const conversationKey = buildConversationTranslationPreferenceKey(args);
+      if (!userId || !platform || !accountId || !conversationKey) {
+        return false;
+      }
+      const db = getDatabase();
+      ensureSchema(db);
+      const result = db
+        .prepare(`
+          DELETE FROM conversation_translation_preference
+          WHERE user_id = ?
+            AND platform = ?
+            AND account_id = ?
+            AND conversation_key = ?
+        `)
+        .run(userId, platform, accountId, conversationKey);
+      return result.changes > 0;
     },
     async activatePlatformInstance(args) {
       await ensureStorageRoot();

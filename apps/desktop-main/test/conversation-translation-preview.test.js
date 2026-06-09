@@ -138,10 +138,45 @@ test('resolveConversationTranslationPreviewContext enables preview when customer
   assert.equal(context.matchedContactId, 'contact-1');
   assert.equal(context.selectedProvider, 'gogopad-local');
   assert.equal(context.selectedProviderLabel, 'GoGoPad');
+  assert.equal(context.translationPreferenceScope, 'workspace');
+  assert.equal(context.translationPreferenceUpdatedAt, null);
   assert.deepEqual(context.availableLocalProviders, [
     { id: 'google-local', label: 'Google', enabled: true },
     { id: 'gogopad-local', label: 'GoGoPad', enabled: true }
   ]);
+});
+
+test('resolveConversationTranslationPreviewContext exposes conversation scoped provider preference', async () => {
+  const context = await resolveConversationTranslationPreviewContext({
+    platform: 'whatsapp',
+    accountId: 'whatsapp:account-1',
+    request: {
+      conversationId: 'whatsapp:+85212345678',
+      peerId: '+85212345678',
+      title: 'Alice'
+    },
+    contactProfileRuntime: {
+      async resolveObservedConversation() {
+        return {
+          matched: { id: 'contact-1' },
+          detail: {
+            profileData: {
+              language: 'en_US'
+            }
+          }
+        };
+      }
+    },
+    selectedProvider: 'google-local',
+    composerTranslationChannel: 'gpt-input-refine-translate',
+    translationPreferenceScope: 'conversation',
+    translationPreferenceUpdatedAt: '2026-06-09T12:00:00.000Z'
+  });
+
+  assert.equal(context.selectedProvider, 'google-local');
+  assert.equal(context.composerTranslationChannel, 'gpt-input-refine-translate');
+  assert.equal(context.translationPreferenceScope, 'conversation');
+  assert.equal(context.translationPreferenceUpdatedAt, '2026-06-09T12:00:00.000Z');
 });
 
 test('resolveEffectiveCustomerLanguage follows manual, profile, user default, port fallback priority', () => {

@@ -1030,6 +1030,9 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /function buildTranslationPreviewProviderMenuOptions\(context\)/);
   assert.match(source, /channel: 'gpt-input-refine-translate'/);
   assert.match(source, /description: 'AI 润色翻译，不读取上下文'/);
+  assert.match(source, /id: 'conversation-default'/);
+  assert.match(source, /resetConversationPreference: true/);
+  assert.match(source, /仅当前对话生效/);
   assert.match(source, /function resolveTranslationPreviewSourceOriginalCopy\(key\)/);
   assert.match(source, /label: resolveTranslationPreviewSourceOriginalCopy\('label'\)/);
   assert.match(source, /title: resolveTranslationPreviewSourceOriginalCopy\('label'\)/);
@@ -1040,7 +1043,7 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /title: 'AI 翻译发送'/);
   assert.match(source, /kind: 'ai-context-draft'/);
   assert.match(source, /title: '发送 AI 生成内容'/);
-  assert.match(source, /telegramManagedComposerShell\.dataset\.kt4ComposerTranslationChannel = composerTranslationChannel/);
+  assert.match(source, /telegramManagedComposerShell\.dataset\.kt4ComposerTranslationChannel = shell\.dataset\.kt4ComposerTranslationChannel/);
   assert.match(source, /syncTelegramManagedComposerSendButtonVisual\(sendButton, visualState\)/);
   assert.match(source, /sendButton\.classList\.toggle\('is-ai-send', stateKind !== 'normal'\)/);
   assert.match(source, /sendButton\.classList\.toggle\('is-gpt-send', stateKind === 'gpt-channel'\)/);

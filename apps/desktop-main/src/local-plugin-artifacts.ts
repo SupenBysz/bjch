@@ -17216,6 +17216,17 @@ ${contactProfileInjectedPanelRuntime}
           enabled: true
         });
       }
+      if (context && context.translationPreferenceScope === 'conversation') {
+        options.push({
+          id: 'conversation-default',
+          providerId: selectedProvider,
+          channel: 'conversation-default',
+          label: '默认',
+          description: '恢复默认翻译通道，仅当前对话生效',
+          enabled: true,
+          resetConversationPreference: true
+        });
+      }
       return options;
     }
 
@@ -17278,7 +17289,7 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       pill.textContent = providerDisplay.label;
-      pill.title = '当前翻译通道：' + providerDisplay.label;
+      pill.title = '当前翻译通道：' + providerDisplay.label + '。仅当前对话生效';
       pill.classList.toggle('is-disabled', availableProviders.length <= 1);
       pill.setAttribute('aria-expanded', 'false');
       syncTranslationPreviewPanelActions(shell, context);
@@ -17383,14 +17394,19 @@ ${contactProfileInjectedPanelRuntime}
           button.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
-            void handleTranslationPreviewProviderSelection(shell, option.providerId, option.channel);
+            void handleTranslationPreviewProviderSelection(
+              shell,
+              option.providerId,
+              option.channel,
+              option.resetConversationPreference === true
+            );
           });
           return button;
         })
       );
     }
 
-    async function handleTranslationPreviewProviderSelection(shell, providerId, composerTranslationChannel) {
+    async function handleTranslationPreviewProviderSelection(shell, providerId, composerTranslationChannel, resetConversationPreference) {
       if (
         !(shell instanceof HTMLElement) ||
         !bridge ||
@@ -17420,16 +17436,17 @@ ${contactProfileInjectedPanelRuntime}
       clearTranslationPreviewAIOverride();
       clearTelegramPreparedOutgoingTranslation();
       shell.dataset.kt4ProviderSelectionPending = 'true';
-      shell.dataset.kt4ComposerTranslationChannel = composerTranslationChannel;
+      shell.dataset.kt4ComposerTranslationChannel = composerTranslationChannel === 'conversation-default' ? 'local-provider' : composerTranslationChannel;
       if (telegramManagedComposerShell instanceof HTMLElement && document.contains(telegramManagedComposerShell)) {
-        telegramManagedComposerShell.dataset.kt4ComposerTranslationChannel = composerTranslationChannel;
+        telegramManagedComposerShell.dataset.kt4ComposerTranslationChannel = shell.dataset.kt4ComposerTranslationChannel;
       }
       updateTelegramManagedComposerSendButton(getTelegramManagedComposerNativeInput(null), 'translation_provider_selection_started');
       try {
         const result = await bridge.selectTranslationPreviewProvider({
           ...request,
           provider: providerId,
-          composerTranslationChannel
+          composerTranslationChannel: composerTranslationChannel === 'conversation-default' ? undefined : composerTranslationChannel,
+          resetConversationPreference: resetConversationPreference === true
         });
         if (result && result.context) {
           translationPreviewContext = result.context;
@@ -17651,7 +17668,7 @@ ${contactProfileInjectedPanelRuntime}
         } else {
           delete providerIcon.dataset.kt4ProviderKind;
         }
-        providerIcon.title = '当前翻译通道：' + providerLabel;
+        providerIcon.title = '当前翻译通道：' + providerLabel + '。仅当前对话生效';
         labelNode.textContent = '译文';
       }
       if (providerAction instanceof HTMLElement) {
@@ -34165,6 +34182,17 @@ ${contactProfileInjectedPanelRuntime}
           enabled: true
         });
       }
+      if (context && context.translationPreferenceScope === 'conversation') {
+        options.push({
+          id: 'conversation-default',
+          providerId: selectedProvider,
+          channel: 'conversation-default',
+          label: '默认',
+          description: '恢复默认翻译通道，仅当前对话生效',
+          enabled: true,
+          resetConversationPreference: true
+        });
+      }
       return options;
     }
 
@@ -34307,7 +34335,7 @@ ${contactProfileInjectedPanelRuntime}
         scheduleWhatsAppTranslationPreviewToolbarOverflowSync(shell);
         return;
       }
-      const nextTitle = '当前翻译通道：' + providerDisplay.label;
+      const nextTitle = '当前翻译通道：' + providerDisplay.label + '。仅当前对话生效';
       if (
         pill.textContent !== providerDisplay.label ||
         !pill.querySelector('.kt4-whatsapp-translation-preview-pill-provider-icon')
@@ -34457,7 +34485,7 @@ ${contactProfileInjectedPanelRuntime}
         } else {
           delete providerIcon.dataset.kt4ProviderKind;
         }
-        providerIcon.title = '当前翻译通道：' + providerLabel;
+        providerIcon.title = '当前翻译通道：' + providerLabel + '。仅当前对话生效';
         labelNode.textContent = '译文';
       }
       if (providerAction instanceof HTMLElement) {
@@ -34554,7 +34582,12 @@ ${contactProfileInjectedPanelRuntime}
           button.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
-            void handleWhatsAppTranslationPreviewProviderSelection(shell, option.providerId, option.channel);
+            void handleWhatsAppTranslationPreviewProviderSelection(
+              shell,
+              option.providerId,
+              option.channel,
+              option.resetConversationPreference === true
+            );
           });
           return button;
         })
@@ -35328,7 +35361,7 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
-    async function handleWhatsAppTranslationPreviewProviderSelection(shell, providerId, composerTranslationChannel) {
+    async function handleWhatsAppTranslationPreviewProviderSelection(shell, providerId, composerTranslationChannel, resetConversationPreference) {
       if (
         !(shell instanceof HTMLElement) ||
         !bridge ||
@@ -35363,9 +35396,9 @@ ${contactProfileInjectedPanelRuntime}
       );
       translationPreviewInFlightToken += 1;
       shell.dataset.kt4ProviderSelectionPending = 'true';
-      shell.dataset.kt4ComposerTranslationChannel = composerTranslationChannel;
+      shell.dataset.kt4ComposerTranslationChannel = composerTranslationChannel === 'conversation-default' ? 'local-provider' : composerTranslationChannel;
       if (managedComposerShell instanceof HTMLElement && document.contains(managedComposerShell)) {
-        managedComposerShell.dataset.kt4ComposerTranslationChannel = composerTranslationChannel;
+        managedComposerShell.dataset.kt4ComposerTranslationChannel = shell.dataset.kt4ComposerTranslationChannel;
       }
       updateWhatsAppManagedComposerSendButton(findWhatsAppTranslationPreviewInputNode(findWhatsAppTranslationPreviewFooterHost()), 'translation_provider_selection_started');
       try {
@@ -35374,7 +35407,8 @@ ${contactProfileInjectedPanelRuntime}
           peerId: request.peerId,
           title: request.title,
           provider: providerId,
-          composerTranslationChannel
+          composerTranslationChannel: composerTranslationChannel === 'conversation-default' ? undefined : composerTranslationChannel,
+          resetConversationPreference: resetConversationPreference === true
         });
         if (result && result.context) {
           translationPreviewContext = result.context;

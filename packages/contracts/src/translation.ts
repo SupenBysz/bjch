@@ -72,6 +72,8 @@ export interface ConversationTranslationPreviewContextV1 {
   selectedProviderLabel: string;
   availableLocalProviders: ConversationTranslationPreviewProviderOptionV1[];
   composerTranslationChannel: ComposerTranslationChannelV1;
+  translationPreferenceScope?: 'conversation' | 'workspace';
+  translationPreferenceUpdatedAt?: string | null;
   availableTranslationChannels: ConversationTranslationPreviewChannelOptionV1[];
   enabled: boolean;
   disabledReason?: string | null;
@@ -133,6 +135,7 @@ export interface ConversationTranslationPreviewProviderSelectionRequestV1
   extends ConversationTranslationPreviewContextRequestV1 {
   provider: TranslationLocalProviderIdV1;
   composerTranslationChannel?: ComposerTranslationChannelV1;
+  resetConversationPreference?: boolean;
 }
 
 export interface ConversationTranslationPreviewProviderSelectionResultV1 {

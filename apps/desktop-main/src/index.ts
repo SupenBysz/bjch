@@ -4703,6 +4703,9 @@ function buildLocalTranslationPreviewResultCacheKey(
   if (shouldUseContextFreeLocalTranslationPreviewCache(request, selectedProvider, contextMessages)) {
     return JSON.stringify({
       scope: 'context-free-local-preview-v1',
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId ?? '',
       provider,
       mode: request.mode,
       sourceLang: request.sourceLang,
@@ -23825,9 +23828,14 @@ ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
 async function resolveConversationTranslationPreviewContextForRuntime(
   request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
 ): Promise<ConversationTranslationPreviewContextV1> {
-  const selectedProvider = coerceSelectedLocalTranslationProviderId(
+  const workspaceSelectedProvider = coerceSelectedLocalTranslationProviderId(
     translationOrchestrator.snapshot().selectedPrimaryProvider
   );
+  const workspaceComposerTranslationChannel = resolveWorkspaceComposerTranslationChannel();
+  const conversationPreference = resolveConversationTranslationPreference(request);
+  const selectedProvider = conversationPreference?.provider ?? workspaceSelectedProvider;
+  const composerTranslationChannel =
+    conversationPreference?.composerTranslationChannel ?? workspaceComposerTranslationChannel;
   const scopedAccountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
   const context = await resolveConversationTranslationPreviewContext({
     platform: request.platform,
@@ -23836,7 +23844,9 @@ async function resolveConversationTranslationPreviewContextForRuntime(
     contactProfileRuntime,
     selectedProvider,
     availableProviders: getAvailableLocalTranslationProviderIds(),
-    composerTranslationChannel: resolveWorkspaceComposerTranslationChannel()
+    composerTranslationChannel,
+    translationPreferenceScope: conversationPreference ? 'conversation' : 'workspace',
+    translationPreferenceUpdatedAt: conversationPreference?.updatedAt ?? null
   });
   const ensuredContext = await ensureRuntimeTranslationPreviewContactProfile(request, context);
   return applyConversationTranslationPreviewLanguageOverride(
@@ -23849,6 +23859,38 @@ function resolveWorkspaceComposerTranslationChannel(): ComposerTranslationChanne
   return normalizeComposerTranslationChannel(
     localPersistenceRuntime.snapshot().workspacePreference?.composerTranslationChannel
   );
+}
+
+function buildConversationTranslationPreferenceArgs(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
+) {
+  const userId = authRuntime.snapshot().userId;
+  const platform = `${request.platform ?? ''}`.trim();
+  const accountId = `${request.accountId ?? ''}`.trim();
+  const conversationId = `${request.conversationId ?? ''}`.trim();
+  const peerId = `${request.peerId ?? ''}`.trim();
+  const title = `${request.title ?? ''}`.trim();
+  if (!userId || !platform || !accountId || !(conversationId || peerId || title)) {
+    return null;
+  }
+  return {
+    userId,
+    platform,
+    accountId,
+    conversationId: conversationId || null,
+    peerId: peerId || null,
+    title: title || null
+  };
+}
+
+function resolveConversationTranslationPreference(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
+) {
+  const args = buildConversationTranslationPreferenceArgs(request);
+  if (!args) {
+    return null;
+  }
+  return localPersistenceRuntime.getConversationTranslationPreference(args);
 }
 
 function resolveConversationPreviewPortDefaultCustomerLanguage(
@@ -24549,6 +24591,8 @@ ipcMain.handle(
         selectedProviderLabel: selectedProvider === 'gogopad-local' ? 'GoGoPad' : 'Google',
         availableLocalProviders,
         composerTranslationChannel,
+        translationPreferenceScope: 'workspace',
+        translationPreferenceUpdatedAt: null,
         availableTranslationChannels: buildConversationTranslationPreviewChannelOptions({
           selectedProvider,
           composerTranslationChannel
@@ -24591,25 +24635,43 @@ ipcMain.handle(
       throw new Error('runtime controller not found');
     }
 
-    const currentProvider = coerceSelectedLocalTranslationProviderId(translationOrchestrator.snapshot().selectedPrimaryProvider);
-    const currentChannel = resolveWorkspaceComposerTranslationChannel();
+    const currentPreference = resolveConversationTranslationPreference(request);
+    const currentProvider =
+      currentPreference?.provider ??
+      coerceSelectedLocalTranslationProviderId(translationOrchestrator.snapshot().selectedPrimaryProvider);
+    const currentChannel =
+      currentPreference?.composerTranslationChannel ?? resolveWorkspaceComposerTranslationChannel();
     const nextProvider = request.provider === 'gogopad-local' ? 'gogopad-local' : 'google-local';
     const nextChannel = normalizeComposerTranslationChannel(request.composerTranslationChannel);
     const availableProviders = getAvailableLocalTranslationProviderIds();
-    const providerChanged = availableProviders.includes(nextProvider) && currentProvider !== nextProvider;
-    const channelChanged = currentChannel !== nextChannel;
-    if (providerChanged) {
-      setSelectedLocalTranslationProvider(nextProvider);
-    }
-    if (channelChanged) {
-      await localPersistenceRuntime.setWorkspacePreference({
-        userId: authRuntime.snapshot().userId,
-        composerTranslationChannel: nextChannel
-      });
+    const preferenceArgs = buildConversationTranslationPreferenceArgs(request);
+    if (!preferenceArgs) {
+      throw new Error('conversation translation preference target not found');
     }
 
+    if (request.resetConversationPreference === true) {
+      const deleted = localPersistenceRuntime.deleteConversationTranslationPreference(preferenceArgs);
+      return {
+        changed: deleted,
+        context: await resolveConversationTranslationPreviewContextForRuntime(request)
+      };
+    }
+
+    if (!availableProviders.includes(nextProvider)) {
+      throw new Error('translation provider unavailable');
+    }
+
+    const providerChanged = currentProvider !== nextProvider;
+    const channelChanged = currentChannel !== nextChannel;
+    const scopeChanged = !currentPreference;
+    localPersistenceRuntime.setConversationTranslationPreference({
+      ...preferenceArgs,
+      provider: nextProvider,
+      composerTranslationChannel: nextChannel
+    });
+
     return {
-      changed: providerChanged || channelChanged,
+      changed: scopeChanged || providerChanged || channelChanged,
       context: await resolveConversationTranslationPreviewContextForRuntime(request)
     };
   }

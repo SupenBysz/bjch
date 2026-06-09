@@ -1502,6 +1502,9 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /function buildWhatsAppTranslationPreviewProviderMenuOptions\(context\)/);
   assert.match(runtimeSnippet, /channel: 'gpt-input-refine-translate'/);
   assert.match(runtimeSnippet, /description: 'AI 润色翻译，不读取上下文'/);
+  assert.match(runtimeSnippet, /id: 'conversation-default'/);
+  assert.match(runtimeSnippet, /resetConversationPreference: true/);
+  assert.match(runtimeSnippet, /仅当前对话生效/);
   assert.match(source, /function resolveWhatsAppTranslationPreviewSourceOriginalCopy\(key\)/);
   assert.match(source, /label: resolveWhatsAppTranslationPreviewSourceOriginalCopy\('label'\)/);
   assert.match(source, /descriptor\.kind === 'source-original'/);
@@ -1522,7 +1525,7 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /title: 'AI 翻译发送'/);
   assert.match(runtimeSnippet, /kind: 'ai-context-draft'/);
   assert.match(runtimeSnippet, /title: '发送 AI 生成内容'/);
-  assert.match(runtimeSnippet, /managedComposerShell\.dataset\.kt4ComposerTranslationChannel = composerTranslationChannel/);
+  assert.match(runtimeSnippet, /managedComposerShell\.dataset\.kt4ComposerTranslationChannel = shell\.dataset\.kt4ComposerTranslationChannel/);
   assert.match(runtimeSnippet, /syncWhatsAppManagedComposerSendButtonVisual\(sendButton, visualState\)/);
   assert.match(runtimeSnippet, /sendButton\.classList\.toggle\('is-ai-send', stateKind !== 'normal'\)/);
   assert.match(runtimeSnippet, /sendButton\.classList\.toggle\('is-gpt-send', stateKind === 'gpt-channel'\)/);

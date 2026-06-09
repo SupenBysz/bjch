@@ -1,4 +1,4 @@
-import type { ComposerTranslationChannelV1 } from './translation';
+import type { ComposerTranslationChannelV1, TranslationLocalProviderIdV1 } from './translation';
 
 export type DesktopPlatformInstanceStatusV1 =
   | 'placeholder'
@@ -85,6 +85,35 @@ export interface DesktopQuickPhraseCustomerSendStateUpsertRequestV1 {
   status: DesktopQuickPhraseCustomerSendStatusV1;
   error?: string | null;
   occurredAt?: string | null;
+}
+
+export interface DesktopConversationTranslationPreferenceV1 {
+  id: string;
+  platform: string;
+  accountId: string;
+  conversationKey: string;
+  conversationId?: string | null;
+  peerId?: string | null;
+  title?: string | null;
+  provider: TranslationLocalProviderIdV1;
+  composerTranslationChannel: ComposerTranslationChannelV1;
+  source: 'manual';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DesktopConversationTranslationPreferenceKeyV1 {
+  platform: string;
+  accountId: string;
+  conversationId?: string | null;
+  peerId?: string | null;
+  title?: string | null;
+}
+
+export interface DesktopConversationTranslationPreferenceUpsertRequestV1
+  extends DesktopConversationTranslationPreferenceKeyV1 {
+  provider: TranslationLocalProviderIdV1;
+  composerTranslationChannel: ComposerTranslationChannelV1;
 }
 
 export interface DesktopNetworkEgressProbeV1 {
