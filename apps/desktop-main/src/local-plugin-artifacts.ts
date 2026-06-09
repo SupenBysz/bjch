@@ -2429,6 +2429,31 @@ KT4Runtime.define({
     let telegramManagedComposerState = 'idle';
     const telegramManagedComposerInputEnabled = false;
     const telegramNativeComposerModeReason = 'telegram_native_composer_mode';
+    let telegramMentionBoundInput = null;
+    let telegramMentionInputHandler = null;
+    let telegramMentionKeydownHandler = null;
+    let telegramMentionClickHandler = null;
+    let telegramMentionCompositionStartHandler = null;
+    let telegramMentionCompositionEndHandler = null;
+    let telegramMentionComposing = false;
+    let telegramMentionPopupRoot = null;
+    const telegramMentionState = window.__kt4TelegramMentionState && typeof window.__kt4TelegramMentionState === 'object'
+      ? window.__kt4TelegramMentionState
+      : {
+          active: false,
+          query: '',
+          trigger: null,
+          candidates: [],
+          activeIndex: 0,
+          conversationId: '',
+          selections: [],
+          lastUpdatedAt: ''
+        };
+    window.__kt4TelegramMentionState = telegramMentionState;
+    const telegramMentionDiagnostics = window.__kt4TelegramMentionDiagnostics && typeof window.__kt4TelegramMentionDiagnostics === 'object'
+      ? window.__kt4TelegramMentionDiagnostics
+      : {};
+    window.__kt4TelegramMentionDiagnostics = telegramMentionDiagnostics;
     const telegramManagedComposerDrafts = window.__kt4TelegramManagedComposerDrafts instanceof Map
       ? window.__kt4TelegramManagedComposerDrafts
       : new Map();
@@ -10007,7 +10032,12 @@ ${contactProfileInjectedPanelRuntime}
         (input && input.translatedText) ||
         ''
       );
-      if (!hasContentText(sendText)) {
+      const protectedSendText = applyTelegramMentionSendTextProtection(
+        (input && input.sourceText) || (prepareRequest && prepareRequest.sourceText) || '',
+        sendText,
+        input && input.mentionPayload
+      );
+      if (!hasContentText(protectedSendText)) {
         updateOutgoingSendDiagnostics('telegram_internal_send_empty', {
           lastInternalSendSuccess: false,
           lastInternalSendFailureReason: 'empty translated text'
@@ -10039,7 +10069,7 @@ ${contactProfileInjectedPanelRuntime}
         typeof originalInvocation.originalSendMessage === 'function' &&
         Array.isArray(originalInvocation.args)
       ) {
-        const replayArgs = buildTelegramInternalSendReplayArgs(originalInvocation.args, sendText);
+        const replayArgs = buildTelegramInternalSendReplayArgs(originalInvocation.args, protectedSendText);
         const replayTarget = resolveTelegramInternalSendInvocationTarget(replayArgs) || input.internalSendTarget;
         const sourceText = normalizeContentText(
           (input && input.sourceText) ||
@@ -10057,7 +10087,7 @@ ${contactProfileInjectedPanelRuntime}
           replayTarget,
           input,
           sourceText,
-          sendText
+          protectedSendText
         );
         try {
           telegramInternalSendBypassDepth += 1;
@@ -10144,7 +10174,7 @@ ${contactProfileInjectedPanelRuntime}
       try {
         const result = actions.sendMessage({
           messageList,
-          text: sendText,
+          text: protectedSendText,
           tabId
         });
         if (result && typeof result.then === 'function') {
@@ -10282,6 +10312,481 @@ ${contactProfileInjectedPanelRuntime}
       }
 
       return pickTelegramUsername(user) || readNonEmptyString(user.title);
+    }
+
+    function escapeTelegramMentionHtml(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function readTelegramMentionInputText(inputNode) {
+      if (inputNode instanceof HTMLTextAreaElement || inputNode instanceof HTMLInputElement) {
+        return String(inputNode.value || '');
+      }
+      return getTelegramNativeComposerText(inputNode) || '';
+    }
+
+    function getTelegramMentionSelectionOffset(inputNode) {
+      if (inputNode instanceof HTMLTextAreaElement || inputNode instanceof HTMLInputElement) {
+        return typeof inputNode.selectionStart === 'number' ? inputNode.selectionStart : String(inputNode.value || '').length;
+      }
+      const selection = window.getSelection && window.getSelection();
+      if (!selection || selection.rangeCount <= 0 || !(inputNode instanceof HTMLElement)) {
+        return readTelegramMentionInputText(inputNode).length;
+      }
+      const range = selection.getRangeAt(0);
+      if (!inputNode.contains(range.startContainer)) {
+        return readTelegramMentionInputText(inputNode).length;
+      }
+      const preRange = document.createRange();
+      preRange.selectNodeContents(inputNode);
+      preRange.setEnd(range.startContainer, range.startOffset);
+      return normalizeContentText(preRange.toString()).length;
+    }
+
+    function findTelegramTextNodeAtOffset(root, offset) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let remaining = Math.max(0, offset);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const length = node && typeof node.textContent === 'string' ? node.textContent.length : 0;
+        if (remaining <= length) {
+          return { node, offset: remaining };
+        }
+        remaining -= length;
+      }
+      return { node: root, offset: root.childNodes.length };
+    }
+
+    function replaceTelegramMentionInputRange(inputNode, start, end, insertedText) {
+      if (inputNode instanceof HTMLTextAreaElement || inputNode instanceof HTMLInputElement) {
+        const value = String(inputNode.value || '');
+        inputNode.value = value.slice(0, start) + insertedText + value.slice(end);
+        const nextOffset = start + insertedText.length;
+        if (typeof inputNode.setSelectionRange === 'function') {
+          inputNode.setSelectionRange(nextOffset, nextOffset);
+        }
+        inputNode.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: insertedText }));
+        return true;
+      }
+      if (!(inputNode instanceof HTMLElement)) {
+        return false;
+      }
+      try {
+        const startPos = findTelegramTextNodeAtOffset(inputNode, start);
+        const endPos = findTelegramTextNodeAtOffset(inputNode, end);
+        const range = document.createRange();
+        range.setStart(startPos.node, startPos.offset);
+        range.setEnd(endPos.node, endPos.offset);
+        range.deleteContents();
+        const textNode = document.createTextNode(insertedText);
+        range.insertNode(textNode);
+        range.setStartAfter(textNode);
+        range.collapse(true);
+        const selection = window.getSelection && window.getSelection();
+        if (selection) {
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+        inputNode.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: insertedText }));
+        return true;
+      } catch (error) {
+        telegramMentionDiagnostics.lastReplaceError = error instanceof Error ? error.message : String(error);
+        return false;
+      }
+    }
+
+    function resolveTelegramMentionTrigger(inputNode) {
+      const text = readTelegramMentionInputText(inputNode);
+      const caret = getTelegramMentionSelectionOffset(inputNode);
+      const before = text.slice(0, caret);
+      const match = before.match(/(^|[\s([{（，。！？；、])@([^\s@]{0,32})$/);
+      if (!match) {
+        return null;
+      }
+      const segment = before.slice(Math.max(0, before.lastIndexOf(' ') + 1));
+      if (/^[^\s@]+@[^\s@]*$/.test(segment) || /https?:\/\/\S*$/i.test(segment)) {
+        return null;
+      }
+      const query = match[2] || '';
+      const start = before.length - query.length - 1;
+      return {
+        text,
+        caret,
+        start,
+        end: caret,
+        query
+      };
+    }
+
+    function readTelegramMentionCandidateUserId(value) {
+      if (typeof value === 'number' || typeof value === 'string') {
+        const normalized = normalizeText(String(value));
+        return normalized && normalized !== '0' ? normalized : '';
+      }
+      if (!isObjectLike(value)) {
+        return '';
+      }
+      const direct =
+        value.userId || value.user_id || value.userID || value.id || value.peerId || value.peer_id ||
+        value.memberId || value.participantId || value.adminId;
+      if (direct != null) {
+        return readTelegramMentionCandidateUserId(direct);
+      }
+      if (value.user && value.user !== value) {
+        return readTelegramMentionCandidateUserId(value.user);
+      }
+      if (value.peer && value.peer !== value) {
+        return readTelegramMentionCandidateUserId(value.peer);
+      }
+      return '';
+    }
+
+    function collectTelegramMentionUserIdsFromValue(value, output, depth) {
+      if (!value || depth > 3 || !(output instanceof Set)) {
+        return;
+      }
+      if (typeof value === 'number' || typeof value === 'string') {
+        const id = readTelegramMentionCandidateUserId(value);
+        if (id) {
+          output.add(id);
+        }
+        return;
+      }
+      if (Array.isArray(value)) {
+        for (const item of value.slice(0, 800)) {
+          collectTelegramMentionUserIdsFromValue(item, output, depth + 1);
+        }
+        return;
+      }
+      if (!isObjectLike(value)) {
+        return;
+      }
+      const directId = readTelegramMentionCandidateUserId(value);
+      if (directId) {
+        output.add(directId);
+      }
+      for (const [key, nested] of Object.entries(value)) {
+        if (!/(user|member|participant|admin|subscriber)/i.test(key)) {
+          continue;
+        }
+        if (nested === value) {
+          continue;
+        }
+        collectTelegramMentionUserIdsFromValue(nested, output, depth + 1);
+      }
+    }
+
+    function resolveTelegramMentionCandidates(query) {
+      const snapshot = buildRuntimeSessionSnapshot();
+      if (!snapshot || snapshot.kind !== 'group') {
+        telegramMentionDiagnostics.lastGroupDetected = false;
+        telegramMentionDiagnostics.lastFailureReason = snapshot ? 'not_group_chat' : 'session_unavailable';
+        return [];
+      }
+      const global = getTelegramGlobalState();
+      const chatId = normalizeText(snapshot.peerId || '').replace(/^telegram:/i, '');
+      const chat = global && global.chats && global.chats.byId && chatId ? global.chats.byId[chatId] : undefined;
+      const fullInfo =
+        readRuntimePath(global, ['fullInfo', 'byId', chatId]) ||
+        readRuntimePath(global, ['chats', 'fullInfoById', chatId]) ||
+        readRuntimePath(global, ['chatFullInfos', 'byId', chatId]) ||
+        readRuntimePath(global, ['users', 'fullInfoById', chatId]);
+      const ids = new Set();
+      collectTelegramMentionUserIdsFromValue(chat, ids, 0);
+      collectTelegramMentionUserIdsFromValue(fullInfo, ids, 0);
+      const usersById = global && global.users && global.users.byId && typeof global.users.byId === 'object'
+        ? global.users.byId
+        : {};
+      const normalizedQuery = normalizeText(query).replace(/^@/, '').toLowerCase();
+      const currentUserId = normalizeText(global && (global.currentUserId || global.currentUserID || global.currentUser && global.currentUser.id));
+      const candidates = [];
+      for (const rawId of Array.from(ids)) {
+        const id = normalizeText(rawId);
+        if (!id || id === currentUserId) {
+          continue;
+        }
+        const user = usersById[id] || usersById[Number(id)];
+        if (!isObjectLike(user)) {
+          continue;
+        }
+        const displayName = buildTelegramDisplayName(user) || id;
+        const username = pickTelegramUsername(user) || '';
+        const phone = readNonEmptyString(user.phoneNumber || user.phone || user.phone_number) || '';
+        const haystack = [displayName, username, phone, id].join(' ').toLowerCase();
+        if (normalizedQuery && !haystack.includes(normalizedQuery)) {
+          continue;
+        }
+        candidates.push({
+          platform: 'telegram',
+          conversationId: snapshot.conversationId,
+          memberId: id,
+          displayName,
+          username,
+          phone,
+          avatarUrl: pickTelegramAvatarUrl(user) || '',
+          platformIdentity: username ? '@' + username : id,
+          source: 'telegram-runtime'
+        });
+        if (candidates.length >= 20) {
+          break;
+        }
+      }
+      telegramMentionDiagnostics.lastGroupDetected = true;
+      telegramMentionDiagnostics.lastConversationId = snapshot.conversationId;
+      telegramMentionDiagnostics.lastCandidateCount = candidates.length;
+      telegramMentionDiagnostics.lastQuery = normalizedQuery;
+      telegramMentionDiagnostics.lastUpdatedAt = new Date().toISOString();
+      return candidates;
+    }
+
+    function normalizeTelegramMentionSelectionsForText(text) {
+      const source = String(text || '');
+      telegramMentionState.selections = (Array.isArray(telegramMentionState.selections) ? telegramMentionState.selections : [])
+        .filter((item) => item && item.token && source.includes(item.token));
+    }
+
+    function closeTelegramMentionPopup(reason) {
+      telegramMentionState.active = false;
+      telegramMentionState.query = '';
+      telegramMentionState.trigger = null;
+      telegramMentionState.candidates = [];
+      telegramMentionState.activeIndex = 0;
+      telegramMentionState.lastClosedReason = reason || 'closed';
+      if (telegramMentionPopupRoot instanceof HTMLElement) {
+        telegramMentionPopupRoot.hidden = true;
+      }
+    }
+
+    function ensureTelegramMentionPopupRoot() {
+      if (telegramMentionPopupRoot instanceof HTMLElement && document.contains(telegramMentionPopupRoot)) {
+        return telegramMentionPopupRoot;
+      }
+      const root = document.createElement('div');
+      root.className = 'kt4-telegram-mention-popup';
+      root.dataset.kt4Owned = 'true';
+      root.hidden = true;
+      document.body.appendChild(root);
+      telegramMentionPopupRoot = root;
+      return root;
+    }
+
+    function positionTelegramMentionPopup(root, inputNode) {
+      const selection = window.getSelection && window.getSelection();
+      let rect = null;
+      if (selection && selection.rangeCount > 0 && inputNode instanceof HTMLElement && inputNode.contains(selection.getRangeAt(0).startContainer)) {
+        const rangeRect = selection.getRangeAt(0).getBoundingClientRect();
+        if (rangeRect && Number.isFinite(rangeRect.left) && Number.isFinite(rangeRect.top)) {
+          rect = rangeRect;
+        }
+      }
+      if (!rect && inputNode instanceof HTMLElement) {
+        rect = inputNode.getBoundingClientRect();
+      }
+      const width = Math.min(320, Math.max(240, rect && rect.width ? rect.width : 260));
+      const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect ? rect.left : 80));
+      const top = Math.max(8, Math.min(window.innerHeight - 260, (rect ? rect.top : window.innerHeight - 120) - 210));
+      root.style.left = left + 'px';
+      root.style.top = top + 'px';
+      root.style.width = width + 'px';
+    }
+
+    function renderTelegramMentionPopup(inputNode, trigger, candidates) {
+      const root = ensureTelegramMentionPopupRoot();
+      telegramMentionState.active = true;
+      telegramMentionState.trigger = trigger;
+      telegramMentionState.candidates = candidates;
+      telegramMentionState.activeIndex = Math.min(telegramMentionState.activeIndex || 0, Math.max(0, candidates.length - 1));
+      telegramMentionState.conversationId = (buildRuntimeSessionSnapshot() || {}).conversationId || '';
+      telegramMentionState.lastUpdatedAt = new Date().toISOString();
+      if (!candidates.length) {
+        root.innerHTML = '<div class="kt4-telegram-mention-empty">未找到群成员</div>';
+      } else {
+        root.innerHTML = candidates.map((item, index) => {
+          const active = index === telegramMentionState.activeIndex ? ' is-active' : '';
+          const avatar = item.avatarUrl
+            ? '<img class="kt4-telegram-mention-avatar" src="' + escapeTelegramMentionHtml(item.avatarUrl) + '" alt="">'
+            : '<span class="kt4-telegram-mention-avatar kt4-telegram-mention-avatar-text">' + escapeTelegramMentionHtml(buildKt4ReadableAvatarLetters(item.displayName || item.username || item.memberId, 2)) + '</span>';
+          const meta = item.username ? '@' + item.username : (item.phone || item.memberId);
+          return '<button type="button" class="kt4-telegram-mention-item' + active + '" data-kt4-mention-index="' + index + '">' +
+            avatar +
+            '<span class="kt4-telegram-mention-main"><span class="kt4-telegram-mention-name">' + escapeTelegramMentionHtml(item.displayName || item.memberId) + '</span>' +
+            '<span class="kt4-telegram-mention-meta">' + escapeTelegramMentionHtml(meta) + '</span></span></button>';
+        }).join('');
+      }
+      root.querySelectorAll('[data-kt4-mention-index]').forEach((node) => {
+        node.addEventListener('mousedown', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const index = Number(node.getAttribute('data-kt4-mention-index'));
+          selectTelegramMentionCandidate(inputNode, index);
+        }, true);
+      });
+      root.hidden = false;
+      positionTelegramMentionPopup(root, inputNode);
+    }
+
+    function refreshTelegramMentionPopup(inputNode) {
+      if (!(inputNode instanceof HTMLElement) || telegramMentionComposing) {
+        return;
+      }
+      const text = readTelegramMentionInputText(inputNode);
+      normalizeTelegramMentionSelectionsForText(text);
+      const trigger = resolveTelegramMentionTrigger(inputNode);
+      if (!trigger) {
+        closeTelegramMentionPopup('trigger_missing');
+        return;
+      }
+      const candidates = resolveTelegramMentionCandidates(trigger.query);
+      telegramMentionState.query = trigger.query;
+      renderTelegramMentionPopup(inputNode, trigger, candidates);
+    }
+
+    function selectTelegramMentionCandidate(inputNode, index) {
+      const candidate = telegramMentionState.candidates && telegramMentionState.candidates[index];
+      const trigger = telegramMentionState.trigger;
+      if (!(inputNode instanceof HTMLElement) || !candidate || !trigger) {
+        closeTelegramMentionPopup('select_invalid');
+        return false;
+      }
+      const tokenName = candidate.username || candidate.displayName || candidate.memberId;
+      const token = '@' + tokenName;
+      const inserted = token + ' ';
+      const ok = replaceTelegramMentionInputRange(inputNode, trigger.start, trigger.end, inserted);
+      if (ok) {
+        const start = trigger.start;
+        telegramMentionState.selections = (Array.isArray(telegramMentionState.selections) ? telegramMentionState.selections : []).filter((item) => item && item.token);
+        telegramMentionState.selections.push({
+          ...candidate,
+          token,
+          start,
+          end: start + token.length,
+          selectedAt: new Date().toISOString()
+        });
+        telegramMentionDiagnostics.lastSelectedMemberId = candidate.memberId;
+        telegramMentionDiagnostics.lastSelectedToken = token;
+        telegramMentionDiagnostics.lastSelectionCount = telegramMentionState.selections.length;
+      }
+      closeTelegramMentionPopup(ok ? 'selected' : 'replace_failed');
+      return ok;
+    }
+
+    function handleTelegramMentionKeydown(event, inputNode) {
+      if (!telegramMentionState.active) {
+        return false;
+      }
+      if (event.key === 'Escape') {
+        stopNativeOutgoingSendEvent(event);
+        closeTelegramMentionPopup('escape');
+        return true;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        stopNativeOutgoingSendEvent(event);
+        const candidates = Array.isArray(telegramMentionState.candidates) ? telegramMentionState.candidates : [];
+        if (candidates.length) {
+          const delta = event.key === 'ArrowDown' ? 1 : -1;
+          telegramMentionState.activeIndex = (telegramMentionState.activeIndex + delta + candidates.length) % candidates.length;
+          renderTelegramMentionPopup(inputNode, telegramMentionState.trigger, candidates);
+        }
+        return true;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        const candidates = Array.isArray(telegramMentionState.candidates) ? telegramMentionState.candidates : [];
+        if (candidates.length) {
+          stopNativeOutgoingSendEvent(event);
+          selectTelegramMentionCandidate(inputNode, telegramMentionState.activeIndex || 0);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function bindTelegramMentionComposer(inputNode) {
+      if (!(inputNode instanceof HTMLElement)) {
+        return;
+      }
+      if (telegramMentionBoundInput === inputNode) {
+        return;
+      }
+      if (telegramMentionBoundInput instanceof HTMLElement) {
+        telegramMentionBoundInput.removeEventListener('input', telegramMentionInputHandler, true);
+        telegramMentionBoundInput.removeEventListener('keyup', telegramMentionInputHandler, true);
+        telegramMentionBoundInput.removeEventListener('click', telegramMentionClickHandler, true);
+        telegramMentionBoundInput.removeEventListener('keydown', telegramMentionKeydownHandler, true);
+        telegramMentionBoundInput.removeEventListener('compositionstart', telegramMentionCompositionStartHandler, true);
+        telegramMentionBoundInput.removeEventListener('compositionend', telegramMentionCompositionEndHandler, true);
+      }
+      telegramMentionBoundInput = inputNode;
+      telegramMentionInputHandler = () => refreshTelegramMentionPopup(inputNode);
+      telegramMentionClickHandler = () => window.setTimeout(() => refreshTelegramMentionPopup(inputNode), 0);
+      telegramMentionKeydownHandler = (event) => {
+        handleTelegramMentionKeydown(event, inputNode);
+      };
+      telegramMentionCompositionStartHandler = () => {
+        telegramMentionComposing = true;
+        closeTelegramMentionPopup('composition_start');
+      };
+      telegramMentionCompositionEndHandler = () => {
+        telegramMentionComposing = false;
+        refreshTelegramMentionPopup(inputNode);
+      };
+      inputNode.addEventListener('input', telegramMentionInputHandler, true);
+      inputNode.addEventListener('keyup', telegramMentionInputHandler, true);
+      inputNode.addEventListener('click', telegramMentionClickHandler, true);
+      inputNode.addEventListener('keydown', telegramMentionKeydownHandler, true);
+      inputNode.addEventListener('compositionstart', telegramMentionCompositionStartHandler, true);
+      inputNode.addEventListener('compositionend', telegramMentionCompositionEndHandler, true);
+    }
+
+    function buildTelegramOutgoingMentionPayload(inputNode, sourceText) {
+      const snapshot = buildRuntimeSessionSnapshot();
+      const text = normalizeContentText(sourceText || readTelegramMentionInputText(inputNode));
+      normalizeTelegramMentionSelectionsForText(text);
+      const selections = (Array.isArray(telegramMentionState.selections) ? telegramMentionState.selections : [])
+        .filter((item) => item && item.token && text.includes(item.token));
+      if (!selections.length) {
+        return null;
+      }
+      const payload = {
+        platform: 'telegram',
+        conversationId: snapshot && snapshot.conversationId || '',
+        sourceText: text,
+        items: selections.map((item) => ({
+          platform: 'telegram',
+          conversationId: snapshot && snapshot.conversationId || item.conversationId || '',
+          memberId: item.memberId,
+          displayName: item.displayName,
+          username: item.username || '',
+          phone: item.phone || '',
+          token: item.token,
+          platformIdentity: item.platformIdentity || item.memberId,
+          source: item.source || 'telegram-runtime'
+        }))
+      };
+      telegramMentionDiagnostics.lastOutgoingMentionCount = payload.items.length;
+      telegramMentionDiagnostics.lastOutgoingMentionTokens = payload.items.map((item) => item.token).join(',');
+      return payload;
+    }
+
+    function applyTelegramMentionSendTextProtection(sourceText, sendText, mentionPayload) {
+      const items = mentionPayload && Array.isArray(mentionPayload.items) ? mentionPayload.items : [];
+      if (!items.length) {
+        return sendText;
+      }
+      let nextText = normalizeContentText(sendText);
+      for (const item of items) {
+        const token = normalizeText(item && item.token);
+        if (!token || nextText.includes(token)) {
+          continue;
+        }
+        nextText = nextText ? nextText + ' ' + token : token;
+      }
+      telegramMentionDiagnostics.lastProtectedSendTextCharCount = nextText.length;
+      return nextText;
     }
 
     function readTelegramStorageAccountNumber() {
@@ -13247,6 +13752,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (telegramManagedComposerInput !== textarea) {
         telegramManagedComposerInput = textarea;
+        bindTelegramMentionComposer(textarea);
         textarea.addEventListener('input', () => {
           if (telegramManagedComposerComposing) {
             saveTelegramManagedComposerDraft();
@@ -15527,7 +16033,11 @@ ${contactProfileInjectedPanelRuntime}
           }
           prepareRequest.preparedTranslation = preparedTranslation;
         }
-        const sendText = normalizeContentText(preparedTranslation && preparedTranslation.translatedText);
+        const sendText = applyTelegramMentionSendTextProtection(
+          sourceText,
+          normalizeContentText(preparedTranslation && preparedTranslation.translatedText),
+          input && input.mentionPayload
+        );
         input.status = 'ready_to_send';
         input.preparedTranslation = preparedTranslation;
         input.translatedText = sendText;
@@ -15745,6 +16255,7 @@ ${contactProfileInjectedPanelRuntime}
       }
 
       const sendButton = findOutgoingSendButton(inputNode);
+      bindTelegramMentionComposer(inputNode);
       if (outgoingSendBoundInput !== inputNode) {
         if (outgoingSendBoundInput instanceof HTMLElement && outgoingSendBoundInputKeydownHandler) {
           outgoingSendBoundInput.removeEventListener('keydown', outgoingSendBoundInputKeydownHandler, true);
@@ -17195,7 +17706,8 @@ ${contactProfileInjectedPanelRuntime}
           inputNode: nativeInput,
           sendButton: null,
           trigger: 'preview_ai_send',
-          sourceText
+          sourceText,
+          mentionPayload: buildTelegramOutgoingMentionPayload(inputNode, sourceText)
         });
         return;
       }
@@ -22842,6 +23354,87 @@ const telegramAdapterStyles = String.raw`
   box-shadow: 0 1px 4px rgba(19, 34, 122, 0.28);
 }
 
+.kt4-telegram-mention-popup {
+  position: fixed;
+  z-index: 2147483646;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(17, 24, 39, 0.96);
+  color: #f8fafc;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.32);
+  backdrop-filter: blur(14px);
+}
+
+.kt4-telegram-mention-item {
+  width: 100%;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kt4-telegram-mention-item:hover,
+.kt4-telegram-mention-item.is-active {
+  background: rgba(59, 130, 246, 0.22);
+}
+
+.kt4-telegram-mention-avatar {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.kt4-telegram-mention-avatar-text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #2563eb;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.kt4-telegram-mention-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kt4-telegram-mention-name,
+.kt4-telegram-mention-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kt4-telegram-mention-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kt4-telegram-mention-meta,
+.kt4-telegram-mention-empty {
+  font-size: 12px;
+  color: rgba(226, 232, 240, 0.72);
+}
+
+.kt4-telegram-mention-empty {
+  padding: 10px 12px;
+}
+
 .kt4-telegram-translation-preview-shell {
   position: relative !important;
   overflow: visible !important;
@@ -24646,6 +25239,31 @@ KT4Runtime.define({
     const WHATSAPP_SIDE_PANEL_MAX_WIDTH_RATIO = 0.58;
     const whatsAppManagedComposerInputEnabled = false;
     const whatsAppNativeComposerModeReason = 'whatsapp_native_composer_mode';
+    let whatsAppMentionBoundInput = null;
+    let whatsAppMentionInputHandler = null;
+    let whatsAppMentionKeydownHandler = null;
+    let whatsAppMentionClickHandler = null;
+    let whatsAppMentionCompositionStartHandler = null;
+    let whatsAppMentionCompositionEndHandler = null;
+    let whatsAppMentionComposing = false;
+    let whatsAppMentionPopupRoot = null;
+    const whatsAppMentionState = window.__kt4WhatsAppMentionState && typeof window.__kt4WhatsAppMentionState === 'object'
+      ? window.__kt4WhatsAppMentionState
+      : {
+          active: false,
+          query: '',
+          trigger: null,
+          candidates: [],
+          activeIndex: 0,
+          conversationId: '',
+          selections: [],
+          lastUpdatedAt: ''
+        };
+    window.__kt4WhatsAppMentionState = whatsAppMentionState;
+    const whatsAppMentionDiagnostics = window.__kt4WhatsAppMentionDiagnostics && typeof window.__kt4WhatsAppMentionDiagnostics === 'object'
+      ? window.__kt4WhatsAppMentionDiagnostics
+      : {};
+    window.__kt4WhatsAppMentionDiagnostics = whatsAppMentionDiagnostics;
     const managedComposerDrafts = window.__kt4WhatsAppManagedComposerDrafts instanceof Map
       ? window.__kt4WhatsAppManagedComposerDrafts
       : new Map();
@@ -30464,7 +31082,8 @@ ${contactProfileInjectedPanelRuntime}
         inputNode: nativeInput,
         sendButton: null,
         trigger: trigger || 'proxy_enter',
-        sourceText
+        sourceText,
+        mentionPayload: buildWhatsAppOutgoingMentionPayload(inputNode, sourceText)
       });
       return true;
     }
@@ -30517,6 +31136,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (managedComposerInput !== textarea) {
         managedComposerInput = textarea;
+        bindWhatsAppMentionComposer(textarea);
         textarea.addEventListener('input', () => {
           if (managedComposerComposing) {
             saveWhatsAppManagedComposerDraft();
@@ -34267,7 +34887,8 @@ ${contactProfileInjectedPanelRuntime}
           inputNode: nativeInput,
           sendButton: null,
           trigger: 'preview_ai_send',
-          sourceText
+          sourceText,
+          mentionPayload: buildWhatsAppOutgoingMentionPayload(inputNode, sourceText)
         });
         return;
       }
@@ -40080,6 +40701,516 @@ ${contactProfileInjectedPanelRuntime}
       };
     }
 
+    function escapeWhatsAppMentionHtml(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function readWhatsAppMentionInputText(inputNode) {
+      if (inputNode instanceof HTMLTextAreaElement || inputNode instanceof HTMLInputElement) {
+        return String(inputNode.value || '');
+      }
+      return readWhatsAppComposerText(inputNode) || '';
+    }
+
+    function getWhatsAppMentionSelectionOffset(inputNode) {
+      if (inputNode instanceof HTMLTextAreaElement || inputNode instanceof HTMLInputElement) {
+        return typeof inputNode.selectionStart === 'number' ? inputNode.selectionStart : String(inputNode.value || '').length;
+      }
+      const selection = window.getSelection && window.getSelection();
+      if (!selection || selection.rangeCount <= 0 || !(inputNode instanceof HTMLElement)) {
+        return readWhatsAppMentionInputText(inputNode).length;
+      }
+      const range = selection.getRangeAt(0);
+      if (!inputNode.contains(range.startContainer)) {
+        return readWhatsAppMentionInputText(inputNode).length;
+      }
+      const preRange = document.createRange();
+      preRange.selectNodeContents(inputNode);
+      preRange.setEnd(range.startContainer, range.startOffset);
+      return normalizeContentText(preRange.toString()).length;
+    }
+
+    function findWhatsAppTextNodeAtOffset(root, offset) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let remaining = Math.max(0, offset);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const length = node && typeof node.textContent === 'string' ? node.textContent.length : 0;
+        if (remaining <= length) {
+          return { node, offset: remaining };
+        }
+        remaining -= length;
+      }
+      return { node: root, offset: root.childNodes.length };
+    }
+
+    function replaceWhatsAppMentionInputRange(inputNode, start, end, insertedText) {
+      if (inputNode instanceof HTMLTextAreaElement || inputNode instanceof HTMLInputElement) {
+        const value = String(inputNode.value || '');
+        inputNode.value = value.slice(0, start) + insertedText + value.slice(end);
+        const nextOffset = start + insertedText.length;
+        if (typeof inputNode.setSelectionRange === 'function') {
+          inputNode.setSelectionRange(nextOffset, nextOffset);
+        }
+        inputNode.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: insertedText }));
+        return true;
+      }
+      if (!(inputNode instanceof HTMLElement)) {
+        return false;
+      }
+      try {
+        const startPos = findWhatsAppTextNodeAtOffset(inputNode, start);
+        const endPos = findWhatsAppTextNodeAtOffset(inputNode, end);
+        const range = document.createRange();
+        range.setStart(startPos.node, startPos.offset);
+        range.setEnd(endPos.node, endPos.offset);
+        range.deleteContents();
+        const textNode = document.createTextNode(insertedText);
+        range.insertNode(textNode);
+        range.setStartAfter(textNode);
+        range.collapse(true);
+        const selection = window.getSelection && window.getSelection();
+        if (selection) {
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+        inputNode.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: insertedText }));
+        return true;
+      } catch (error) {
+        whatsAppMentionDiagnostics.lastReplaceError = error instanceof Error ? error.message : String(error);
+        return false;
+      }
+    }
+
+    function resolveWhatsAppMentionTrigger(inputNode) {
+      const text = readWhatsAppMentionInputText(inputNode);
+      const caret = getWhatsAppMentionSelectionOffset(inputNode);
+      const before = text.slice(0, caret);
+      const match = before.match(/(^|[\s([{（，。！？；、])@([^\s@]{0,32})$/);
+      if (!match) {
+        return null;
+      }
+      const segment = before.slice(Math.max(0, before.lastIndexOf(' ') + 1));
+      if (/^[^\s@]+@[^\s@]*$/.test(segment) || /https?:\/\/\S*$/i.test(segment)) {
+        return null;
+      }
+      const query = match[2] || '';
+      const start = before.length - query.length - 1;
+      return {
+        text,
+        caret,
+        start,
+        end: caret,
+        query
+      };
+    }
+
+    function readWhatsAppMentionParticipantWid(value) {
+      if (!value) {
+        return '';
+      }
+      const direct = getWhatsAppSerializedWid(value);
+      if (direct) {
+        return direct;
+      }
+      if (!isWhatsAppObjectLike(value)) {
+        return '';
+      }
+      const candidates = [
+        value.id,
+        value.wid,
+        value.participant,
+        value.contact && value.contact.id,
+        value.contact && value.contact.wid,
+        value.user,
+        value.jid,
+        value.lid,
+        value.phone
+      ];
+      for (const candidate of candidates) {
+        const wid = getWhatsAppSerializedWid(candidate);
+        if (wid) {
+          return wid;
+        }
+      }
+      return '';
+    }
+
+    function buildWhatsAppMentionParticipantCandidate(value, chatId) {
+      const memberId = readWhatsAppMentionParticipantWid(value);
+      if (!memberId || /@g\.us$/i.test(memberId)) {
+        return null;
+      }
+      const contact = isWhatsAppObjectLike(value) && isWhatsAppObjectLike(value.contact) ? value.contact : value;
+      const displayName = normalizeText(
+        contact && (
+          contact.pushname ||
+          contact.verifiedName ||
+          contact.formattedName ||
+          contact.name ||
+          contact.shortName ||
+          contact.notifyName ||
+          contact.displayName
+        )
+      ) || memberId.replace(/@.*/, '');
+      const username = normalizeText(contact && (contact.username || contact.userName || contact.handle || contact.shortName || ''));
+      const phone = normalizeText(
+        contact && (contact.phoneNumber || contact.phone || contact.userid || contact.user) ||
+        memberId.replace(/@.*/, '')
+      );
+      const avatarUrl = normalizeText(contact && (contact.profilePicThumbObj && contact.profilePicThumbObj.eurl || contact.avatarUrl || contact.profilePicUrl || ''));
+      return {
+        platform: 'whatsapp',
+        conversationId: 'whatsapp:' + chatId,
+        memberId,
+        displayName,
+        username,
+        phone,
+        avatarUrl,
+        platformIdentity: memberId,
+        source: 'whatsapp-store'
+      };
+    }
+
+    function collectWhatsAppMentionParticipantsFromValue(value, output, chatId, depth) {
+      if (!value || depth > 4 || !(output instanceof Map)) {
+        return;
+      }
+      if (Array.isArray(value)) {
+        for (const item of value.slice(0, 1200)) {
+          collectWhatsAppMentionParticipantsFromValue(item, output, chatId, depth + 1);
+        }
+        return;
+      }
+      if (!isWhatsAppObjectLike(value)) {
+        return;
+      }
+      const candidate = buildWhatsAppMentionParticipantCandidate(value, chatId);
+      if (candidate && !output.has(candidate.memberId)) {
+        output.set(candidate.memberId, candidate);
+      }
+      for (const [key, nested] of Object.entries(value)) {
+        if (!/(participant|member|contact|groupMetadata|group|recipients)/i.test(key)) {
+          continue;
+        }
+        if (nested === value) {
+          continue;
+        }
+        collectWhatsAppMentionParticipantsFromValue(nested, output, chatId, depth + 1);
+      }
+    }
+
+    function resolveWhatsAppMentionCandidates(query) {
+      const store = resolveWhatsAppInternalSendStore();
+      const activeChat = resolveWhatsAppActiveChatModel(store);
+      const chatId = getWhatsAppChatModelId(activeChat);
+      const snapshot = readConversationSnapshot();
+      const isGroup = /@g\.us$/i.test(chatId) || snapshot && snapshot.kind === 'group' || activeChat && (activeChat.isGroup || activeChat.__x_isGroup);
+      if (!isGroup || !chatId) {
+        whatsAppMentionDiagnostics.lastGroupDetected = false;
+        whatsAppMentionDiagnostics.lastFailureReason = chatId ? 'not_group_chat' : 'active_chat_unavailable';
+        return [];
+      }
+      const participants = new Map();
+      collectWhatsAppMentionParticipantsFromValue(activeChat && activeChat.participants, participants, chatId, 0);
+      collectWhatsAppMentionParticipantsFromValue(activeChat && activeChat.__x_participants, participants, chatId, 0);
+      collectWhatsAppMentionParticipantsFromValue(activeChat && activeChat.groupMetadata, participants, chatId, 0);
+      collectWhatsAppMentionParticipantsFromValue(activeChat && activeChat.__x_groupMetadata, participants, chatId, 0);
+      collectWhatsAppMentionParticipantsFromValue(activeChat, participants, chatId, 0);
+      const normalizedQuery = normalizeText(query).replace(/^@/, '').toLowerCase();
+      const candidates = [];
+      for (const item of participants.values()) {
+        const haystack = [item.displayName, item.username, item.phone, item.memberId].join(' ').toLowerCase();
+        if (normalizedQuery && !haystack.includes(normalizedQuery)) {
+          continue;
+        }
+        candidates.push(item);
+        if (candidates.length >= 20) {
+          break;
+        }
+      }
+      whatsAppMentionDiagnostics.lastGroupDetected = true;
+      whatsAppMentionDiagnostics.lastConversationId = 'whatsapp:' + chatId;
+      whatsAppMentionDiagnostics.lastCandidateCount = candidates.length;
+      whatsAppMentionDiagnostics.lastQuery = normalizedQuery;
+      whatsAppMentionDiagnostics.lastUpdatedAt = new Date().toISOString();
+      return candidates;
+    }
+
+    function normalizeWhatsAppMentionSelectionsForText(text) {
+      const source = String(text || '');
+      whatsAppMentionState.selections = (Array.isArray(whatsAppMentionState.selections) ? whatsAppMentionState.selections : [])
+        .filter((item) => item && item.token && source.includes(item.token));
+    }
+
+    function closeWhatsAppMentionPopup(reason) {
+      whatsAppMentionState.active = false;
+      whatsAppMentionState.query = '';
+      whatsAppMentionState.trigger = null;
+      whatsAppMentionState.candidates = [];
+      whatsAppMentionState.activeIndex = 0;
+      whatsAppMentionState.lastClosedReason = reason || 'closed';
+      if (whatsAppMentionPopupRoot instanceof HTMLElement) {
+        whatsAppMentionPopupRoot.hidden = true;
+      }
+    }
+
+    function ensureWhatsAppMentionPopupRoot() {
+      if (whatsAppMentionPopupRoot instanceof HTMLElement && document.contains(whatsAppMentionPopupRoot)) {
+        return whatsAppMentionPopupRoot;
+      }
+      const root = document.createElement('div');
+      root.className = 'kt4-whatsapp-mention-popup';
+      root.dataset.kt4Owned = 'true';
+      root.hidden = true;
+      document.body.appendChild(root);
+      whatsAppMentionPopupRoot = root;
+      return root;
+    }
+
+    function positionWhatsAppMentionPopup(root, inputNode) {
+      const selection = window.getSelection && window.getSelection();
+      let rect = null;
+      if (selection && selection.rangeCount > 0 && inputNode instanceof HTMLElement && inputNode.contains(selection.getRangeAt(0).startContainer)) {
+        const rangeRect = selection.getRangeAt(0).getBoundingClientRect();
+        if (rangeRect && Number.isFinite(rangeRect.left) && Number.isFinite(rangeRect.top)) {
+          rect = rangeRect;
+        }
+      }
+      if (!rect && inputNode instanceof HTMLElement) {
+        rect = inputNode.getBoundingClientRect();
+      }
+      const width = Math.min(320, Math.max(240, rect && rect.width ? rect.width : 260));
+      const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect ? rect.left : 80));
+      const top = Math.max(8, Math.min(window.innerHeight - 260, (rect ? rect.top : window.innerHeight - 120) - 210));
+      root.style.left = left + 'px';
+      root.style.top = top + 'px';
+      root.style.width = width + 'px';
+    }
+
+    function renderWhatsAppMentionPopup(inputNode, trigger, candidates) {
+      const root = ensureWhatsAppMentionPopupRoot();
+      whatsAppMentionState.active = true;
+      whatsAppMentionState.trigger = trigger;
+      whatsAppMentionState.candidates = candidates;
+      whatsAppMentionState.activeIndex = Math.min(whatsAppMentionState.activeIndex || 0, Math.max(0, candidates.length - 1));
+      whatsAppMentionState.conversationId = (readConversationSnapshot() || {}).conversationId || '';
+      whatsAppMentionState.lastUpdatedAt = new Date().toISOString();
+      if (!candidates.length) {
+        root.innerHTML = '<div class="kt4-whatsapp-mention-empty">未找到群成员</div>';
+      } else {
+        root.innerHTML = candidates.map((item, index) => {
+          const active = index === whatsAppMentionState.activeIndex ? ' is-active' : '';
+          const avatar = item.avatarUrl
+            ? '<img class="kt4-whatsapp-mention-avatar" src="' + escapeWhatsAppMentionHtml(item.avatarUrl) + '" alt="">'
+            : '<span class="kt4-whatsapp-mention-avatar kt4-whatsapp-mention-avatar-text">' + escapeWhatsAppMentionHtml(buildKt4ReadableAvatarLetters(item.displayName || item.username || item.memberId, 2)) + '</span>';
+          const meta = item.username ? '@' + item.username : (item.phone || item.memberId);
+          return '<button type="button" class="kt4-whatsapp-mention-item' + active + '" data-kt4-mention-index="' + index + '">' +
+            avatar +
+            '<span class="kt4-whatsapp-mention-main"><span class="kt4-whatsapp-mention-name">' + escapeWhatsAppMentionHtml(item.displayName || item.memberId) + '</span>' +
+            '<span class="kt4-whatsapp-mention-meta">' + escapeWhatsAppMentionHtml(meta) + '</span></span></button>';
+        }).join('');
+      }
+      root.querySelectorAll('[data-kt4-mention-index]').forEach((node) => {
+        node.addEventListener('mousedown', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const index = Number(node.getAttribute('data-kt4-mention-index'));
+          selectWhatsAppMentionCandidate(inputNode, index);
+        }, true);
+      });
+      root.hidden = false;
+      positionWhatsAppMentionPopup(root, inputNode);
+    }
+
+    function refreshWhatsAppMentionPopup(inputNode) {
+      if (!(inputNode instanceof HTMLElement) || whatsAppMentionComposing) {
+        return;
+      }
+      const text = readWhatsAppMentionInputText(inputNode);
+      normalizeWhatsAppMentionSelectionsForText(text);
+      const trigger = resolveWhatsAppMentionTrigger(inputNode);
+      if (!trigger) {
+        closeWhatsAppMentionPopup('trigger_missing');
+        return;
+      }
+      const candidates = resolveWhatsAppMentionCandidates(trigger.query);
+      whatsAppMentionState.query = trigger.query;
+      renderWhatsAppMentionPopup(inputNode, trigger, candidates);
+    }
+
+    function selectWhatsAppMentionCandidate(inputNode, index) {
+      const candidate = whatsAppMentionState.candidates && whatsAppMentionState.candidates[index];
+      const trigger = whatsAppMentionState.trigger;
+      if (!(inputNode instanceof HTMLElement) || !candidate || !trigger) {
+        closeWhatsAppMentionPopup('select_invalid');
+        return false;
+      }
+      const token = '@' + (candidate.displayName || candidate.username || candidate.phone || candidate.memberId);
+      const inserted = token + ' ';
+      const ok = replaceWhatsAppMentionInputRange(inputNode, trigger.start, trigger.end, inserted);
+      if (ok) {
+        const start = trigger.start;
+        whatsAppMentionState.selections = (Array.isArray(whatsAppMentionState.selections) ? whatsAppMentionState.selections : []).filter((item) => item && item.token);
+        whatsAppMentionState.selections.push({
+          ...candidate,
+          token,
+          start,
+          end: start + token.length,
+          selectedAt: new Date().toISOString()
+        });
+        whatsAppMentionDiagnostics.lastSelectedMemberId = candidate.memberId;
+        whatsAppMentionDiagnostics.lastSelectedToken = token;
+        whatsAppMentionDiagnostics.lastSelectionCount = whatsAppMentionState.selections.length;
+      }
+      closeWhatsAppMentionPopup(ok ? 'selected' : 'replace_failed');
+      return ok;
+    }
+
+    function handleWhatsAppMentionKeydown(event, inputNode) {
+      if (!whatsAppMentionState.active) {
+        return false;
+      }
+      if (event.key === 'Escape') {
+        stopNativeOutgoingSendEvent(event);
+        closeWhatsAppMentionPopup('escape');
+        return true;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        stopNativeOutgoingSendEvent(event);
+        const candidates = Array.isArray(whatsAppMentionState.candidates) ? whatsAppMentionState.candidates : [];
+        if (candidates.length) {
+          const delta = event.key === 'ArrowDown' ? 1 : -1;
+          whatsAppMentionState.activeIndex = (whatsAppMentionState.activeIndex + delta + candidates.length) % candidates.length;
+          renderWhatsAppMentionPopup(inputNode, whatsAppMentionState.trigger, candidates);
+        }
+        return true;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        const candidates = Array.isArray(whatsAppMentionState.candidates) ? whatsAppMentionState.candidates : [];
+        if (candidates.length) {
+          stopNativeOutgoingSendEvent(event);
+          selectWhatsAppMentionCandidate(inputNode, whatsAppMentionState.activeIndex || 0);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function bindWhatsAppMentionComposer(inputNode) {
+      if (!(inputNode instanceof HTMLElement)) {
+        return;
+      }
+      if (whatsAppMentionBoundInput === inputNode) {
+        return;
+      }
+      if (whatsAppMentionBoundInput instanceof HTMLElement) {
+        whatsAppMentionBoundInput.removeEventListener('input', whatsAppMentionInputHandler, true);
+        whatsAppMentionBoundInput.removeEventListener('keyup', whatsAppMentionInputHandler, true);
+        whatsAppMentionBoundInput.removeEventListener('click', whatsAppMentionClickHandler, true);
+        whatsAppMentionBoundInput.removeEventListener('keydown', whatsAppMentionKeydownHandler, true);
+        whatsAppMentionBoundInput.removeEventListener('compositionstart', whatsAppMentionCompositionStartHandler, true);
+        whatsAppMentionBoundInput.removeEventListener('compositionend', whatsAppMentionCompositionEndHandler, true);
+      }
+      whatsAppMentionBoundInput = inputNode;
+      whatsAppMentionInputHandler = () => refreshWhatsAppMentionPopup(inputNode);
+      whatsAppMentionClickHandler = () => window.setTimeout(() => refreshWhatsAppMentionPopup(inputNode), 0);
+      whatsAppMentionKeydownHandler = (event) => {
+        handleWhatsAppMentionKeydown(event, inputNode);
+      };
+      whatsAppMentionCompositionStartHandler = () => {
+        whatsAppMentionComposing = true;
+        closeWhatsAppMentionPopup('composition_start');
+      };
+      whatsAppMentionCompositionEndHandler = () => {
+        whatsAppMentionComposing = false;
+        refreshWhatsAppMentionPopup(inputNode);
+      };
+      inputNode.addEventListener('input', whatsAppMentionInputHandler, true);
+      inputNode.addEventListener('keyup', whatsAppMentionInputHandler, true);
+      inputNode.addEventListener('click', whatsAppMentionClickHandler, true);
+      inputNode.addEventListener('keydown', whatsAppMentionKeydownHandler, true);
+      inputNode.addEventListener('compositionstart', whatsAppMentionCompositionStartHandler, true);
+      inputNode.addEventListener('compositionend', whatsAppMentionCompositionEndHandler, true);
+    }
+
+    function buildWhatsAppOutgoingMentionPayload(inputNode, sourceText) {
+      const snapshot = readConversationSnapshot();
+      const text = normalizeContentText(sourceText || readWhatsAppMentionInputText(inputNode));
+      normalizeWhatsAppMentionSelectionsForText(text);
+      const selections = (Array.isArray(whatsAppMentionState.selections) ? whatsAppMentionState.selections : [])
+        .filter((item) => item && item.token && item.memberId && text.includes(item.token));
+      if (!selections.length) {
+        return null;
+      }
+      const payload = {
+        platform: 'whatsapp',
+        conversationId: snapshot && snapshot.conversationId || '',
+        sourceText: text,
+        items: selections.map((item) => ({
+          platform: 'whatsapp',
+          conversationId: snapshot && snapshot.conversationId || item.conversationId || '',
+          memberId: normalizeWhatsAppInternalSendChatId(item.memberId),
+          displayName: item.displayName,
+          username: item.username || '',
+          phone: item.phone || '',
+          token: item.token,
+          platformIdentity: item.platformIdentity || item.memberId,
+          source: item.source || 'whatsapp-store'
+        }))
+      };
+      whatsAppMentionDiagnostics.lastOutgoingMentionCount = payload.items.length;
+      whatsAppMentionDiagnostics.lastOutgoingMentionTokens = payload.items.map((item) => item.token).join(',');
+      return payload;
+    }
+
+    function applyWhatsAppMentionSendTextProtection(sourceText, sendText, mentionPayload) {
+      const items = mentionPayload && Array.isArray(mentionPayload.items) ? mentionPayload.items : [];
+      if (!items.length) {
+        return sendText;
+      }
+      let nextText = sanitizeWhatsAppOutgoingTranslatedText(sendText);
+      for (const item of items) {
+        const token = normalizeText(item && item.token);
+        if (!token || nextText.includes(token)) {
+          continue;
+        }
+        nextText = nextText ? nextText + ' ' + token : token;
+      }
+      whatsAppMentionDiagnostics.lastProtectedSendTextCharCount = nextText.length;
+      return nextText;
+    }
+
+    function buildWhatsAppMentionJidList(mentionPayload) {
+      const items = mentionPayload && Array.isArray(mentionPayload.items) ? mentionPayload.items : [];
+      const jids = [];
+      for (const item of items) {
+        const jid = normalizeWhatsAppInternalSendChatId(item && item.memberId);
+        if (jid && !/@g\.us$/i.test(jid) && !jids.includes(jid)) {
+          jids.push(jid);
+        }
+      }
+      return jids;
+    }
+
+    function applyWhatsAppMentionOptionsToObject(value, mentionPayload) {
+      const jids = buildWhatsAppMentionJidList(mentionPayload);
+      if (!jids.length || !isWhatsAppObjectLike(value)) {
+        return value;
+      }
+      return {
+        ...value,
+        mentionedJidList: jids,
+        mentionedJids: jids,
+        mentions: jids
+      };
+    }
+
     async function resolveWhatsAppDirectChatActiveResolution(store, phone, targetChatId, fallbackChat) {
       const targetPhone = normalizeWhatsAppDirectChatPhoneInput(phone);
       const normalizedTargetChatId = normalizeWhatsAppInternalSendChatId(targetChatId);
@@ -40641,7 +41772,7 @@ ${contactProfileInjectedPanelRuntime}
 
     window.__kt4OpenWhatsAppDirectChatByPhone = openWhatsAppDirectChatByPhoneInPage;
 
-    function buildWhatsAppInternalMessagePayload(store, chat, sendText) {
+    function buildWhatsAppInternalMessagePayload(store, chat, sendText, mentionPayload) {
       const conn = store && store.Conn && typeof store.Conn === 'object' ? store.Conn : {};
       const fromWid = conn.wid || conn.me || (store && store.getMe && callWhatsAppIdentityGetter(store.getMe, store));
       const toWid = chat && (chat.id || chat.__x_id || chat.wid || chat.__x_wid);
@@ -40671,7 +41802,7 @@ ${contactProfileInjectedPanelRuntime}
           self: 'out'
         };
       }
-      return {
+      return applyWhatsAppMentionOptionsToObject({
         id: messageId,
         ack: 0,
         body: sendText,
@@ -40683,7 +41814,7 @@ ${contactProfileInjectedPanelRuntime}
         t: Math.floor(Date.now() / 1000),
         isNewMsg: true,
         type: 'chat'
-      };
+      }, mentionPayload);
     }
 
     function decodeWhatsAppQuickVoiceBase64(base64) {
@@ -41285,7 +42416,51 @@ ${contactProfileInjectedPanelRuntime}
       return args;
     }
 
-    function buildWhatsAppInternalTextSendReplayArgs(argsLike, sendText, quoteContext) {
+    function applyWhatsAppInternalTextSendReplayMentionArgs(args, mentionPayload) {
+      const jids = buildWhatsAppMentionJidList(mentionPayload);
+      if (!Array.isArray(args) || !jids.length) {
+        return args;
+      }
+      const mentionOptions = {
+        mentionedJidList: jids,
+        mentionedJids: jids,
+        mentions: jids
+      };
+      for (let index = 0; index < Math.min(args.length, 6); index += 1) {
+        const candidate = args[index];
+        if (!isWhatsAppObjectLike(candidate)) {
+          continue;
+        }
+        const looksLikeOptions =
+          Object.prototype.hasOwnProperty.call(candidate, 'mentionedJidList') ||
+          Object.prototype.hasOwnProperty.call(candidate, 'mentionedJids') ||
+          Object.prototype.hasOwnProperty.call(candidate, 'mentions') ||
+          Object.prototype.hasOwnProperty.call(candidate, 'linkPreview') ||
+          Object.prototype.hasOwnProperty.call(candidate, 'quotedMsg') ||
+          Object.prototype.hasOwnProperty.call(candidate, 'quotedMessage') ||
+          Object.prototype.hasOwnProperty.call(candidate, 'quoted');
+        if (looksLikeOptions) {
+          args[index] = {
+            ...candidate,
+            ...mentionOptions
+          };
+          return args;
+        }
+      }
+      if (typeof args[1] === 'string') {
+        if (args.length >= 3 && isWhatsAppObjectLike(args[2])) {
+          args[2] = {
+            ...args[2],
+            ...mentionOptions
+          };
+        } else {
+          args[2] = mentionOptions;
+        }
+      }
+      return args;
+    }
+
+    function buildWhatsAppInternalTextSendReplayArgs(argsLike, sendText, quoteContext, mentionPayload) {
       const args = buildWhatsAppInternalMediaSendInvocationArgs(argsLike);
       let patched = false;
       for (let index = 1; index < Math.min(args.length, 6); index += 1) {
@@ -41306,6 +42481,7 @@ ${contactProfileInjectedPanelRuntime}
         }
       }
       applyWhatsAppInternalTextSendReplayQuoteArgs(args, quoteContext && quoteContext.quotedMessage);
+      applyWhatsAppInternalTextSendReplayMentionArgs(args, mentionPayload);
       for (let index = 0; index < Math.min(args.length, 6); index += 1) {
         if (isWhatsAppObjectLike(args[index])) {
           args[index] = {
@@ -41531,6 +42707,7 @@ ${contactProfileInjectedPanelRuntime}
         },
         whatsappTextSendInvocationFingerprint: fingerprint,
         quoteContext,
+        mentionPayload: buildWhatsAppOutgoingMentionPayload(inputNode, sourceText),
         skipComposerClearOnEnqueue: false
       });
       return Promise.resolve(undefined);
@@ -41899,10 +43076,15 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     async function triggerWhatsAppInternalOutgoingSend(input, prepareRequest, prepareResult) {
-      const sendText = sanitizeWhatsAppOutgoingTranslatedText(
+      const rawSendText = sanitizeWhatsAppOutgoingTranslatedText(
         (prepareResult && (prepareResult.sendText || prepareResult.translatedText)) ||
         (input && input.translatedText) ||
         ''
+      );
+      const sendText = applyWhatsAppMentionSendTextProtection(
+        (input && input.sourceText) || (prepareRequest && prepareRequest.sourceText) || '',
+        rawSendText,
+        input && input.mentionPayload
       );
       if (!hasContentText(sendText)) {
         updateOutgoingSendDiagnostics('whatsapp_internal_send_empty', {
@@ -41996,7 +43178,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       const textInvocation = input && input.whatsappOriginalTextSendInvocation;
       if (textInvocation && typeof textInvocation.originalTextSendMethod === 'function') {
-        const replayArgs = buildWhatsAppInternalTextSendReplayArgs(textInvocation.args, sendText, quoteContext);
+        const replayArgs = buildWhatsAppInternalTextSendReplayArgs(textInvocation.args, sendText, quoteContext, input && input.mentionPayload);
         try {
           whatsAppInternalTextSendBypassDepth += 1;
           const result = textInvocation.originalTextSendMethod.apply(textInvocation.thisArg, replayArgs);
@@ -42060,7 +43242,8 @@ ${contactProfileInjectedPanelRuntime}
         sendResolveSource: sendTarget && sendTarget.source || 'unknown',
         sendResolveFailureReason: ''
       });
-      if (!(quoteContext && quoteContext.quotedMessage)) {
+      const mentionJids = buildWhatsAppMentionJidList(input && input.mentionPayload);
+      if (!(quoteContext && quoteContext.quotedMessage) && !mentionJids.length) {
         const directChatMethods = ['sendMessage', 'sendTextMessage', 'sendTextMsg'];
         for (const method of directChatMethods) {
           const sent = await invokeWhatsAppInternalSendCandidate(chat, method, [sendText], {
@@ -42091,7 +43274,10 @@ ${contactProfileInjectedPanelRuntime}
         quotedMsg: quoteContext && quoteContext.quotedMessage ? quoteContext.quotedMessage : undefined,
         quotedMessage: quoteContext && quoteContext.quotedMessage ? quoteContext.quotedMessage : undefined,
         quoted: quoteContext && quoteContext.quotedMessage ? quoteContext.quotedMessage : undefined,
-        quotedMsgAdminGroupJid: undefined
+        quotedMsgAdminGroupJid: undefined,
+        mentionedJidList: mentionJids.length ? mentionJids : undefined,
+        mentionedJids: mentionJids.length ? mentionJids : undefined,
+        mentions: mentionJids.length ? mentionJids : undefined
       };
       const actionMethods = ['sendTextMsgToChat', 'addAndSendTextMsg', 'sendTextMessageToChat', 'sendMessage', 'sendMsgToChat'];
       for (const method of actionMethods) {
@@ -42113,7 +43299,7 @@ ${contactProfileInjectedPanelRuntime}
           return true;
         }
       }
-      const messagePayload = buildWhatsAppInternalMessagePayload(store, chat, sendText);
+      const messagePayload = buildWhatsAppInternalMessagePayload(store, chat, sendText, input && input.mentionPayload);
       if (messagePayload) {
         if (quoteContext && quoteContext.quotedMessage) {
           messagePayload.quotedMsg = quoteContext.quotedMessage;
@@ -43027,7 +44213,11 @@ ${contactProfileInjectedPanelRuntime}
           }
           prepareRequest.preparedTranslation = preparedTranslation;
         }
-        const sendText = sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation && preparedTranslation.translatedText);
+        const sendText = applyWhatsAppMentionSendTextProtection(
+          sourceText,
+          sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation && preparedTranslation.translatedText),
+          input && input.mentionPayload
+        );
         if (!hasContentText(sendText)) {
           updateOutgoingSendDiagnostics('queued_translation_internal_marker_blocked', {
             failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
@@ -43383,7 +44573,11 @@ ${contactProfileInjectedPanelRuntime}
           setWhatsAppOutgoingSendStatus(captionInput, '正在翻译图片说明', 'loading', { queueStatus: true });
           preparedTranslation = await requestWhatsAppOutgoingTranslationForQueuedSend(prepareRequest, context);
         }
-        const sendText = sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation && preparedTranslation.translatedText);
+        const sendText = applyWhatsAppMentionSendTextProtection(
+          sourceText,
+          sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation && preparedTranslation.translatedText),
+          buildWhatsAppOutgoingMentionPayload(captionInput, sourceText)
+        );
         if (!hasContentText(sendText)) {
           updateOutgoingSendDiagnostics('whatsapp_media_caption_dom_translation_failed', {
             failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
@@ -43513,7 +44707,8 @@ ${contactProfileInjectedPanelRuntime}
         captionInput,
         sendButton,
         trigger,
-        sourceText
+        sourceText,
+        mentionPayload: buildWhatsAppOutgoingMentionPayload(captionInput, sourceText)
       });
       return true;
     }
@@ -43553,7 +44748,8 @@ ${contactProfileInjectedPanelRuntime}
         inputNode,
         sendButton,
         trigger,
-        sourceText
+        sourceText,
+        mentionPayload: buildWhatsAppOutgoingMentionPayload(inputNode, sourceText)
       });
       return true;
     }
@@ -43671,6 +44867,7 @@ ${contactProfileInjectedPanelRuntime}
       }
 
       const sendButton = findOutgoingSendButton(inputNode);
+      bindWhatsAppMentionComposer(inputNode);
       if (outgoingSendBoundInput !== inputNode) {
         if (outgoingSendBoundInput instanceof HTMLElement && outgoingSendBoundInputKeydownHandler) {
           outgoingSendBoundInput.removeEventListener('keydown', outgoingSendBoundInputKeydownHandler, true);
@@ -48230,6 +49427,87 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
   line-height: 12px !important;
   letter-spacing: 0 !important;
   box-shadow: 0 1px 4px rgba(19, 34, 122, 0.28) !important;
+}
+
+.kt4-whatsapp-mention-popup {
+  position: fixed !important;
+  z-index: 2147483646 !important;
+  max-height: 220px !important;
+  overflow-y: auto !important;
+  padding: 6px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(148, 163, 184, 0.28) !important;
+  background: rgba(17, 24, 39, 0.96) !important;
+  color: #f8fafc !important;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.32) !important;
+  backdrop-filter: blur(14px) !important;
+}
+
+.kt4-whatsapp-mention-item {
+  width: 100% !important;
+  min-height: 42px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 6px 8px !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: inherit !important;
+  text-align: left !important;
+  cursor: pointer !important;
+}
+
+.kt4-whatsapp-mention-item:hover,
+.kt4-whatsapp-mention-item.is-active {
+  background: rgba(37, 211, 102, 0.22) !important;
+}
+
+.kt4-whatsapp-mention-avatar {
+  width: 28px !important;
+  height: 28px !important;
+  flex: 0 0 28px !important;
+  border-radius: 50% !important;
+  object-fit: cover !important;
+}
+
+.kt4-whatsapp-mention-avatar-text {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: #16a34a !important;
+  color: #fff !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+
+.kt4-whatsapp-mention-main {
+  min-width: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+}
+
+.kt4-whatsapp-mention-name,
+.kt4-whatsapp-mention-meta {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.kt4-whatsapp-mention-name {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+.kt4-whatsapp-mention-meta,
+.kt4-whatsapp-mention-empty {
+  font-size: 12px !important;
+  color: rgba(226, 232, 240, 0.72) !important;
+}
+
+.kt4-whatsapp-mention-empty {
+  padding: 10px 12px !important;
 }
 
 .kt4-whatsapp-native-composer-proxied {
