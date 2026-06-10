@@ -394,6 +394,47 @@ test('requestLocalTranslationPreview passes auto source language through the rea
   assert.equal(result.translatedText, 'Let Google detect this source text');
 });
 
+
+test('requestLocalTranslationPreview preserves internal newlines through provider path', async () => {
+  const calls = [];
+  const result = await requestLocalTranslationPreview(
+    {
+      platform: 'telegram',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText: '第一行\r\n第二行',
+      sourceLang: 'auto',
+      targetLang: 'en-US',
+      mode: 'forward'
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        return {
+          requestId: request.requestId,
+          translatedText: 'First line\nSecond line',
+          detectedSourceLang: 'zh-CN',
+          contextUsed: false,
+          usage: {
+            sourceCharCount: request.text.length,
+            resultCharCount: 22,
+            billableCharCount: 0,
+            provider: 'google-local',
+            mode: request.mode,
+            latencyMs: 10,
+            success: true
+          }
+        };
+      }
+    }
+  );
+
+  assert.equal(calls[0].text, '第一行\n第二行');
+  assert.equal(result.sourceText, '第一行\n第二行');
+  assert.equal(result.translatedText, 'First line\nSecond line');
+});
+
 test('requestLocalTranslationPreview bypasses translation for number and emoji only text', async () => {
   const calls = [];
   const result = await requestLocalTranslationPreview(

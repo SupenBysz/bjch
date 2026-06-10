@@ -590,6 +590,13 @@ export async function resolveConversationTranslationPreviewContext(input: {
   };
 }
 
+function normalizePreviewRequestText(input: unknown) {
+  return `${input ?? ''}`
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .trim();
+}
+
 export async function requestLocalTranslationPreview(
   input: LocalTranslationPreviewRequestV1,
   options?: {
@@ -598,7 +605,7 @@ export async function requestLocalTranslationPreview(
   }
 ): Promise<LocalTranslationPreviewResultV1> {
   const startedAt = Date.now();
-  const sourceText = `${input.sourceText ?? ''}`.trim();
+  const sourceText = normalizePreviewRequestText(input.sourceText);
   const targetLang = normalizePreviewLanguageCode(input.targetLang) ?? `${input.targetLang ?? ''}`.trim();
   const normalizedSourceLang = normalizePreviewLanguageCode(input.sourceLang);
   const fallbackSourceLang = `${input.sourceLang ?? ''}`.trim();
@@ -682,7 +689,7 @@ export async function requestLocalTranslationPreview(
       sourceText,
       sourceLangDetected: result.detectedSourceLang ?? actualSourceLang,
       targetLang,
-      translatedText: `${result.translatedText ?? ''}`.trim(),
+      translatedText: normalizePreviewRequestText(result.translatedText),
       provider: result.usage.provider,
       mode: input.mode,
       elapsedMs: Math.max(1, Date.now() - startedAt),

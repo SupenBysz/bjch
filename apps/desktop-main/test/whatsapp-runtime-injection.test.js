@@ -1602,6 +1602,28 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(source, /\.kt4-whatsapp-translation-preview-panel-ai \{/);
   assert.match(source, /aiAction\.classList\.toggle\('is-pending', pending\)/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-panel-ai\.is-pending/);
+  assert.match(source, /function syncWhatsAppTranslationPreviewComposerHeight\(shell, inputNode, options\)/);
+  assert.match(source, /normalizeText\(shell\.dataset\.kt4ComposerTranslationChannel \|\| ''\) === 'source-original'/);
+  assert.match(source, /const compactPreviewHeight = 48;/);
+  assert.match(source, /compactPreview \? compactPreviewHeight : Math\.max\(48, Math\.min\(nativeHeight, previewBudget\)\)/);
+  assert.match(source, /const totalBudget = Math\.max\(96, Math\.min\(320, Math\.floor\(viewportHeight \* 0\.44\), viewportHeight - minMessageHeight\)\)/);
+  assert.match(source, /inputNode\.style\.setProperty\('max-height', inputBudget \+ 'px', 'important'\)/);
+  assert.match(source, /syncWhatsAppTranslationPreviewComposerHeight\(shell, inputNode, \{\n        compactPreview: composerTranslationChannel === 'source-original'\n      \}\);/);
+  assert.match(source, /--kt4-preview-composer-height/);
+  assert.match(source, /--kt4-preview-content-height/);
+  assert.match(source, /--kt4-preview-input-budget-height/);
+  assert.match(source, /--kt4-preview-total-budget-height/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-panel \{[\s\S]*height: var\(--kt4-preview-composer-height, auto\);/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-text \{[\s\S]*max-height: var\(--kt4-preview-content-height, 120px\);/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-text \{[\s\S]*overflow-y: auto;/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-text \{[\s\S]*user-select: text !important;/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-text \{[\s\S]*pointer-events: auto;/);
+  assert.match(source, /kt4-whatsapp-translation-preview-copy/);
+  assert.match(source, /function syncWhatsAppTranslationPreviewCopyAction\(shell\)/);
+  assert.match(source, /void handleWhatsAppTranslationPreviewCopyButtonClick\(button\)/);
+  assert.match(source, /source: 'translation_preview'/);
+  assert.match(source, /textNode\.scrollTop = 0;/);
+  assert.match(source, /syncWhatsAppTranslationPreviewCopyAction\(shell\)/);
   assert.match(source, /kt4-whatsapp-ai-composer-panel-sweep/);
   assert.match(source, /kt4-whatsapp-ai-composer-spin/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-overflow-trigger \{/);
@@ -1969,7 +1991,12 @@ test('local whatsapp runtime preserves ready message display while resolver is p
   const refreshSnippet = source.slice(refreshStart, refreshStart + 1800);
 
   assert.match(source, /window\.__kt4WhatsAppMessageDisplayTranslationReadyCache/);
+  assert.match(source, /window\.__kt4WhatsAppMessageDisplayConversationSnapshotCache/);
   assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_TRANSLATION_READY_CACHE_TTL_MS = 10 \* 60 \* 1000/);
+  assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_READY_CACHE_MAX_ENTRIES = 3000/);
+  assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_CONVERSATION_CACHE_MAX_CONVERSATIONS = 20/);
+  assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_CONVERSATION_CACHE_MAX_MESSAGES = 200/);
+  assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_CONVERSATION_CACHE_MAX_MESSAGE_KEYS/);
   assert.match(runtimeSnippet, /function hashString\(value\) \{/);
   assert.match(runtimeSnippet, /hash = \(hash \* 31 \+ text\.charCodeAt\(index\)\) >>> 0/);
   assert.match(renderSnippet, /readWhatsAppCompatDatasetValue\(existingSlot, 'kt4State', 'kt4State'\) === 'ready'/);
@@ -1980,6 +2007,11 @@ test('local whatsapp runtime preserves ready message display while resolver is p
   assert.match(applySnippet, /rememberWhatsAppMessageDisplayTranslationReadyCache\(\{\n            payload: record\.payload/);
   assert.match(applySnippet, /status: 'ready'/);
   assert.match(applySnippet, /status: 'skipped'/);
+  assert.match(source, /function rememberWhatsAppMessageDisplayConversationSnapshot\(input\)/);
+  assert.match(source, /function findWhatsAppMessageDisplayConversationSnapshot\(input\)/);
+  assert.match(source, /cacheSource: 'conversation_snapshot'/);
+  assert.match(source, /conversationSnapshotHitCount/);
+  assert.match(source, /conversationSnapshotCacheSize/);
 });
 
 test('local whatsapp message display cache and slots are isolated by message direction', () => {

@@ -38,7 +38,10 @@ function normalizeApiLanguageCode(input?: string | null) {
 }
 
 function normalizeApiText(input: unknown) {
-  return `${input ?? ''}`.trim();
+  return `${input ?? ''}`
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .trim();
 }
 
 function createAbortError(code: string) {
@@ -148,6 +151,62 @@ export function createGoogleLocalTranslationWebApiClient(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const userAgent = options.userAgent?.trim() || DEFAULT_USER_AGENT;
 
+  async function translateSingleText(input: {
+    requestId: string;
+    text: string;
+    sourceLanguage: string;
+    targetLanguage: string;
+    startedAt?: number;
+  }) {
+    const endpoint = buildGoogleLocalTranslationWebApiUrl({
+      baseUrl,
+      text: input.text,
+      sourceLanguage: input.sourceLanguage,
+      targetLanguage: input.targetLanguage
+    });
+    const startedAt = input.startedAt ?? now();
+    const controller = new AbortController();
+    const timer = timeoutMs > 0
+      ? setTimeout(() => controller.abort(createAbortError('google_local_web_api_timeout')), timeoutMs)
+      : null;
+
+    try {
+      const response = await fetchImpl(endpoint, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json, text/plain, */*',
+          'User-Agent': userAgent
+        },
+        signal: controller.signal
+      });
+      const body = await response.text();
+      if (!response.ok) {
+        const snippet = body.trim().slice(0, 200);
+        throw new Error(`google_local_web_api_http_${response.status}:${snippet}`);
+      }
+
+      const parsed = parseGoogleLocalTranslationWebApiResponse(body);
+      return {
+        requestId: input.requestId,
+        translatedText: parsed.translatedText,
+        detectedSourceLang: parsed.detectedSourceLang || input.sourceLanguage,
+        targetLanguage: input.targetLanguage,
+        endpoint,
+        latencyMs: Math.max(0, now() - startedAt),
+        responseKind: parsed.responseKind
+      };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new Error(error.message || 'google_local_web_api_timeout');
+      }
+      throw error;
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
   return {
     async translate(input) {
       const text = normalizeApiText(input.text);
@@ -161,53 +220,48 @@ export function createGoogleLocalTranslationWebApiClient(
         throw new Error('google_local_web_api_target_language_required');
       }
 
-      const endpoint = buildGoogleLocalTranslationWebApiUrl({
-        baseUrl,
+      const lines = text.split('\n');
+      const nonEmptyLines = lines
+        .map((line, index) => ({ index, text: line }))
+        .filter((line) => line.text.trim().length > 0);
+
+      if (lines.length > 1 && nonEmptyLines.length > 1) {
+        const startedAt = now();
+        try {
+          const translatedLines = [...lines];
+          const lineResults: GoogleLocalTranslationWebApiResult[] = [];
+          for (const line of nonEmptyLines) {
+            const result = await translateSingleText({
+              requestId: `${input.requestId}:line:${line.index}`,
+              text: line.text,
+              sourceLanguage,
+              targetLanguage,
+              startedAt
+            });
+            lineResults.push(result);
+            translatedLines[line.index] = result.translatedText;
+          }
+          const translatedText = translatedLines.join('\n').trim();
+          const firstResult = lineResults[0];
+          if (translatedText && firstResult) {
+            return {
+              ...firstResult,
+              requestId: input.requestId,
+              translatedText,
+              latencyMs: Math.max(0, now() - startedAt)
+            };
+          }
+        } catch (_error) {
+          // Fall back to a whole-text request if line-preserving translation fails.
+        }
+      }
+
+      return translateSingleText({
+        requestId: input.requestId,
         text,
         sourceLanguage,
         targetLanguage
       });
-      const startedAt = now();
-      const controller = new AbortController();
-      const timer = timeoutMs > 0
-        ? setTimeout(() => controller.abort(createAbortError('google_local_web_api_timeout')), timeoutMs)
-        : null;
-
-      try {
-        const response = await fetchImpl(endpoint, {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json, text/plain, */*',
-            'User-Agent': userAgent
-          },
-          signal: controller.signal
-        });
-        const body = await response.text();
-        if (!response.ok) {
-          const snippet = body.trim().slice(0, 200);
-          throw new Error(`google_local_web_api_http_${response.status}:${snippet}`);
-        }
-
-        const parsed = parseGoogleLocalTranslationWebApiResponse(body);
-        return {
-          requestId: input.requestId,
-          translatedText: parsed.translatedText,
-          detectedSourceLang: parsed.detectedSourceLang || sourceLanguage,
-          targetLanguage,
-          endpoint,
-          latencyMs: Math.max(0, now() - startedAt),
-          responseKind: parsed.responseKind
-        };
-      } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') {
-          throw new Error(error.message || 'google_local_web_api_timeout');
-        }
-        throw error;
-      } finally {
-        if (timer) {
-          clearTimeout(timer);
-        }
-      }
     }
   };
 }
