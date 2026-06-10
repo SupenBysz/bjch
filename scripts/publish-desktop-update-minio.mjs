@@ -869,11 +869,13 @@ function printPlan({ uploads, manifestUrl }) {
 }
 
 function loadEnvFiles() {
-  const explicitPath = process.env.KT4_DESKTOP_UPDATE_ENV_FILE?.trim();
+  const explicitPath = process.env.KT4_DESKTOP_UPDATE_ENV_FILE?.trim() || process.env.KT4_DESKTOP_RELEASE_ENV_FILE?.trim();
   const envFiles = [
     explicitPath ? path.resolve(explicitPath) : null,
+    path.join(rootDir, '.env.release.local'),
     path.join(rootDir, '.env.local'),
-    path.join(rootDir, '.env')
+    path.join(rootDir, '.env'),
+    '/srv/kt4/env/desktop-release.env'
   ].filter(Boolean);
 
   for (const envFile of envFiles) {

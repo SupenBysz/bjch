@@ -5,5 +5,7 @@ release/
 .DS_Store
 .env.local
 .env.*.local
+.env.release
+.env.release.local
 tmp/
 logs/

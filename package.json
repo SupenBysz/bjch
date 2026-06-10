@@ -38,7 +38,9 @@
     "package:win:arm64:msi": "npm run package:win:arm64:dir && node scripts/package-windows-msi.mjs arm64",
     "package:win:msi": "npm run package:win:x64:msi && npm run package:win:arm64:msi",
     "generate:desktop-update-manifest": "node scripts/generate-desktop-update-manifest.mjs",
-    "publish:desktop-update:minio": "node scripts/publish-desktop-update-minio.mjs"
+    "publish:desktop-update:minio": "node scripts/publish-desktop-update-minio.mjs",
+    "release:desktop-update": "node scripts/release-desktop-update.mjs",
+    "release:desktop-update:dry-run": "node scripts/release-desktop-update.mjs --dry-run"
   },
   "dependencies": {
     "@mantine/core": "^8.3.18",
