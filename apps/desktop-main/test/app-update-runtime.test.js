@@ -38,6 +38,7 @@ function createManifest(version, channel = 'stable') {
 
 function createRuntime(options = {}) {
   const userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'kt4-app-update-'));
+  const { downloadEvents, fetchImpl, ...runtimeOptions } = options;
   return createDesktopAppUpdateRuntime({
     currentVersion: '4.0.5',
     platform: 'darwin',
@@ -45,7 +46,19 @@ function createRuntime(options = {}) {
     userDataPath,
     manifestUrl: 'https://example.invalid/api/v1/releases/desktop/manifest?channel=stable',
     openPath: async () => '',
-    ...options
+    ...runtimeOptions,
+    fetchImpl: async (url, init) => {
+      if (String(url).includes('/api/v1/releases/desktop/download-events')) {
+        if (Array.isArray(downloadEvents)) {
+          downloadEvents.push(JSON.parse(String(init?.body ?? '{}')));
+        }
+        return Response.json({ recorded: true });
+      }
+      if (fetchImpl) {
+        return fetchImpl(url, init);
+      }
+      return fetch(url, init);
+    }
   });
 }
 
@@ -133,6 +146,7 @@ test('normalizeDesktopAppUpdateManifest keeps compatible multi-source download m
         arch: 'arm64',
         fileName: 'app-4.7.0.pkg',
         downloadUrl: 'https://download.entai.im/app-4.7.0.pkg',
+        smartDownloadUrl: '/api/v1/releases/desktop/download/4.7.0/darwin%3Aarm64%3Apkg%3Aapp-4.7.0.pkg',
         downloadSources: [
           { role: 'accelerated', type: 'github', label: 'GitHub', url: 'https://github.com/SupenBysz/bjch/releases/download/v4.7.0/app-4.7.0.pkg' },
           { role: 'accelerated', type: 'oss', region: 'china', label: '国内 OSS', url: 'https://bjch-sz.oss-cn-shenzhen.aliyuncs.com/bjch/public/desktop-updates/stable/4.7.0/app-4.7.0.pkg' },
@@ -145,6 +159,7 @@ test('normalizeDesktopAppUpdateManifest keeps compatible multi-source download m
   });
 
   assert.equal(manifest.packages[0].downloadUrl, 'https://download.entai.im/app-4.7.0.pkg');
+  assert.equal(manifest.packages[0].smartDownloadUrl, '/api/v1/releases/desktop/download/4.7.0/darwin%3Aarm64%3Apkg%3Aapp-4.7.0.pkg');
   assert.equal(manifest.packages[0].downloadSources.length, 3);
   assert.equal(manifest.packages[0].downloadSources[0].role, 'accelerated');
   assert.equal(manifest.packages[0].downloadSources[2].role, 'fallback');
@@ -563,7 +578,9 @@ test('app update falls back to ordinary download when server does not support ra
   const packageBuffer = Buffer.from('ordinary-download-package');
   const manifest = createManifestForPackage('4.0.9', packageBuffer);
   const downloadRequests = [];
+  const downloadEvents = [];
   const runtime = createRuntime({
+    downloadEvents,
     fetchImpl: async (url, init) => {
       const method = init?.method ?? 'GET';
       if (String(url).includes('/manifest')) {
@@ -603,4 +620,7 @@ test('app update falls back to ordinary download when server does not support ra
   assert.equal(state.progress.percent, 100);
   assert.equal(downloadRequests.length, 1);
   assert.equal(downloadRequests[0].range, null);
+  assert.deepEqual(downloadEvents.map((item) => item.status), ['started', 'completed']);
+  assert.equal(downloadEvents[1].packageId, 'macos:arm64:pkg:app-4.0.9.pkg');
+  assert.equal(downloadEvents[1].bytesDownloaded, packageBuffer.byteLength);
 });

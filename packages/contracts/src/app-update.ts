@@ -30,6 +30,7 @@ export interface DesktopAppUpdatePackageV1 {
   arch: DesktopAppUpdateArchV1;
   fileName: string;
   downloadUrl: string;
+  smartDownloadUrl?: string;
   downloadSources?: DesktopAppUpdateDownloadSourceV1[];
   sha256: string;
   size: number;

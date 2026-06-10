@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -558,27 +558,39 @@ export function createDesktopAppUpdateRuntime(
       }
     }
 
-    validatePackage(selectedPackage);
+    const initialPackage = selectedPackage;
+    validatePackage(initialPackage);
     abortController = new AbortController();
     const packageVersion = state.latestVersion ?? options.currentVersion;
-    const targetDir = path.join(downloadRoot, sanitizePathSegment(state.channel || DEFAULT_CHANNEL), sanitizePathSegment(packageVersion));
-    const targetFilePath = path.join(targetDir, sanitizeFileName(selectedPackage.fileName));
-    const lockKey = buildUpdateDownloadLockKey(selectedPackage, state.channel || DEFAULT_CHANNEL, packageVersion);
+    const downloadChannel = state.channel || DEFAULT_CHANNEL;
+    const targetDir = path.join(downloadRoot, sanitizePathSegment(downloadChannel), sanitizePathSegment(packageVersion));
+    const targetFilePath = path.join(targetDir, sanitizeFileName(initialPackage.fileName));
+    const lockKey = buildUpdateDownloadLockKey(initialPackage, downloadChannel, packageVersion);
     if (activeAppUpdateDownloadLocks.has(lockKey)) {
       return state;
     }
     activeAppUpdateDownloadLocks.add(lockKey);
     await mkdir(targetDir, { recursive: true });
+    const downloadSessionId = buildDesktopReleaseDownloadSessionId(initialPackage, downloadChannel, packageVersion);
+    const downloadStartedAt = now().getTime();
+    let activePackage = initialPackage;
+    let totalBytes = activePackage.size;
 
     try {
       updateState({
         status: 'downloading',
-        progress: createProgress(0, selectedPackage.size),
+        progress: createProgress(0, initialPackage.size),
         errorCode: null,
         errorMessage: null
       });
-      let activePackage = selectedPackage;
-      let totalBytes = activePackage.size;
+      await reportDesktopReleaseDownloadEvent('started', {
+        packageInfo: activePackage,
+        version: packageVersion,
+        channel: downloadChannel,
+        downloadSessionId,
+        bytesDownloaded: 0,
+        durationMs: 0
+      });
       try {
         totalBytes = await downloadPackageToFile(activePackage, packageVersion, targetDir, targetFilePath, abortController.signal);
       } catch (error) {
@@ -598,17 +610,43 @@ export function createDesktopAppUpdateRuntime(
       });
       const digest = await calculateSha256(targetFilePath);
       if (digest.toLowerCase() !== activePackage.sha256.toLowerCase()) {
+        await reportDesktopReleaseDownloadEvent('failed', {
+          packageInfo: activePackage,
+          version: packageVersion,
+          channel: downloadChannel,
+          downloadSessionId,
+          bytesDownloaded: totalBytes,
+          durationMs: now().getTime() - downloadStartedAt,
+          errorCode: 'checksum_failed'
+        });
         await rm(targetFilePath, { force: true }).catch(() => undefined);
         downloadedFilePath = null;
         return fail('checksum_failed', 'Downloaded update failed integrity verification.');
       }
       const downloadedStats = await stat(targetFilePath);
       if (downloadedStats.size !== activePackage.size) {
+        await reportDesktopReleaseDownloadEvent('failed', {
+          packageInfo: activePackage,
+          version: packageVersion,
+          channel: downloadChannel,
+          downloadSessionId,
+          bytesDownloaded: downloadedStats.size,
+          durationMs: now().getTime() - downloadStartedAt,
+          errorCode: 'checksum_failed'
+        });
         await rm(targetFilePath, { force: true }).catch(() => undefined);
         downloadedFilePath = null;
         return fail('checksum_failed', 'Downloaded update size does not match manifest.');
       }
 
+      await reportDesktopReleaseDownloadEvent('completed', {
+        packageInfo: activePackage,
+        version: packageVersion,
+        channel: downloadChannel,
+        downloadSessionId,
+        bytesDownloaded: downloadedStats.size,
+        durationMs: now().getTime() - downloadStartedAt
+      });
       downloadedFilePath = targetFilePath;
       return updateState({
         status: 'ready_to_install',
@@ -620,9 +658,27 @@ export function createDesktopAppUpdateRuntime(
       await rm(targetFilePath, { force: true }).catch(() => undefined);
       downloadedFilePath = null;
       if ((error as { name?: string })?.name === 'AbortError') {
+        await reportDesktopReleaseDownloadEvent('cancelled', {
+          packageInfo: activePackage,
+          version: packageVersion,
+          channel: downloadChannel,
+          downloadSessionId,
+          bytesDownloaded: 0,
+          durationMs: now().getTime() - downloadStartedAt,
+          errorCode: 'download_cancelled'
+        });
         return fail('download_cancelled', 'Download was cancelled.');
       }
       const code = resolveUpdateErrorCode(error, 'download_failed');
+      await reportDesktopReleaseDownloadEvent('failed', {
+        packageInfo: activePackage,
+        version: packageVersion,
+        channel: downloadChannel,
+        downloadSessionId,
+        bytesDownloaded: 0,
+        durationMs: now().getTime() - downloadStartedAt,
+        errorCode: code
+      });
       return fail(code, normalizeUpdateErrorMessage(error));
     } finally {
       abortController = null;
@@ -1214,6 +1270,71 @@ export function createDesktopAppUpdateRuntime(
     return headers;
   }
 
+  function resolveDesktopReleaseDownloadEventsUrl(channel: string) {
+    const channelManifestUrl = resolveManifestUrlForChannel(channel);
+    if (!channelManifestUrl) {
+      return null;
+    }
+    try {
+      const eventUrl = new URL(channelManifestUrl);
+      eventUrl.pathname = '/api/v1/releases/desktop/download-events';
+      eventUrl.search = '';
+      eventUrl.hash = '';
+      return eventUrl.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  async function reportDesktopReleaseDownloadEvent(
+    status: 'started' | 'completed' | 'failed' | 'cancelled',
+    event: {
+      packageInfo: DesktopAppUpdatePackageV1;
+      version: string;
+      channel: string;
+      downloadSessionId: string;
+      bytesDownloaded: number;
+      durationMs: number;
+      errorCode?: string | null;
+    }
+  ) {
+    const eventUrl = resolveDesktopReleaseDownloadEventsUrl(event.channel);
+    if (!eventUrl) {
+      return;
+    }
+    const sourceSummary = summarizePackageDownloadSources(event.packageInfo);
+    try {
+      const response = await fetchImpl(eventUrl, {
+        method: 'POST',
+        headers: {
+          ...buildUpdateRequestHeaders(),
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          downloadSessionId: event.downloadSessionId,
+          version: event.version,
+          channel: event.channel,
+          packageId: buildDesktopReleasePackageId(event.packageInfo),
+          fileName: event.packageInfo.fileName,
+          platform: event.packageInfo.platform,
+          arch: event.packageInfo.arch,
+          status,
+          sourceTypes: sourceSummary.types,
+          sourceHosts: sourceSummary.hosts,
+          bytesTotal: event.packageInfo.size,
+          bytesDownloaded: event.bytesDownloaded,
+          durationMs: event.durationMs,
+          isResume: false,
+          chunkCount: event.packageInfo.size >= UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES ? UPDATE_DOWNLOAD_CHUNK_CONCURRENCY : 1,
+          errorCode: event.errorCode ?? ''
+        })
+      });
+      await discardResponseBody(response).catch(() => undefined);
+    } catch {
+      // Download event telemetry must never block the updater flow.
+    }
+  }
+
   async function writeResponseBody(response: Response, targetFilePath: string, totalBytes: number | null) {
     const body = response.body;
     if (!body) {
@@ -1404,6 +1525,7 @@ function normalizePackage(value: unknown): DesktopAppUpdatePackageV1 {
     arch: arch as DesktopAppUpdateArchV1,
     fileName: normalizeRequiredString(source.fileName, 'package.fileName'),
     downloadUrl: normalizeRequiredString(source.downloadUrl, 'package.downloadUrl'),
+    smartDownloadUrl: normalizeOptionalString(source.smartDownloadUrl) ?? undefined,
     downloadSources: normalizePackageDownloadSources(source.downloadSources),
     sha256: normalizeRequiredString(source.sha256, 'package.sha256').toLowerCase(),
     size: Number(source.size)
@@ -1577,6 +1699,63 @@ function buildUpdateDownloadCacheKey(pkg: DesktopAppUpdatePackageV1, channel: st
     ].join('|'))
     .digest('hex')
     .slice(0, 24);
+}
+
+function buildDesktopReleaseDownloadSessionId(pkg: DesktopAppUpdatePackageV1, channel: string, version: string) {
+  return `${buildUpdateDownloadCacheKey(pkg, channel, version)}-${randomUUID()}`;
+}
+
+function buildDesktopReleasePackageId(pkg: DesktopAppUpdatePackageV1) {
+  const format = path.extname(pkg.fileName).replace(/^\./, '').toLowerCase();
+  return [
+    normalizeDesktopReleasePackagePlatform(pkg.platform),
+    normalizeDesktopReleasePackageArch(pkg.arch),
+    format,
+    pkg.fileName
+  ].filter(Boolean).join(':');
+}
+
+function normalizeDesktopReleasePackagePlatform(platform: string) {
+  const value = platform.trim().toLowerCase();
+  if (['darwin', 'mac', 'macos', 'osx'].includes(value)) {
+    return 'macos';
+  }
+  if (['win', 'win32', 'windows'].includes(value)) {
+    return 'windows';
+  }
+  return value;
+}
+
+function normalizeDesktopReleasePackageArch(arch: string) {
+  const value = arch.trim().toLowerCase();
+  if (['amd64', 'x86_64'].includes(value)) {
+    return 'x64';
+  }
+  if (value === 'aarch64') {
+    return 'arm64';
+  }
+  return value;
+}
+
+function summarizePackageDownloadSources(pkg: DesktopAppUpdatePackageV1) {
+  const allSources = [
+    ...resolvePackageDownloadSources(pkg, 'accelerated'),
+    ...resolvePackageDownloadSources(pkg, 'fallback')
+  ];
+  const types = new Set<string>();
+  const hosts = new Set<string>();
+  for (const source of allSources) {
+    types.add(source.type || 'other');
+    try {
+      hosts.add(new URL(source.url).host.toLowerCase());
+    } catch {
+      // Ignore malformed source metadata; package validation handles actual download URLs.
+    }
+  }
+  return {
+    types: Array.from(types),
+    hosts: Array.from(hosts)
+  };
 }
 
 function buildUpdateDownloadLockKey(pkg: DesktopAppUpdatePackageV1, channel: string, version: string) {
