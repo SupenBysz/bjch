@@ -2088,6 +2088,48 @@ test('local whatsapp runtime keeps receive observation ahead of heavy whatsapp p
   assert.match(source, /lowPriorityProbeSkippedDecorationCount/);
 });
 
+test('local whatsapp runtime hides native whatsapp windows download promo safely', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const textStart = source.indexOf('function isWhatsAppDownloadPromoText(text)');
+  const containerStart = source.indexOf('function resolveWhatsAppDownloadPromoContainer(node, side, paneSide)');
+  const hideStart = source.indexOf('function hideWhatsAppDownloadPromoPanel(reason)');
+  const observerStart = source.indexOf('function refreshWhatsAppDownloadPromoMutationObserver(reason)');
+  assert.notEqual(textStart, -1);
+  assert.notEqual(containerStart, -1);
+  assert.notEqual(hideStart, -1);
+  assert.notEqual(observerStart, -1);
+
+  const textSnippet = source.slice(textStart, containerStart);
+  const containerSnippet = source.slice(containerStart, hideStart);
+  const hideSnippet = source.slice(hideStart, observerStart);
+  const observerSnippet = source.slice(observerStart, source.indexOf('function handleWhatsAppListMutationRecords(records)'));
+
+  assert.match(source, /window\.__kt4WhatsAppDownloadPromoDiagnostics = whatsAppDownloadPromoDiagnostics/);
+  assert.match(textSnippet, /获取 windows 版 whatsapp/);
+  assert.match(textSnippet, /get whatsapp for windows/);
+  assert.match(textSnippet, /download whatsapp for windows/);
+  assert.match(textSnippet, /whatsapp desktop/);
+  assert.match(containerSnippet, /!\(paneSide instanceof HTMLElement && paneSide\.contains\(current\)\)/);
+  assert.match(containerSnippet, /rect\.top >= sideRect\.top \+ Math\.min\(180, Math\.max\(72, sideRect\.height \* 0\.18\)\)/);
+  assert.match(hideSnippet, /const side = document\.querySelector\('#side'\)/);
+  assert.match(hideSnippet, /const paneSide = document\.querySelector\('#pane-side'\)/);
+  assert.match(hideSnippet, /paneSide instanceof HTMLElement && paneSide\.contains\(candidate\)/);
+  assert.match(hideSnippet, /container\.dataset\.kt4WhatsappDownloadPromoHidden = 'true'/);
+  assert.match(hideSnippet, /container\.style\.setProperty\('display', 'none', 'important'\)/);
+  assert.match(observerSnippet, /new MutationObserver/);
+  assert.match(observerSnippet, /function ensureWhatsAppDownloadPromoBootstrapObserver\(reason\)/);
+  assert.match(observerSnippet, /document\.querySelector\('#side'\) instanceof HTMLElement/);
+  assert.match(observerSnippet, /whatsAppDownloadPromoBootstrapObserver\.observe\(document\.body/);
+  assert.match(observerSnippet, /scheduleWhatsAppDownloadPromoCleanup\('download_promo_side_ready', 0\)/);
+  assert.match(observerSnippet, /scheduleWhatsAppDownloadPromoCleanup\('download_promo_mutation', 80\)/);
+  assert.match(source, /scheduleWhatsAppDownloadPromoCleanup\(reason \|\| 'probe', 80\)/);
+  assert.match(source, /scheduleWhatsAppDownloadPromoCleanup\('list_mutation', 80\)/);
+  assert.match(source, /scheduleWhatsAppDownloadPromoCleanup\('bootstrap', 60\)/);
+  assert.match(source, /scheduleWhatsAppDownloadPromoCleanup\('bootstrap_retry_1', 0\)/);
+  assert.match(source, /scheduleWhatsAppDownloadPromoCleanup\('bootstrap_retry_2', 0\)/);
+  assert.match(source, /scheduleWhatsAppDownloadPromoCleanup\('bootstrap_retry_3', 0\)/);
+});
+
 test('whatsapp duplicate fan lookup keeps lid separate from phone and preserves cached records', () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
   const artifactSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');

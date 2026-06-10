@@ -25536,6 +25536,10 @@ KT4Runtime.define({
     let whatsAppMessageMutationObserverScopeFingerprint = '';
     let whatsAppListMutationObserver = null;
     let whatsAppListMutationObserverScopeFingerprint = '';
+    let whatsAppDownloadPromoMutationObserver = null;
+    let whatsAppDownloadPromoMutationObserverRoot = null;
+    let whatsAppDownloadPromoBootstrapObserver = null;
+    let whatsAppDownloadPromoCleanupTimer = 0;
     let whatsAppArchivedDrawerChromeSyncRaf = 0;
     let whatsAppArchivedDrawerTransitionIntent = '';
     let whatsAppArchivedDrawerTransitionIntentUntil = 0;
@@ -26059,6 +26063,19 @@ KT4Runtime.define({
         ? window.__kt4WhatsAppReceiveRuntimeDiagnostics
         : {};
     window.__kt4WhatsAppReceiveRuntimeDiagnostics = whatsAppReceiveRuntimeDiagnostics;
+    const whatsAppDownloadPromoDiagnostics =
+      window.__kt4WhatsAppDownloadPromoDiagnostics &&
+      typeof window.__kt4WhatsAppDownloadPromoDiagnostics === 'object'
+        ? window.__kt4WhatsAppDownloadPromoDiagnostics
+        : {};
+    window.__kt4WhatsAppDownloadPromoDiagnostics = whatsAppDownloadPromoDiagnostics;
+
+    function updateWhatsAppDownloadPromoDiagnostics(patch) {
+      Object.assign(whatsAppDownloadPromoDiagnostics, patch || {}, {
+        enabled: true,
+        updatedAt: new Date().toISOString()
+      });
+    }
     function readWhatsAppPerformanceNow() {
       return typeof performance !== 'undefined' && performance && typeof performance.now === 'function'
         ? performance.now()
@@ -48522,6 +48539,7 @@ ${contactProfileInjectedPanelRuntime}
             ensureWhatsAppSidePanelResizer();
             scheduleWhatsAppArchivedDrawerChromeSync(reason || 'probe');
             renderWhatsAppConversationEditButtons();
+            scheduleWhatsAppDownloadPromoCleanup(reason || 'probe', 80);
             scheduleWhatsAppConversationDecorationUpdate();
           }
           installWhatsAppInternalTextSendInterceptor(reason || 'probe');
@@ -48708,6 +48726,216 @@ ${contactProfileInjectedPanelRuntime}
       return !!(target && !isKt4OwnedNode(target));
     }
 
+    function isWhatsAppDownloadPromoText(text) {
+      const normalized = normalizeText(text).toLowerCase();
+      if (!normalized) {
+        return false;
+      }
+      return normalized.includes('获取 windows 版 whatsapp') ||
+        normalized.includes('下載 windows 版 whatsapp') ||
+        normalized.includes('下载 windows 版 whatsapp') ||
+        normalized.includes('get whatsapp for windows') ||
+        normalized.includes('download whatsapp for windows') ||
+        normalized.includes('whatsapp for windows') ||
+        normalized.includes('whatsapp desktop app') ||
+        normalized.includes('whatsapp desktop');
+    }
+
+    function describeWhatsAppDownloadPromoNode(node) {
+      const path = [];
+      let current = node instanceof HTMLElement ? node : null;
+      while (current instanceof HTMLElement && path.length < 5) {
+        path.push(buildNodeSelector(current) || current.tagName.toLowerCase());
+        current = current.parentElement;
+      }
+      return path.join(' > ');
+    }
+
+    function resolveWhatsAppDownloadPromoContainer(node, side, paneSide) {
+      if (!(node instanceof HTMLElement) || !(side instanceof HTMLElement)) {
+        return null;
+      }
+      const sideRect = side.getBoundingClientRect();
+      let current = node;
+      let best = null;
+      while (
+        current instanceof HTMLElement &&
+        current !== side &&
+        side.contains(current) &&
+        !(paneSide instanceof HTMLElement && paneSide.contains(current))
+      ) {
+        const rect = current.getBoundingClientRect();
+        const text = normalizeText(current.innerText || current.textContent || '');
+        const withinSide =
+          rect.left >= sideRect.left - 4 &&
+          rect.right <= sideRect.right + 4 &&
+          rect.top >= sideRect.top + Math.min(180, Math.max(72, sideRect.height * 0.18)) &&
+          rect.bottom <= sideRect.bottom + 8;
+        const plausibleContainer =
+          withinSide &&
+          rect.width >= Math.min(220, Math.max(120, sideRect.width * 0.45)) &&
+          rect.height >= 24 &&
+          rect.height <= Math.max(150, sideRect.height * 0.35) &&
+          isWhatsAppDownloadPromoText(text);
+        if (plausibleContainer) {
+          best = current;
+        }
+        current = current.parentElement;
+      }
+      return best;
+    }
+
+    function hideWhatsAppDownloadPromoPanel(reason) {
+      const side = document.querySelector('#side');
+      const paneSide = document.querySelector('#pane-side');
+      if (!(side instanceof HTMLElement)) {
+        updateWhatsAppDownloadPromoDiagnostics({
+          status: 'side_unavailable',
+          lastReason: reason || 'unknown',
+          observerReady: whatsAppDownloadPromoMutationObserver instanceof MutationObserver
+        });
+        return 0;
+      }
+      let hiddenCount = 0;
+      let lastMatchedText = '';
+      let lastMatchedPath = '';
+      const candidates = Array.from(side.querySelectorAll('div, section, aside, span, a, button'));
+      for (const candidate of candidates) {
+        if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate)) {
+          continue;
+        }
+        if (paneSide instanceof HTMLElement && paneSide.contains(candidate)) {
+          continue;
+        }
+        const text = normalizeText(candidate.innerText || candidate.textContent || '');
+        if (!isWhatsAppDownloadPromoText(text)) {
+          continue;
+        }
+        const container = resolveWhatsAppDownloadPromoContainer(candidate, side, paneSide);
+        if (!(container instanceof HTMLElement)) {
+          continue;
+        }
+        if (container.dataset.kt4WhatsappDownloadPromoHidden !== 'true') {
+          container.dataset.kt4WhatsappDownloadPromoHidden = 'true';
+          container.setAttribute('aria-hidden', 'true');
+          hiddenCount += 1;
+        }
+        container.style.setProperty('display', 'none', 'important');
+        lastMatchedText = text.slice(0, 160);
+        lastMatchedPath = describeWhatsAppDownloadPromoNode(container);
+      }
+      updateWhatsAppDownloadPromoDiagnostics({
+        status: hiddenCount > 0 ? 'hidden' : 'ready',
+        lastReason: reason || 'unknown',
+        hiddenCount: Number(whatsAppDownloadPromoDiagnostics.hiddenCount || 0) + hiddenCount,
+        lastHiddenAt: hiddenCount > 0 ? new Date().toISOString() : whatsAppDownloadPromoDiagnostics.lastHiddenAt || '',
+        lastMatchedText: lastMatchedText || whatsAppDownloadPromoDiagnostics.lastMatchedText || '',
+        lastMatchedPath: lastMatchedPath || whatsAppDownloadPromoDiagnostics.lastMatchedPath || '',
+        observerReady: whatsAppDownloadPromoMutationObserver instanceof MutationObserver
+      });
+      return hiddenCount;
+    }
+
+    function scheduleWhatsAppDownloadPromoCleanup(reason, delayMs) {
+      if (whatsAppDownloadPromoCleanupTimer) {
+        window.clearTimeout(whatsAppDownloadPromoCleanupTimer);
+      }
+      whatsAppDownloadPromoCleanupTimer = window.setTimeout(() => {
+        whatsAppDownloadPromoCleanupTimer = 0;
+        try {
+          hideWhatsAppDownloadPromoPanel(reason || 'scheduled');
+          refreshWhatsAppDownloadPromoMutationObserver(reason || 'scheduled');
+        } catch (error) {
+          updateWhatsAppDownloadPromoDiagnostics({
+            status: 'failed',
+            lastReason: reason || 'scheduled',
+            lastError: error instanceof Error ? error.message : String(error)
+          });
+        }
+      }, typeof delayMs === 'number' ? Math.max(0, delayMs) : 120);
+    }
+
+    function refreshWhatsAppDownloadPromoMutationObserver(reason) {
+      const side = document.querySelector('#side');
+      if (!(side instanceof HTMLElement)) {
+        if (whatsAppDownloadPromoMutationObserver instanceof MutationObserver) {
+          whatsAppDownloadPromoMutationObserver.disconnect();
+        }
+        whatsAppDownloadPromoMutationObserver = null;
+        whatsAppDownloadPromoMutationObserverRoot = null;
+        updateWhatsAppDownloadPromoDiagnostics({
+          status: 'side_unavailable',
+          observerReady: false,
+          lastReason: reason || 'observer_refresh'
+        });
+        ensureWhatsAppDownloadPromoBootstrapObserver(reason || 'observer_refresh');
+        return;
+      }
+      if (whatsAppDownloadPromoBootstrapObserver instanceof MutationObserver) {
+        whatsAppDownloadPromoBootstrapObserver.disconnect();
+        whatsAppDownloadPromoBootstrapObserver = null;
+      }
+      if (whatsAppDownloadPromoMutationObserverRoot === side && whatsAppDownloadPromoMutationObserver instanceof MutationObserver) {
+        return;
+      }
+      if (whatsAppDownloadPromoMutationObserver instanceof MutationObserver) {
+        whatsAppDownloadPromoMutationObserver.disconnect();
+      }
+      whatsAppDownloadPromoMutationObserverRoot = side;
+      whatsAppDownloadPromoMutationObserver = new MutationObserver((records) => {
+        const hasRelevantMutation = records.some((record) => {
+          const target = record && record.target instanceof HTMLElement
+            ? record.target
+            : record && record.target && record.target.parentElement instanceof HTMLElement
+              ? record.target.parentElement
+              : null;
+          return !!(target && side.contains(target) && !isKt4OwnedNode(target));
+        });
+        if (hasRelevantMutation) {
+          scheduleWhatsAppDownloadPromoCleanup('download_promo_mutation', 80);
+        }
+      });
+      whatsAppDownloadPromoMutationObserver.observe(side, {
+        subtree: true,
+        childList: true,
+        characterData: true
+      });
+      updateWhatsAppDownloadPromoDiagnostics({
+        status: 'observing',
+        observerReady: true,
+        lastReason: reason || 'observer_refresh'
+      });
+    }
+
+    function ensureWhatsAppDownloadPromoBootstrapObserver(reason) {
+      if (document.querySelector('#side') instanceof HTMLElement) {
+        scheduleWhatsAppDownloadPromoCleanup(reason || 'bootstrap_side_ready', 0);
+        return;
+      }
+      if (whatsAppDownloadPromoBootstrapObserver instanceof MutationObserver || !(document.body instanceof HTMLElement)) {
+        return;
+      }
+      whatsAppDownloadPromoBootstrapObserver = new MutationObserver(() => {
+        if (document.querySelector('#side') instanceof HTMLElement) {
+          if (whatsAppDownloadPromoBootstrapObserver instanceof MutationObserver) {
+            whatsAppDownloadPromoBootstrapObserver.disconnect();
+          }
+          whatsAppDownloadPromoBootstrapObserver = null;
+          scheduleWhatsAppDownloadPromoCleanup('download_promo_side_ready', 0);
+        }
+      });
+      whatsAppDownloadPromoBootstrapObserver.observe(document.body, {
+        subtree: true,
+        childList: true
+      });
+      updateWhatsAppDownloadPromoDiagnostics({
+        status: 'waiting_for_side',
+        observerReady: false,
+        bootstrapObserverReady: true,
+        lastReason: reason || 'bootstrap_wait_side'
+      });
+    }
+
     function handleWhatsAppListMutationRecords(records) {
       const mutationStartedAt = readWhatsAppPerformanceNow();
       if (records.some(isWhatsAppPrimaryUnreadMutationRecord)) {
@@ -48718,6 +48946,7 @@ ${contactProfileInjectedPanelRuntime}
         scheduleWhatsAppConversationDecorationImmediateRender('list_mutation');
         scheduleWhatsAppConversationDecorationUpdate();
         scheduleWhatsAppMutationProbe('list_mutation');
+        scheduleWhatsAppDownloadPromoCleanup('list_mutation', 80);
       }
       const durationMs = recordWhatsAppTimedDiagnostic('lastListMutationCallbackDurationMs', mutationStartedAt, {
         lastListMutationRecordCount: records.length
@@ -48845,6 +49074,10 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     refreshWhatsAppMutationObserverRoots('bootstrap');
+    scheduleWhatsAppDownloadPromoCleanup('bootstrap', 60);
+    window.setTimeout(() => scheduleWhatsAppDownloadPromoCleanup('bootstrap_retry_1', 0), 520);
+    window.setTimeout(() => scheduleWhatsAppDownloadPromoCleanup('bootstrap_retry_2', 0), 1600);
+    window.setTimeout(() => scheduleWhatsAppDownloadPromoCleanup('bootstrap_retry_3', 0), 3600);
 
     if (!window.__kt4WhatsAppTranslationPreviewProviderMenuHandlersInstalled) {
       window.__kt4WhatsAppTranslationPreviewProviderMenuHandlersInstalled = true;
