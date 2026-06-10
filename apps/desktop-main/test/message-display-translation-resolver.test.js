@@ -16,6 +16,10 @@ const {
 const {
   createMessageDisplayTranslationResolver
 } = require('../dist/message-display-translation-resolver.js');
+const {
+  setDesktopPerformanceObserver,
+  setDesktopPerformanceDiagnosticsEnabled
+} = require('../dist/diagnostics/performance.js');
 
 async function createTempUserDataPath() {
   return await fsp.mkdtemp(path.join(os.tmpdir(), 'kt4-message-display-'));
@@ -1557,6 +1561,119 @@ test('message display resolver skips outgoing non-linguistic visible text withou
     'url_text',
     'email_text'
   ]);
+});
+
+test('message display resolver skips non-linguistic incoming content before translation', async () => {
+  const translateCalls = [];
+  const resolver = createMessageDisplayTranslationResolver({
+    archiveRuntime: {
+      findCurrentMessage: async () => null,
+      findReusableTranslation: async () => null,
+      queryConversationAttachments: async () => ({ items: [], total: 0 })
+    },
+    appendEvent: async () => {
+      throw new Error('appendEvent should not be called for non-linguistic skips');
+    },
+    translate: async (request) => {
+      translateCalls.push(request);
+      return createTranslationResult(request, '不应翻译');
+    },
+    provider: 'google-local'
+  });
+
+  const result = await resolver.resolve({
+    platform: 'telegram',
+    viewId: 'non-linguistic-view',
+    accountId: 'non-linguistic-account',
+    occurredAt: '2026-06-10T20:00:00.000Z',
+    conversationId: 'non-linguistic-conversation',
+    targetLang: 'zh-CN',
+    mode: 'translate',
+    items: [
+      {
+        messageId: 'incoming-number',
+        direction: 'incoming',
+        observedText: '1234567890'
+      },
+      {
+        messageId: 'incoming-symbol-number',
+        direction: 'incoming',
+        observedText: '+1 (202) 555-0199'
+      },
+      {
+        messageId: 'incoming-url',
+        direction: 'incoming',
+        observedText: 'https://example.com/order/1'
+      },
+      {
+        messageId: 'incoming-email',
+        direction: 'incoming',
+        observedText: 'sales@example.com'
+      },
+      {
+        messageId: 'incoming-wallet',
+        direction: 'incoming',
+        observedText: '0x1111111111111111111111111111111111111111'
+      },
+      {
+        messageId: 'incoming-media-placeholder',
+        direction: 'incoming',
+        observedText: 'Photo'
+      }
+    ]
+  }, { awaitQueued: true });
+
+  assert.equal(translateCalls.length, 0);
+  assert.equal(result.summary.skippedCount, 6);
+  assert.deepEqual(result.items.map((item) => item.reasonCode), [
+    'non_linguistic_content',
+    'non_linguistic_content',
+    'url_text',
+    'email_text',
+    'wallet_address',
+    'pure_media_message'
+  ]);
+});
+
+test('message display resolver keeps fast resolve batches out of diagnostics observer', async () => {
+  const entries = [];
+  setDesktopPerformanceDiagnosticsEnabled(true);
+  setDesktopPerformanceObserver((entry) => entries.push(entry));
+
+  try {
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: {
+        findCurrentMessage: async () => null,
+        findReusableTranslation: async () => null,
+        queryConversationAttachments: async () => ({ items: [], total: 0 })
+      },
+      appendEvent: async () => {},
+      translate: async (request) => createTranslationResult(request, '不应翻译'),
+      provider: 'google-local'
+    });
+
+    await resolver.resolve({
+      platform: 'whatsapp',
+      viewId: 'slow-diagnostics-view',
+      accountId: 'slow-diagnostics-account',
+      occurredAt: '2026-06-10T20:01:00.000Z',
+      conversationId: 'slow-diagnostics-conversation',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: [
+        {
+          messageId: 'slow-diagnostics-number',
+          direction: 'incoming',
+          observedText: '123456'
+        }
+      ]
+    }, { awaitQueued: true });
+
+    assert.equal(entries.some((entry) => entry.scope === 'message-display-translation' && entry.operation === 'resolve'), false);
+  } finally {
+    setDesktopPerformanceObserver(null);
+    setDesktopPerformanceDiagnosticsEnabled(process.env.KT4_DESKTOP_PERF_DIAGNOSTICS !== '0');
+  }
 });
 
 test('message display resolver does not reuse stale source language for outgoing observed delivered text', async () => {

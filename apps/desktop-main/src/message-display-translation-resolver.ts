@@ -16,6 +16,7 @@ import type {
 } from '@kt4/contracts';
 import type { ConversationArchiveRuntime } from './conversation-archive-runtime';
 import { buildConversationTranslationSourceTextHash } from './conversation-translation-archive';
+import { createDesktopPerformanceTimer, measureDesktopPerformance } from './diagnostics/performance';
 
 export interface MessageDisplayTranslationResolverOptions {
   archiveRuntime: Pick<ConversationArchiveRuntime, 'findCurrentMessage' | 'findReusableTranslation' | 'queryConversationAttachments'>;
@@ -886,18 +887,29 @@ export function createMessageDisplayTranslationResolver(
     });
 
     try {
-      const result = await options.translate({
-        requestId: translationRequestId,
-        conversationId: input.request.conversationId,
-        messageId: input.source.messageId,
-        clientMessageId: input.source.clientMessageId,
-        provider: input.provider,
-        mode: input.mode,
-        sourceLang: input.source.sourceLang,
-        targetLang: input.targetLang,
-        text: input.source.sourceText,
-        contextMessages: [`platform:${input.request.platform}`, 'purpose:message_display']
-      });
+      const result = await measureDesktopPerformance(
+        'message-display-translation',
+        'translate',
+        () => options.translate({
+          requestId: translationRequestId,
+          conversationId: input.request.conversationId,
+          messageId: input.source.messageId,
+          clientMessageId: input.source.clientMessageId,
+          provider: input.provider,
+          mode: input.mode,
+          sourceLang: input.source.sourceLang,
+          targetLang: input.targetLang,
+          text: input.source.sourceText,
+          contextMessages: [`platform:${input.request.platform}`, 'purpose:message_display']
+        }),
+        800,
+        {
+          platform: input.request.platform,
+          itemCount: 1,
+          mode: input.mode,
+          provider: input.provider
+        }
+      );
       const translatedText = normalizeText(result.translatedText);
       if (!translatedText) {
         return {
@@ -1123,18 +1135,28 @@ export function createMessageDisplayTranslationResolver(
           reasonCode: 'voice_translation_unavailable'
         };
       }
-      const result = await options.translateVoice({
-        requestId: translationRequestId,
-        conversationId: input.request.conversationId,
-        messageId: input.voice.messageId,
-        clientMessageId: input.voice.clientMessageId,
-        platform: input.request.platform,
-        accountId: input.request.accountId,
-        sourceLang: input.voice.sourceLang,
-        targetLang: input.targetLang,
-        audio: input.voice.audio,
-        purpose: 'message_display'
-      });
+      const result = await measureDesktopPerformance(
+        'message-display-translation',
+        'translateVoice',
+        () => options.translateVoice!({
+          requestId: translationRequestId,
+          conversationId: input.request.conversationId,
+          messageId: input.voice.messageId,
+          clientMessageId: input.voice.clientMessageId,
+          platform: input.request.platform === 'telegram' ? 'telegram' : 'whatsapp',
+          accountId: input.request.accountId,
+          sourceLang: input.voice.sourceLang,
+          targetLang: input.targetLang,
+          audio: input.voice.audio,
+          purpose: 'message_display'
+        }),
+        1200,
+        {
+          platform: input.request.platform,
+          itemCount: 1,
+          provider: 'voice'
+        }
+      );
       if (result.status === 'skipped') {
         return {
           messageId: input.voice.messageId,
@@ -1791,9 +1813,21 @@ export function createMessageDisplayTranslationResolver(
       const mode = normalizeMode(request.mode ?? defaultMode);
       const items = Array.isArray(request.items) ? request.items : [];
       const awaitQueued = Boolean(resolveOptions?.awaitQueued);
+      const resolveTimer = createDesktopPerformanceTimer('message-display-translation', 'resolve', 500);
       const resolvedItems = awaitQueued
         ? await resolveItemsWithAuthExpiredCircuitBreaker(request, items, targetLang, mode, awaitQueued)
         : await Promise.all(items.map((item) => resolveItem(request, item, targetLang, mode, awaitQueued)));
+      const summary = buildResultSummary(resolvedItems);
+      resolveTimer.finish({
+        platform: request.platform,
+        itemCount: items.length,
+        readyCount: summary.readyCount,
+        pendingCount: summary.pendingCount,
+        skippedCount: summary.skippedCount,
+        failedCount: summary.failedCount,
+        cachedCount: summary.cachedCount,
+        queuedCount: summary.queuedCount
+      });
 
       return {
         platform: request.platform,
@@ -1804,7 +1838,7 @@ export function createMessageDisplayTranslationResolver(
         mode,
         resolvedAt: now(),
         items: resolvedItems,
-        summary: buildResultSummary(resolvedItems)
+        summary
       };
     },
     async waitForIdle() {
