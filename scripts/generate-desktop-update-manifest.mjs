@@ -99,13 +99,22 @@ function collectPackages() {
 
 function buildDownloadSources(fileName) {
   const encodedFileName = encodeURIComponent(fileName);
+  const encodedGitHubAssetName = encodeURIComponent(buildGitHubReleaseAssetName(fileName));
   return [
-    { role: 'accelerated', type: 'github', label: 'GitHub', url: `${githubReleaseBaseUrl}/${encodedFileName}` },
+    { role: 'accelerated', type: 'github', label: 'GitHub', url: `${githubReleaseBaseUrl}/${encodedGitHubAssetName}` },
     { role: 'accelerated', type: 'cdn', region: 'overseas', label: '国外下载', url: `${baseUrl}/${encodedFileName}` },
     { role: 'accelerated', type: 'cdn', region: 'china', label: '国内加速', url: `${kysionBaseUrl}/${encodedFileName}` },
     { role: 'accelerated', type: 'oss', region: 'china', label: '国内 OSS', url: `${aliOssBaseUrl}/${encodedFileName}` },
     { role: 'fallback', type: 'asset', label: '兜底下载', url: `${fallbackBaseUrl}/${encodedFileName}` }
   ];
+}
+
+function buildGitHubReleaseAssetName(fileName) {
+  const match = fileName.match(new RegExp(`^${escapeRegExp(productName)}-${escapeRegExp(version)}-(darwin|win)-(x64|arm64)\\.(pkg|msi)$`));
+  if (!match) {
+    return fileName;
+  }
+  return `bjch-${version}-${match[1]}-${match[2]}.${match[3]}`;
 }
 
 function sha256File(filePath) {

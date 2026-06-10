@@ -489,12 +489,13 @@ function buildInstallerUpload({ filePath, fileName, platform, arch, extension })
 function buildDownloadSources(fileName) {
   const encodedVersion = encodePathSegment(version);
   const encodedFileName = encodePathSegment(fileName);
+  const encodedGitHubAssetName = encodePathSegment(buildGitHubReleaseAssetName(fileName));
   return [
     {
       role: 'accelerated',
       type: 'github',
       label: 'GitHub',
-      url: `${githubReleaseBaseUrl}/${encodedFileName}`
+      url: `${githubReleaseBaseUrl}/${encodedGitHubAssetName}`
     },
     {
       role: 'accelerated',
@@ -524,6 +525,14 @@ function buildDownloadSources(fileName) {
       url: `${fallbackBaseUrl}/${encodedVersion}/${encodedFileName}`
     }
   ];
+}
+
+function buildGitHubReleaseAssetName(fileName) {
+  const match = fileName.match(new RegExp(`^${escapeRegExp(productName)}-${escapeRegExp(version)}-(darwin|win)-(x64|arm64)\\.(pkg|msi)$`));
+  if (!match) {
+    return fileName;
+  }
+  return `bjch-${version}-${match[1]}-${match[2]}.${match[3]}`;
 }
 
 async function uploadS3Object(upload) {
