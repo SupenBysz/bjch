@@ -964,6 +964,17 @@ test('local whatsapp runtime requests conversation decorations and paints all ch
   assert.match(runtimeSnippet, /function cleanupWhatsAppConversationRowTagSlots/);
   assert.match(runtimeSnippet, /cleanupWhatsAppConversationRowTagSlots\(rowHost, slot\)/);
   assert.match(runtimeSnippet, /function resolveWhatsAppConversationTagSafeLeft\(rowHost, contentHost\)/);
+  assert.match(runtimeSnippet, /function isWhatsAppConversationPreviewMediaNode\(node, rowHost\)/);
+  assert.match(runtimeSnippet, /node\.classList\.contains\('emoji'\) \|\| node\.classList\.contains\('wa'\)/);
+  assert.match(runtimeSnippet, /node\.closest\('\[data-testid="cell-frame-secondary"\]'\)/);
+  assert.match(runtimeSnippet, /node\.closest\('\[data-testid="last-msg-status"\]'\)/);
+  assert.match(runtimeSnippet, /node\.closest\('\[data-testid="chat-msg-symbol"\]'\)/);
+  assert.match(runtimeSnippet, /function isWhatsAppConversationAvatarCandidate\(node, rowHost\)/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppConversationContentColumnHost\(rowHost, preferredContentHost\)/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppConversationContentColumnLeft\(rowHost, preferredContentHost\)/);
+  assert.match(runtimeSnippet, /const contentLeft = resolveWhatsAppConversationContentColumnLeft\(rowHost, contentHost\);[\s\S]*if \(contentLeft > 0\) \{[\s\S]*return contentLeft;[\s\S]*\}[\s\S]*const avatarRight/);
+  assert.match(runtimeSnippet, /!isWhatsAppConversationAvatarCandidate\(candidate, rowHost\)/);
+  assert.match(runtimeSnippet, /Math\.ceil\(rect\.right - rowRect\.left\) > maxAvatarRightOffset/);
   assert.match(runtimeSnippet, /function resolveWhatsAppConversationTagSafeTop\(rowHost\) \{\s*return 4;/);
   assert.match(runtimeSnippet, /function hideWhatsAppConversationTitleForTagRow\(rowHost\)/);
   assert.match(runtimeSnippet, /data-testid="cell-frame-title"\] \[data-kt4-title-hidden-for-tags="true"\]\[data-kt4-title-role="customer-name"\]/);

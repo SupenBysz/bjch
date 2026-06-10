@@ -38377,6 +38377,125 @@ ${contactProfileInjectedPanelRuntime}
       );
     }
 
+    function isWhatsAppConversationPreviewMediaNode(node, rowHost) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      if (node.classList.contains('emoji') || node.classList.contains('wa')) {
+        return true;
+      }
+      if (
+        node.closest('[data-testid="cell-frame-secondary"]') ||
+        node.closest('[data-testid="last-msg-status"]') ||
+        node.closest('[data-testid="chat-msg-symbol"]') ||
+        node.closest('[data-testid="cell-frame-primary-detail"]')
+      ) {
+        return true;
+      }
+      if (rowHost instanceof HTMLElement) {
+        const secondary = rowHost.querySelector('[data-testid="cell-frame-secondary"]');
+        if (secondary instanceof HTMLElement && secondary.contains(node)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function isWhatsAppConversationAvatarCandidate(node, rowHost) {
+      if (!(node instanceof HTMLElement) || !(rowHost instanceof HTMLElement)) {
+        return false;
+      }
+      if (isWhatsAppOwnedConversationListNode(node) || isWhatsAppConversationPreviewMediaNode(node, rowHost)) {
+        return false;
+      }
+      const rowRect = rowHost.getBoundingClientRect();
+      const rect = node.getBoundingClientRect();
+      if (
+        !rowRect ||
+        !rect ||
+        rowRect.width <= 0 ||
+        rect.width < 20 ||
+        rect.height < 20 ||
+        rect.right <= rowRect.left ||
+        rect.left >= rowRect.right
+      ) {
+        return false;
+      }
+      const maxAvatarRightOffset = Math.max(72, Math.min(132, Math.round(rowRect.width * 0.34)));
+      if (Math.ceil(rect.right - rowRect.left) > maxAvatarRightOffset) {
+        return false;
+      }
+      const style = window.getComputedStyle(node);
+      return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+    }
+
+    function resolveWhatsAppConversationContentColumnHost(rowHost, preferredContentHost) {
+      if (!(rowHost instanceof HTMLElement)) {
+        return null;
+      }
+      const rowRect = rowHost.getBoundingClientRect();
+      const isUsableContentHost = (candidate) => {
+        if (!(candidate instanceof HTMLElement) || isWhatsAppOwnedConversationListNode(candidate)) {
+          return false;
+        }
+        const rect = candidate.getBoundingClientRect();
+        if (
+          !rowRect ||
+          !rect ||
+          rowRect.width <= 0 ||
+          rect.width < Math.max(120, rowRect.width * 0.36) ||
+          rect.height < 20 ||
+          rect.left <= rowRect.left + 40 ||
+          rect.left >= rowRect.right - 80
+        ) {
+          return false;
+        }
+        const style = window.getComputedStyle(candidate);
+        return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+      };
+      if (isUsableContentHost(preferredContentHost)) {
+        return preferredContentHost;
+      }
+      const containers = [
+        rowHost.querySelector('[data-testid="cell-frame-container"]'),
+        rowHost.querySelector('[aria-selected] [data-testid="cell-frame-container"]'),
+        rowHost.querySelector('[role="gridcell"] [data-testid="cell-frame-container"]')
+      ];
+      for (const container of containers) {
+        if (!(container instanceof HTMLElement) || !rowHost.contains(container)) {
+          continue;
+        }
+        const directChildren = Array.from(container.children)
+          .filter((child) => child instanceof HTMLElement)
+          .filter((child) => isUsableContentHost(child))
+          .sort((left, right) => {
+            const leftRect = left.getBoundingClientRect();
+            const rightRect = right.getBoundingClientRect();
+            return rightRect.width - leftRect.width || leftRect.left - rightRect.left;
+          });
+        if (directChildren[0] instanceof HTMLElement) {
+          return directChildren[0];
+        }
+      }
+      return null;
+    }
+
+    function resolveWhatsAppConversationContentColumnLeft(rowHost, preferredContentHost) {
+      const contentColumn = resolveWhatsAppConversationContentColumnHost(rowHost, preferredContentHost);
+      if (!(rowHost instanceof HTMLElement) || !(contentColumn instanceof HTMLElement)) {
+        return 0;
+      }
+      const rowRect = rowHost.getBoundingClientRect();
+      const contentRect = contentColumn.getBoundingClientRect();
+      if (!rowRect || !contentRect || rowRect.width <= 0 || contentRect.left <= rowRect.left) {
+        return 0;
+      }
+      const fallbackLeft = 76;
+      const minLeft = 64;
+      const maxLeft = Math.max(minLeft, Math.round(rowRect.width - 72));
+      return Math.min(Math.max(Math.round(contentRect.left - rowRect.left), minLeft, fallbackLeft), maxLeft);
+    }
+
     function resolveWhatsAppVisibleElementRightOffset(rowHost, selectors) {
       if (!(rowHost instanceof HTMLElement) || !Array.isArray(selectors) || !selectors.length) {
         return 0;
@@ -38388,23 +38507,10 @@ ${contactProfileInjectedPanelRuntime}
       for (const selector of selectors) {
         const candidates = Array.from(rowHost.querySelectorAll(selector));
         for (const candidate of candidates) {
-          if (!(candidate instanceof HTMLElement) || isWhatsAppOwnedConversationListNode(candidate)) {
+          if (!(candidate instanceof HTMLElement) || !isWhatsAppConversationAvatarCandidate(candidate, rowHost)) {
             continue;
           }
           const rect = candidate.getBoundingClientRect();
-          if (
-            !rect
-            || rect.width < 20
-            || rect.height < 20
-            || rect.right <= rowRect.left
-            || rect.left >= rowRect.right
-          ) {
-            continue;
-          }
-          const style = window.getComputedStyle(candidate);
-          if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
-            continue;
-          }
           return Math.ceil(rect.right - rowRect.left);
         }
       }
@@ -38418,6 +38524,10 @@ ${contactProfileInjectedPanelRuntime}
       const rowRect = rowHost.getBoundingClientRect();
       if (!rowRect || rowRect.width <= 0) {
         return 0;
+      }
+      const contentLeft = resolveWhatsAppConversationContentColumnLeft(rowHost, contentHost);
+      if (contentLeft > 0) {
+        return contentLeft;
       }
       const avatarRight = resolveWhatsAppVisibleElementRightOffset(rowHost, [
         'img',
