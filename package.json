@@ -40,7 +40,8 @@
     "generate:desktop-update-manifest": "node scripts/generate-desktop-update-manifest.mjs",
     "publish:desktop-update:minio": "node scripts/publish-desktop-update-minio.mjs",
     "release:desktop-update": "node scripts/release-desktop-update.mjs",
-    "release:desktop-update:dry-run": "node scripts/release-desktop-update.mjs --dry-run"
+    "release:desktop-update:dry-run": "node scripts/release-desktop-update.mjs --dry-run",
+    "baseline:desktop-performance": "node scripts/desktop-performance-baseline.mjs"
   },
   "dependencies": {
     "@mantine/core": "^8.3.18",
