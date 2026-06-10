@@ -820,7 +820,7 @@ test('local telegram conversation tags preserve rendered chips during scroll cac
   assert.notEqual(applyCacheStart, -1);
   assert.notEqual(refreshStart, -1);
   const applyCacheSnippet = runtimeSnippet.slice(applyCacheStart, applyCacheStart + 1600);
-  const refreshSnippet = runtimeSnippet.slice(refreshStart, refreshStart + 7000);
+  const refreshSnippet = runtimeSnippet.slice(refreshStart, refreshStart + 8200);
 
   assert.match(runtimeSnippet, /function preserveOrClearMissingConversationDecoration\(row\) \{/);
   assert.match(runtimeSnippet, /function doesRenderedConversationDecorationBelongToRow\(row, decoration\) \{/);
@@ -1647,7 +1647,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const scheduleSnippet = source.slice(scheduleStart, scheduleStart + 900);
   const warmupSnippet = source.slice(warmupStart, warmupStart + 1200);
   const viewportSettleSnippet = source.slice(viewportSettleStart, viewportSettleStart + 1200);
-  const probeSnippet = source.slice(probeStart, probeStart + 1300);
+  const probeSnippet = source.slice(probeStart, probeStart + 1700);
   const shouldRequestSnippet = source.slice(shouldRequestStart, shouldRequestStart + 1100);
   const removeIgnoredSnippet = source.slice(removeIgnoredStart, removeIgnoredStart + 1200);
   const readTextSnippet = source.slice(readTextStart, readTextStart + 1900);
@@ -1677,6 +1677,10 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(collectSnippet, /renderMessageDisplayTranslationSlot\(readySlot, 'ready', outgoingRuntimeSourceText/);
   assert.match(collectSnippet, /ensureMessageDisplayTranslationSlot\(node\)/);
   assert.match(source, /MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS = 260/);
+  assert.match(source, /function isTelegramVisualRuntimeActive\(\)/);
+  assert.match(source, /function shouldDeferTelegramVisualWork\(reason\)/);
+  assert.match(source, /function deferTelegramVisualWork\(reason\)/);
+  assert.match(source, /backgroundVisualWorkDeferredCount/);
   assert.match(source, /function scheduleMessageDisplayTranslationPendingRender\(record\) \{/);
   assert.match(source, /function cancelMessageDisplayTranslationPendingRender\(record\) \{/);
   assert.match(collectSnippet, /const record = \{/);
@@ -1795,14 +1799,20 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(refreshSnippet, /messageDisplayTranslationState\.cachedCount = result && result\.summary/);
   assert.match(refreshSnippet, /messageDisplayTranslationState\.queuedCount = result && result\.summary/);
   assert.match(scheduleSnippet, /rememberMessageDisplayTranslationTrigger\(triggerReason\)/);
+  assert.match(scheduleSnippet, /shouldDeferTelegramVisualWork\(triggerReason \|\| 'message-display'\)/);
+  assert.match(scheduleSnippet, /deferTelegramVisualWork\(triggerReason \|\| 'message-display'\)/);
   assert.match(scheduleSnippet, /messageDisplayTranslationState\.scheduled/);
   assert.match(warmupSnippet, /warmupTriggerCount/);
+  assert.match(warmupSnippet, /shouldDeferTelegramVisualWork\(reason\)/);
   assert.match(warmupSnippet, /lastWarmupTriggerReason/);
   assert.match(warmupSnippet, /\[0, 180, 520, 1200, 2200\]/);
   assert.match(warmupSnippet, /scheduleMessageDisplayTranslationOverlay\(0, index === 0 \? reason : reason \+ '_retry_' \+ index\)/);
   assert.match(viewportSettleSnippet, /viewportSettleTriggerCount/);
+  assert.match(viewportSettleSnippet, /shouldDeferTelegramVisualWork\(triggerReason \|\| 'viewport'\)/);
   assert.match(viewportSettleSnippet, /scheduleMessageDisplayTranslationOverlayWarmup\('viewport_settled'\)/);
   assert.match(probeSnippet, /markMessageDisplayConversationOpenReuse\(sessionSnapshot\)/);
+  assert.match(probeSnippet, /if \(shouldDeferTelegramVisualWork\('probe'\)\) \{/);
+  assert.match(probeSnippet, /deferTelegramVisualWork\('probe'\)/);
   assert.match(probeSnippet, /scheduleMessageDisplayTranslationOverlay\(220, 'probe'\)/);
   assert.match(probeSnippet, /scheduleMessageDisplayTranslationOverlayWarmup\('probe_visible_reuse'\)/);
   assert.match(applySnippet, /item\.status === 'ready'/);

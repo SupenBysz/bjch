@@ -658,6 +658,9 @@ protocol.registerSchemesAsPrivileged([
 const IS_DESKTOP_DEV_MODE =
   resolveRuntimeBootstrapMode() !== 'production' ||
   Boolean(process.env.KT4_RENDERER_DEV_URL || process.env.KT4_RENDERER_DEV_URL);
+const IS_DESKTOP_REMOTE_DEBUGGING_EXPLICITLY_ENABLED = /^(1|true|yes|on)$/i.test(
+  String(process.env.KT4_DESKTOP_ENABLE_REMOTE_DEBUGGING ?? '').trim()
+);
 const DESKTOP_REMOTE_DEBUGGING_PORT = Number.parseInt(
   process.env.KT4_REMOTE_DEBUGGING_PORT ?? process.env.KT4_REMOTE_DEBUGGING_PORT ?? '9222',
   10
@@ -6537,7 +6540,7 @@ let conversationArchiveInitialized = false;
 const FORCE_EXIT_AFTER_MS = 8000;
 
 function configureDevRemoteDebugging() {
-  if (!IS_DESKTOP_DEV_MODE) {
+  if (!IS_DESKTOP_DEV_MODE && !IS_DESKTOP_REMOTE_DEBUGGING_EXPLICITLY_ENABLED) {
     return;
   }
 
@@ -6556,6 +6559,7 @@ function configureDevRemoteDebugging() {
   console.info('[cdp] remote debugging enabled', {
     address: '127.0.0.1',
     port: DESKTOP_REMOTE_DEBUGGING_PORT,
+    mode: IS_DESKTOP_DEV_MODE ? 'development' : 'diagnostic',
     inspectListUrl: `http://127.0.0.1:${DESKTOP_REMOTE_DEBUGGING_PORT}/json/list`
   });
 }

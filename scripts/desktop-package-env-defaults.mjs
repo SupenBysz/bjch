@@ -3,7 +3,9 @@ import path from 'node:path';
 
 const PACKAGE_ENV_KEYS = new Set([
   'KT4_DESKTOP_UPDATE_CHANNEL',
-  'KT4_DESKTOP_UPDATE_MANIFEST_URL'
+  'KT4_DESKTOP_UPDATE_MANIFEST_URL',
+  'KT4_DESKTOP_ENABLE_REMOTE_DEBUGGING',
+  'KT4_REMOTE_DEBUGGING_PORT'
 ]);
 
 export function writeDesktopPackageEnvDefaults({ rootDir, targetPath }) {
