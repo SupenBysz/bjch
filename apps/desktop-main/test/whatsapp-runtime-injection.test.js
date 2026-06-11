@@ -1543,6 +1543,25 @@ test('local whatsapp runtime mounts translation preview overlay as portal kt4-ac
   assert.match(runtimeSnippet, /function findWhatsAppTranslationPreviewFooterHost\(/);
   assert.match(runtimeSnippet, /function ensureWhatsAppTranslationPreviewShell\(footer, options\)/);
   assert.match(runtimeSnippet, /function ensureWhatsAppComposerAugmentation\(reason\)/);
+  assert.match(runtimeSnippet, /const WHATSAPP_TRANSLATION_PREVIEW_INLINE_INSET = 32/);
+  assert.match(runtimeSnippet, /function isKt4ComposerAnchorCandidateNode\(node\)/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppComposerInputVisualAnchor\(inputNode, footer\)/);
+  assert.match(runtimeSnippet, /function findWhatsAppComposerInputVisualPanel\(inputNode, footer\)/);
+  assert.match(runtimeSnippet, /inputAnchorKind = visualAnchor\.node instanceof HTMLElement \? visualAnchor\.kind : \(fallbackInputAnchor instanceof HTMLElement \? 'fallback' : 'missing'\)/);
+  assert.match(runtimeSnippet, /const isVisibleForLayout =/);
+  assert.doesNotMatch(runtimeSnippet, /node instanceof HTMLElement && !isKt4OwnedNode\(node\) && isElementVisible\(node\)/);
+  assert.match(runtimeSnippet, /node instanceof HTMLElement && !isKt4ComposerAnchorCandidateNode\(node\)/);
+  assert.match(runtimeSnippet, /rect\.width >= Math\.max\(220, inputRect\.width \+ 80\)/);
+  assert.match(runtimeSnippet, /rect\.height >= Math\.max\(40, inputRect\.height\)/);
+  assert.match(runtimeSnippet, /centerDistance <= Math\.max\(30, rect\.height\)/);
+  assert.match(runtimeSnippet, /kind: 'visual-panel'/);
+  assert.match(runtimeSnippet, /inputWidth >= WHATSAPP_TRANSLATION_PREVIEW_INLINE_INSET \* 2 \+ 180/);
+  assert.match(runtimeSnippet, /portalLeft = Math\.round\(\(Number\(inputRect\.left\) \|\| 0\) \+ inlineInset\)/);
+  assert.match(runtimeSnippet, /portalTop = Math\.round\(\(Number\(inputRect\.top\) \|\| footerRect\.top\) - portalHeight \+ 15\)/);
+  assert.match(runtimeSnippet, /portalWidth = Math\.max\(180, Math\.round\(inputWidth - inlineInset \* 2\)\)/);
+  assert.match(runtimeSnippet, /portalHeight = Math\.max\(48, Math\.round\(Number\(inputRect\.height\) \|\| portalHeight\)\)/);
+  assert.match(runtimeSnippet, /nativeInputRect: nativeInputSnapshot/);
+  assert.match(runtimeSnippet, /previewInset: panelInset/);
   assert.match(runtimeSnippet, /function findWhatsAppComposerInputLayoutAnchor\(footer\)/);
   const composerInputAnchorSnippet = runtimeSnippet.slice(
     runtimeSnippet.indexOf('function findWhatsAppComposerInputLayoutAnchor'),
@@ -1739,6 +1758,13 @@ test('local whatsapp runtime mounts translation preview overlay as portal kt4-ac
   assert.match(source, /left: var\(--kt4-whatsapp-translation-preview-left/);
   assert.match(source, /top: var\(--kt4-whatsapp-translation-preview-top/);
   assert.match(source, /width: var\(--kt4-whatsapp-translation-preview-width/);
+  assert.match(source, /height: var\(--kt4-whatsapp-translation-preview-height/);
+  assert.match(source, /box-sizing: border-box;/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-toolbar \{\n  position: absolute;\n  top: -42px;/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-panel \{[\s\S]*top: -15px;/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-text \{[\s\S]*display: flex;[\s\S]*align-items: center;/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-text\[data-kt4-preview-overflow="true"\] \{/);
+  assert.match(runtimeSnippet, /textNode\.dataset\.kt4PreviewOverflow = hasOverflow \? 'true' : 'false'/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-toolbar \[hidden\] \{/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-overflow-menu \{/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-panel-provider,/);

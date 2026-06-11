@@ -26436,6 +26436,7 @@ KT4Runtime.define({
     const WHATSAPP_DECORATION_PROTECTED_DELAY_MS = 1200;
     const WHATSAPP_BACKGROUND_VISUAL_RECOVERY_DELAY_MS = 240;
     const WHATSAPP_CONVERSATION_SWITCH_SETTLE_MS = 620;
+    const WHATSAPP_TRANSLATION_PREVIEW_INLINE_INSET = 32;
     const WHATSAPP_VISIBLE_ROWS_CACHE_TTL_MS = 260;
     const WHATSAPP_DOWNLOAD_PROMO_SCAN_MIN_INTERVAL_MS = 1200;
     const WHATSAPP_DOWNLOAD_PROMO_STABLE_SCAN_MIN_INTERVAL_MS = 8000;
@@ -33799,6 +33800,101 @@ ${contactProfileInjectedPanelRuntime}
       return null;
     }
 
+    function snapshotWhatsAppLayoutRect(rect) {
+      if (!rect) {
+        return null;
+      }
+      return {
+        left: Math.round(rect.left),
+        top: Math.round(rect.top),
+        right: Math.round(rect.right),
+        bottom: Math.round(rect.bottom),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height)
+      };
+    }
+
+    function isKt4ComposerAnchorCandidateNode(node) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      return (
+        node.dataset.kt4Owned === 'true' ||
+        node.dataset.kt4MessageDisplayTranslation === 'true' ||
+        node.dataset.kt4MessageDisplayHost === 'true' ||
+        String(node.className || '').includes('kt4-') ||
+        Array.from(node.attributes || []).some((attr) => (
+          String(attr.name || '').includes('kt4') ||
+          String(attr.value || '').includes('kt4-')
+        ))
+      );
+    }
+
+    function resolveWhatsAppComposerInputVisualAnchor(inputNode, footer) {
+      if (!(inputNode instanceof HTMLElement) || !(footer instanceof HTMLElement)) {
+        return { node: null, kind: 'missing', nativeInputRect: null };
+      }
+      const inputRect = inputNode.getBoundingClientRect();
+      const footerRect = footer.getBoundingClientRect();
+      const isTransparent = (value) => !value || value === 'rgba(0, 0, 0, 0)' || value === 'transparent';
+      const candidates = [];
+      const inputCenterY = inputRect.top + inputRect.height / 2;
+      const parseRadius = (value) => {
+        const match = String(value || '').match(/([0-9.]+)px/);
+        return match ? Number.parseFloat(match[1]) || 0 : 0;
+      };
+      let node = inputNode.parentElement;
+      let depth = 0;
+      while (node && node !== footer) {
+        if (node instanceof HTMLElement && !isKt4ComposerAnchorCandidateNode(node)) {
+          const rect = node.getBoundingClientRect();
+          const style = getComputedStyle(node);
+          const isVisibleForLayout =
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            Number.parseFloat(style.opacity || '1') !== 0;
+          const radius = parseRadius(style.borderRadius);
+          const hasBackground = !isTransparent(style.backgroundColor);
+          const hasSurfacePaint = hasBackground || radius >= 16;
+          const centerDistance = Math.abs((rect.top + rect.height / 2) - inputCenterY);
+          if (
+            isVisibleForLayout &&
+            hasSurfacePaint &&
+            rect.width >= Math.max(220, inputRect.width + 80) &&
+            rect.height >= Math.max(40, inputRect.height) &&
+            rect.height <= 88 &&
+            rect.left >= footerRect.left - 4 &&
+            rect.right <= footerRect.right + 4 &&
+            rect.bottom <= footerRect.bottom + 4 &&
+            rect.bottom >= footerRect.top + 24 &&
+            centerDistance <= Math.max(30, rect.height)
+          ) {
+            const score =
+              (hasBackground ? 120 : 0) +
+              (radius >= 16 ? 100 : 0) +
+              Math.min(120, Math.max(0, rect.width - inputRect.width)) +
+              Math.max(0, 80 - centerDistance) -
+              depth * 8;
+            candidates.push({ node, score, width: rect.width });
+          }
+        }
+        node = node.parentElement;
+        depth += 1;
+      }
+      candidates.sort((left, right) => right.score - left.score || right.width - left.width);
+      if (candidates.length) {
+        return { node: candidates[0].node, kind: 'visual-panel', nativeInputRect: inputRect };
+      }
+      return { node: null, kind: 'fallback', nativeInputRect: inputRect };
+    }
+
+    function findWhatsAppComposerInputVisualPanel(inputNode, footer) {
+      const anchor = resolveWhatsAppComposerInputVisualAnchor(inputNode, footer);
+      return anchor && anchor.kind === 'visual-panel' ? anchor.node : null;
+    }
+
     function clearWhatsAppComposerQuotePanelAlignment(scope) {
       const root = scope && typeof scope.querySelectorAll === 'function' ? scope : document;
       root.querySelectorAll('[data-kt4-whatsapp-native-quote-align="true"]').forEach((node) => {
@@ -33863,14 +33959,18 @@ ${contactProfileInjectedPanelRuntime}
         return { state: 'normal' };
       }
       const quote = findWhatsAppComposerQuotedMessage(footer);
-      const inputAnchor = findWhatsAppComposerInputLayoutAnchor(footer);
+      const inputNode = findWhatsAppTranslationPreviewInputNode(footer);
+      const visualAnchor = resolveWhatsAppComposerInputVisualAnchor(inputNode, footer);
+      const fallbackInputAnchor = visualAnchor.node instanceof HTMLElement ? null : findWhatsAppComposerInputLayoutAnchor(footer);
+      const inputAnchor = visualAnchor.node instanceof HTMLElement ? visualAnchor.node : fallbackInputAnchor;
+      const inputAnchorKind = visualAnchor.node instanceof HTMLElement ? visualAnchor.kind : (fallbackInputAnchor instanceof HTMLElement ? 'fallback' : 'missing');
       const footerRect = footer.getBoundingClientRect();
       const inputAnchorRect = inputAnchor instanceof HTMLElement ? inputAnchor.getBoundingClientRect() : null;
       const panel = shell.querySelector('.kt4-whatsapp-translation-preview-panel');
       const shellRect = shell.getBoundingClientRect();
       const panelRect = panel instanceof HTMLElement ? panel.getBoundingClientRect() : null;
       const footerWidth = Math.max(0, footerRect.width || 0);
-      const previewPanelInlineInset = 0;
+      const previewPanelInlineInset = WHATSAPP_TRANSLATION_PREVIEW_INLINE_INSET;
       const shellHeight = Math.max(
         48,
         Math.round(
@@ -33879,16 +33979,8 @@ ${contactProfileInjectedPanelRuntime}
           48
         )
       );
-      const inputAnchorSnapshot = inputAnchorRect
-        ? {
-            left: Math.round(inputAnchorRect.left),
-            top: Math.round(inputAnchorRect.top),
-            right: Math.round(inputAnchorRect.right),
-            bottom: Math.round(inputAnchorRect.bottom),
-            width: Math.round(inputAnchorRect.width),
-            height: Math.round(inputAnchorRect.height)
-          }
-        : null;
+      const inputAnchorSnapshot = snapshotWhatsAppLayoutRect(inputAnchorRect);
+      const nativeInputSnapshot = snapshotWhatsAppLayoutRect(visualAnchor.nativeInputRect);
       const footerSnapshot = {
         left: Math.round(footerRect.left),
         top: Math.round(footerRect.top),
@@ -33899,7 +33991,7 @@ ${contactProfileInjectedPanelRuntime}
       };
       if (!(quote instanceof HTMLElement)) {
         if (!inputAnchorRect || footerWidth < 240 || inputAnchorRect.width < 180) {
-          return { state: 'normal', inputAnchorRect: inputAnchorSnapshot, footerRect: footerSnapshot };
+          return { state: 'normal', inputAnchorKind, inputAnchorRect: inputAnchorSnapshot, nativeInputRect: nativeInputSnapshot, footerRect: footerSnapshot };
         }
         const layoutLeft = Math.round(inputAnchorRect.left - footerRect.left);
         const layoutWidth = Math.round(inputAnchorRect.width);
@@ -33914,7 +34006,10 @@ ${contactProfileInjectedPanelRuntime}
           left: safeLeft,
           top: safeTop,
           width: safeWidth,
+          inputAnchorKind,
           inputAnchorRect: inputAnchorSnapshot,
+          nativeInputRect: nativeInputSnapshot,
+          previewInset: panelInset,
           footerRect: footerSnapshot
         };
       }
@@ -33948,7 +34043,7 @@ ${contactProfileInjectedPanelRuntime}
         height: Math.round(anchorRect.height)
       };
       if (footerWidth < 240 || layoutWidth < 180) {
-        return { state: 'quote-active-compact', quoteRect: quoteSnapshot, anchorRect: anchorSnapshot, inputAnchorRect: inputAnchorSnapshot, footerRect: footerSnapshot };
+        return { state: 'quote-active-compact', quoteRect: quoteSnapshot, anchorRect: anchorSnapshot, inputAnchorKind, inputAnchorRect: inputAnchorSnapshot, nativeInputRect: nativeInputSnapshot, footerRect: footerSnapshot };
       }
       const safeLeft = Math.max(0, Math.min(panelLayoutLeft, Math.max(0, footerWidth - 180)));
       const safeWidth = Math.max(180, Math.min(panelLayoutWidth, Math.max(180, footerWidth - safeLeft)));
@@ -33957,7 +34052,7 @@ ${contactProfileInjectedPanelRuntime}
       const quotePanelOffsetLeft = quoteAlignLeft - anchorLeft;
       const safeTop = quoteTop - shellHeight;
       if (safeTop < -260) {
-        return { state: 'quote-active-compact', quoteRect: quoteSnapshot, anchorRect: anchorSnapshot, inputAnchorRect: inputAnchorSnapshot };
+        return { state: 'quote-active-compact', quoteRect: quoteSnapshot, anchorRect: anchorSnapshot, inputAnchorKind, inputAnchorRect: inputAnchorSnapshot, nativeInputRect: nativeInputSnapshot };
       }
       return {
         state: 'quote-active',
@@ -33973,7 +34068,10 @@ ${contactProfileInjectedPanelRuntime}
         anchorRect: anchorSnapshot,
         appliedQuotePanelAlignment,
         quoteCloseReserve,
+        inputAnchorKind,
         inputAnchorRect: inputAnchorSnapshot,
+        nativeInputRect: nativeInputSnapshot,
+        previewInset: panelInset,
         footerRect: footerSnapshot
       };
     }
@@ -34013,14 +34111,20 @@ ${contactProfileInjectedPanelRuntime}
       let portalLeft = Math.round(footerRect.left + 44);
       let portalTop = Math.round(footerRect.top - Math.max(48, shell.getBoundingClientRect().height || 48));
       let portalWidth = Math.max(180, Math.round(footerRect.width - 88));
+      let portalHeight = Math.max(48, Math.round(shell.getBoundingClientRect().height || 48));
       if (mode === 'quote-active' || mode === 'input-active') {
         const inputRect = state && state.inputAnchorRect && Number(state.inputAnchorRect.left) >= 0 && Number(state.inputAnchorRect.width) >= 180
           ? state.inputAnchorRect
           : null;
         if (inputRect) {
-          portalLeft = Math.round(Number(inputRect.left) || 0);
-          portalTop = Math.round((Number(inputRect.top) || footerRect.top) - Math.max(48, shell.getBoundingClientRect().height || 48) - 15);
-          portalWidth = Math.max(180, Math.round(Number(inputRect.width) || portalWidth));
+          portalHeight = Math.max(48, Math.round(Number(inputRect.height) || portalHeight));
+          const inputWidth = Math.round(Number(inputRect.width) || portalWidth);
+          const inlineInset = inputWidth >= WHATSAPP_TRANSLATION_PREVIEW_INLINE_INSET * 2 + 180
+            ? WHATSAPP_TRANSLATION_PREVIEW_INLINE_INSET
+            : 0;
+          portalLeft = Math.round((Number(inputRect.left) || 0) + inlineInset);
+          portalTop = Math.round((Number(inputRect.top) || footerRect.top) - portalHeight + 15);
+          portalWidth = Math.max(180, Math.round(inputWidth - inlineInset * 2));
         } else {
           portalLeft = Math.round(footerRect.left + (state.left || 0));
           portalTop = Math.round(footerRect.top + (state.top || 0));
@@ -34044,6 +34148,7 @@ ${contactProfileInjectedPanelRuntime}
         portalLeft = Math.round(footerRect.left);
         portalTop = Math.round(footerRect.top - 1);
         portalWidth = Math.max(180, Math.round(footerRect.width));
+        portalHeight = 0;
       }
       const maxLeft = viewportWidth > 0 ? Math.max(0, viewportWidth - Math.min(portalWidth, viewportWidth)) : portalLeft;
       const safeLeft = Math.max(0, Math.min(portalLeft, maxLeft));
@@ -34053,9 +34158,13 @@ ${contactProfileInjectedPanelRuntime}
       const safeTop = viewportHeight > 0
         ? Math.max(-2, Math.min(portalTop, viewportHeight - 44))
         : portalTop;
+      const safeHeight = Math.max(0, portalHeight);
       shell.style.setProperty('--kt4-whatsapp-translation-preview-left', safeLeft + 'px');
       shell.style.setProperty('--kt4-whatsapp-translation-preview-top', safeTop + 'px');
       shell.style.setProperty('--kt4-whatsapp-translation-preview-width', safeWidth + 'px');
+      shell.style.setProperty('--kt4-whatsapp-translation-preview-height', safeHeight + 'px');
+      shell.style.setProperty('--kt4-preview-composer-height', safeHeight + 'px');
+      shell.style.setProperty('--kt4-preview-content-height', Math.max(30, safeHeight - 18) + 'px');
       try {
         window.__kt4WhatsAppComposerOverlayAvoidance = {
           ...state,
@@ -34063,6 +34172,7 @@ ${contactProfileInjectedPanelRuntime}
           portalLeft: safeLeft,
           portalTop: safeTop,
           portalWidth: safeWidth,
+          portalHeight: safeHeight,
           reason: reason || 'sync',
           updatedAt: new Date().toISOString()
         };
@@ -34756,6 +34866,23 @@ ${contactProfileInjectedPanelRuntime}
         }
         delete shell.dataset.kt4OverflowSyncScheduled;
         syncWhatsAppTranslationPreviewToolbarOverflow(shell);
+      });
+    }
+
+    function scheduleWhatsAppTranslationPreviewTextOverflowSync(shell) {
+      if (!(shell instanceof HTMLElement)) {
+        return;
+      }
+      window.requestAnimationFrame(() => {
+        if (!document.contains(shell)) {
+          return;
+        }
+        const textNode = shell.querySelector('.kt4-whatsapp-translation-preview-text');
+        if (!(textNode instanceof HTMLElement)) {
+          return;
+        }
+        const hasOverflow = textNode.scrollHeight > textNode.clientHeight + 2;
+        textNode.dataset.kt4PreviewOverflow = hasOverflow ? 'true' : 'false';
       });
     }
 
@@ -35788,6 +35915,7 @@ ${contactProfileInjectedPanelRuntime}
         translationPreviewLastRenderState = options.state;
       }
       scheduleWhatsAppTranslationPreviewToolbarOverflowSync(shell);
+      scheduleWhatsAppTranslationPreviewTextOverflowSync(shell);
     }
 
     function syncWhatsAppTranslationPreviewComposerHeight(shell, inputNode, options) {
@@ -35796,7 +35924,11 @@ ${contactProfileInjectedPanelRuntime}
       }
       const compactPreview = !!(options && options.compactPreview) ||
         normalizeText(shell.dataset.kt4ComposerTranslationChannel || '') === 'source-original';
-      const inputRect = inputNode.getBoundingClientRect();
+      const footer = findWhatsAppTranslationPreviewFooterHost();
+      const inputPanel = footer instanceof HTMLElement ? findWhatsAppComposerInputVisualPanel(inputNode, footer) : null;
+      const inputRect = inputPanel instanceof HTMLElement
+        ? inputPanel.getBoundingClientRect()
+        : inputNode.getBoundingClientRect();
       const nativeHeight = Math.round(Number.isFinite(inputRect.height) && inputRect.height > 0 ? inputRect.height : 48);
       const viewportHeight = Number.isFinite(window.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 720;
       const minMessageHeight = Math.max(160, Math.min(260, Math.floor(viewportHeight * 0.34)));
@@ -52439,10 +52571,12 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
   right: auto;
   top: var(--kt4-whatsapp-translation-preview-top, -9999px);
   width: var(--kt4-whatsapp-translation-preview-width, 360px);
+  height: var(--kt4-whatsapp-translation-preview-height, auto);
   z-index: 2147483400;
   display: block;
   min-height: min-content;
   padding-left: 0;
+  box-sizing: border-box;
   background: transparent !important;
   box-shadow: none !important;
   border-radius: 0;
@@ -52455,6 +52589,7 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
   right: auto !important;
   top: var(--kt4-whatsapp-translation-preview-top, var(--kt4-whatsapp-composer-avoidance-top, -108px)) !important;
   width: var(--kt4-whatsapp-translation-preview-width, var(--kt4-whatsapp-composer-avoidance-width, calc(100% - 104px))) !important;
+  height: var(--kt4-whatsapp-translation-preview-height, var(--kt4-preview-composer-height, auto)) !important;
 }
 
 .kt4-actions.kt4-whatsapp-translation-preview-shell[data-kt4-whatsapp-composer-avoidance="quote-active-compact"] {
@@ -52469,7 +52604,7 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
 
 .kt4-whatsapp-translation-preview-toolbar {
   position: absolute;
-  top: -30px;
+  top: -42px;
   right: 8px;
   z-index: 2147483600;
   display: flex;
@@ -53028,10 +53163,12 @@ body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-outgoing-send-queue-popover {
   min-height: 48px;
   height: var(--kt4-preview-composer-height, auto);
   max-height: var(--kt4-preview-composer-height, none);
+  box-sizing: border-box;
   position: relative;
+  top: -15px;
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) 34px;
-  align-items: start;
+  align-items: center;
   gap: 10px;
   padding: 9px 12px;
   font-size: 14px;
@@ -53211,6 +53348,8 @@ body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-outgoing-send-queue-popover {
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
+  display: flex;
+  align-items: center;
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
@@ -53231,6 +53370,11 @@ body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-outgoing-send-queue-popover {
   pointer-events: auto;
   user-select: text !important;
   -webkit-user-select: text !important;
+}
+
+.kt4-whatsapp-translation-preview-text[data-kt4-preview-overflow="true"] {
+  display: block;
+  align-items: initial;
 }
 
 .kt4-whatsapp-translation-preview-copy {
