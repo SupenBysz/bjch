@@ -1252,6 +1252,8 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /cloneSanitizedWhatsAppMessageRoot\(root\)/);
   assert.match(source, /function isKt4OwnedNode\(node\)/);
   assert.match(source, /function isKt4MutationRecord\(record\)/);
+  assert.match(source, /current === document\.body \|\| current === document\.documentElement/);
+  assert.doesNotMatch(source, /String\(attr\.name \|\| ''\)\.includes\('kt4'\) \|\| String\(attr\.value \|\| ''\)\.includes\('kt4-'\)/);
   assert.match(source, /current\.dataset\.kt4Owned === 'true'/);
   assert.match(source, /current\.dataset\.kt4MessageDisplayTranslation === 'true'/);
   assert.match(source, /current\.dataset\.kt4MessageDisplayHost === 'true'/);
@@ -2158,7 +2160,7 @@ test('local whatsapp runtime preserves ready message display while resolver is p
   assert.notEqual(refreshStart, -1);
 
   const renderSnippet = source.slice(renderStart, renderStart + 5200);
-  const collectSnippet = source.slice(collectStart, collectStart + 4200);
+  const collectSnippet = source.slice(collectStart, collectStart + 6200);
   const applySnippet = source.slice(applyStart, applyStart + 6200);
   const runtimeSnippet = source.slice(runtimeStart);
   const refreshSnippet = source.slice(refreshStart, refreshStart + 3600);
@@ -2175,6 +2177,11 @@ test('local whatsapp runtime preserves ready message display while resolver is p
   assert.match(renderSnippet, /readWhatsAppCompatDatasetValue\(existingSlot, 'kt4State', 'kt4State'\) === 'ready'/);
   assert.match(renderSnippet, /kt4PendingDisplayFingerprint/);
   assert.match(collectSnippet, /renderWhatsAppMessageDisplayTranslationReadyCacheIfAvailable/);
+  assert.match(source, /cacheHitRenderFailedCount/);
+  assert.match(source, /lastRenderSlotMissReason/);
+  assert.match(source, /renderSlotMissCount/);
+  assert.match(source, /const rendered = renderWhatsAppMessageDisplayTranslationSlot\(root, 'ready', cached\.displayText/);
+  assert.match(source, /if \(!rendered\) \{[\s\S]*return false;/);
   assert.match(refreshSnippet, /!sessionSnapshot \|\| !normalizeText\(sessionSnapshot\.conversationId\)/);
   assert.match(refreshSnippet, /conversation snapshot unavailable/);
   assert.match(refreshSnippet, /missing_conversation_snapshot_retry_force/);
@@ -2188,6 +2195,10 @@ test('local whatsapp runtime preserves ready message display while resolver is p
   assert.match(source, /cacheSource: 'conversation_snapshot'/);
   assert.match(source, /conversationSnapshotHitCount/);
   assert.match(source, /conversationSnapshotCacheSize/);
+  assert.match(source, /function isMessageRootNearDisplayRestoreViewport\(root\)/);
+  assert.match(collectSnippet, /isMessageRootNearDisplayRestoreViewport\(root\)/);
+  assert.match(source, /messageDisplayTranslationState\.restoreViewportSkippedCount = restoreViewportSkippedCount/);
+  assert.match(source, /message-display\|conversation_open\|history\|viewport\|visible_reuse/);
 });
 
 test('local whatsapp message display cache and slots are isolated by message direction', () => {
@@ -2244,7 +2255,7 @@ test('local whatsapp runtime resolves message direction from the real bubble whe
   const rootSnippet = source.slice(rootStart, rootStart + 1600);
   const identitySnippet = source.slice(identityStart, identityStart + 600);
   const rawIdSnippet = source.slice(rawIdStart, rawIdStart + 1100);
-  const directionSnippet = source.slice(directionStart, directionStart + 700);
+  const directionSnippet = source.slice(directionStart, directionStart + 1100);
   const displaySnippet = source.slice(displayStart, displayStart + 2400);
   const observeSnippet = source.slice(observeStart, observeStart + 2600);
 
@@ -2253,6 +2264,8 @@ test('local whatsapp runtime resolves message direction from the real bubble whe
   assert.match(rootSnippet, /node\.closest\(\s*'\.message-in, \.message-out, \[data-testid="msg-in"\], \[data-testid="msg-out"\]'/);
   assert.match(rootSnippet, /identityRoot\.querySelector\(\s*'\.message-in, \.message-out, \[data-testid="msg-in"\], \[data-testid="msg-out"\]'/);
   assert.match(directionSnippet, /root\.querySelector\('\[data-testid="msg-out"\], \.message-out'\)/);
+  assert.match(directionSnippet, /\[aria-label\*="已送达"\]/);
+  assert.match(directionSnippet, /wds-ic-\(read\|check\)\|msg-\(dblcheck\|check\)/);
   assert.match(identitySnippet, /root\.closest\('\[data-id\]'\)/);
   assert.match(rawIdSnippet, /return dataTestId\.replace/);
   assert.match(source, /function readWhatsAppMessagePrePlainText\(root\)/);

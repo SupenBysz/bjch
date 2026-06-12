@@ -1663,7 +1663,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(source, /bridge\.resolveMessageDisplayTranslations\(\{/);
   assert.match(source, /window\.__kt4ForceMessageDisplayTranslationProbe/);
   assert.match(collectSnippet, /collectLiveMessageCandidateNodes\(\)/);
-  assert.match(collectSnippet, /isMessageNodeNearViewport\(node\)/);
+  assert.match(collectSnippet, /isMessageNodeNearDisplayRestoreViewport\(node\)/);
   assert.match(collectSnippet, /peekPendingEchoResolution: true/);
   assert.match(collectSnippet, /allowUnconfirmedPendingEchoDirection: true/);
   assert.match(
@@ -1802,6 +1802,17 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(scheduleSnippet, /shouldDeferTelegramVisualWork\(triggerReason \|\| 'message-display'\)/);
   assert.match(scheduleSnippet, /deferTelegramVisualWork\(triggerReason \|\| 'message-display'\)/);
   assert.match(scheduleSnippet, /messageDisplayTranslationState\.scheduled/);
+  assert.match(source, /window\.__kt4TelegramMessageDisplayTranslationConversationSnapshotCache/);
+  assert.match(source, /MESSAGE_DISPLAY_CONVERSATION_CACHE_MAX_CONVERSATIONS = 20/);
+  assert.match(source, /function rememberMessageDisplayTranslationConversationSnapshot\(input\)/);
+  assert.match(source, /function findMessageDisplayTranslationConversationSnapshot\(input\)/);
+  assert.match(source, /cacheSource: 'conversation_snapshot'/);
+  assert.match(source, /conversationSnapshotHitCount/);
+  assert.match(source, /rememberMessageDisplayTranslationConversationSnapshot\(\{\n        \.\.\.input/);
+  assert.match(source, /messageDisplayTranslationState\.restoreViewportSkippedCount = restoreViewportSkippedCount/);
+  assert.match(source, /function isMessageNodeNearDisplayRestoreViewport\(node\)/);
+  assert.match(source, /isMessageNodeNearDisplayRestoreViewport\(node\)/);
+  assert.match(source, /message-display\|conversation_open\|history\|viewport\|visible_reuse/);
   assert.match(warmupSnippet, /warmupTriggerCount/);
   assert.match(warmupSnippet, /shouldDeferTelegramVisualWork\(reason\)/);
   assert.match(warmupSnippet, /lastWarmupTriggerReason/);
