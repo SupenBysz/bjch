@@ -885,6 +885,8 @@ interface WorkspaceBrowserRecoveryDetectorSnapshot {
   hasConversationSnapshot?: boolean;
   hasVisibleDialog?: boolean;
   hasNormalSignal?: boolean;
+  hasRealBusinessSignal?: boolean;
+  responseStatus?: number | null;
   looksLikeSyncLoading?: boolean;
   readyState?: string;
   elapsedMs?: number;
@@ -8500,6 +8502,7 @@ function scheduleWorkspaceBrowserLoadWatch(handle: WorkspaceBrowserViewHandle, d
       actualUrl,
       actuallyAttached
     });
+    clearWorkspaceBrowserNavigationInFlight(currentHandle, 'load_watchdog_recovery');
     scheduleWorkspaceBrowserHardResync(currentHandle.binding.instanceId, [0], 'load_watchdog_recovery', {
       requestId: desiredState.requestId,
       desiredVisible: desiredState.visible,
@@ -8509,6 +8512,20 @@ function scheduleWorkspaceBrowserLoadWatch(handle: WorkspaceBrowserViewHandle, d
     });
   }, delay);
   workspaceBrowserLoadWatchTimers.set(handle.binding.instanceId, timer);
+}
+
+function clearWorkspaceBrowserNavigationInFlight(handle: WorkspaceBrowserViewHandle, reason: string) {
+  if (!handle.navigationPromise && !handle.navigationTargetUrl) {
+    return;
+  }
+  console.info('[workspace-browser] navigation in-flight cleared', {
+    instanceId: handle.binding.instanceId,
+    platform: handle.binding.platform,
+    reason,
+    targetUrl: handle.navigationTargetUrl
+  });
+  handle.navigationPromise = null;
+  handle.navigationTargetUrl = null;
 }
 
 async function flushRiskMirrorOutbox(reason = 'manual') {
@@ -17688,6 +17705,11 @@ function buildWorkspaceRecoverySnapshotScript(platform: string) {
     (async () => {
       const title = (document.title || '').trim();
       const text = (document.body?.innerText || document.documentElement?.innerText || '').trim();
+      const navigationEntry = performance.getEntriesByType('navigation')[0];
+      const responseStatus =
+        navigationEntry && typeof navigationEntry.responseStatus === 'number'
+          ? navigationEntry.responseStatus
+          : null;
       const isVisible = (node) => {
         if (!(node instanceof HTMLElement)) {
           return false;
@@ -17792,18 +17814,21 @@ function buildWorkspaceRecoverySnapshotScript(platform: string) {
         hasPaneSide ||
         hasMessageList ||
         hasComposer ||
-        hasRuntimeInstalled ||
         hasConversationSnapshot
       );
+      const hasRealBusinessSignal = hasNormalSignal;
       const hasVisibleErrorSurface = !!(
         /whatsapp error/i.test(title) ||
+        /facebook\s*\|\s*error/i.test(title) ||
+        /sorry,\s*something\s+went\s+wrong/i.test(text) ||
+        (responseStatus !== null && responseStatus >= 400) ||
         /^whatsapp error$/i.test(text) ||
         visibleElement('[data-testid="whatsapp-error"]')
       );
-      const hasError = hasVisibleErrorSurface && !hasNormalSignal;
+      const hasError = hasVisibleErrorSurface && !hasRealBusinessSignal;
       const hasBrokenLogin =
         !hasError &&
-        !hasNormalSignal &&
+        !hasRealBusinessSignal &&
         !hasPaneSide &&
         !hasMessageList &&
         !hasComposer &&
@@ -17811,12 +17836,7 @@ function buildWorkspaceRecoverySnapshotScript(platform: string) {
         readyState === 'complete' &&
         elapsedMs >= 5000 &&
         !looksLikeSyncLoading &&
-        looksLikeLoginSurface &&
-        (
-          serviceWorkerState === 'invalid_state' ||
-          serviceWorkerState === 'failed' ||
-          serviceWorkerState === 'unsupported'
-        );
+        looksLikeLoginSurface;
       const readNodeTextLength = (node) => {
         if (!(node instanceof HTMLElement)) {
           return 0;
@@ -17856,6 +17876,8 @@ function buildWorkspaceRecoverySnapshotScript(platform: string) {
           hasConversationSnapshot,
           hasVisibleDialog,
           hasNormalSignal,
+          hasRealBusinessSignal,
+          responseStatus,
           looksLikeSyncLoading,
           readyState,
           elapsedMs,
@@ -18616,6 +18638,7 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
     if (!isMainFrame) {
       return;
     }
+    clearWorkspaceBrowserNavigationInFlight(handle, 'did_fail_load');
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
     console.error('[workspace-browser] did-fail-load', {
       instanceId: binding.instanceId,
@@ -18650,6 +18673,7 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
     scheduleWorkspaceBrowserLoadWatch(handle);
   });
   view.webContents.on('did-finish-load', () => {
+    clearWorkspaceBrowserNavigationInFlight(handle, 'did_finish_load');
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
     view.webContents.focus();
     void applyWorkspaceRuntimeThemeToHandle(handle);
@@ -18673,6 +18697,7 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
     maybeInjectWorkspacePageRuntime(handle);
   });
   view.webContents.on('did-stop-loading', () => {
+    clearWorkspaceBrowserNavigationInFlight(handle, 'did_stop_loading');
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
     view.webContents.focus();
     void applyWorkspaceAutofix(view, binding);
@@ -18686,6 +18711,7 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
     scheduleWorkspaceTakeoverRecoveryProbe(handle);
   });
   view.webContents.on('render-process-gone', (_event, details) => {
+    clearWorkspaceBrowserNavigationInFlight(handle, 'render_process_gone');
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
     console.error('[workspace-browser] render-process-gone', {
       instanceId: binding.instanceId,

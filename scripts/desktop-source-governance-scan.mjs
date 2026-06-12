@@ -31,6 +31,11 @@ const patterns = [
     regexp: /\bsetInterval\s*\(/g
   },
   {
+    id: 'high-frequency-32ms-interval',
+    description: '32ms 高频定时器入口',
+    regexp: /\bsetInterval\s*\([\s\S]{0,500}?,\s*32\s*\)/g
+  },
+  {
     id: 'mutation-observer',
     description: 'DOM MutationObserver 入口',
     regexp: /\bMutationObserver\b/g

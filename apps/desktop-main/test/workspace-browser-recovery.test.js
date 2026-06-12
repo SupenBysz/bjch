@@ -26,6 +26,8 @@ test('workspace recovery uses snapshot detector and input guard before destructi
   assert.match(source, /hasRuntimeInstalled/);
   assert.match(source, /hasConversationSnapshot/);
   assert.match(source, /hasTakeoverPrompt/);
+  assert.match(source, /hasRealBusinessSignal/);
+  assert.match(source, /responseStatus/);
   assert.match(source, /draftLength/);
   assert.match(source, /nativeDraftLength/);
   assert.match(source, /composing/);
@@ -42,11 +44,21 @@ test('workspace recovery no longer treats normal WhatsApp copy as a standalone b
   );
 
   assert.match(snapshotSection, /const hasNormalSignal = !!\(/);
-  assert.match(snapshotSection, /hasRuntimeInstalled/);
   assert.match(snapshotSection, /hasConversationSnapshot/);
-  assert.match(snapshotSection, /looksLikeLoginSurface &&/);
-  assert.match(snapshotSection, /!hasNormalSignal &&/);
+  assert.match(snapshotSection, /const hasRealBusinessSignal = hasNormalSignal/);
+  assert.match(snapshotSection, /\/facebook\\s\*\\\|\\s\*error\/i\.test\(title\)/);
+  assert.match(snapshotSection, /\/sorry,\\s\*something\\s\+went\\s\+wrong\/i\.test\(text\)/);
+  assert.match(snapshotSection, /responseStatus !== null && responseStatus >= 400/);
+  assert.match(snapshotSection, /&&\n\s+looksLikeLoginSurface;/);
+  assert.match(snapshotSection, /!hasRealBusinessSignal &&/);
   assert.doesNotMatch(snapshotSection, /looksLikeLoginSurface\)\s*;/);
+
+  const normalSignalSection = sourceSection(
+    snapshotSection,
+    'const hasNormalSignal = !!(',
+    'const hasRealBusinessSignal = hasNormalSignal'
+  );
+  assert.doesNotMatch(normalSignalSection, /hasRuntimeInstalled/);
 });
 
 test('workspace recovery removed automatic cache clearing and reloadIgnoringCache from platform recovery', () => {
@@ -107,6 +119,7 @@ test('workspace did-fail-load enters tiered recovery instead of unconditional ha
 
   assert.match(eventSection, /const shouldHardRecover =/);
   assert.match(eventSection, /actualUrl === 'about:blank'/);
+  assert.match(eventSection, /clearWorkspaceBrowserNavigationInFlight\(handle, 'did_fail_load'\)/);
   assert.match(eventSection, /scheduleWorkspaceBrowserHardResync/);
   assert.match(eventSection, /maybeRecoverWorkspacePlatformError\(handle, 'did_fail_load'\)/);
   assert.match(eventSection, /scheduleWorkspacePlatformErrorRecoveryProbe\(handle, \[1200, 2800\]\)/);
@@ -129,6 +142,8 @@ test('workspace navigation skips duplicate in-flight loadURL calls for the same 
   assert.match(handleSection, /navigationPromise\?: Promise<void> \| null/);
   assert.match(navigationSection, /handle\.navigationPromise && handle\.navigationTargetUrl === targetUrl/);
   assert.match(navigationSection, /reason: 'navigation_in_flight'/);
+  assert.match(source, /function clearWorkspaceBrowserNavigationInFlight/);
+  assert.match(source, /navigation in-flight cleared/);
   assert.match(navigationSection, /handle\.navigationPromise = navigationPromise/);
   assert.match(navigationSection, /handle\.navigationPromise === navigationPromise/);
 });

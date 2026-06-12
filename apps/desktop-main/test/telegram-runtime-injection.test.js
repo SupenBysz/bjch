@@ -2325,6 +2325,49 @@ test('telegram list edit button and tag strips keep KT4 canonical markers with K
   assert.match(source, /setElementDatasetValue\(tooltip, 'kt4Owned', 'true'\)/);
 });
 
+test('telegram contact profile decoration patches avoid protective high frequency repaint loops', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const rootStart = source.indexOf('function resolveTelegramConversationListObserverRoot(hintNodes)');
+  const observerStart = source.indexOf('function observeTelegramConversationListChildListForPatch(hintNodes, renderPatch)');
+  const cacheStart = source.indexOf('function cacheConversationDecorations(decorations)');
+  const patchStart = source.indexOf('function applyContactProfileConversationListDecorationPatch(payload)');
+  const feedbackStart = source.indexOf('let conversationDecorationFeedbackMessageTimer = 0');
+  const fallbackStart = source.indexOf('function applyContactProfileConversationListDecorationDomFallback(payload)');
+  const applyExportStart = source.indexOf('window.__kt4ApplyContactProfileConversationListDecoration = (payload) => {');
+  assert.notEqual(rootStart, -1);
+  assert.notEqual(observerStart, -1);
+  assert.notEqual(cacheStart, -1);
+  assert.notEqual(patchStart, -1);
+  assert.notEqual(feedbackStart, -1);
+  assert.notEqual(fallbackStart, -1);
+  assert.notEqual(applyExportStart, -1);
+
+  const rootSnippet = source.slice(rootStart, observerStart);
+  const observerSnippet = source.slice(observerStart, cacheStart);
+  const patchSnippet = source.slice(patchStart, feedbackStart);
+  const fallbackSnippet = source.slice(fallbackStart, applyExportStart);
+
+  assert.match(rootSnippet, /'#LeftColumn-main \.chat-list'/);
+  assert.match(rootSnippet, /candidate === document\.body/);
+  assert.match(observerSnippet, /observer\.observe\(root, \{\s*childList: true,\s*subtree: true\s*\}\)/);
+  assert.match(observerSnippet, /window\.setTimeout\(\(\) => observer\.disconnect\(\), 1200\)/);
+  assert.doesNotMatch(observerSnippet, /observer\.observe\(document\.body/);
+  assert.doesNotMatch(observerSnippet, /characterData/);
+
+  assert.match(patchSnippet, /\[120, 600\]\.forEach\(\(delayMs\) => \{/);
+  assert.match(patchSnippet, /observeTelegramConversationListChildListForPatch\(\s*collectTitleMatchedVisibleRows\(\),\s*renderProtectedDecorationPatch\s*\)/);
+  assert.doesNotMatch(patchSnippet, /setInterval/);
+  assert.doesNotMatch(patchSnippet, /observer\.observe\(document\.body/);
+  assert.doesNotMatch(patchSnippet, /characterData/);
+
+  assert.match(fallbackSnippet, /\[120, 600\]\.forEach\(\(delayMs\) => \{/);
+  assert.match(fallbackSnippet, /observeTelegramConversationListChildListForPatch\(rows, applyDeferredPatch\)/);
+  assert.doesNotMatch(fallbackSnippet, /setInterval/);
+  assert.doesNotMatch(fallbackSnippet, /requestAnimationFrame\(rerenderFrame\)/);
+  assert.doesNotMatch(fallbackSnippet, /observer\.observe\(document\.body/);
+  assert.doesNotMatch(fallbackSnippet, /characterData/);
+});
+
 test('telegram list edit button hover visibility keeps layout geometry stable', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const inlineStyleStart = source.indexOf('.ListItem.Chat .kt4-telegram-conversation-edit-button {');
@@ -2563,24 +2606,28 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   assert.match(source, /function handleWhatsAppConversationSelectionIntent\(event\)/);
   assert.match(source, /window\.__kt4WhatsAppConversationRowClickHandlersInstalled/);
   assert.match(source, /window\.addEventListener\('mousedown', handleWhatsAppConversationSelectionIntent, true\)/);
-  assert.match(source, /scheduleWhatsAppTranslationPreviewWarmup\('conversation_row_click'\)/);
+  assert.doesNotMatch(source, /scheduleWhatsAppTranslationPreviewWarmup\('conversation_row_click'\)/);
   assert.match(source, /whatsAppFooterOneShotObserver\.observe\(main, \{\s*childList: true,\s*subtree: false\s*\}\)/);
   assert.match(source, /let whatsAppTranslationPreviewPostInjectCheckFingerprint = ''/);
   assert.match(source, /function getWhatsAppTranslationPreviewComposerReadyFingerprint\(\)/);
   assert.match(source, /whatsAppTranslationPreviewPostInjectCheckFingerprint === fingerprint/);
   assert.match(source, /if \(\(reason \|\| ''\) !== 'refresh_preview_shell'\) \{\s*scheduleWhatsAppTranslationPreviewRender\(0\);/);
   assert.match(source, /translationPreviewFooterObserverHitCount: Number\(whatsAppReceiveRuntimeDiagnostics\.translationPreviewFooterObserverHitCount \|\| 0\) \+ 1/);
-  assert.match(source, /scheduleWhatsAppTranslationPreviewWarmup\('conversation_selection_mutation'\)/);
+  assert.match(source, /function shouldSkipWhatsAppTranslationPreviewWarmup\(reason\)/);
+  assert.match(source, /function isWhatsAppTranslationPreviewHotPathReason\(reason\)/);
+  assert.match(source, /function hasWhatsAppTranslationPreviewInputNode\(\)/);
+  assert.match(source, /translationPreviewWarmupSkippedCount/);
+  assert.doesNotMatch(source, /scheduleWhatsAppTranslationPreviewWarmup\('conversation_selection_mutation'\)/);
   assert.match(source, /scheduleWhatsAppTranslationPreviewWarmup\('session_snapshot'\)/);
   assert.match(source, /scheduleWhatsAppTranslationPreviewWarmup\('input_ready'\)/);
-  assert.match(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\('conversation_switch_settled'\)/);
-  assert.match(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\('session_snapshot'\)/);
+  assert.doesNotMatch(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\('conversation_switch_settled'\)/);
+  assert.doesNotMatch(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\('session_snapshot'\)/);
   assert.match(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\('input_ready'\)/);
   assert.match(source, /translationPreviewFooterObserverActive: true/);
   assert.match(source, /translationPreviewFooterObserverActive: false/);
   assert.match(source, /translationPreviewPostInjectCheckResult: ready \? 'ready' : 'repair'/);
   assert.match(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\('post_inject_check_repair'\)/);
-  assert.match(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\(reason \|\| 'mutation_roots'\)/);
+  assert.doesNotMatch(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\(reason \|\| 'mutation_roots'\)/);
   assert.doesNotMatch(source, /function installWhatsAppComposerPreviewReactHook\(reason\)/);
   assert.doesNotMatch(source, /react_composer_hook/);
   assert.doesNotMatch(source, /dom_composer_hook/);
@@ -2594,9 +2641,9 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   assert.doesNotMatch(source, /Node\.prototype\.appendChild/);
   assert.doesNotMatch(source, /Element\.prototype\.insertBefore/);
   assert.doesNotMatch(source, /else \{\s*unbindOutgoingSendInterception\(\);\s*clearWhatsAppTranslationPreviewShell\(\);\s*\}/);
-  assert.match(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\('session_snapshot'\)/);
+  assert.doesNotMatch(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\('session_snapshot'\)/);
   assert.match(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\('input_ready'\)/);
-  assert.match(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\(reason \|\| 'mutation_roots'\)/);
+  assert.doesNotMatch(source, /ensureWhatsAppTranslationPreviewFooterLifecycle\(reason \|\| 'mutation_roots'\)/);
   assert.match(messageSnippet, /syncWhatsAppComposerOverlayAvoidance\(shell, footer, 'preview_message'\)/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-portal \{/);
   assert.match(source, /\.kt4-actions\.kt4-whatsapp-translation-preview-shell \{\n  position: fixed;/);
