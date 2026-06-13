@@ -42,6 +42,7 @@
     "release:desktop-update": "node scripts/release-desktop-update.mjs",
     "release:desktop-update:dry-run": "node scripts/release-desktop-update.mjs --dry-run",
     "baseline:desktop-performance": "node scripts/desktop-performance-baseline.mjs",
+    "diagnose:desktop-runtime": "node scripts/desktop-runtime-diagnostics-run.mjs",
     "scan:desktop-source-governance": "node scripts/desktop-source-governance-scan.mjs"
   },
   "dependencies": {

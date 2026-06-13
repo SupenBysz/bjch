@@ -150,6 +150,7 @@ import type {
   DesktopQuickPhraseCustomerSendStateListRequestV1,
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
+  DesktopRuntimePerformanceSnapshotV1,
   DesktopSystemInfoV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
@@ -719,6 +720,7 @@ type DesktopBridgeApi = {
     args: ConversationArchiveQueryConversationContextInputV1
   ): Promise<ConversationArchiveQueryConversationContextResultV1>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
+  getRuntimePerformanceSnapshot?(): Promise<DesktopRuntimePerformanceSnapshotV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   switchActiveContext?(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;

@@ -120,6 +120,7 @@ import type {
   DesktopQuickPhraseCustomerSendStateListRequestV1,
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
+  DesktopRuntimePerformanceSnapshotV1,
   DesktopPlatformInstanceStatusV1,
   DesktopSocialProxyProtocolV1,
   DesktopTeamCreateRequestV1,
@@ -734,6 +735,7 @@ export interface DesktopBridgeApi {
   setUiLocale(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; appTitle: string }>;
   getUiLanguageMessages(args: { locale: DesktopUiLocale }): Promise<DesktopUiLanguageMessagesSnapshot>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
+  getRuntimePerformanceSnapshot(): Promise<DesktopRuntimePerformanceSnapshotV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   switchActiveContext(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   verifyRegisterInvitation(args: Kt4InvitationVerifyRequestV1): Promise<Kt4InvitationVerifyResultV1>;
@@ -1579,6 +1581,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getLoginDiagnostics() {
     return invokeDesktopChannel('get-login-diagnostics');
+  },
+  async getRuntimePerformanceSnapshot() {
+    return invokeDesktopChannel('get-runtime-performance-snapshot');
   },
   async login(args) {
     return invokeDesktopChannel('auth-login', args);

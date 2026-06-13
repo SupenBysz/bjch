@@ -363,6 +363,79 @@ export interface DesktopSystemProcessMemoryV1 {
   appWorkingSetBytes?: number;
 }
 
+export interface DesktopRuntimeProcessMetricV1 {
+  pid: number;
+  type?: string;
+  name?: string;
+  serviceName?: string;
+  cpuPercent?: number;
+  workingSetBytes?: number;
+  peakWorkingSetBytes?: number;
+  privateBytes?: number;
+  sharedBytes?: number;
+}
+
+export interface DesktopRuntimeWebContentsMetricV1 {
+  id: number;
+  type?: string;
+  osProcessId?: number;
+  urlOrigin?: string;
+  isDestroyed?: boolean;
+  isLoading?: boolean;
+  isCrashed?: boolean;
+}
+
+export interface DesktopRuntimeEventLoopMetricsV1 {
+  meanDelayMs?: number;
+  maxDelayMs?: number;
+  p50DelayMs?: number;
+  p95DelayMs?: number;
+  p99DelayMs?: number;
+}
+
+export interface DesktopRuntimeWorkspaceBrowserMetricsV1 {
+  activeCount: number;
+  allCount: number;
+  attachedCount: number;
+  ensureInFlightCount: number;
+  recoveryStateCount: number;
+  navigationInFlightCount: number;
+  runtimeControllerCount: number;
+  activeInstancePresent: boolean;
+}
+
+export interface DesktopRuntimePerformanceDeltaV1 {
+  mainRssFromFirstBytes?: number;
+  appWorkingSetFromFirstBytes?: number;
+  webContentsCountFromFirst?: number;
+  processCountFromFirst?: number;
+}
+
+export interface DesktopRuntimePerformanceSnapshotV1 {
+  version: 1;
+  sampledAt: string;
+  reason: string;
+  sampleIndex: number;
+  uptimeMs: number;
+  platform: string;
+  arch: string;
+  pid: number;
+  processMemory: DesktopSystemProcessMemoryV1;
+  appWorkingSetBytes?: number;
+  processCount: number;
+  rendererProcessCount: number;
+  windowCount: number;
+  visibleWindowCount: number;
+  webContentsCount: number;
+  activeHandleCount?: number;
+  activeRequestCount?: number;
+  eventLoop?: DesktopRuntimeEventLoopMetricsV1;
+  workspaceBrowser?: DesktopRuntimeWorkspaceBrowserMetricsV1;
+  delta?: DesktopRuntimePerformanceDeltaV1;
+  processes: DesktopRuntimeProcessMetricV1[];
+  webContents: DesktopRuntimeWebContentsMetricV1[];
+}
+
 export interface DesktopSystemDiskInfoV1 {
   path: string;
   freeBytes?: number;

@@ -126,6 +126,7 @@ import type {
   DesktopQuickPhraseCustomerSendStateListRequestV1,
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
+  DesktopRuntimePerformanceSnapshotV1,
   DesktopSystemInfoV1,
   DesktopSystemNetworkTypeV1,
   DesktopPlatformInstanceV1,
@@ -277,6 +278,7 @@ import {
   createMessageDisplayTranslationResolver,
   type MessageDisplayVoiceTranslationRequest
 } from './message-display-translation-resolver';
+import { createDesktopRuntimePerformanceMonitor } from './diagnostics/runtime-performance';
 import { createPrivateModeOutboxRuntime } from './private-mode-outbox-runtime';
 import {
   createRemoteRuntimeVoiceTranslationClient,
@@ -5678,6 +5680,42 @@ const workspaceWhatsAppLoginRedirectRecoveryAttempts = new Map<string, number>()
 const WHATSAPP_DIRECT_CHAT_NAVIGATION_TTL_MS = 45_000;
 const WHATSAPP_LOGIN_REDIRECT_RECOVERY_COOLDOWN_MS = 15_000;
 let activeWorkspaceBrowserInstanceId: string | null = null;
+const runtimePerformanceMonitor = createDesktopRuntimePerformanceMonitor({
+  getAppMetrics: () => app.getAppMetrics(),
+  getProcessMemory: () => process.memoryUsage(),
+  getUptimeSeconds: () => process.uptime(),
+  getPlatform: () => process.platform,
+  getArch: () => process.arch,
+  getPid: () => process.pid,
+  getUserDataPath: () => app.getPath('userData'),
+  getWindows: () => BrowserWindow.getAllWindows(),
+  getWebContents: () => webContents.getAllWebContents(),
+  getActiveHandleCount: () => {
+    const processWithHandles = process as typeof process & {
+      _getActiveHandles?: () => unknown[];
+    };
+    return processWithHandles._getActiveHandles?.().length;
+  },
+  getActiveRequestCount: () => {
+    const processWithRequests = process as typeof process & {
+      _getActiveRequests?: () => unknown[];
+    };
+    return processWithRequests._getActiveRequests?.().length;
+  },
+  collectWorkspaceBrowserMetrics: () => {
+    const handles = listWorkspaceBrowserViewHandles();
+    return {
+      activeCount: workspaceBrowserViewHandles.size,
+      allCount: workspaceBrowserViewAllHandles.size,
+      attachedCount: handles.filter(isWorkspaceBrowserViewActuallyAttached).length,
+      ensureInFlightCount: workspaceBrowserViewEnsureInFlight.size,
+      recoveryStateCount: workspaceBrowserRecoveryStates.size,
+      navigationInFlightCount: handles.filter((handle) => Boolean(handle.navigationPromise)).length,
+      runtimeControllerCount: runtimeInjectionControllers.size,
+      activeInstancePresent: Boolean(activeWorkspaceBrowserInstanceId)
+    };
+  }
+});
 let workspaceRuntimeTheme: DesktopWindowTheme = 'dark';
 const workspaceRuntimePreferredColorSchemeStates = new Map<string, WorkspaceRuntimePreferredColorSchemeState>();
 let latestWorkspaceBrowserStateRequestId = 0;
@@ -27572,6 +27610,10 @@ ipcMain.handle('kt4-desktop:get-login-diagnostics', async () => {
   return measureLoginDiagnostics();
 });
 
+ipcMain.handle('kt4-desktop:get-runtime-performance-snapshot', async (): Promise<DesktopRuntimePerformanceSnapshotV1> => {
+  return runtimePerformanceMonitor.collectSnapshot('ipc');
+});
+
 ipcMain.handle(
   'kt4-desktop:auth-login',
   async (
@@ -27891,6 +27933,7 @@ if (!hasSingleInstanceLock) {
   app.on('before-quit', (event) => {
     isQuitting = true;
     isHandlingPrimaryWindowClose = false;
+    runtimePerformanceMonitor.stop();
 
     if (!isShutdownCleanupComplete) {
       event.preventDefault();
@@ -27912,6 +27955,7 @@ if (!hasSingleInstanceLock) {
   registerAppActivateHandlerOnce();
 
   app.whenReady().then(() => {
+    runtimePerformanceMonitor.startFromEnvironment();
     scheduleStartupAppUpdateCheck();
     void runDesktopStartupSequence('app_ready');
   });
