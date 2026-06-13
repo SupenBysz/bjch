@@ -715,7 +715,10 @@ test('local telegram runtime syncs All folder unread count to account badge stat
   assert.match(runtimeSnippet, /emitRuntimeSignal\('account_unread'/);
   assert.match(runtimeSnippet, /source: 'all_folder_tab'/);
   assert.match(runtimeSnippet, /scheduleTelegramAccountUnreadCountProbe\('account_unread_bootstrap'\)/);
-  assert.match(runtimeSnippet, /scheduleTelegramAccountUnreadCountProbe\('account_unread_interval'\)/);
+  assert.match(runtimeSnippet, /const TELEGRAM_ACCOUNT_UNREAD_FALLBACK_INTERVAL_MS = 30000/);
+  assert.match(runtimeSnippet, /scheduleTelegramAccountUnreadCountProbe\('account_unread_fallback'\)/);
+  assert.match(runtimeSnippet, /if \(document\.hidden\) \{/);
+  assert.doesNotMatch(runtimeSnippet, /scheduleTelegramAccountUnreadCountProbe\('account_unread_interval'\)/);
   assert.match(runtimeSnippet, /function isTelegramAccountUnreadMutationRecord\(record\)/);
   assert.match(runtimeSnippet, /window\.__kt4ForceTelegramAccountUnreadProbe = \(\) => \{/);
 });
@@ -2890,8 +2893,8 @@ test('workspace browser recovers telegram webview when renderer becomes unrespon
   assert.ok(mainSource.includes("reason === 'webcontents_unresponsive'"));
   assert.ok(localPluginArtifactsSource.includes('telegramLiveDomMutationScheduled'));
   assert.ok(localPluginArtifactsSource.includes('telegramAccountUnreadMutationScheduled'));
-  assert.ok(localPluginArtifactsSource.includes("scheduleTelegramAccountUnreadCountProbe('account_unread_interval');"));
-  assert.ok(localPluginArtifactsSource.includes('}, 2000);'));
+  assert.ok(localPluginArtifactsSource.includes("scheduleTelegramAccountUnreadCountProbe('account_unread_fallback');"));
+  assert.ok(localPluginArtifactsSource.includes('TELEGRAM_ACCOUNT_UNREAD_FALLBACK_INTERVAL_MS = 30000'));
   assert.ok(!localPluginArtifactsSource.includes("payload.authState + '::' + sourceRuleIds.join(',')"));
 });
 

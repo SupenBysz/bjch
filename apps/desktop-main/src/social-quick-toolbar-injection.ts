@@ -2890,7 +2890,15 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       childList: true,
       subtree: true
     });
-    const hostPollTimer = window.setInterval(ensureRootMounted, 1600);
+    let hostPollAttempts = 0;
+    let hostPollTimer = window.setInterval(function() {
+      ensureRootMounted();
+      hostPollAttempts += 1;
+      if (hostPollAttempts >= 8) {
+        window.clearInterval(hostPollTimer);
+        hostPollTimer = 0;
+      }
+    }, 1600);
 
     const previousThemeSetter = typeof window.__kt4SetDesktopTheme === 'function'
       ? window.__kt4SetDesktopTheme
@@ -2918,7 +2926,9 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         if (searchTimer) {
           window.clearTimeout(searchTimer);
         }
-        window.clearInterval(hostPollTimer);
+        if (hostPollTimer) {
+          window.clearInterval(hostPollTimer);
+        }
         hostObserver.disconnect();
         if (enableQuickPhrase) {
           search.removeEventListener('input', onSearchInput);

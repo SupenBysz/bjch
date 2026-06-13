@@ -12110,8 +12110,11 @@ export function App() {
 
     void load();
     timer = window.setInterval(() => {
+      if (document.hidden) {
+        return;
+      }
       void load();
-    }, 2_000);
+    }, 15_000);
 
     return () => {
       active = false;
@@ -12745,7 +12748,7 @@ export function App() {
     void loadDiagnostics();
     timer = window.setInterval(() => {
       void loadDiagnostics();
-    }, 5_000);
+    }, isAuthenticated ? 30_000 : 5_000);
 
     return () => {
       active = false;
@@ -18636,6 +18639,9 @@ export function App() {
     void loadContactsTool();
     if (bridge && selectedWorkbenchTool === 'contacts' && selectedContactsToolAccountId) {
       timer = window.setInterval(() => {
+        if (document.hidden) {
+          return;
+        }
         void loadContactsTool();
       }, 8_000);
     }
@@ -20305,6 +20311,9 @@ export function App() {
       selectedContactProfileAccountId
     ) {
       timer = window.setInterval(() => {
+        if (document.hidden) {
+          return;
+        }
         void loadContactProfile();
       }, 8_000);
     }

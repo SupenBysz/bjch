@@ -7782,15 +7782,16 @@ function scheduleWorkspaceTelegramConversationProbe(
     void probeTelegramWorkspaceConversation(currentHandle);
   };
 
-  const timers: NodeJS.Timeout[] = delays.map((delay) =>
+  const boundedDelays = [
+    ...delays,
+    10_000,
+    30_000,
+    60_000
+  ];
+  const timers: NodeJS.Timeout[] = boundedDelays.map((delay) =>
     setTimeout(() => {
       runProbe();
     }, delay)
-  );
-  timers.push(
-    setInterval(() => {
-      runProbe();
-    }, 2200)
   );
   workspaceTelegramConversationProbeTimers.set(handle.binding.instanceId, timers);
 }

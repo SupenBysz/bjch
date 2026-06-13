@@ -21,6 +21,9 @@ import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt4/plugin-host
 import { buildRiskParticipantSnapshot } from './risk-participant-identity';
 import { buildSocialQuickToolbarInjectionScript } from './social-quick-toolbar-injection';
 
+const WHATSAPP_RUNTIME_OBSERVED_MESSAGE_DEDUPE_MAX_ENTRIES = 1800;
+const WHATSAPP_RUNTIME_DELETED_MESSAGE_DEDUPE_MAX_ENTRIES = 600;
+
 interface WhatsAppRuntimeInjectionControllerOptions {
   accountId: string;
   viewId: string;
@@ -594,6 +597,10 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
   const markerAttribute = 'data-kt4-whatsapp-quote-wrapper-align';
   const previewAvoidanceAttribute = 'data-kt4-whatsapp-quote-preview-avoidance';
   let alignRaf = 0;
+  let scopedObserver = null;
+  let scopedObserverRoot = null;
+  let bootstrapObserver = null;
+  let bootstrapObserverTimer = 0;
 
   const ensureStyle = () => {
     if (document.getElementById(styleId)) {
@@ -682,8 +689,9 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
     return popupPanel instanceof HTMLElement ? popupPanel : null;
   };
 
-  const clearAlignedNodes = (activeNode) => {
-    document.querySelectorAll('[' + markerAttribute + '="true"]').forEach((node) => {
+  const clearAlignedNodes = (activeNode, scope) => {
+    const root = scope && typeof scope.querySelectorAll === 'function' ? scope : document;
+    root.querySelectorAll('[' + markerAttribute + '="true"]').forEach((node) => {
       if (!(node instanceof HTMLElement) || node === activeNode) {
         return;
       }
@@ -691,6 +699,75 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
       node.style.removeProperty('margin-right');
       node.style.removeProperty('--kt4-whatsapp-quote-close-reserve');
     });
+  };
+
+  const disconnectBootstrapObserver = () => {
+    if (bootstrapObserver) {
+      bootstrapObserver.disconnect();
+      bootstrapObserver = null;
+    }
+    if (bootstrapObserverTimer) {
+      window.clearTimeout(bootstrapObserverTimer);
+      bootstrapObserverTimer = 0;
+    }
+  };
+
+  const ensureScopedObserver = (footer) => {
+    if (!(footer instanceof HTMLElement)) {
+      return false;
+    }
+    if (scopedObserver && scopedObserverRoot === footer && document.contains(footer)) {
+      return true;
+    }
+    if (scopedObserver) {
+      scopedObserver.disconnect();
+    }
+    scopedObserverRoot = footer;
+    scopedObserver = new MutationObserver((records) => {
+      const relevant = records.some((record) => {
+        if (record.type === 'attributes') {
+          const target = record.target;
+          return target instanceof HTMLElement &&
+            footer.contains(target) &&
+            !!target.closest('footer, [data-testid="popup_panel"], .kt4-whatsapp-translation-preview-shell');
+        }
+        return true;
+      });
+      if (relevant) {
+        scheduleQuotePanelAlignment();
+      }
+    });
+    scopedObserver.observe(footer, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'data-testid', 'aria-label', 'hidden']
+    });
+    return true;
+  };
+
+  const ensureBootstrapObserver = () => {
+    const footer = findFooter();
+    if (ensureScopedObserver(footer)) {
+      disconnectBootstrapObserver();
+      return true;
+    }
+    if (bootstrapObserver || !(document.body instanceof HTMLElement)) {
+      return false;
+    }
+    bootstrapObserver = new MutationObserver(() => {
+      const nextFooter = findFooter();
+      if (ensureScopedObserver(nextFooter)) {
+        disconnectBootstrapObserver();
+        scheduleQuotePanelAlignment();
+      }
+    });
+    bootstrapObserver.observe(document.body, {
+      childList: true,
+      subtree: true
+    });
+    bootstrapObserverTimer = window.setTimeout(disconnectBootstrapObserver, 30000);
+    return false;
   };
 
   const clearPreviewAvoidance = (footer, shell) => {
@@ -848,8 +925,19 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
   const syncQuotePanelAlignment = () => {
     ensureStyle();
     const footer = findFooter();
+    if (footer instanceof HTMLElement) {
+      ensureScopedObserver(footer);
+    } else {
+      ensureBootstrapObserver();
+    }
+    if (scopedObserverRoot instanceof HTMLElement && !document.contains(scopedObserverRoot)) {
+      scopedObserver.disconnect();
+      scopedObserver = null;
+      scopedObserverRoot = null;
+      ensureBootstrapObserver();
+    }
     const anchor = findQuoteAlignmentAnchor(footer);
-    clearAlignedNodes(anchor);
+    clearAlignedNodes(anchor, footer instanceof HTMLElement ? footer : document);
     if (!(anchor instanceof HTMLElement)) {
       clearPreviewAvoidance(footer, footer instanceof HTMLElement ? footer.querySelector('.kt4-whatsapp-translation-preview-shell') : null);
       return;
@@ -870,13 +958,18 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
     });
   };
 
-  new MutationObserver(scheduleQuotePanelAlignment).observe(document.documentElement, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['class', 'data-testid', 'aria-label', 'hidden', 'style']
-  });
   window.addEventListener('resize', scheduleQuotePanelAlignment, true);
+  window.addEventListener('focus', () => {
+    ensureBootstrapObserver();
+    scheduleQuotePanelAlignment();
+  }, true);
+  window.addEventListener('click', () => {
+    window.setTimeout(() => {
+      ensureBootstrapObserver();
+      scheduleQuotePanelAlignment();
+    }, 120);
+  }, true);
+  ensureBootstrapObserver();
   scheduleQuotePanelAlignment();
 })();`;
 }
@@ -1048,7 +1141,10 @@ export function createWhatsAppRuntimeInjectionController(
     lastMessageId: undefined as string | undefined,
     lastDirection: undefined as 'incoming' | 'outgoing' | undefined,
     lastTextCharCount: undefined as number | undefined,
-    lastObservedAt: undefined as string | undefined
+    lastObservedAt: undefined as string | undefined,
+    seenDedupeSize: 0,
+    deletedDedupeSize: 0,
+    dedupePrunedCount: 0
   };
   const runtimeSignalSummary = {
     authState: undefined as string | undefined,
@@ -1141,6 +1237,24 @@ export function createWhatsAppRuntimeInjectionController(
     });
   }
 
+  function pruneMessageDedupeSet(set: Set<string>, maxEntries: number) {
+    let pruned = 0;
+    while (set.size > maxEntries) {
+      const oldestKey = set.values().next().value;
+      if (!oldestKey) {
+        break;
+      }
+      set.delete(oldestKey);
+      pruned += 1;
+    }
+    return pruned;
+  }
+
+  function refreshMessageDedupeSummarySizes() {
+    messageObservationSummary.seenDedupeSize = seenMessages.size;
+    messageObservationSummary.deletedDedupeSize = deletedMessages.size;
+  }
+
   async function emitObservedMessage(message: WhatsAppObservedMessage) {
     const seenKey = `${message.conversationId}:${message.messageId}`;
     const isDeleted = message.deleted === true;
@@ -1160,6 +1274,10 @@ export function createWhatsAppRuntimeInjectionController(
     } else {
       seenMessages.add(seenKey);
     }
+    messageObservationSummary.dedupePrunedCount +=
+      pruneMessageDedupeSet(seenMessages, WHATSAPP_RUNTIME_OBSERVED_MESSAGE_DEDUPE_MAX_ENTRIES) +
+      pruneMessageDedupeSet(deletedMessages, WHATSAPP_RUNTIME_DELETED_MESSAGE_DEDUPE_MAX_ENTRIES);
+    refreshMessageDedupeSummarySizes();
     markStage('message_observer');
     messageObservationSummary.total += 1;
     if (isDeleted) {

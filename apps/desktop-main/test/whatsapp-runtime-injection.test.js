@@ -239,7 +239,10 @@ KT4Runtime.define({
   assert.match(script, /expandQuotePreviewToolbar/);
   assert.match(script, /control\.hidden = false/);
   assert.match(script, /trigger\.hidden = true/);
-  assert.match(script, /attributeFilter: \['class', 'data-testid', 'aria-label', 'hidden', 'style'\]/);
+  assert.match(script, /scopedObserver\.observe\(footer, \{/);
+  assert.match(script, /attributeFilter: \['class', 'data-testid', 'aria-label', 'hidden'\]/);
+  assert.doesNotMatch(script, /observe\(document\.documentElement/);
+  assert.doesNotMatch(script, /attributeFilter: \['class', 'data-testid', 'aria-label', 'hidden', 'style'\]/);
   assert.match(
     script,
     /requestAIComposerAssistAvailability:\s*\(args\)\s*=>\s*bridge\.requestAIComposerAssistAvailability\(args\)/
@@ -751,6 +754,7 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /function isWhatsAppJsonObjectStorageText/);
   assert.match(runtimeSnippet, /function collectWhatsAppStoredDisplayNameValues/);
   assert.match(runtimeSnippet, /function readWhatsAppPrimaryUnreadCount/);
+  assert.match(runtimeSnippet, /function readCachedWhatsAppUnreadCount/);
   assert.match(runtimeSnippet, /function readWhatsAppUnreadCountFromElement/);
   assert.match(runtimeSnippet, /function readWhatsAppDocumentTitleUnreadCount/);
   assert.match(runtimeSnippet, /function readWhatsAppUnreadCountNearPrimaryButton/);
@@ -763,7 +767,8 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /function runWhatsAppReceiveObservation\(reason\)/);
   assert.match(runtimeSnippet, /function scheduleWhatsAppReceiveObservation\(reason\)/);
   assert.match(runtimeSnippet, /const WHATSAPP_RECEIVE_OBSERVATION_MIN_INTERVAL_MS = 180/);
-  assert.match(runtimeSnippet, /const WHATSAPP_RECEIVE_OBSERVATION_INTERVAL_MS = 12000/);
+  assert.match(runtimeSnippet, /const WHATSAPP_RECEIVE_OBSERVATION_INTERVAL_MS = 30000/);
+  assert.match(runtimeSnippet, /const WHATSAPP_FALLBACK_PROBE_INTERVAL_MS = 60000/);
   assert.match(runtimeSnippet, /const WHATSAPP_FALLBACK_PROBE_ACTIVITY_WINDOW_MS = 12000/);
   assert.match(runtimeSnippet, /const WHATSAPP_FALLBACK_PROBE_VISUAL_MIN_INTERVAL_MS = 30000/);
   assert.match(runtimeSnippet, /const WHATSAPP_FALLBACK_PROBE_OBSERVE_MIN_INTERVAL_MS = 30000/);
@@ -772,9 +777,15 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /scheduleWhatsAppReceiveObservation\('receive_interval'\)/);
   assert.match(runtimeSnippet, /scheduleProbe\('fallback_interval'\)/);
   assert.match(runtimeSnippet, /}, WHATSAPP_RECEIVE_OBSERVATION_INTERVAL_MS\);/);
+  assert.match(runtimeSnippet, /}, WHATSAPP_FALLBACK_PROBE_INTERVAL_MS\);/);
   assert.doesNotMatch(runtimeSnippet, /scheduleProbe\('interval'\)/);
-  assert.match(runtimeSnippet, /characterData: true/);
+  assert.match(runtimeSnippet, /whatsAppDownloadPromoMutationObserver\.observe\(side, \{/);
+  assert.match(runtimeSnippet, /characterData: false/);
   assert.match(runtimeSnippet, /unread_interval/);
+  assert.match(runtimeSnippet, /const WHATSAPP_UNREAD_COUNT_INTERVAL_MS = 30000/);
+  assert.match(runtimeSnippet, /const WHATSAPP_OBSERVED_MESSAGE_KEY_MAX_ENTRIES = 1800/);
+  assert.match(runtimeSnippet, /const WHATSAPP_DELETED_MESSAGE_KEY_MAX_ENTRIES = 600/);
+  assert.match(runtimeSnippet, /function pruneWhatsAppArtifactMessageDedupeStores\(reason\)/);
   assert.match(runtimeSnippet, /function readWhatsAppAvatarCandidateFromElement/);
   assert.match(runtimeSnippet, /\[data-testid="navbar-item-me-tab-photo"\]/);
   assert.match(runtimeSnippet, /\[data-testid="navbar-item-profile-photo"\]/);
@@ -812,6 +823,49 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /last-wid-md/);
   assert.match(runtimeSnippet, /webpackChunkwhatsapp_web_client/);
   assert.match(source, /account && account\.phone \? account\.phone : ''/);
+});
+
+test('local whatsapp runtime keeps selection snapshots off unread full scans', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart);
+  const accountSnapshotStart = runtimeSnippet.indexOf('function readWhatsAppAccountSnapshot(forceRefresh)');
+  const unreadScanStart = runtimeSnippet.indexOf('function readWhatsAppPrimaryUnreadCount()');
+  const conversationSnapshotStart = runtimeSnippet.indexOf('function readConversationSnapshot()');
+  assert.notEqual(accountSnapshotStart, -1);
+  assert.notEqual(unreadScanStart, -1);
+  assert.notEqual(conversationSnapshotStart, -1);
+
+  const accountSnapshotSnippet = runtimeSnippet.slice(accountSnapshotStart, unreadScanStart);
+  const conversationSnapshotSnippet = runtimeSnippet.slice(
+    conversationSnapshotStart,
+    runtimeSnippet.indexOf('function unbindWhatsAppTranslationPreviewInput()', conversationSnapshotStart)
+  );
+  const unreadScanSnippet = runtimeSnippet.slice(
+    unreadScanStart,
+    runtimeSnippet.indexOf('function findWhatsAppPrimaryChatsButton()', unreadScanStart)
+  );
+
+  assert.match(accountSnapshotSnippet, /unreadCount: readCachedWhatsAppUnreadCount\(\)/);
+  assert.match(accountSnapshotSnippet, /const unreadCount = force \? readWhatsAppPrimaryUnreadCount\(\) : readCachedWhatsAppUnreadCount\(\)/);
+  assert.match(conversationSnapshotSnippet, /unreadCount: readCachedWhatsAppUnreadCount\(\)/);
+  assert.doesNotMatch(conversationSnapshotSnippet, /readWhatsAppPrimaryUnreadCount\(\)/);
+  assert.match(unreadScanSnippet, /elapsedSinceFullScanMs < WHATSAPP_UNREAD_COUNT_FULL_SCAN_MIN_INTERVAL_MS/);
+  assert.match(unreadScanSnippet, /cachedButton \? readWhatsAppUnreadCountFromElement\(cachedButton\) : null/);
+  assert.match(unreadScanSnippet, /readCachedWhatsAppUnreadCount\(\)/);
+});
+
+test('whatsapp runtime injection caps message dedupe memory', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/whatsapp-runtime-injection.ts'), 'utf8');
+  assert.match(source, /const WHATSAPP_RUNTIME_OBSERVED_MESSAGE_DEDUPE_MAX_ENTRIES = 1800/);
+  assert.match(source, /const WHATSAPP_RUNTIME_DELETED_MESSAGE_DEDUPE_MAX_ENTRIES = 600/);
+  assert.match(source, /function pruneMessageDedupeSet\(set: Set<string>, maxEntries: number\)/);
+  assert.match(source, /pruneMessageDedupeSet\(seenMessages, WHATSAPP_RUNTIME_OBSERVED_MESSAGE_DEDUPE_MAX_ENTRIES\)/);
+  assert.match(source, /pruneMessageDedupeSet\(deletedMessages, WHATSAPP_RUNTIME_DELETED_MESSAGE_DEDUPE_MAX_ENTRIES\)/);
+  assert.match(source, /seenDedupeSize/);
+  assert.match(source, /deletedDedupeSize/);
+  assert.match(source, /dedupePrunedCount/);
 });
 
 test('whatsapp runtime injection persists account identity from auth state', async () => {
@@ -1621,7 +1675,15 @@ test('local whatsapp runtime mounts translation preview overlay as portal kt4-ac
   assert.match(runtimeSnippet, /function scheduleWhatsAppTranslationPreviewWarmup\(reason\)/);
   assert.match(runtimeSnippet, /function runWhatsAppTranslationPreviewWarmup\(reason\)/);
   assert.match(runtimeSnippet, /function resolveWhatsAppConversationSelectionIntentTarget\(target\)/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppConversationSelectionIntentQuickRow\(target\)/);
+  assert.match(runtimeSnippet, /function getWhatsAppConversationSelectionIntentFingerprint\(target\)/);
+  assert.match(runtimeSnippet, /function shouldSuppressWhatsAppConversationSelectionIntent\(eventType, fingerprint, nowMs\)/);
+  assert.match(runtimeSnippet, /function isWhatsAppConversationSelectionTargetAlreadyActive\(target, fingerprint\)/);
   assert.match(runtimeSnippet, /function handleWhatsAppConversationSelectionIntent\(event\)/);
+  assert.match(runtimeSnippet, /const WHATSAPP_CONVERSATION_SELECTION_INTENT_DEDUPE_MS = 450/);
+  assert.match(runtimeSnippet, /conversationSelectionIntentSuppressedCount/);
+  assert.match(runtimeSnippet, /conversationSelectionIntentAlreadyActiveCount/);
+  assert.match(runtimeSnippet, /if \(isWhatsAppConversationSelectionTargetAlreadyActive\(target, fingerprint\)\) \{/);
   assert.match(runtimeSnippet, /window\.__kt4WhatsAppConversationRowClickHandlersInstalled/);
   assert.match(runtimeSnippet, /window\.addEventListener\('pointerdown', handleWhatsAppConversationSelectionIntent, true\)/);
   assert.match(runtimeSnippet, /window\.addEventListener\('mousedown', handleWhatsAppConversationSelectionIntent, true\)/);
@@ -1867,6 +1929,9 @@ test('social quick toolbar anchors to webview viewport right edge', () => {
   );
   assert.match(source, /function resolveToolbarHost\(\) \{\n      return document\.body;\n    \}/);
   assert.doesNotMatch(source, /return findVisibleElement\(selectors\) \|\| document\.body;/);
+  assert.match(source, /let hostPollAttempts = 0;/);
+  assert.match(source, /if \(hostPollAttempts >= 8\) \{/);
+  assert.doesNotMatch(source, /hostPollAttempts >= 8 && root\.parentElement/);
 });
 
 test('whatsapp runtime injection records incoming messages once and requests translation once', async () => {
@@ -1900,7 +1965,10 @@ test('whatsapp runtime injection records incoming messages once and requests tra
     lastMessageId: 'wa-message-1',
     lastDirection: 'incoming',
     lastTextCharCount: 'hello from whatsapp'.length,
-    lastObservedAt: messageObservationStates.at(-1).lastObservedAt
+    lastObservedAt: messageObservationStates.at(-1).lastObservedAt,
+    seenDedupeSize: 1,
+    deletedDedupeSize: 0,
+    dedupePrunedCount: 0
   });
 });
 
