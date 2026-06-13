@@ -1,6 +1,7 @@
 import {
   normalizeDesktopUiLocale,
   resolveDateTimeLocale,
+  resolveDesktopUiBinaryValue,
   resolveDesktopUiLocalizedText
 } from './i18n/locales';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -1942,7 +1943,7 @@ function addedContactInvalidReasonLabel(reason: string | undefined, locale: Loca
     previously_counted_valid: 'Already counted',
     check_error: 'Check error'
   };
-  return (locale.startsWith('zh') ? zh[normalized] : en[normalized]) || normalized;
+  return resolveDesktopUiBinaryValue(locale, zh[normalized], en[normalized]) || normalized;
 }
 
 function normalizeTicketTargetCount(value: string | number | null | undefined) {
@@ -1984,7 +1985,6 @@ function ticketStatusColor(status: DesktopValidContactBindableTicketV1['status']
 }
 
 function ticketStatusLabel(status: DesktopValidContactBindableTicketV1['status'], locale: Locale) {
-  const isChinese = locale.startsWith('zh');
   const zhLabels: Record<string, string> = {
     draft: '草稿',
     receiving: '已启动',
@@ -2001,7 +2001,7 @@ function ticketStatusLabel(status: DesktopValidContactBindableTicketV1['status']
     closed: 'Closed',
     cancelled: 'Cancelled'
   };
-  return (isChinese ? zhLabels[status] : enLabels[status]) || status || '—';
+  return (resolveDesktopUiBinaryValue(locale, zhLabels[status], enLabels[status])) || status || '—';
 }
 
 function ticketBindingStatusLabel(ticket: DesktopValidContactBindableTicketV1, locale: Locale) {
@@ -2014,7 +2014,7 @@ function ticketBindingStatusLabel(ticket: DesktopValidContactBindableTicketV1, l
     return ticket.disabledReason;
   }
   if (ticket.bindingStatus === 'unbound') {
-    return locale.startsWith('zh') ? '待绑定' : 'Unbound';
+    return resolveDesktopUiBinaryValue(locale, '待绑定', 'Unbound');
   }
   return ticket.bindingStatus || '—';
 }
@@ -3318,7 +3318,6 @@ function renderTicketMetricCells(stats: TicketMetricStats, empty = false, onAdde
 }
 
 function ticketOnlineStatusLabel(status: string | undefined, locale: Locale) {
-  const isChinese = locale.startsWith('zh');
   const zhLabels: Record<string, string> = {
     online: '在线',
     offline: '离线',
@@ -3329,7 +3328,7 @@ function ticketOnlineStatusLabel(status: string | undefined, locale: Locale) {
     offline: 'Offline',
     unknown: 'Unknown'
   };
-  return status ? ((isChinese ? zhLabels[status] : enLabels[status]) || status) : '—';
+  return status ? ((resolveDesktopUiBinaryValue(locale, zhLabels[status], enLabels[status])) || status) : '—';
 }
 
 function TicketBindingPanel(props: {

@@ -1,4 +1,4 @@
-import { isChineseDesktopUiLocale, normalizeDesktopUiLocale } from './i18n/locales';
+import { normalizeDesktopUiLocale, resolveDesktopUiBinaryValue } from './i18n/locales';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Box, Button, Group, Paper, ScrollArea, Stack, Switch, Tabs, Text, TextInput, Title, UnstyledButton } from '@mantine/core';
 import type { NetworkLogChannelV1, NetworkLogEntryV1, NetworkLogSnapshotV1 } from '@kt4/contracts';
@@ -72,7 +72,7 @@ function appendNetworkLogEntry(snapshot: NetworkLogSnapshotV1 | null, entry: Net
 }
 
 function resolveNetworkLogChannelLabel(channel: NetworkLogChannelV1, locale: Locale) {
-  return channel === 'host' ? 'Host' : isChineseDesktopUiLocale(locale) ? '页面' : 'Web';
+  return channel === 'host' ? 'Host' : resolveDesktopUiBinaryValue(locale, '页面', 'Web');
 }
 
 function resolveNetworkLogSourceLabel(entry: NetworkLogEntryV1, locale: Locale) {
@@ -80,11 +80,11 @@ function resolveNetworkLogSourceLabel(entry: NetworkLogEntryV1, locale: Locale) 
     'host.fetch': 'Host fetch',
     'host.netFetch': 'Host net.fetch',
     'host.kt4Gateway': 'KT4 Gateway',
-    'host.translationProvider': isChineseDesktopUiLocale(locale) ? '翻译服务' : 'Translation',
-    'host.privateRuntime': isChineseDesktopUiLocale(locale) ? '私有化' : 'Private',
-    'host.pluginRuntime': isChineseDesktopUiLocale(locale) ? '插件服务' : 'Plugin',
-    'webcontents.session': isChineseDesktopUiLocale(locale) ? '页面 Session' : 'Web Session',
-    'webcontents.cdp': isChineseDesktopUiLocale(locale) ? '页面 CDP' : 'Web CDP'
+    'host.translationProvider': resolveDesktopUiBinaryValue(locale, '翻译服务', 'Translation'),
+    'host.privateRuntime': resolveDesktopUiBinaryValue(locale, '私有化', 'Private'),
+    'host.pluginRuntime': resolveDesktopUiBinaryValue(locale, '插件服务', 'Plugin'),
+    'webcontents.session': resolveDesktopUiBinaryValue(locale, '页面 Session', 'Web Session'),
+    'webcontents.cdp': resolveDesktopUiBinaryValue(locale, '页面 CDP', 'Web CDP')
   };
   return entry.serviceName ? `${labels[entry.source]} · ${entry.serviceName}` : labels[entry.source];
 }
@@ -216,7 +216,7 @@ function formatNetworkLogJson(value: unknown) {
 
 function formatNetworkLogPreview(value: string | undefined, locale: Locale) {
   if (!value) {
-    return isChineseDesktopUiLocale(locale) ? '无内容' : 'No content';
+    return resolveDesktopUiBinaryValue(locale, '无内容', 'No content');
   }
   const trimmed = value.trim();
   if (/^[\[{]/.test(trimmed)) {
@@ -231,7 +231,7 @@ function formatNetworkLogPreview(value: string | undefined, locale: Locale) {
 
 function formatNetworkLogValue(value: NetworkLogDetailRow['value'], locale: Locale) {
   if (value === undefined || value === null || value === '') {
-    return isChineseDesktopUiLocale(locale) ? '无' : 'None';
+    return resolveDesktopUiBinaryValue(locale, '无', 'None');
   }
   return String(value);
 }
@@ -257,15 +257,15 @@ function parseNetworkLogUrl(value: string) {
 
 function buildNetworkLogOverviewRows(entry: NetworkLogEntryV1, locale: Locale): NetworkLogDetailRow[] {
   return [
-    { label: isChineseDesktopUiLocale(locale) ? '来源' : 'Source', value: resolveNetworkLogSourceLabel(entry, locale) },
-    { label: isChineseDesktopUiLocale(locale) ? '通道' : 'Channel', value: resolveNetworkLogChannelLabel(entry.channel, locale) },
-    { label: isChineseDesktopUiLocale(locale) ? '方法' : 'Method', value: entry.method },
-    { label: isChineseDesktopUiLocale(locale) ? '状态' : 'Status', value: entry.status ?? (entry.error ? 'ERR' : '-') },
-    { label: isChineseDesktopUiLocale(locale) ? '是否成功' : 'OK', value: entry.ok },
-    { label: isChineseDesktopUiLocale(locale) ? '耗时' : 'Duration', value: entry.durationMs === undefined ? undefined : `${entry.durationMs} ms` },
-    { label: isChineseDesktopUiLocale(locale) ? '开始时间' : 'Started At', value: entry.startedAt },
-    { label: isChineseDesktopUiLocale(locale) ? '结束时间' : 'Ended At', value: entry.endedAt },
-    { label: isChineseDesktopUiLocale(locale) ? '错误' : 'Error', value: entry.error }
+    { label: resolveDesktopUiBinaryValue(locale, '来源', 'Source'), value: resolveNetworkLogSourceLabel(entry, locale) },
+    { label: resolveDesktopUiBinaryValue(locale, '通道', 'Channel'), value: resolveNetworkLogChannelLabel(entry.channel, locale) },
+    { label: resolveDesktopUiBinaryValue(locale, '方法', 'Method'), value: entry.method },
+    { label: resolveDesktopUiBinaryValue(locale, '状态', 'Status'), value: entry.status ?? (entry.error ? 'ERR' : '-') },
+    { label: resolveDesktopUiBinaryValue(locale, '是否成功', 'OK'), value: entry.ok },
+    { label: resolveDesktopUiBinaryValue(locale, '耗时', 'Duration'), value: entry.durationMs === undefined ? undefined : `${entry.durationMs} ms` },
+    { label: resolveDesktopUiBinaryValue(locale, '开始时间', 'Started At'), value: entry.startedAt },
+    { label: resolveDesktopUiBinaryValue(locale, '结束时间', 'Ended At'), value: entry.endedAt },
+    { label: resolveDesktopUiBinaryValue(locale, '错误', 'Error'), value: entry.error }
   ];
 }
 
@@ -275,18 +275,18 @@ function buildNetworkLogTraceRows(entry: NetworkLogEntryV1, locale: Locale): Net
     { label: 'sequence', value: entry.sequence },
     { label: 'traceId', value: entry.traceId },
     { label: 'correlationId', value: entry.correlationId },
-    { label: isChineseDesktopUiLocale(locale) ? '服务' : 'Service', value: entry.serviceName },
-    { label: isChineseDesktopUiLocale(locale) ? '平台' : 'Platform', value: entry.platform },
+    { label: resolveDesktopUiBinaryValue(locale, '服务', 'Service'), value: entry.serviceName },
+    { label: resolveDesktopUiBinaryValue(locale, '平台', 'Platform'), value: entry.platform },
     {
-      label: isChineseDesktopUiLocale(locale) ? '当前展示' : 'Current View',
-      value: entry.redacted ? (isChineseDesktopUiLocale(locale) ? '已脱敏' : 'Redacted') : isChineseDesktopUiLocale(locale) ? '原始' : 'Raw'
+      label: resolveDesktopUiBinaryValue(locale, '当前展示', 'Current View'),
+      value: entry.redacted ? (resolveDesktopUiBinaryValue(locale, '已脱敏', 'Redacted')) : resolveDesktopUiBinaryValue(locale, '原始', 'Raw')
     }
   ];
 }
 
 function buildNetworkLogDetailJson(entry: NetworkLogEntryV1 | null, locale: Locale) {
   if (!entry) {
-    return isChineseDesktopUiLocale(locale) ? '选择一条请求查看详情' : 'Select a request to inspect details';
+    return resolveDesktopUiBinaryValue(locale, '选择一条请求查看详情', 'Select a request to inspect details');
   }
   return JSON.stringify(
     {
@@ -329,21 +329,21 @@ function buildCopyText(tab: NetworkLogDetailTab, entry: NetworkLogEntryV1 | null
     return [
       buildRowsText(
         [
-          { label: isChineseDesktopUiLocale(locale) ? '方法' : 'Method', value: entry.method },
+          { label: resolveDesktopUiBinaryValue(locale, '方法', 'Method'), value: entry.method },
           { label: 'URL', value: url.href },
           { label: 'Origin', value: url.origin },
-          { label: isChineseDesktopUiLocale(locale) ? '路径' : 'Path', value: url.path }
+          { label: resolveDesktopUiBinaryValue(locale, '路径', 'Path'), value: url.path }
         ],
         locale
       ),
       '',
-      isChineseDesktopUiLocale(locale) ? 'Query 参数:' : 'Query Params:',
-      url.query.length > 0 ? url.query.map((item) => `${item.key}: ${item.value}`).join('\n') : isChineseDesktopUiLocale(locale) ? '无' : 'None',
+      resolveDesktopUiBinaryValue(locale, 'Query 参数:', 'Query Params:'),
+      url.query.length > 0 ? url.query.map((item) => `${item.key}: ${item.value}`).join('\n') : resolveDesktopUiBinaryValue(locale, '无', 'None'),
       '',
-      isChineseDesktopUiLocale(locale) ? '请求头:' : 'Request Headers:',
+      resolveDesktopUiBinaryValue(locale, '请求头:', 'Request Headers:'),
       formatNetworkLogJson(entry.requestHeaders),
       '',
-      isChineseDesktopUiLocale(locale) ? '请求体 Preview:' : 'Request Body Preview:',
+      resolveDesktopUiBinaryValue(locale, '请求体 Preview:', 'Request Body Preview:'),
       formatNetworkLogPreview(entry.requestBodyPreview, locale)
     ].join('\n');
   }
@@ -351,18 +351,18 @@ function buildCopyText(tab: NetworkLogDetailTab, entry: NetworkLogEntryV1 | null
     return [
       buildRowsText(
         [
-          { label: isChineseDesktopUiLocale(locale) ? '状态' : 'Status', value: entry.status ?? (entry.error ? 'ERR' : '-') },
-          { label: isChineseDesktopUiLocale(locale) ? '是否成功' : 'OK', value: entry.ok },
-          { label: isChineseDesktopUiLocale(locale) ? '耗时' : 'Duration', value: entry.durationMs === undefined ? undefined : `${entry.durationMs} ms` },
-          { label: isChineseDesktopUiLocale(locale) ? '错误' : 'Error', value: entry.error }
+          { label: resolveDesktopUiBinaryValue(locale, '状态', 'Status'), value: entry.status ?? (entry.error ? 'ERR' : '-') },
+          { label: resolveDesktopUiBinaryValue(locale, '是否成功', 'OK'), value: entry.ok },
+          { label: resolveDesktopUiBinaryValue(locale, '耗时', 'Duration'), value: entry.durationMs === undefined ? undefined : `${entry.durationMs} ms` },
+          { label: resolveDesktopUiBinaryValue(locale, '错误', 'Error'), value: entry.error }
         ],
         locale
       ),
       '',
-      isChineseDesktopUiLocale(locale) ? '响应头:' : 'Response Headers:',
+      resolveDesktopUiBinaryValue(locale, '响应头:', 'Response Headers:'),
       formatNetworkLogJson(entry.responseHeaders),
       '',
-      isChineseDesktopUiLocale(locale) ? '响应体 Preview:' : 'Response Body Preview:',
+      resolveDesktopUiBinaryValue(locale, '响应体 Preview:', 'Response Body Preview:'),
       formatNetworkLogPreview(entry.responseBodyPreview, locale)
     ].join('\n');
   }
@@ -483,7 +483,7 @@ export function NetworkLogWindowApp() {
     return (
       <main className="network-log-window">
         <Paper withBorder p="lg">
-          <Title order={3}>{isChineseDesktopUiLocale(locale) ? '网络请求日志' : 'Network Request Logs'}</Title>
+          <Title order={3}>{resolveDesktopUiBinaryValue(locale, '网络请求日志', 'Network Request Logs')}</Title>
           <Text c="red" mt="sm">
             preload bridge unavailable
           </Text>
@@ -500,22 +500,16 @@ export function NetworkLogWindowApp() {
             <Text size="xs" fw={700} c="blue" tt="uppercase">
               KT4 Debug
             </Text>
-            <Title order={2}>{isChineseDesktopUiLocale(locale) ? '网络请求日志' : 'Network Request Logs'}</Title>
+            <Title order={2}>{resolveDesktopUiBinaryValue(locale, '网络请求日志', 'Network Request Logs')}</Title>
             <Text size="sm" c="dimmed">
-              {isChineseDesktopUiLocale(locale)
-                ? '独立窗口显示 Host 与页面侧请求，不遮挡业务 webview。'
-                : 'Standalone Host and WebContents request logs without blocking business webviews.'}
+              {resolveDesktopUiBinaryValue(locale, '独立窗口显示 Host 与页面侧请求，不遮挡业务 webview。', 'Standalone Host and WebContents request logs without blocking business webviews.')}
             </Text>
           </Box>
           <Group gap="xs">
             <Badge color={snapshot?.enabled === false ? 'gray' : 'blue'} variant="light">
               {snapshot?.enabled === false
-                ? isChineseDesktopUiLocale(locale)
-                  ? '已暂停'
-                  : 'Paused'
-                : isChineseDesktopUiLocale(locale)
-                  ? '记录中'
-                  : 'Recording'}
+                ? resolveDesktopUiBinaryValue(locale, '已暂停', 'Paused')
+                : resolveDesktopUiBinaryValue(locale, '记录中', 'Recording')}
             </Badge>
             <Button
               size="xs"
@@ -524,10 +518,10 @@ export function NetworkLogWindowApp() {
                 void bridge.setNetworkLogEnabled({ enabled: !(snapshot?.enabled ?? true) }).then(setSnapshot);
               }}
             >
-              {snapshot?.enabled === false ? (isChineseDesktopUiLocale(locale) ? '继续' : 'Resume') : isChineseDesktopUiLocale(locale) ? '暂停' : 'Pause'}
+              {snapshot?.enabled === false ? (resolveDesktopUiBinaryValue(locale, '继续', 'Resume')) : resolveDesktopUiBinaryValue(locale, '暂停', 'Pause')}
             </Button>
             <Button size="xs" variant="default" onClick={() => void bridge.getNetworkLogSnapshot().then(setSnapshot)}>
-              {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
+              {resolveDesktopUiBinaryValue(locale, '刷新', 'Refresh')}
             </Button>
             <Button
               size="xs"
@@ -538,7 +532,7 @@ export function NetworkLogWindowApp() {
                 void bridge.clearNetworkLogs().then(setSnapshot);
               }}
             >
-              {isChineseDesktopUiLocale(locale) ? '清空' : 'Clear'}
+              {resolveDesktopUiBinaryValue(locale, '清空', 'Clear')}
             </Button>
           </Group>
         </Group>
@@ -554,7 +548,7 @@ export function NetworkLogWindowApp() {
                 setSelectedId(null);
               }}
             >
-              {isChineseDesktopUiLocale(locale) ? item.zh : item.en}
+              {resolveDesktopUiBinaryValue(locale, item.zh, item.en)}
             </Button>
           ))}
         </Group>
@@ -562,7 +556,7 @@ export function NetworkLogWindowApp() {
         <TextInput
           value={search}
           onChange={(event) => setSearch(event.currentTarget.value)}
-          placeholder={isChineseDesktopUiLocale(locale) ? '搜索 URL / 服务 / 状态 / traceId / correlationId' : 'Search URL / service / status / traceId / correlationId'}
+          placeholder={resolveDesktopUiBinaryValue(locale, '搜索 URL / 服务 / 状态 / traceId / correlationId', 'Search URL / service / status / traceId / correlationId')}
         />
 
         <Box className="network-log-modal__grid network-log-window__grid">
@@ -611,7 +605,7 @@ export function NetworkLogWindowApp() {
               ) : (
                 <Paper withBorder p="md">
                   <Text size="sm" c="dimmed">
-                    {isChineseDesktopUiLocale(locale) ? '暂无符合条件的网络日志' : 'No matching network logs'}
+                    {resolveDesktopUiBinaryValue(locale, '暂无符合条件的网络日志', 'No matching network logs')}
                   </Text>
                 </Paper>
               )}
@@ -624,23 +618,19 @@ export function NetworkLogWindowApp() {
                 size="sm"
                 checked={redactionEnabled}
                 onChange={(event) => setRedactionEnabled(event.currentTarget.checked)}
-                label={isChineseDesktopUiLocale(locale) ? '脱敏' : 'Redact'}
-                description={isChineseDesktopUiLocale(locale) ? '展示和复制同步隐藏敏感字段' : 'Hide sensitive fields in view and copy'}
+                label={resolveDesktopUiBinaryValue(locale, '脱敏', 'Redact')}
+                description={resolveDesktopUiBinaryValue(locale, '展示和复制同步隐藏敏感字段', 'Hide sensitive fields in view and copy')}
               />
               <Group gap="xs">
                 {copyState !== 'idle' ? (
                   <Badge color={copyState === 'copied' ? 'green' : 'red'} variant="light">
                     {copyState === 'copied'
-                      ? isChineseDesktopUiLocale(locale)
-                        ? '已复制'
-                        : 'Copied'
-                      : isChineseDesktopUiLocale(locale)
-                        ? '复制失败'
-                        : 'Copy failed'}
+                      ? resolveDesktopUiBinaryValue(locale, '已复制', 'Copied')
+                      : resolveDesktopUiBinaryValue(locale, '复制失败', 'Copy failed')}
                   </Badge>
                 ) : null}
                 <Button size="xs" disabled={!visibleEntry} onClick={() => void handleCopy()}>
-                  {isChineseDesktopUiLocale(locale) ? '复制' : 'Copy'}
+                  {resolveDesktopUiBinaryValue(locale, '复制', 'Copy')}
                 </Button>
               </Group>
             </Group>
@@ -649,7 +639,7 @@ export function NetworkLogWindowApp() {
               <Tabs.List>
                 {NETWORK_LOG_DETAIL_TABS.map((item) => (
                   <Tabs.Tab key={item.id} value={item.id}>
-                    {isChineseDesktopUiLocale(locale) ? item.zh : item.en}
+                    {resolveDesktopUiBinaryValue(locale, item.zh, item.en)}
                   </Tabs.Tab>
                 ))}
               </Tabs.List>
@@ -660,7 +650,7 @@ export function NetworkLogWindowApp() {
                     <KeyValueRows rows={buildNetworkLogOverviewRows(visibleEntry, locale)} locale={locale} />
                   ) : (
                     <Text size="sm" c="dimmed">
-                      {isChineseDesktopUiLocale(locale) ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                      {resolveDesktopUiBinaryValue(locale, '选择一条请求查看详情', 'Select a request to inspect details')}
                     </Text>
                   )}
                 </ScrollArea>
@@ -673,38 +663,38 @@ export function NetworkLogWindowApp() {
                       <KeyValueRows
                         locale={locale}
                         rows={[
-                          { label: isChineseDesktopUiLocale(locale) ? '方法' : 'Method', value: visibleEntry.method },
+                          { label: resolveDesktopUiBinaryValue(locale, '方法', 'Method'), value: visibleEntry.method },
                           { label: 'URL', value: visibleUrl.href },
                           { label: 'Origin', value: visibleUrl.origin },
-                          { label: isChineseDesktopUiLocale(locale) ? '路径' : 'Path', value: visibleUrl.path }
+                          { label: resolveDesktopUiBinaryValue(locale, '路径', 'Path'), value: visibleUrl.path }
                         ]}
                       />
                       <Box>
                         <Text size="xs" fw={700} mb={6}>
-                          {isChineseDesktopUiLocale(locale) ? 'Query 参数' : 'Query Params'}
+                          {resolveDesktopUiBinaryValue(locale, 'Query 参数', 'Query Params')}
                         </Text>
                         {visibleUrl.query.length > 0 ? (
                           <KeyValueRows rows={visibleUrl.query.map((item) => ({ label: item.key, value: item.value }))} locale={locale} />
                         ) : (
                           <Text size="xs" c="dimmed">
-                            {isChineseDesktopUiLocale(locale) ? '无 Query 参数' : 'No query params'}
+                            {resolveDesktopUiBinaryValue(locale, '无 Query 参数', 'No query params')}
                           </Text>
                         )}
                       </Box>
                       <Box>
                         <Text size="xs" fw={700} mb={6}>
-                          {isChineseDesktopUiLocale(locale) ? '请求头' : 'Request Headers'}
+                          {resolveDesktopUiBinaryValue(locale, '请求头', 'Request Headers')}
                         </Text>
                         <pre className="network-log-modal__code-block">{formatNetworkLogJson(visibleEntry.requestHeaders)}</pre>
                       </Box>
                       <Box>
                         <Group gap={6} mb={6}>
                           <Text size="xs" fw={700}>
-                            {isChineseDesktopUiLocale(locale) ? '请求体 Preview' : 'Request Body Preview'}
+                            {resolveDesktopUiBinaryValue(locale, '请求体 Preview', 'Request Body Preview')}
                           </Text>
                           {visibleEntry.requestBodyTruncated ? (
                             <Badge size="xs" color="yellow" variant="light">
-                              {isChineseDesktopUiLocale(locale) ? '已截断' : 'Truncated'}
+                              {resolveDesktopUiBinaryValue(locale, '已截断', 'Truncated')}
                             </Badge>
                           ) : null}
                         </Group>
@@ -713,7 +703,7 @@ export function NetworkLogWindowApp() {
                     </Stack>
                   ) : (
                     <Text size="sm" c="dimmed">
-                      {isChineseDesktopUiLocale(locale) ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                      {resolveDesktopUiBinaryValue(locale, '选择一条请求查看详情', 'Select a request to inspect details')}
                     </Text>
                   )}
                 </ScrollArea>
@@ -726,26 +716,26 @@ export function NetworkLogWindowApp() {
                       <KeyValueRows
                         locale={locale}
                         rows={[
-                          { label: isChineseDesktopUiLocale(locale) ? '状态' : 'Status', value: visibleEntry.status ?? (visibleEntry.error ? 'ERR' : '-') },
-                          { label: isChineseDesktopUiLocale(locale) ? '是否成功' : 'OK', value: visibleEntry.ok },
-                          { label: isChineseDesktopUiLocale(locale) ? '耗时' : 'Duration', value: visibleEntry.durationMs === undefined ? undefined : `${visibleEntry.durationMs} ms` },
-                          { label: isChineseDesktopUiLocale(locale) ? '错误' : 'Error', value: visibleEntry.error }
+                          { label: resolveDesktopUiBinaryValue(locale, '状态', 'Status'), value: visibleEntry.status ?? (visibleEntry.error ? 'ERR' : '-') },
+                          { label: resolveDesktopUiBinaryValue(locale, '是否成功', 'OK'), value: visibleEntry.ok },
+                          { label: resolveDesktopUiBinaryValue(locale, '耗时', 'Duration'), value: visibleEntry.durationMs === undefined ? undefined : `${visibleEntry.durationMs} ms` },
+                          { label: resolveDesktopUiBinaryValue(locale, '错误', 'Error'), value: visibleEntry.error }
                         ]}
                       />
                       <Box>
                         <Text size="xs" fw={700} mb={6}>
-                          {isChineseDesktopUiLocale(locale) ? '响应头' : 'Response Headers'}
+                          {resolveDesktopUiBinaryValue(locale, '响应头', 'Response Headers')}
                         </Text>
                         <pre className="network-log-modal__code-block">{formatNetworkLogJson(visibleEntry.responseHeaders)}</pre>
                       </Box>
                       <Box>
                         <Group gap={6} mb={6}>
                           <Text size="xs" fw={700}>
-                            {isChineseDesktopUiLocale(locale) ? '响应体 Preview' : 'Response Body Preview'}
+                            {resolveDesktopUiBinaryValue(locale, '响应体 Preview', 'Response Body Preview')}
                           </Text>
                           {visibleEntry.responseBodyTruncated ? (
                             <Badge size="xs" color="yellow" variant="light">
-                              {isChineseDesktopUiLocale(locale) ? '已截断' : 'Truncated'}
+                              {resolveDesktopUiBinaryValue(locale, '已截断', 'Truncated')}
                             </Badge>
                           ) : null}
                         </Group>
@@ -754,7 +744,7 @@ export function NetworkLogWindowApp() {
                     </Stack>
                   ) : (
                     <Text size="sm" c="dimmed">
-                      {isChineseDesktopUiLocale(locale) ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                      {resolveDesktopUiBinaryValue(locale, '选择一条请求查看详情', 'Select a request to inspect details')}
                     </Text>
                   )}
                 </ScrollArea>
@@ -766,7 +756,7 @@ export function NetworkLogWindowApp() {
                     <KeyValueRows rows={buildNetworkLogTraceRows(visibleEntry, locale)} locale={locale} />
                   ) : (
                     <Text size="sm" c="dimmed">
-                      {isChineseDesktopUiLocale(locale) ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                      {resolveDesktopUiBinaryValue(locale, '选择一条请求查看详情', 'Select a request to inspect details')}
                     </Text>
                   )}
                 </ScrollArea>

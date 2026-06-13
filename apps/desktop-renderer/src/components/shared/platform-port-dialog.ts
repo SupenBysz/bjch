@@ -1,4 +1,4 @@
-import { isChineseDesktopUiLocale } from '../../i18n/locales';
+import { resolveDesktopUiBinaryValue } from '../../i18n/locales';
 import type {
   DesktopPlatformInstanceV1,
   DesktopPlatformPortDialogDraftV1
@@ -222,9 +222,7 @@ function formatDetectedGeoLocation(position: GeolocationPosition, locale: Locale
   const latitude = position.coords.latitude.toFixed(6);
   const longitude = position.coords.longitude.toFixed(6);
   const accuracy = Math.max(1, Math.round(position.coords.accuracy));
-  return isChineseDesktopUiLocale(locale)
-    ? `纬度 ${latitude}，经度 ${longitude}（±${accuracy}m）`
-    : `Lat ${latitude}, Lng ${longitude} (±${accuracy}m)`;
+  return resolveDesktopUiBinaryValue(locale, `纬度 ${latitude}，经度 ${longitude}（±${accuracy}m）`, `Lat ${latitude}, Lng ${longitude} (±${accuracy}m)`);
 }
 
 export async function resolveAutoRecognizedGeo(locale: Locale, currentGeoLocation: string) {
@@ -233,7 +231,7 @@ export async function resolveAutoRecognizedGeo(locale: Locale, currentGeoLocatio
     return {
       timezone: timeZone,
       geoLocation: currentGeoLocation,
-      error: isChineseDesktopUiLocale(locale) ? '当前环境不支持地理位置自动识别' : 'This environment does not support geolocation detection'
+      error: resolveDesktopUiBinaryValue(locale, '当前环境不支持地理位置自动识别', 'This environment does not support geolocation detection')
     };
   }
 
@@ -250,7 +248,7 @@ export async function resolveAutoRecognizedGeo(locale: Locale, currentGeoLocatio
         return {
           timezone: timeZone,
           geoLocation: currentGeoLocation,
-          error: isChineseDesktopUiLocale(locale) ? '当前系统未允许定位权限' : 'Location permission is blocked by the system'
+          error: resolveDesktopUiBinaryValue(locale, '当前系统未允许定位权限', 'Location permission is blocked by the system')
         };
       }
     } catch {
@@ -262,7 +260,7 @@ export async function resolveAutoRecognizedGeo(locale: Locale, currentGeoLocatio
     return {
       timezone: timeZone,
       geoLocation: currentGeoLocation,
-      error: isChineseDesktopUiLocale(locale) ? '当前环境不支持地理位置自动识别' : 'This environment does not support geolocation detection'
+      error: resolveDesktopUiBinaryValue(locale, '当前环境不支持地理位置自动识别', 'This environment does not support geolocation detection')
     };
   }
 
@@ -283,19 +281,11 @@ export async function resolveAutoRecognizedGeo(locale: Locale, currentGeoLocatio
     const message =
       geoError instanceof GeolocationPositionError
         ? geoError.code === geoError.PERMISSION_DENIED
-          ? isChineseDesktopUiLocale(locale)
-            ? '需要允许定位权限后才能自动识别'
-            : 'Location permission is required for auto detect'
+          ? resolveDesktopUiBinaryValue(locale, '需要允许定位权限后才能自动识别', 'Location permission is required for auto detect')
           : geoError.code === geoError.TIMEOUT
-            ? isChineseDesktopUiLocale(locale)
-              ? '自动识别超时，请稍后重试'
-              : 'Auto detect timed out, please try again'
-            : isChineseDesktopUiLocale(locale)
-              ? '无法自动识别当前位置'
-              : 'Unable to detect the current location'
-        : isChineseDesktopUiLocale(locale)
-          ? '无法自动识别当前位置'
-          : 'Unable to detect the current location';
+            ? resolveDesktopUiBinaryValue(locale, '自动识别超时，请稍后重试', 'Auto detect timed out, please try again')
+            : resolveDesktopUiBinaryValue(locale, '无法自动识别当前位置', 'Unable to detect the current location')
+        : resolveDesktopUiBinaryValue(locale, '无法自动识别当前位置', 'Unable to detect the current location');
 
     return {
       timezone: timeZone,

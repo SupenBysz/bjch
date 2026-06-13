@@ -61,3 +61,11 @@ export function resolveDesktopUiLocalizedText(locale: DesktopUiLocale, values: D
   }
   return values[locale] ?? values['en-US'];
 }
+
+export function resolveDesktopUiBinaryValue<ChineseValue, EnglishValue>(
+  locale: DesktopUiLocale,
+  chineseValue: ChineseValue,
+  englishValue: EnglishValue
+): ChineseValue | EnglishValue {
+  return isChineseDesktopUiLocale(locale) ? chineseValue : englishValue;
+}

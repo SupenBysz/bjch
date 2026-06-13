@@ -2,6 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActionIcon, Badge, Box, Button, Checkbox, Group, ScrollArea, Stack, Text, ThemeIcon, Title } from '@mantine/core';
 import { IconChevronDown, IconChevronRight, IconRefresh, IconUsers, IconX } from '@tabler/icons-react';
 import { buildReadableAvatarLetters } from '../../../packages/contracts/src/avatar-initials';
+import {
+  normalizeDesktopUiLocale,
+  resolveDesktopUiBinaryValue,
+  type DesktopUiLocale
+} from './i18n/locales';
 import facebookIcon from './assets/platform-icons/figma/facebook.png';
 import googleVoiceIcon from './assets/platform-icons/figma/google-voice.png';
 import instagramIcon from './assets/platform-icons/figma/instagram.png';
@@ -18,7 +23,7 @@ import {
   type DesktopWindowTheme
 } from './components/shared/window-appearance';
 
-type Locale = 'zh-CN' | string;
+type Locale = DesktopUiLocale;
 type PlatformAutoRestorePromptAction = 'restore' | 'later' | 'closed';
 type PlatformAutoRestoreAccountStatus =
   | 'pending'
@@ -116,58 +121,26 @@ function getPlatformAutoRestorePromptWindowBridge(): Partial<PlatformAutoRestore
   return (window as Window & { kt4Desktop?: Partial<PlatformAutoRestorePromptWindowBridge> }).kt4Desktop ?? {};
 }
 
-function isChineseLocale(locale: Locale) {
-  return String(locale || '').toLowerCase().startsWith('zh');
-}
-
 function resolveLocaleFromLocation(): Locale {
   const value = new URLSearchParams(window.location.search).get('locale');
-  return value || 'zh-CN';
+  return normalizeDesktopUiLocale(value) || 'zh-CN';
 }
 
-function formatCountLabel(isZh: boolean, selectedCount: number, totalCount: number) {
-  return isZh ? `已选 ${selectedCount} / 共 ${totalCount}` : `${selectedCount} / ${totalCount} selected`;
+function formatCountLabel(locale: Locale, selectedCount: number, totalCount: number) {
+  return resolveDesktopUiBinaryValue(locale, `已选 ${selectedCount} / 共 ${totalCount}`, `${selectedCount} / ${totalCount} selected`);
 }
 
-function resolveStatusLabel(status: PlatformAutoRestoreAccountStatus, isZh: boolean) {
-  if (isZh) {
-    switch (status) {
-      case 'pending':
-        return '待恢复';
-      case 'restoring':
-        return '恢复中';
-      case 'checking':
-        return '恢复中';
-      case 'restored':
-        return '已恢复';
-      case 'unconfirmed':
-        return '已恢复';
-      case 'failed':
-        return '恢复失败';
-      case 'skipped':
-        return '已跳过';
-      default:
-        return '待恢复';
-    }
-  }
-  switch (status) {
-    case 'pending':
-      return 'Pending';
-    case 'restoring':
-      return 'Restoring';
-    case 'checking':
-      return 'Restoring';
-    case 'restored':
-      return 'Restored';
-    case 'unconfirmed':
-      return 'Restored';
-    case 'failed':
-      return 'Failed';
-    case 'skipped':
-      return 'Skipped';
-    default:
-      return 'Pending';
-  }
+function resolveStatusLabel(status: PlatformAutoRestoreAccountStatus, locale: Locale) {
+  const labels: Record<PlatformAutoRestoreAccountStatus, string> = {
+    pending: resolveDesktopUiBinaryValue(locale, '待恢复', 'Pending'),
+    restoring: resolveDesktopUiBinaryValue(locale, '恢复中', 'Restoring'),
+    checking: resolveDesktopUiBinaryValue(locale, '恢复中', 'Restoring'),
+    restored: resolveDesktopUiBinaryValue(locale, '已恢复', 'Restored'),
+    unconfirmed: resolveDesktopUiBinaryValue(locale, '已恢复', 'Restored'),
+    failed: resolveDesktopUiBinaryValue(locale, '恢复失败', 'Failed'),
+    skipped: resolveDesktopUiBinaryValue(locale, '已跳过', 'Skipped')
+  };
+  return labels[status] ?? resolveDesktopUiBinaryValue(locale, '待恢复', 'Pending');
 }
 
 function normalizeRestoreError(error: unknown) {
@@ -276,7 +249,6 @@ export function PlatformAutoRestorePromptWindowApp() {
     unconfirmedCount: number;
   } | null>(null);
   const accounts = Array.isArray(payload?.accounts) ? payload.accounts : [];
-  const isZh = isChineseLocale(locale);
 
   const groups = useMemo<PlatformAutoRestoreGroup[]>(() => {
     const groupMap = new Map<string, PlatformAutoRestoreGroup>();
@@ -319,7 +291,7 @@ export function PlatformAutoRestorePromptWindowApp() {
       }
       const nextAccounts = Array.isArray(initialPayload.accounts) ? initialPayload.accounts : [];
       setPayload(initialPayload);
-      setLocale(initialPayload.locale || 'zh-CN');
+      setLocale(normalizeDesktopUiLocale(initialPayload.locale) || 'zh-CN');
       setSelectedInstanceIds(new Set(nextAccounts.map((account) => account.instanceId)));
       setExpandedPlatforms(new Set(nextAccounts.map((account) => account.platform || 'unknown')));
       setAccountStates(Object.fromEntries(nextAccounts.map((account) => [account.instanceId, { status: 'pending' }])));
@@ -427,9 +399,7 @@ export function PlatformAutoRestorePromptWindowApp() {
           status: selectedInstanceIds.has(account.instanceId) ? 'pending' : 'skipped',
           message: selectedInstanceIds.has(account.instanceId)
             ? undefined
-            : isZh
-              ? '未选择'
-              : 'Not selected'
+            : resolveDesktopUiBinaryValue(locale, '未选择', 'Not selected')
         };
       }
       return next;
@@ -481,12 +451,8 @@ export function PlatformAutoRestorePromptWindowApp() {
 
   const restoreDisabled = restoreRunning || selectedCount === 0;
   const restoreButtonText = restoreCompleted
-    ? isZh
-      ? '完成'
-      : 'Done'
-    : isZh
-      ? '立即恢复'
-      : 'Restore';
+    ? resolveDesktopUiBinaryValue(locale, '完成', 'Done')
+    : resolveDesktopUiBinaryValue(locale, '立即恢复', 'Restore');
 
   return (
     <ThemedWindowShell
@@ -500,9 +466,9 @@ export function PlatformAutoRestorePromptWindowApp() {
             <IconUsers size={18} stroke={1.8} />
           </ThemeIcon>
           <Box miw={0}>
-            <Title order={4}>{isZh ? '恢复社交账号' : 'Restore social accounts'}</Title>
+            <Title order={4}>{resolveDesktopUiBinaryValue(locale, '恢复社交账号', 'Restore social accounts')}</Title>
             <Text size="xs" c="dimmed" truncate>
-              {isZh ? '按平台选择要恢复的已登录账号' : 'Choose signed-in accounts to restore by platform'}
+              {resolveDesktopUiBinaryValue(locale, '按平台选择要恢复的已登录账号', 'Choose signed-in accounts to restore by platform')}
             </Text>
           </Box>
         </Group>
@@ -511,7 +477,7 @@ export function PlatformAutoRestorePromptWindowApp() {
           size={28}
           radius={8}
           variant="subtle"
-          aria-label={isZh ? '关闭' : 'Close'}
+          aria-label={resolveDesktopUiBinaryValue(locale, '关闭', 'Close')}
           disabled={restoreRunning}
           onClick={() => void submit({ action: 'later' })}
         >
@@ -522,9 +488,7 @@ export function PlatformAutoRestorePromptWindowApp() {
       <Box className="platform-auto-restore-prompt-window__body window-no-drag">
         <Stack gap="sm" h="100%" mih={0}>
           <Text size="sm" c="dimmed">
-            {isZh
-              ? `检测到 ${accounts.length} 个已登录社交账号，默认已全部选择。`
-              : `${accounts.length} signed-in social account(s) were found. All are selected by default.`}
+            {resolveDesktopUiBinaryValue(locale, `检测到 ${accounts.length} 个已登录社交账号，默认已全部选择。`, `${accounts.length} signed-in social account(s) were found. All are selected by default.`)}
           </Text>
           <ScrollArea className="platform-auto-restore-prompt-window__list kt4-themed-scrollbar">
             <Box className="platform-auto-restore-prompt-window__tree">
@@ -548,7 +512,7 @@ export function PlatformAutoRestorePromptWindowApp() {
                         radius={6}
                         variant="subtle"
                         color="gray"
-                        aria-label={expanded ? (isZh ? '收起' : 'Collapse') : (isZh ? '展开' : 'Expand')}
+                        aria-label={expanded ? (resolveDesktopUiBinaryValue(locale, '收起', 'Collapse')) : (resolveDesktopUiBinaryValue(locale, '展开', 'Expand'))}
                         onClick={() => togglePlatform(group.platform)}
                       >
                         {expanded ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />}
@@ -558,7 +522,7 @@ export function PlatformAutoRestorePromptWindowApp() {
                         {group.platformLabel}
                       </Text>
                       <Text size="xs" c="dimmed" className="platform-auto-restore-prompt-window__platform-count">
-                        {formatCountLabel(isZh, groupSelectedCount, group.accounts.length)}
+                        {formatCountLabel(locale, groupSelectedCount, group.accounts.length)}
                       </Text>
                     </Group>
                     {expanded ? (
@@ -606,7 +570,7 @@ export function PlatformAutoRestorePromptWindowApp() {
                                 }
                                 title={state.message}
                               >
-                                {resolveStatusLabel(state.status, isZh)}
+                                {resolveStatusLabel(state.status, locale)}
                               </Badge>
                             </Group>
                           );
@@ -625,13 +589,11 @@ export function PlatformAutoRestorePromptWindowApp() {
         <Stack gap={8}>
           <Group justify="space-between" gap="sm" wrap="nowrap">
             <Text size="xs" c="dimmed">
-              {isZh ? `已选择 ${selectedCount} 个账号` : `${selectedCount} account(s) selected`}
+              {resolveDesktopUiBinaryValue(locale, `已选择 ${selectedCount} 个账号`, `${selectedCount} account(s) selected`)}
             </Text>
             {restoreSummary ? (
               <Text size="xs" c="dimmed" ta="right">
-                {isZh
-                  ? `已恢复 ${restoreSummary.successCount} 个，失败 ${restoreSummary.failedCount} 个，跳过 ${restoreSummary.skippedCount} 个。`
-                  : `${restoreSummary.successCount} restored, ${restoreSummary.failedCount} failed, ${restoreSummary.skippedCount} skipped.`}
+                {resolveDesktopUiBinaryValue(locale, `已恢复 ${restoreSummary.successCount} 个，失败 ${restoreSummary.failedCount} 个，跳过 ${restoreSummary.skippedCount} 个。`, `${restoreSummary.successCount} restored, ${restoreSummary.failedCount} failed, ${restoreSummary.skippedCount} skipped.`)}
               </Text>
             ) : null}
           </Group>
@@ -639,17 +601,11 @@ export function PlatformAutoRestorePromptWindowApp() {
             <Box className="platform-auto-restore-prompt-window__keepalive-hint">
               <Text size="xs">
                 {performanceAssessmentAvailable
-                  ? isZh
-                    ? '根据系统性能评估，为保障流畅体验，'
-                    : 'Based on system performance, for a smoother experience,'
-                  : isZh
-                    ? '为保障流畅体验，'
-                    : 'For a smoother experience,'}
+                  ? resolveDesktopUiBinaryValue(locale, '根据系统性能评估，为保障流畅体验，', 'Based on system performance, for a smoother experience,')
+                  : resolveDesktopUiBinaryValue(locale, '为保障流畅体验，', 'For a smoother experience,')}
               </Text>
               <Text size="xs">
-                {isZh
-                  ? `建议本次选择不要超过 ${suggestedCount} 个账号，当前已选择 ${selectedCount} 个。`
-                  : `we recommend selecting no more than ${suggestedCount} account(s); ${selectedCount} are currently selected.`}
+                {resolveDesktopUiBinaryValue(locale, `建议本次选择不要超过 ${suggestedCount} 个账号，当前已选择 ${selectedCount} 个。`, `we recommend selecting no more than ${suggestedCount} account(s); ${selectedCount} are currently selected.`)}
               </Text>
             </Box>
           ) : null}
@@ -660,7 +616,7 @@ export function PlatformAutoRestorePromptWindowApp() {
               disabled={Boolean(submittingAction) || restoreRunning}
               onClick={() => void submit({ action: 'later' })}
             >
-              {isZh ? '稍后' : 'Later'}
+              {resolveDesktopUiBinaryValue(locale, '稍后', 'Later')}
             </Button>
             <Button
               className="platform-auto-restore-prompt-window__action platform-auto-restore-prompt-window__action--primary"

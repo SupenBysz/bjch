@@ -298,7 +298,8 @@ function checkBinaryBranches() {
   const matches = [];
   const patterns = [
     /isChineseDesktopUiLocale\([^)\n]+\)\s*\?/g,
-    /\bisChinese\s*\?/g,
+    /\b(?:isChinese|isZh|zh)\s*\?/g,
+    /\blocale\.startsWith\(['"]zh['"]\)\s*\?/g,
     /\[\s*isChineseDesktopUiLocale\([^)\n]+\)\s*\?\s*['"]zh/g
   ];
 

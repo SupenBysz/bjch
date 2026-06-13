@@ -1,4 +1,4 @@
-import { isChineseDesktopUiLocale, resolveDesktopUiLocalizedText } from './i18n/locales';
+import { resolveDesktopUiBinaryValue, resolveDesktopUiLocalizedText } from './i18n/locales';
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
@@ -1997,13 +1997,9 @@ export function QuickPhraseEditorForm({
                 {draft.mediaFileName
                   ? quickPhraseText(locale, 'mediaSelected', { name: draft.mediaFileName })
                   : draft.replyType === 'voice'
-                    ? isChineseDesktopUiLocale(locale)
-                      ? '推荐 OGG、MP3、M4A，兼容 OPUS、AAC、WAV、AMR'
-                      : 'Recommended: OGG, MP3, M4A. Also supports OPUS, AAC, WAV, AMR'
+                    ? resolveDesktopUiBinaryValue(locale, '推荐 OGG、MP3、M4A，兼容 OPUS、AAC、WAV、AMR', 'Recommended: OGG, MP3, M4A. Also supports OPUS, AAC, WAV, AMR')
                     : draft.replyType === 'video'
-                      ? isChineseDesktopUiLocale(locale)
-                        ? '推荐 MP4，兼容 3GP、MOV、M4V'
-                        : 'Recommended: MP4. Also supports 3GP, MOV, M4V'
+                      ? resolveDesktopUiBinaryValue(locale, '推荐 MP4，兼容 3GP、MOV、M4V', 'Recommended: MP4. Also supports 3GP, MOV, M4V')
                     : 'JPG, PNG, WebP'}
               </Text>
               {draft.replyType === 'voice' && draft.durationSeconds ? (

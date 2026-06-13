@@ -1,4 +1,4 @@
-import { isChineseDesktopUiLocale } from './i18n/locales';
+import { resolveDesktopUiBinaryValue } from './i18n/locales';
 import { useEffect, useMemo, useState } from 'react';
 import { IconX } from '@tabler/icons-react';
 import type {
@@ -38,12 +38,12 @@ type PlatformPortDialogBridgeApi = {
 
 function resolveTitle(locale: Locale, payload: DesktopPlatformPortDialogPayloadV1) {
   if (payload.dialog.type === 'create') {
-    return isChineseDesktopUiLocale(locale) ? `新增 ${payload.platformLabel} 端口` : `Add ${payload.platformLabel} port`;
+    return resolveDesktopUiBinaryValue(locale, `新增 ${payload.platformLabel} 端口`, `Add ${payload.platformLabel} port`);
   }
   if (payload.dialog.type === 'edit') {
-    return isChineseDesktopUiLocale(locale) ? `${payload.platformLabel} 端口设置` : `${payload.platformLabel} port settings`;
+    return resolveDesktopUiBinaryValue(locale, `${payload.platformLabel} 端口设置`, `${payload.platformLabel} port settings`);
   }
-  return isChineseDesktopUiLocale(locale) ? `停用 ${payload.platformLabel} 端口` : `Disable ${payload.platformLabel} port`;
+  return resolveDesktopUiBinaryValue(locale, `停用 ${payload.platformLabel} 端口`, `Disable ${payload.platformLabel} port`);
 }
 
 export function PlatformPortDialogApp() {
@@ -76,7 +76,7 @@ export function PlatformPortDialogApp() {
         if (!active) {
           return;
         }
-        setError(loadError instanceof Error ? loadError.message : isChineseDesktopUiLocale(locale) ? '端口设置载入失败' : 'Failed to load port dialog');
+        setError(loadError instanceof Error ? loadError.message : resolveDesktopUiBinaryValue(locale, '端口设置载入失败', 'Failed to load port dialog'));
       }
     }
 
@@ -167,7 +167,7 @@ export function PlatformPortDialogApp() {
     setError(null);
     try {
       if (payload.dialog.type !== 'archive' && draft.proxyAssignmentMode === 'manual' && !draft.manualProxyId) {
-        throw new Error(isChineseDesktopUiLocale(locale) ? '请选择代理配置' : 'Select a proxy config');
+        throw new Error(resolveDesktopUiBinaryValue(locale, '请选择代理配置', 'Select a proxy config'));
       }
       await bridge.submitPlatformPortDialog({
         draft: {
@@ -176,7 +176,7 @@ export function PlatformPortDialogApp() {
         }
       });
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : isChineseDesktopUiLocale(locale) ? '端口设置保存失败' : 'Failed to save port settings');
+      setError(submitError instanceof Error ? submitError.message : resolveDesktopUiBinaryValue(locale, '端口设置保存失败', 'Failed to save port settings'));
       setSubmitting(false);
     }
   }
@@ -187,12 +187,12 @@ export function PlatformPortDialogApp() {
         <section className="platform-port-window">
           <div className="platform-port-window__header window-drag-region">
             <div className="platform-port-window__heading">
-              <h1>{isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}</h1>
+              <h1>{resolveDesktopUiBinaryValue(locale, '端口设置', 'Port settings')}</h1>
             </div>
           </div>
           <div className="platform-port-window__body">
             <p className="platform-port-window__loading">
-              {isChineseDesktopUiLocale(locale) ? '正在载入端口设置...' : 'Loading port settings...'}
+              {resolveDesktopUiBinaryValue(locale, '正在载入端口设置...', 'Loading port settings...')}
             </p>
             {error ? <p className="error-message error-message--compact">{error}</p> : null}
           </div>
@@ -209,22 +209,16 @@ export function PlatformPortDialogApp() {
             <h1>{title}</h1>
             <p>
               {payload.dialog.type === 'create'
-                ? isChineseDesktopUiLocale(locale)
-                  ? '新增并配置当前平台端口'
-                  : 'Create and configure a new platform port'
+                ? resolveDesktopUiBinaryValue(locale, '新增并配置当前平台端口', 'Create and configure a new platform port')
                 : payload.dialog.type === 'edit'
-                  ? isChineseDesktopUiLocale(locale)
-                    ? '调整该端口的基础设置与网络环境'
-                    : 'Update the basic settings and network environment for this port'
-                  : isChineseDesktopUiLocale(locale)
-                    ? '将该端口从当前导航中释放并回到平台主页'
-                    : 'Release this port from secondary navigation and return it to the platform homepage'}
+                  ? resolveDesktopUiBinaryValue(locale, '调整该端口的基础设置与网络环境', 'Update the basic settings and network environment for this port')
+                  : resolveDesktopUiBinaryValue(locale, '将该端口从当前导航中释放并回到平台主页', 'Release this port from secondary navigation and return it to the platform homepage')}
             </p>
           </div>
           <button
             type="button"
             className="platform-port-window__close window-no-drag"
-            aria-label={isChineseDesktopUiLocale(locale) ? '关闭端口设置' : 'Close port settings'}
+            aria-label={resolveDesktopUiBinaryValue(locale, '关闭端口设置', 'Close port settings')}
             onClick={() => void bridge?.cancelPlatformPortDialog()}
           >
             <IconX size={18} stroke={1.8} />
@@ -234,47 +228,45 @@ export function PlatformPortDialogApp() {
           {payload.dialog.type === 'archive' ? (
             <div className="platform-port-window__message">
               <p>
-              {isChineseDesktopUiLocale(locale)
-                ? `停用后，该端口会从二级导航中移除并回到平台主页未登录分组。确认停用“${draft.displayName}”吗？`
-                : `Disabling will remove this port from secondary navigation and return it to the platform homepage under not-signed-in. Disable "${draft.displayName}"?`}
+              {resolveDesktopUiBinaryValue(locale, `停用后，该端口会从二级导航中移除并回到平台主页未登录分组。确认停用“${draft.displayName}”吗？`, `Disabling will remove this port from secondary navigation and return it to the platform homepage under not-signed-in. Disable "${draft.displayName}"?`)}
               </p>
             </div>
           ) : (
             <div className="platform-port-form">
               <section className="platform-port-form__section">
                 <div className="platform-port-form__section-head">
-                  <h2>{isChineseDesktopUiLocale(locale) ? '基础设置' : 'Basic settings'}</h2>
+                  <h2>{resolveDesktopUiBinaryValue(locale, '基础设置', 'Basic settings')}</h2>
                 </div>
                 <label className="field platform-port-form__field">
                   <div className="platform-port-form__field-head">
-                    <span>{isChineseDesktopUiLocale(locale) ? '端口备注' : 'Port remark'}</span>
-                    <span className="platform-port-form__field-meta">{isChineseDesktopUiLocale(locale) ? '备注颜色' : 'Remark color'}</span>
+                    <span>{resolveDesktopUiBinaryValue(locale, '端口备注', 'Port remark')}</span>
+                    <span className="platform-port-form__field-meta">{resolveDesktopUiBinaryValue(locale, '备注颜色', 'Remark color')}</span>
                   </div>
                   <div className="platform-port-form__inline-control">
                     <input
                       value={draft.remark}
                       onChange={(event) => setDraft((current) => (current ? { ...current, remark: event.target.value } : current))}
-                      placeholder={isChineseDesktopUiLocale(locale) ? '选填，显示在端口信息中' : 'Optional, shown in port info'}
+                      placeholder={resolveDesktopUiBinaryValue(locale, '选填，显示在端口信息中', 'Optional, shown in port info')}
                     />
                     <input
                       className="field-color-input platform-port-form__color-input"
                       type="color"
                       value={draft.remarkColor}
                       onChange={(event) => setDraft((current) => (current ? { ...current, remarkColor: event.target.value } : current))}
-                      aria-label={isChineseDesktopUiLocale(locale) ? '备注颜色' : 'Remark color'}
+                      aria-label={resolveDesktopUiBinaryValue(locale, '备注颜色', 'Remark color')}
                     />
                   </div>
                 </label>
                 <div className="platform-port-form__grid">
                   <label className="field platform-port-form__field">
-                    <span>{isChineseDesktopUiLocale(locale) ? '账号语言' : 'Account language'}</span>
+                    <span>{resolveDesktopUiBinaryValue(locale, '账号语言', 'Account language')}</span>
                     <button className="field-menu-trigger" type="button" onClick={() => void handleOpenPortLanguagePicker('account')}>
                       <span className="field-menu-trigger__value">{resolvePortLanguageLabel(locale, draft.accountLanguage)}</span>
                       <span className="field-menu-trigger__caret" aria-hidden="true">▾</span>
                     </button>
                   </label>
                   <label className="field platform-port-form__field">
-                    <span>{isChineseDesktopUiLocale(locale) ? '端口默认客户语言' : 'Port default customer language'}</span>
+                    <span>{resolveDesktopUiBinaryValue(locale, '端口默认客户语言', 'Port default customer language')}</span>
                     <button className="field-menu-trigger" type="button" onClick={() => void handleOpenPortLanguagePicker('customer')}>
                       <span className="field-menu-trigger__value">{resolvePortLanguageLabel(locale, draft.customerLanguage)}</span>
                       <span className="field-menu-trigger__caret" aria-hidden="true">▾</span>
@@ -285,18 +277,18 @@ export function PlatformPortDialogApp() {
 
               <section className="platform-port-form__section">
                 <div className="platform-port-form__section-head">
-                  <h2>{isChineseDesktopUiLocale(locale) ? '网络与环境' : 'Network & Environment'}</h2>
+                  <h2>{resolveDesktopUiBinaryValue(locale, '网络与环境', 'Network & Environment')}</h2>
                 </div>
                 <label className="field platform-port-form__field">
-                  <span>{isChineseDesktopUiLocale(locale) ? 'UA头' : 'User-Agent'}</span>
+                  <span>{resolveDesktopUiBinaryValue(locale, 'UA头', 'User-Agent')}</span>
                   <div className="platform-port-form__inline-control platform-port-form__inline-control--ua">
                     <textarea
                       rows={2}
                       value={draft.userAgent}
                       onChange={(event) => setDraft((current) => (current ? { ...current, userAgent: event.target.value } : current))}
-                      placeholder={isChineseDesktopUiLocale(locale) ? '请输入 UA 头' : 'Enter a user agent'}
+                      placeholder={resolveDesktopUiBinaryValue(locale, '请输入 UA 头', 'Enter a user agent')}
                     />
-                    <div className="platform-port-form__ua-actions" aria-label={isChineseDesktopUiLocale(locale) ? 'UA 组合' : 'User-Agent presets'}>
+                    <div className="platform-port-form__ua-actions" aria-label={resolveDesktopUiBinaryValue(locale, 'UA 组合', 'User-Agent presets')}>
                       {PORT_USER_AGENT_PRESETS.map((preset) => (
                         <button
                           key={preset.id}
@@ -306,7 +298,7 @@ export function PlatformPortDialogApp() {
                             setDraft((current) => (current ? { ...current, userAgent: resolvePresetUserAgent(preset.id) } : current))
                           }
                         >
-                          {preset[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}
+                          {preset[resolveDesktopUiBinaryValue(locale, 'zh', 'en')]}
                         </button>
                       ))}
                       <button
@@ -314,7 +306,7 @@ export function PlatformPortDialogApp() {
                         type="button"
                         onClick={() => setDraft((current) => (current ? { ...current, userAgent: pickRandomUserAgent(current.userAgent) } : current))}
                       >
-                        {isChineseDesktopUiLocale(locale) ? '随机' : 'Random'}
+                        {resolveDesktopUiBinaryValue(locale, '随机', 'Random')}
                       </button>
                     </div>
                   </div>
@@ -322,7 +314,7 @@ export function PlatformPortDialogApp() {
 
                 <div className="platform-port-form__grid">
                   <label className="field platform-port-form__field">
-                    <span>{isChineseDesktopUiLocale(locale) ? '代理策略' : 'Proxy policy'}</span>
+                    <span>{resolveDesktopUiBinaryValue(locale, '代理策略', 'Proxy policy')}</span>
                     <select
                       value={draft.proxyAssignmentMode}
                       onChange={(event) =>
@@ -341,28 +333,20 @@ export function PlatformPortDialogApp() {
                       {PORT_PROXY_ASSIGNMENT_OPTIONS.map((option) => (
                         <option key={option} value={option}>
                           {option === 'direct'
-                            ? isChineseDesktopUiLocale(locale)
-                              ? '直连'
-                              : 'Direct'
+                            ? resolveDesktopUiBinaryValue(locale, '直连', 'Direct')
                             : option === 'auto'
-                              ? isChineseDesktopUiLocale(locale)
-                                ? '自动分配'
-                                : 'Auto assign'
-                              : isChineseDesktopUiLocale(locale)
-                                ? '手动选择'
-                                : 'Manual'}
+                              ? resolveDesktopUiBinaryValue(locale, '自动分配', 'Auto assign')
+                              : resolveDesktopUiBinaryValue(locale, '手动选择', 'Manual')}
                         </option>
                       ))}
                     </select>
                     <small className="platform-port-form__help">
-                      {isChineseDesktopUiLocale(locale)
-                        ? '每个端口可直连、自动分配，或手动绑定一个代理。'
-                        : 'Each port can be direct, auto-assigned, or manually bound to one proxy.'}
+                      {resolveDesktopUiBinaryValue(locale, '每个端口可直连、自动分配，或手动绑定一个代理。', 'Each port can be direct, auto-assigned, or manually bound to one proxy.')}
                     </small>
                   </label>
                   {draft.proxyAssignmentMode === 'manual' ? (
                     <label className="field platform-port-form__field">
-                      <span>{isChineseDesktopUiLocale(locale) ? '代理配置' : 'Proxy config'}</span>
+                      <span>{resolveDesktopUiBinaryValue(locale, '代理配置', 'Proxy config')}</span>
                       <select
                         value={draft.manualProxyId}
                         onChange={(event) =>
@@ -370,7 +354,7 @@ export function PlatformPortDialogApp() {
                         }
                       >
                         <option value="">
-                          {isChineseDesktopUiLocale(locale) ? '请选择代理配置' : 'Select proxy config'}
+                          {resolveDesktopUiBinaryValue(locale, '请选择代理配置', 'Select proxy config')}
                         </option>
                         {enabledSocialProxies.map((proxy) => (
                           <option key={proxy.id} value={proxy.id}>
@@ -384,13 +368,13 @@ export function PlatformPortDialogApp() {
                           type="button"
                           onClick={() => void bridge?.openLoginProxySettingsWindow?.({ locale, theme })}
                         >
-                          {isChineseDesktopUiLocale(locale) ? '打开代理管理新增代理' : 'Open proxy management'}
+                          {resolveDesktopUiBinaryValue(locale, '打开代理管理新增代理', 'Open proxy management')}
                         </button>
                       ) : null}
                     </label>
                   ) : null}
                   <label className="field platform-port-form__field">
-                    <span>{isChineseDesktopUiLocale(locale) ? '来源' : 'Source URL'}</span>
+                    <span>{resolveDesktopUiBinaryValue(locale, '来源', 'Source URL')}</span>
                     <input
                       value={draft.sourceUrl}
                       onChange={(event) => setDraft((current) => (current ? { ...current, sourceUrl: event.target.value } : current))}
@@ -401,12 +385,12 @@ export function PlatformPortDialogApp() {
 
                 <div className="platform-port-form__grid">
                   <label className="field platform-port-form__field">
-                    <span>{isChineseDesktopUiLocale(locale) ? '时区' : 'Timezone'}</span>
+                    <span>{resolveDesktopUiBinaryValue(locale, '时区', 'Timezone')}</span>
                     <select
                       value={draft.timezone}
                       onChange={(event) => setDraft((current) => (current ? { ...current, timezone: event.target.value } : current))}
                     >
-                      <option value="system">{isChineseDesktopUiLocale(locale) ? '系统默认' : 'System default'}</option>
+                      <option value="system">{resolveDesktopUiBinaryValue(locale, '系统默认', 'System default')}</option>
                       {PORT_TIMEZONE_GROUPS.map((group) => (
                         <optgroup key={group.id} label={resolvePortLanguageGroupLabel(locale, group)}>
                           {group.options.map((option) => (
@@ -419,12 +403,12 @@ export function PlatformPortDialogApp() {
                     </select>
                   </label>
                   <label className="field platform-port-form__field">
-                    <span>{isChineseDesktopUiLocale(locale) ? '位置' : 'Location'}</span>
+                    <span>{resolveDesktopUiBinaryValue(locale, '位置', 'Location')}</span>
                     <div className="platform-port-form__inline-control platform-port-form__inline-control--geo">
                       <input
                         value={draft.geoLocation}
                         onChange={(event) => setDraft((current) => (current ? { ...current, geoLocation: event.target.value } : current))}
-                        placeholder={isChineseDesktopUiLocale(locale) ? '请输入地理位置' : 'Enter geo location'}
+                        placeholder={resolveDesktopUiBinaryValue(locale, '请输入地理位置', 'Enter geo location')}
                       />
                       <button
                         className="secondary-button secondary-button-ghost field-inline-button"
@@ -432,7 +416,7 @@ export function PlatformPortDialogApp() {
                         disabled={autoDetectingGeo}
                         onClick={() => void handleAutoDetectGeo()}
                       >
-                        {autoDetectingGeo ? (isChineseDesktopUiLocale(locale) ? '识别中...' : 'Detecting...') : isChineseDesktopUiLocale(locale) ? '识别' : 'Detect'}
+                        {autoDetectingGeo ? (resolveDesktopUiBinaryValue(locale, '识别中...', 'Detecting...')) : resolveDesktopUiBinaryValue(locale, '识别', 'Detect')}
                       </button>
                     </div>
                   </label>
@@ -444,24 +428,16 @@ export function PlatformPortDialogApp() {
         </div>
         <div className="platform-port-window__footer">
           <button className="secondary-button secondary-button-ghost" type="button" onClick={() => void bridge?.cancelPlatformPortDialog()}>
-            {isChineseDesktopUiLocale(locale) ? '取消' : 'Cancel'}
+            {resolveDesktopUiBinaryValue(locale, '取消', 'Cancel')}
           </button>
           <button className="primary-button" type="button" disabled={submitting} onClick={() => void handleSubmit()}>
             {submitting
-              ? isChineseDesktopUiLocale(locale)
-                ? '处理中...'
-                : 'Processing...'
+              ? resolveDesktopUiBinaryValue(locale, '处理中...', 'Processing...')
               : payload.dialog.type === 'create'
-                ? isChineseDesktopUiLocale(locale)
-                  ? '新增'
-                  : 'Add'
+                ? resolveDesktopUiBinaryValue(locale, '新增', 'Add')
                 : payload.dialog.type === 'edit'
-                  ? isChineseDesktopUiLocale(locale)
-                    ? '保存'
-                    : 'Save'
-                  : isChineseDesktopUiLocale(locale)
-                    ? '停用'
-                    : 'Disable'}
+                  ? resolveDesktopUiBinaryValue(locale, '保存', 'Save')
+                  : resolveDesktopUiBinaryValue(locale, '停用', 'Disable')}
           </button>
         </div>
       </section>
