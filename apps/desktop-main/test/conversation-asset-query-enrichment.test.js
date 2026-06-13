@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const test = require('node:test');
 
 const {
@@ -115,8 +116,21 @@ test('enrichConversationArchiveAttachmentViewWithProcessing exposes planned loca
 
   assert.equal(item.processingStatus, 'pending_capture');
   assert.equal(item.processingAction, 'capture_locally');
-  assert.equal(item.plannedLocalStagingPath, '/tmp/archive/telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-planned.png');
-  assert.equal(item.plannedLocalStagingRelativePath, 'telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-planned.png');
+  assert.equal(
+    item.plannedLocalStagingPath,
+    path.join(
+      '/tmp/archive',
+      'telegram',
+      'telegram_instance-1',
+      'telegram_account-1',
+      'conversation-1',
+      'asset-planned.png'
+    )
+  );
+  assert.equal(
+    item.plannedLocalStagingRelativePath,
+    path.join('telegram', 'telegram_instance-1', 'telegram_account-1', 'conversation-1', 'asset-planned.png')
+  );
 });
 
 test('buildConversationArchiveAttachmentProcessingSummary summarizes enriched attachment processing coverage', () => {

@@ -9,7 +9,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const {
-  createConversationArchiveRuntime
+  createConversationArchiveRuntime: createConversationArchiveRuntimeBase
 } = require('../dist/conversation-archive-runtime.js');
 const {
   conversationArchiveMigrations
@@ -20,6 +20,14 @@ const {
   buildConversationAssetStagingPath,
   resolveConversationArchiveStorageRootPath
 } = require('../dist/conversation-archive-schema.js');
+const {
+  createArchiveRuntimeTracker,
+  patchFsPromisesRmForArchiveRuntimeCleanup
+} = require('./conversation-archive-test-utils.js');
+
+const archiveRuntimeTracker = createArchiveRuntimeTracker();
+patchFsPromisesRmForArchiveRuntimeCleanup(fsp, archiveRuntimeTracker);
+const createConversationArchiveRuntime = archiveRuntimeTracker.wrap(createConversationArchiveRuntimeBase);
 
 async function createTempUserDataPath() {
   return await fsp.mkdtemp(path.join(os.tmpdir(), 'kt4-archive-runtime-'));

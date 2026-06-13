@@ -64,7 +64,17 @@ test('windows MSI package script closes running client before install and keeps 
       cwd: tempRoot,
       env: {
         ...process.env,
+        KT4_DESKTOP_PACKAGE_RELEASE: '',
+        KT4_REQUIRE_WINDOWS_CODE_SIGNING: '',
+        KT4_SKIP_WINDOWS_CODE_SIGNING: '1',
         KT4_TEST_FAKE_WINDOWS_MSI: '1',
+        KT4_WINDOWS_SIGN_CERT_FILE: '',
+        KT4_WINDOWS_SIGN_CERT_PASSWORD: '',
+        KT4_WINDOWS_SIGN_CERT_SHA1: '',
+        KT4_WINDOWS_SIGN_CERT_THUMBPRINT: '',
+        KT4_WINDOWS_SIGN_STORE_LOCATION: '',
+        KT4_WINDOWS_SIGN_CERT_STORE: '',
+        KT4_WINDOWS_SIGNTOOL_PATH: '',
         PATH: `${fakeBinDir}${path.delimiter}${process.env.PATH ?? ''}`
       },
       stdio: 'pipe'

@@ -287,6 +287,7 @@ export interface ConversationArchiveRuntime {
   init(): Promise<ConversationArchiveRuntimeSnapshot>;
   open(userId: string): Promise<ConversationArchiveRuntimeSnapshot>;
   ensureReady(userId?: string): Promise<ConversationArchiveRuntimeSnapshot>;
+  close(): ConversationArchiveRuntimeSnapshot;
   append(event: ConversationEventV1): Promise<ConversationArchiveAppendResult>;
   updateAssetUploadRecord(input: {
     assetLocalId: string;
@@ -3807,6 +3808,16 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
 
   return {
     snapshot() {
+      return buildSnapshot();
+    },
+    close() {
+      closeDatabase();
+      currentUserId = null;
+      databasePath = null;
+      assetStagingPath = null;
+      schemaVersion = 0;
+      status = 'idle';
+      lastError = null;
       return buildSnapshot();
     },
     async init() {

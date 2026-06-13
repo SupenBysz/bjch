@@ -66,7 +66,14 @@ test('conversation asset processing snapshot ranks actionable items and counts a
   assert.equal(snapshot.items.find((item) => item.assetLocalId === 'asset-done')?.action, 'none');
   assert.equal(
     snapshot.items.find((item) => item.assetLocalId === 'asset-capture')?.plannedLocalStagingPath,
-    '/tmp/kt4-archive-staging/telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-capture.pdf'
+    path.join(
+      '/tmp/kt4-archive-staging',
+      'telegram',
+      'telegram_instance-1',
+      'telegram_account-1',
+      'conversation-1',
+      'asset-capture.pdf'
+    )
   );
   assert.equal(
     snapshot.items.find((item) => item.assetLocalId === 'asset-capture')?.captureSourceKind,

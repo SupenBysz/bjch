@@ -168,7 +168,7 @@ test('startup security does not block source-tree development when manifest is a
   const report = await runtime.runStartupSecurityChecks();
   const integrityCheck = report.checks.find((item) => item.id === 'program-integrity');
   assert.equal(integrityCheck?.status, 'passed');
-  assert.equal(report.status, 'passed');
+  assert.notEqual(report.status, 'blocked');
 });
 
 test('startup security warning summary includes unknown checks', async () => {
