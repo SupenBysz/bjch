@@ -701,6 +701,38 @@ test('local whatsapp native composer mode disables proxy input by default', () =
   assert.match(mainSource, /updateComposerInjectionDebug\('native', requestedSource\)/);
 });
 
+test('local whatsapp conversation switch follow-up work is cancellable and staggered', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const start = source.indexOf('function scheduleWhatsAppConversationSwitchSettledWork(reason)');
+  const end = source.indexOf('function markWhatsAppConversationSwitchSettling(reason)', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const snippet = source.slice(start, end);
+
+  assert.match(source, /let whatsAppConversationSwitchSettleSeq = 0/);
+  assert.match(source, /let whatsAppConversationSwitchFollowupTimers = \[\]/);
+  assert.match(snippet, /while \(whatsAppConversationSwitchFollowupTimers\.length\)/);
+  assert.match(snippet, /const settleSeq = \+\+whatsAppConversationSwitchSettleSeq/);
+  assert.match(snippet, /const scheduleFollowup = \(delayMs, label, run\) =>/);
+  assert.match(snippet, /settleSeq !== whatsAppConversationSwitchSettleSeq/);
+  assert.match(snippet, /scheduleFollowup\(0, 'receive_observation'/);
+  assert.match(snippet, /scheduleFollowup\(180, 'translation_preview_warmup'/);
+  assert.match(snippet, /scheduleFollowup\(360, 'message_display_overlay'/);
+  assert.match(snippet, /scheduleWhatsAppMessageDisplayTranslationOverlay\(180, 'conversation_switch_settled'\)/);
+  assert.match(snippet, /scheduleFollowup\(520, 'conversation_decoration'/);
+  assert.match(snippet, /scheduleFollowup\(760, 'probe'/);
+  assert.match(snippet, /scheduleFollowup\(980, 'post_send_scroll'/);
+  assert.doesNotMatch(snippet, /scheduleWhatsAppMessageDisplayTranslationOverlay\(0, 'conversation_switch_settled'\)/);
+
+  const decorationStart = source.indexOf('function scheduleWhatsAppConversationDecorationUpdate(force)');
+  const decorationEnd = source.indexOf('function scheduleWhatsAppConversationThemeChangeRefresh(reason)', decorationStart);
+  assert.notEqual(decorationStart, -1);
+  assert.notEqual(decorationEnd, -1);
+  const decorationSnippet = source.slice(decorationStart, decorationEnd);
+  assert.match(decorationSnippet, /if \(force\) \{\s*scheduleWhatsAppConversationDecorationImmediateRender\('conversation_switch_cached_render_force'\);/);
+  assert.doesNotMatch(decorationSnippet, /scheduleWhatsAppConversationDecorationImmediateRender\('conversation_switch_cached_render'\);/);
+});
+
 test('local whatsapp runtime ignores composer clicks before resolving native send buttons', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');

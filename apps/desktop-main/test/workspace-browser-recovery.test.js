@@ -175,3 +175,66 @@ test('workspace runtime theme application is single-flight per BrowserView handl
   assert.match(source, /void applyWhatsAppRuntimeInternalThemeSyncToHandle\(handle, theme/);
   assert.match(source, /`\$\{reason\}_\$\{delayMs\}ms`/);
 });
+
+test('workspace page runtime injection is single-flight per target URL and runtime selection', () => {
+  const source = readMainSource();
+  const handleSection = sourceSection(
+    source,
+    'interface WorkspaceBrowserViewHandle',
+    'type WorkspaceBrowserRecoveryLevel'
+  );
+  const injectionSection = sourceSection(
+    source,
+    'function buildWorkspacePageRuntimeInjectionTargetKey',
+    'async function openWorkspaceWhatsAppDirectChatByPhone'
+  );
+
+  assert.match(handleSection, /runtimeInjectedTargetKey\?: string \| null/);
+  assert.match(handleSection, /runtimeInjectionPromise\?: Promise<void> \| null/);
+  assert.match(handleSection, /runtimeInjectionTargetKey\?: string \| null/);
+  assert.match(handleSection, /runtimeInjectionPendingForce\?: boolean/);
+  assert.match(injectionSection, /handle\.runtimeInjectionPromise/);
+  assert.match(injectionSection, /return handle\.runtimeInjectionPromise/);
+  assert.match(injectionSection, /handle\.runtimeInjectionTargetKey !== targetKey/);
+  assert.match(injectionSection, /handle\.runtimeInjectedTargetKey === targetKey/);
+  assert.match(injectionSection, /handle\.runtimeInjectionPromise = injectionPromise/);
+  assert.match(injectionSection, /handle\.runtimeInjectionPromise !== injectionPromise/);
+  assert.match(injectionSection, /queueMicrotask/);
+  assert.match(source, /function resetWorkspaceRuntimeInjectedState\(handle: WorkspaceBrowserViewHandle\)/);
+});
+
+test('workspace browser activation skips duplicate bounds and probe work', () => {
+  const source = readMainSource();
+  const syncSection = sourceSection(
+    source,
+    'async function syncWorkspaceBrowserView',
+    'async function warmWorkspaceBrowserView'
+  );
+
+  assert.match(source, /function areWorkspaceBrowserBoundsEqual\(/);
+  assert.match(syncSection, /const wasActive = activeWorkspaceBrowserInstanceId === nextHandle\.binding\.instanceId/);
+  assert.match(syncSection, /const currentBounds = nextHandle\.view\.getBounds\(\)/);
+  assert.match(syncSection, /const boundsChanged = !areWorkspaceBrowserBoundsEqual\(currentBounds, bounds\)/);
+  assert.match(syncSection, /const shouldRaiseView = !wasActive \|\| !actuallyAttached/);
+  assert.match(syncSection, /const shouldFocusView = !wasActive \|\| !nextHandle\.view\.webContents\.isFocused\(\)/);
+  assert.match(syncSection, /if \(boundsChanged\) \{\n\s+nextHandle\.view\.setBounds\(bounds\);/);
+  assert.match(syncSection, /const shouldRunActivationProbes = shouldNavigate \|\| !wasActive \|\| !actuallyAttached/);
+  assert.match(syncSection, /if \(shouldRunActivationProbes\) \{\n\s+scheduleWorkspacePageRuntimeValidation/);
+});
+
+test('workspace autofix uses bounded delayed probes instead of DOM-wide polling', () => {
+  const source = readMainSource();
+  const autofixSection = sourceSection(
+    source,
+    'function buildWorkspaceAutofixScript',
+    'async function applyWorkspaceAutofix'
+  );
+
+  assert.match(autofixSection, /window\.__kt4WorkspaceAutofixSession/);
+  assert.match(autofixSection, /existingSession\?\.cancel\?\.\(\)/);
+  assert.match(autofixSection, /\[0, 350, 1200, 2800, 6000, 12000\]\.forEach/);
+  assert.match(autofixSection, /document\.querySelectorAll\('button, \[role="button"\], a, \[tabindex\]'\)/);
+  assert.doesNotMatch(autofixSection, /new MutationObserver/);
+  assert.doesNotMatch(autofixSection, /setInterval/);
+  assert.doesNotMatch(autofixSection, /querySelectorAll\('button, \[role="button"\], a, div, span'\)/);
+});

@@ -864,6 +864,10 @@ interface WorkspaceBrowserViewHandle {
   runtimeControllerKey?: string;
   runtimeSelectionSignature?: string | null;
   runtimeInjectedUrl?: string | null;
+  runtimeInjectedTargetKey?: string | null;
+  runtimeInjectionPromise?: Promise<void> | null;
+  runtimeInjectionTargetKey?: string | null;
+  runtimeInjectionPendingForce?: boolean;
   navigationTargetUrl?: string | null;
   navigationPromise?: Promise<void> | null;
   runtimeThemeApplyPromise?: Promise<void> | null;
@@ -7975,7 +7979,7 @@ function scheduleWorkspacePageRuntimeValidation(
             retryCount + 1
           );
           clearWorkspaceBrowserRuntimeValidationTimers(currentHandle.binding.instanceId);
-          currentHandle.runtimeInjectedUrl = null;
+          resetWorkspaceRuntimeInjectedState(currentHandle);
           mergeObservedPlatformRuntimeValidationState(currentHandle, {
             status: 'retrying',
             retryCount: retryCount + 1,
@@ -8019,6 +8023,20 @@ function isWorkspaceBrowserViewActuallyAttached(handle: WorkspaceBrowserViewHand
   }
 
   return primaryWindow.getBrowserViews().includes(handle.view);
+}
+
+function areWorkspaceBrowserBoundsEqual(
+  left: WorkspaceBrowserBounds | null | undefined,
+  right: WorkspaceBrowserBounds | null | undefined
+) {
+  return Boolean(
+    left &&
+    right &&
+    left.x === right.x &&
+    left.y === right.y &&
+    left.width === right.width &&
+    left.height === right.height
+  );
 }
 
 function listWorkspaceBrowserViewHandles() {
@@ -17450,10 +17468,12 @@ function buildWorkspaceAutofixScript(platform: string) {
 
   return `
     (() => {
-      if (window.__kt4WorkspaceAutofixInstalled) {
+      const existingSession = window.__kt4WorkspaceAutofixSession;
+      const now = Date.now();
+      if (existingSession && now - existingSession.startedAt < 1200) {
         return;
       }
-      window.__kt4WorkspaceAutofixInstalled = true;
+      existingSession?.cancel?.();
 
       const actionPatterns = [
         /使用此窗口/i,
@@ -17469,15 +17489,6 @@ function buildWorkspaceAutofixScript(platform: string) {
         /open in another window/i,
         /already open in another window/i
       ];
-
-      const collectElements = (root, selector, acc = []) => {
-        acc.push(...Array.from(root.querySelectorAll(selector)));
-        const shadowHosts = Array.from(root.querySelectorAll('*')).filter((node) => node.shadowRoot);
-        for (const host of shadowHosts) {
-          collectElements(host.shadowRoot, selector, acc);
-        }
-        return acc;
-      };
 
       const isActionElement = (node) => {
         if (!(node instanceof HTMLElement)) {
@@ -17521,8 +17532,14 @@ function buildWorkspaceAutofixScript(platform: string) {
         return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
       };
 
+      const collectActionCandidates = () => {
+        return Array.from(document.querySelectorAll('button, [role="button"], a, [tabindex]'))
+          .filter((node) => node instanceof HTMLElement && isVisible(node))
+          .slice(0, 80);
+      };
+
       const tryDirectActionClick = () => {
-        const candidates = collectElements(document, 'button, [role="button"], a, div, span');
+        const candidates = collectActionCandidates();
         for (const node of candidates) {
           const text = (node.textContent || '').trim();
           if (!text) {
@@ -17539,39 +17556,33 @@ function buildWorkspaceAutofixScript(platform: string) {
       };
 
       const tryDialogPrimaryAction = () => {
-        const containers = collectElements(document, 'div, section, article, [role="dialog"]');
-        for (const container of containers) {
-          if (!(container instanceof HTMLElement) || !isVisible(container)) {
-            continue;
-          }
-          const text = (container.textContent || '').trim();
-          if (!text || !dialogPatterns.some((pattern) => pattern.test(text))) {
-            continue;
-          }
+        const bodyText = (document.body?.textContent || '').trim();
+        if (!bodyText || !dialogPatterns.some((pattern) => pattern.test(bodyText))) {
+          return false;
+        }
 
-          const actions = collectElements(container, 'button, [role="button"], a, div, span').filter((node) => {
-            if (!(node instanceof HTMLElement) || !isVisible(node)) {
-              return false;
+        const actions = collectActionCandidates().filter((node) => {
+          if (!(node instanceof HTMLElement) || !isActionElement(node)) {
+            return false;
+          }
+          const label = (node.textContent || '').trim();
+          return label && !/关闭|close|cancel/i.test(label);
+        });
+
+        const primaryAction = actions
+          .sort((left, right) => {
+            const leftRect = left.getBoundingClientRect();
+            const rightRect = right.getBoundingClientRect();
+            if (leftRect.top !== rightRect.top) {
+              return rightRect.top - leftRect.top;
             }
-            const label = (node.textContent || '').trim();
-            return label && !/关闭|close|cancel/i.test(label) && isActionElement(node);
-          });
-
-          const primaryAction = actions
-            .sort((left, right) => {
-              const leftRect = left.getBoundingClientRect();
-              const rightRect = right.getBoundingClientRect();
-              if (leftRect.top !== rightRect.top) {
-                return rightRect.top - leftRect.top;
-              }
-              return rightRect.left - leftRect.left;
-            })
-            .at(0);
-          if (primaryAction instanceof HTMLElement) {
-            clickElement(primaryAction);
-            console.log('[kt4-workspace-autofix] dialog primary click', (primaryAction.textContent || '').trim());
-            return true;
-          }
+            return rightRect.left - leftRect.left;
+          })
+          .at(0);
+        if (primaryAction instanceof HTMLElement) {
+          clickElement(primaryAction);
+          console.log('[kt4-workspace-autofix] dialog primary click', (primaryAction.textContent || '').trim());
+          return true;
         }
         return false;
       };
@@ -17580,23 +17591,30 @@ function buildWorkspaceAutofixScript(platform: string) {
         return tryDirectActionClick() || tryDialogPrimaryAction();
       };
 
-      tryClick();
-      const observer = new MutationObserver(() => {
-        tryClick();
-      });
-      observer.observe(document.documentElement, {
-        childList: true,
-        subtree: true
-      });
+      const timers = [];
+      const session = {
+        startedAt: now,
+        cancel() {
+          while (timers.length) {
+            window.clearTimeout(timers.pop());
+          }
+        }
+      };
+      window.__kt4WorkspaceAutofixSession = session;
 
-      const interval = window.setInterval(() => {
-        tryClick();
-      }, 700);
+      const runProbe = () => {
+        if (window.__kt4WorkspaceAutofixSession !== session) {
+          return;
+        }
+        if (tryClick()) {
+          session.cancel();
+        }
+      };
 
-      setTimeout(() => {
-        observer.disconnect();
-        window.clearInterval(interval);
-      }, 30000);
+      [0, 350, 1200, 2800, 6000, 12000].forEach((delayMs) => {
+        const timer = window.setTimeout(runProbe, delayMs);
+        timers.push(timer);
+      });
     })();
   `;
 }
@@ -18240,7 +18258,7 @@ function syncWorkspaceRuntimeController(handle: WorkspaceBrowserViewHandle) {
     handle.runtimeController = undefined;
     handle.runtimeControllerKey = undefined;
     handle.runtimeSelectionSignature = null;
-    handle.runtimeInjectedUrl = null;
+    resetWorkspaceRuntimeInjectedState(handle);
     resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
     return;
   }
@@ -18262,12 +18280,15 @@ function syncWorkspaceRuntimeController(handle: WorkspaceBrowserViewHandle) {
   handle.runtimeController = createRuntimeInjectionController(handle.binding.runtimeBinding);
   handle.runtimeControllerKey = nextKey;
   handle.runtimeSelectionSignature = nextSignature;
-  handle.runtimeInjectedUrl = null;
+  resetWorkspaceRuntimeInjectedState(handle);
   resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
   runtimeInjectionControllers.set(nextKey, handle.runtimeController);
 }
 
 function shouldSkipWorkspacePageRuntimeInjection(handle: WorkspaceBrowserViewHandle) {
+  if (handle.view.webContents.isDestroyed()) {
+    return true;
+  }
   const actualUrl = handle.view.webContents.getURL();
   if (!actualUrl || actualUrl === 'about:blank' || actualUrl.startsWith('data:text/html,')) {
     return true;
@@ -18275,8 +18296,24 @@ function shouldSkipWorkspacePageRuntimeInjection(handle: WorkspaceBrowserViewHan
   return false;
 }
 
+function buildWorkspacePageRuntimeInjectionTargetKey(
+  handle: WorkspaceBrowserViewHandle,
+  actualUrl: string
+) {
+  return [
+    actualUrl,
+    handle.runtimeControllerKey ?? '',
+    handle.binding.runtimeSelectionSignature ?? ''
+  ].join('\n');
+}
+
+function resetWorkspaceRuntimeInjectedState(handle: WorkspaceBrowserViewHandle) {
+  handle.runtimeInjectedUrl = null;
+  handle.runtimeInjectedTargetKey = null;
+}
+
 function maybeInjectWorkspacePageRuntime(handle: WorkspaceBrowserViewHandle) {
-  maybeInjectWorkspacePageRuntimeWithOptions(handle, false);
+  return maybeInjectWorkspacePageRuntimeWithOptions(handle, false);
 }
 
 function maybeInjectWorkspacePageRuntimeWithOptions(
@@ -18288,19 +18325,32 @@ function maybeInjectWorkspacePageRuntimeWithOptions(
   }
 
   const actualUrl = handle.view.webContents.getURL();
+  const targetKey = buildWorkspacePageRuntimeInjectionTargetKey(handle, actualUrl);
   if (
     !force &&
     handle.runtimeInjectedUrl === actualUrl &&
-    handle.runtimeSelectionSignature === (handle.binding.runtimeSelectionSignature ?? null)
+    handle.runtimeInjectedTargetKey === targetKey
   ) {
     return;
   }
 
+  if (handle.runtimeInjectionPromise) {
+    if (handle.runtimeInjectionTargetKey !== targetKey) {
+      handle.runtimeInjectionPendingForce = handle.runtimeInjectionPendingForce || force;
+    }
+    return handle.runtimeInjectionPromise;
+  }
+
   const controller = handle.runtimeController;
-  void handle.view.webContents
+  const injectionPromise = handle.view.webContents
     .executeJavaScript(controller.buildInjectionScript(), true)
     .then(() => {
+      const currentUrl = handle.view.webContents.isDestroyed() ? null : handle.view.webContents.getURL();
+      if (handle.runtimeController !== controller || currentUrl !== actualUrl) {
+        return;
+      }
       handle.runtimeInjectedUrl = actualUrl;
+      handle.runtimeInjectedTargetKey = targetKey;
       mergeObservedPlatformRuntimeValidationState(handle, {
         status: 'scheduled',
         retryCount: workspaceBrowserRuntimeValidationRetryCounts.get(handle.binding.instanceId) ?? 0,
@@ -18334,7 +18384,29 @@ function maybeInjectWorkspacePageRuntimeWithOptions(
         url: actualUrl,
         error: error instanceof Error ? error.message : String(error)
       });
+    })
+    .finally(() => {
+      if (handle.runtimeInjectionPromise !== injectionPromise) {
+        return;
+      }
+      const shouldRunPendingInjection =
+        Boolean(handle.runtimeInjectionPendingForce) ||
+        (!shouldSkipWorkspacePageRuntimeInjection(handle) &&
+          buildWorkspacePageRuntimeInjectionTargetKey(handle, handle.view.webContents.getURL()) !== targetKey);
+      const pendingForce = Boolean(handle.runtimeInjectionPendingForce);
+      handle.runtimeInjectionPromise = null;
+      handle.runtimeInjectionTargetKey = null;
+      handle.runtimeInjectionPendingForce = false;
+      if (shouldRunPendingInjection) {
+        queueMicrotask(() => {
+          maybeInjectWorkspacePageRuntimeWithOptions(handle, pendingForce);
+        });
+      }
     });
+  handle.runtimeInjectionPromise = injectionPromise;
+  handle.runtimeInjectionTargetKey = targetKey;
+  handle.runtimeInjectionPendingForce = false;
+  return injectionPromise;
 }
 
 
@@ -18530,7 +18602,7 @@ function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, bindin
   }
 
   handle.currentUrl = targetUrl;
-  handle.runtimeInjectedUrl = null;
+  resetWorkspaceRuntimeInjectedState(handle);
   handle.navigationTargetUrl = targetUrl;
   resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
   scheduleWorkspaceBrowserLoadWatch(handle);
@@ -18622,6 +18694,10 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
       : undefined,
     runtimeSelectionSignature: binding.runtimeSelectionSignature ?? null,
     runtimeInjectedUrl: null,
+    runtimeInjectedTargetKey: null,
+    runtimeInjectionPromise: null,
+    runtimeInjectionTargetKey: null,
+    runtimeInjectionPendingForce: false,
     navigationTargetUrl: null,
     navigationPromise: null,
     runtimeThemeApplyPromise: null,
@@ -18925,6 +19001,7 @@ async function syncWorkspaceBrowserView(args: {
     bounds
   });
 
+  const wasActive = activeWorkspaceBrowserInstanceId === nextHandle.binding.instanceId;
   const actuallyAttached = isWorkspaceBrowserViewActuallyAttached(nextHandle);
   if (!nextHandle.attached || !actuallyAttached) {
     try {
@@ -18945,26 +19022,48 @@ async function syncWorkspaceBrowserView(args: {
     scheduleWorkspaceBrowserViewResyncForInstance(nextHandle.binding.instanceId, [120, 520, 1200]);
     return;
   }
-  primaryWindow.setTopBrowserView(nextHandle.view);
+
+  const currentBounds = nextHandle.view.getBounds();
+  const boundsChanged = !areWorkspaceBrowserBoundsEqual(currentBounds, bounds);
+  const shouldRaiseView = !wasActive || !actuallyAttached;
+  const shouldFocusView = !wasActive || !nextHandle.view.webContents.isFocused();
+  if (shouldRaiseView) {
+    primaryWindow.setTopBrowserView(nextHandle.view);
+  }
   applyZoomFactorToWebContents(nextHandle.view.webContents, getCurrentWorkspaceZoomFactor());
-  nextHandle.view.setBounds(bounds);
-  nextHandle.view.webContents.focus();
+  if (boundsChanged) {
+    nextHandle.view.setBounds(bounds);
+  }
+  if (shouldFocusView) {
+    nextHandle.view.webContents.focus();
+  }
   nextHandle.lastActivatedAt = Date.now();
   const actualUrl = nextHandle.view.webContents.getURL();
-  if (nextHandle.currentUrl !== binding.sourceUrl || !actualUrl || actualUrl === 'about:blank') {
+  const shouldNavigate = nextHandle.currentUrl !== binding.sourceUrl || !actualUrl || actualUrl === 'about:blank';
+  if (shouldNavigate) {
     navigateWorkspaceBrowserView(nextHandle, binding);
   } else {
     maybeInjectWorkspacePageRuntime(nextHandle);
-    void applyWorkspaceRuntimeThemeToHandle(nextHandle);
+    if (!wasActive || boundsChanged) {
+      void applyWorkspaceRuntimeThemeToHandle(nextHandle);
+    }
   }
-  logWorkspaceBrowserLifecycle('info', 'attach', nextHandle, 'activate_workspace_browser', {
-    requestId: args.requestId,
-    bounds,
-    actualUrl
-  });
-  scheduleWorkspacePageRuntimeValidation(nextHandle, [160, 620, 1400, 2600]);
-  scheduleWorkspaceTelegramIdentityProbe(nextHandle);
-  scheduleWorkspaceTelegramConversationProbe(nextHandle);
+  const shouldRunActivationProbes = shouldNavigate || !wasActive || !actuallyAttached;
+  if (shouldRunActivationProbes || boundsChanged) {
+    logWorkspaceBrowserLifecycle('info', 'attach', nextHandle, 'activate_workspace_browser', {
+      requestId: args.requestId,
+      bounds,
+      actualUrl,
+      boundsChanged,
+      wasActive,
+      actuallyAttachedBeforeAttach: actuallyAttached
+    });
+  }
+  if (shouldRunActivationProbes) {
+    scheduleWorkspacePageRuntimeValidation(nextHandle, [160, 620, 1400, 2600]);
+    scheduleWorkspaceTelegramIdentityProbe(nextHandle);
+    scheduleWorkspaceTelegramConversationProbe(nextHandle);
+  }
   activeWorkspaceBrowserInstanceId = nextHandle.binding.instanceId;
 }
 

@@ -26057,6 +26057,8 @@ KT4Runtime.define({
     let whatsAppConversationSwitchSettleUntil = 0;
     let whatsAppConversationSwitchDeferredReason = '';
     let whatsAppConversationSwitchSettleTimer = 0;
+    let whatsAppConversationSwitchSettleSeq = 0;
+    let whatsAppConversationSwitchFollowupTimers = [];
     let whatsAppConversationListPointerActiveUntil = 0;
     let whatsAppConversationListPointerLastDiagnosticAt = 0;
     let whatsAppConversationListPointerLastEventAt = 0;
@@ -26979,21 +26981,60 @@ KT4Runtime.define({
       if (whatsAppConversationSwitchSettleTimer) {
         window.clearTimeout(whatsAppConversationSwitchSettleTimer);
       }
+      while (whatsAppConversationSwitchFollowupTimers.length) {
+        window.clearTimeout(whatsAppConversationSwitchFollowupTimers.pop());
+      }
+      const settleSeq = ++whatsAppConversationSwitchSettleSeq;
+      const scheduleFollowup = (delayMs, label, run) => {
+        const timer = window.setTimeout(() => {
+          whatsAppConversationSwitchFollowupTimers = whatsAppConversationSwitchFollowupTimers.filter((item) => item !== timer);
+          if (settleSeq !== whatsAppConversationSwitchSettleSeq) {
+            return;
+          }
+          try {
+            run();
+          } catch (error) {
+            updateWhatsAppReceiveRuntimeDiagnostics({
+              conversationSwitchFollowupErrorCount:
+                Number(whatsAppReceiveRuntimeDiagnostics.conversationSwitchFollowupErrorCount || 0) + 1,
+              lastConversationSwitchFollowupErrorAt: new Date().toISOString(),
+              lastConversationSwitchFollowupErrorLabel: label,
+              lastConversationSwitchFollowupErrorMessage: error instanceof Error ? error.message : String(error)
+            });
+          }
+        }, Math.max(0, delayMs));
+        whatsAppConversationSwitchFollowupTimers.push(timer);
+      };
       const delay = Math.max(40, whatsAppConversationSwitchSettleUntil - Date.now());
       whatsAppConversationSwitchSettleTimer = window.setTimeout(() => {
         whatsAppConversationSwitchSettleTimer = 0;
+        if (settleSeq !== whatsAppConversationSwitchSettleSeq) {
+          return;
+        }
         const settledReason = whatsAppConversationSwitchDeferredReason || 'conversation_switch_settled';
         whatsAppConversationSwitchDeferredReason = '';
         updateWhatsAppReceiveRuntimeDiagnostics({
           conversationSwitchSettledAt: new Date().toISOString(),
           lastConversationSwitchSettledReason: settledReason
         });
-        scheduleWhatsAppTranslationPreviewWarmup('conversation_switch_settled');
-        scheduleWhatsAppReceiveObservation('conversation_switch_settled');
-        scheduleWhatsAppMessageDisplayTranslationOverlay(0, 'conversation_switch_settled');
-        scheduleWhatsAppConversationDecorationUpdate();
-        scheduleProbe('conversation_switch_settled');
-        scheduleWhatsAppPostSendScrollToBottom('conversation_switch_settled');
+        scheduleFollowup(0, 'receive_observation', () => {
+          scheduleWhatsAppReceiveObservation('conversation_switch_settled');
+        });
+        scheduleFollowup(180, 'translation_preview_warmup', () => {
+          scheduleWhatsAppTranslationPreviewWarmup('conversation_switch_settled');
+        });
+        scheduleFollowup(360, 'message_display_overlay', () => {
+          scheduleWhatsAppMessageDisplayTranslationOverlay(180, 'conversation_switch_settled');
+        });
+        scheduleFollowup(520, 'conversation_decoration', () => {
+          scheduleWhatsAppConversationDecorationUpdate();
+        });
+        scheduleFollowup(760, 'probe', () => {
+          scheduleProbe('conversation_switch_settled');
+        });
+        scheduleFollowup(980, 'post_send_scroll', () => {
+          scheduleWhatsAppPostSendScrollToBottom('conversation_switch_settled');
+        });
       }, delay);
     }
     function markWhatsAppConversationSwitchSettling(reason) {
@@ -42695,7 +42736,9 @@ ${contactProfileInjectedPanelRuntime}
           conversationSwitchDeferredDecorationCount:
             Number(whatsAppReceiveRuntimeDiagnostics.conversationSwitchDeferredDecorationCount || 0) + 1
         });
-        scheduleWhatsAppConversationDecorationImmediateRender('conversation_switch_cached_render');
+        if (force) {
+          scheduleWhatsAppConversationDecorationImmediateRender('conversation_switch_cached_render_force');
+        }
         scheduleWhatsAppConversationSwitchSettledWork(force ? 'decoration_force' : 'decoration');
         return;
       }
