@@ -13,6 +13,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react';
 import {
@@ -66,6 +67,7 @@ import {
   IconBrain,
   IconCircleCheck,
   IconCloudNetwork,
+  IconGripVertical,
   IconLanguage,
   IconLifebuoy,
   IconLogout,
@@ -157,6 +159,7 @@ import type {
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogStateV1,
   DesktopPlatformInstanceV1,
+  DesktopPlatformInstanceNavOrderV1,
   DesktopSocialProxyProtocolV1,
   DesktopResourceStatusBarSnapshotV1,
   DesktopSupportAttachmentPreviewV1,
@@ -860,6 +863,10 @@ type DesktopBridgeApi = {
     geoLocation?: string | null;
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformInstanceNavVisibility(args: { instanceId: string; navVisible: boolean }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setPlatformInstanceNavOrder(args: {
+    platform: string;
+    orderedInstanceIds: string[];
+  }): Promise<DesktopLocalPersistenceSnapshotV1>;
   releasePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -3539,15 +3546,12 @@ type WorkspaceUiTextKey =
   | 'settings.translation.current'
   | 'settings.translation.unknownCustomerTooltip'
   | 'settings.translation.unknownCustomerLabel'
-  | 'settings.translation.preSendPreview'
-  | 'settings.translation.preSendPreviewLead'
   | 'settings.translation.defaultChannel'
   | 'settings.translation.defaultChannelLead'
   | 'settings.translation.forceDefaultChannel'
   | 'settings.translation.forceDefaultChannelLead'
   | 'settings.translation.channel.auto'
   | 'settings.translation.channel.google'
-  | 'settings.translation.channel.gogopad'
   | 'settings.translation.channel.gpt'
   | 'settings.translation.channel.sourceOriginal'
   | 'settings.notifications.soundAlerts'
@@ -4585,32 +4589,6 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
 'es-ES': 'Si no se conoce el idioma',
     'pt-BR': 'Quando idioma do cliente é desconhecido'
   },
-  'settings.translation.preSendPreview': {
-    'zh-CN': '发送前预览',
-    'en-US': 'Pre-send Preview',
-    'zh-TW': '發送前預覽',
-    'ja-JP': '送信前プレビュー',
-    'ko-KR': '전송 전 미리보기',
-    'th-TH': 'พรีวิวก่อนส่ง',
-    'vi-VN': 'Xem trước khi gửi',
-    'id-ID': 'Pratinjau sebelum kirim',
-        'my': 'မပို့မီ အစမ်းကြည့်ရှုပါ။',
-'es-ES': 'Vista previa antes de enviar',
-    'pt-BR': 'Prévia antes do envio'
-  },
-  'settings.translation.preSendPreviewLead': {
-    'zh-CN': '发送按钮只使用已生成的译文预览；译文未就绪时会阻止发送。',
-    'en-US': 'Send uses the ready preview only; sending is blocked until the translation is ready.',
-    'zh-TW': '發送按鈕只使用已生成的譯文預覽；譯文未就緒時會阻止發送。',
-    'ja-JP': '送信は生成済みプレビューのみ使用し、翻訳未準備なら送信を止めます。',
-    'ko-KR': '전송은 준비된 미리보기만 사용하며 번역 전에는 차단됩니다.',
-    'th-TH': 'ส่งจะใช้พรีวิวที่พร้อมแล้วเท่านั้น หากยังไม่พร้อมจะกันการส่ง',
-    'vi-VN': 'Gửi chỉ dùng bản xem trước đã sẵn sàng; chưa dịch xong sẽ chặn gửi.',
-    'id-ID': 'Kirim hanya memakai pratinjau siap; diblokir sampai terjemahan siap.',
-        'my': 'ပေးပို့ရန်ခလုတ်သည် ထုတ်လုပ်ထားသော ဘာသာပြန်အကြိုကြည့်ရှုမှုကိုသာ အသုံးပြုပါသည်။ ဘာသာပြန်ခြင်း အဆင်သင့်မဖြစ်ပါက ပေးပို့ခြင်းကို ပိတ်ဆို့ထားသည်။',
-'es-ES': 'Enviar usa solo la vista previa lista; se bloquea hasta que esté preparada.',
-    'pt-BR': 'Enviar usa apenas a prévia pronta; bloqueia até a tradução estar pronta.'
-  },
   'settings.translation.defaultChannel': {
     'zh-CN': '默认翻译通道',
     'en-US': 'Default Translation Channel',
@@ -4677,43 +4655,30 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Automático'
   },
   'settings.translation.channel.google': {
-    'zh-CN': 'Google',
-    'en-US': 'Google',
-    'zh-TW': 'Google',
-    'ja-JP': 'Google',
-    'ko-KR': 'Google',
-    'th-TH': 'Google',
-    'vi-VN': 'Google',
-    'id-ID': 'Google',
-        'my': 'Google',
-'es-ES': 'Google',
-    'pt-BR': 'Google'
-  },
-  'settings.translation.channel.gogopad': {
-    'zh-CN': 'GoGoPad',
-    'en-US': 'GoGoPad',
-    'zh-TW': 'GoGoPad',
-    'ja-JP': 'GoGoPad',
-    'ko-KR': 'GoGoPad',
-    'th-TH': 'GoGoPad',
-    'vi-VN': 'GoGoPad',
-    'id-ID': 'GoGoPad',
-        'my': 'GoGoPad',
-'es-ES': 'GoGoPad',
-    'pt-BR': 'GoGoPad'
+    'zh-CN': '谷歌翻译',
+    'en-US': 'Google Translate',
+    'zh-TW': 'Google 翻譯',
+    'ja-JP': 'Google 翻訳',
+    'ko-KR': 'Google 번역',
+    'th-TH': 'Google แปลภาษา',
+    'vi-VN': 'Google Dịch',
+    'id-ID': 'Google Terjemahan',
+        'my': 'Google ဘာသာပြန်',
+'es-ES': 'Traductor de Google',
+    'pt-BR': 'Google Tradutor'
   },
   'settings.translation.channel.gpt': {
-    'zh-CN': 'GPT',
-    'en-US': 'GPT',
-    'zh-TW': 'GPT',
-    'ja-JP': 'GPT',
-    'ko-KR': 'GPT',
-    'th-TH': 'GPT',
-    'vi-VN': 'GPT',
-    'id-ID': 'GPT',
-        'my': 'GPT',
-'es-ES': 'GPT',
-    'pt-BR': 'GPT'
+    'zh-CN': 'AI翻译',
+    'en-US': 'AI Translation',
+    'zh-TW': 'AI 翻譯',
+    'ja-JP': 'AI 翻訳',
+    'ko-KR': 'AI 번역',
+    'th-TH': 'แปลด้วย AI',
+    'vi-VN': 'Dịch AI',
+    'id-ID': 'Terjemahan AI',
+        'my': 'AI ဘာသာပြန်',
+'es-ES': 'Traducción con IA',
+    'pt-BR': 'Tradução por IA'
   },
   'settings.translation.channel.sourceOriginal': {
     'zh-CN': '不翻译',
@@ -5141,14 +5106,13 @@ function workspaceText(locale: Locale, key: WorkspaceUiTextKey, values?: Record<
 const DEFAULT_TRANSLATION_CHANNEL_OPTIONS: DefaultTranslationChannelV1[] = [
   'auto',
   'google-local',
-  'gogopad-local',
   'gpt-input-refine-translate',
   'source-original'
 ];
 
 function normalizeDefaultTranslationChannelValue(value?: string | null): DefaultTranslationChannelV1 {
   if (value === 'google-local' || value === 'gogopad-local') {
-    return value;
+    return 'google-local';
   }
   if (value === 'gpt-input-refine-translate' || value === 'source-original') {
     return value;
@@ -5161,7 +5125,7 @@ function formatDefaultTranslationChannelLabel(locale: Locale, channel: DefaultTr
     case 'google-local':
       return workspaceText(locale, 'settings.translation.channel.google');
     case 'gogopad-local':
-      return workspaceText(locale, 'settings.translation.channel.gogopad');
+      return workspaceText(locale, 'settings.translation.channel.google');
     case 'gpt-input-refine-translate':
       return workspaceText(locale, 'settings.translation.channel.gpt');
     case 'source-original':
@@ -6622,6 +6586,34 @@ type PlatformAutoRestoreProgressState = {
   progress: number;
   message?: string;
   updatedAt: number;
+};
+
+type PlatformInstanceNavDragVariant = 'primary' | 'secondary';
+
+type PlatformInstanceNavDragRect = {
+  instanceId: string;
+  midpointY: number;
+};
+
+type PlatformInstanceNavDragPreview = {
+  platformId: string;
+  sourceInstanceId: string;
+  orderedInstanceIds: string[];
+  active: boolean;
+  variant: PlatformInstanceNavDragVariant;
+};
+
+type PlatformInstanceNavDragSession = {
+  platformId: string;
+  sourceInstanceId: string;
+  initialOrderedInstanceIds: string[];
+  orderedInstanceIds: string[];
+  rects: PlatformInstanceNavDragRect[];
+  sourceIndex: number;
+  startX: number;
+  startY: number;
+  active: boolean;
+  variant: PlatformInstanceNavDragVariant;
 };
 
 type PlatformAutoRestorePromptAccountPayload = {
@@ -10976,6 +10968,92 @@ function formatNetworkGeoLabel(value: string | null | undefined, locale: Locale)
   return normalized;
 }
 
+function normalizePlatformInstanceNavOrderPreference(
+  value?: DesktopPlatformInstanceNavOrderV1 | null
+): DesktopPlatformInstanceNavOrderV1 {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+  const normalized: DesktopPlatformInstanceNavOrderV1 = {};
+  for (const [platformId, instanceIds] of Object.entries(value)) {
+    const normalizedPlatformId = `${platformId ?? ''}`.trim();
+    if (!normalizedPlatformId || !Array.isArray(instanceIds)) {
+      continue;
+    }
+    const seen = new Set<string>();
+    const orderedIds = instanceIds
+      .map((instanceId) => `${instanceId ?? ''}`.trim())
+      .filter((instanceId) => {
+        if (!instanceId || seen.has(instanceId)) {
+          return false;
+        }
+        seen.add(instanceId);
+        return true;
+      });
+    if (orderedIds.length > 0) {
+      normalized[normalizedPlatformId] = orderedIds;
+    }
+  }
+  return normalized;
+}
+
+function comparePlatformInstancesByBaseOrder(left: DesktopPlatformInstanceV1, right: DesktopPlatformInstanceV1) {
+  if (left.sortOrder !== right.sortOrder) {
+    return left.sortOrder - right.sortOrder;
+  }
+  return `${left.createdAt ?? ''}`.localeCompare(`${right.createdAt ?? ''}`) || left.instanceId.localeCompare(right.instanceId);
+}
+
+function orderPlatformInstancesForNav(
+  platformId: string,
+  instances: DesktopPlatformInstanceV1[],
+  navOrder: DesktopPlatformInstanceNavOrderV1,
+  dragPreview?: PlatformInstanceNavDragPreview | null
+) {
+  const baseOrdered = [...instances].sort(comparePlatformInstancesByBaseOrder);
+  const preferredOrder =
+    dragPreview?.platformId === platformId && dragPreview.active
+      ? dragPreview.orderedInstanceIds
+      : navOrder[platformId] ?? [];
+  if (preferredOrder.length === 0) {
+    return baseOrdered;
+  }
+  const positionMap = new Map<string, number>();
+  preferredOrder.forEach((instanceId, index) => {
+    if (!positionMap.has(instanceId)) {
+      positionMap.set(instanceId, index);
+    }
+  });
+  return baseOrdered.sort((left, right) => {
+    const leftPosition = positionMap.get(left.instanceId);
+    const rightPosition = positionMap.get(right.instanceId);
+    if (typeof leftPosition === 'number' && typeof rightPosition === 'number') {
+      return leftPosition - rightPosition;
+    }
+    if (typeof leftPosition === 'number') {
+      return -1;
+    }
+    if (typeof rightPosition === 'number') {
+      return 1;
+    }
+    return comparePlatformInstancesByBaseOrder(left, right);
+  });
+}
+
+function areStringArraysEqual(left: string[], right: string[]) {
+  return left.length === right.length && left.every((item, index) => item === right[index]);
+}
+
+function reorderPlatformInstanceIds(sourceIds: string[], sourceInstanceId: string, targetIndex: number) {
+  const withoutSource = sourceIds.filter((instanceId) => instanceId !== sourceInstanceId);
+  const boundedTargetIndex = Math.max(0, Math.min(targetIndex, withoutSource.length));
+  return [
+    ...withoutSource.slice(0, boundedTargetIndex),
+    sourceInstanceId,
+    ...withoutSource.slice(boundedTargetIndex)
+  ];
+}
+
 const PLATFORM_INSTANCE_REFRESH_SETTLE_MS = 2600;
 
 function formatDesktopLoginContextLabel(context: DesktopLoginContextSummaryV1) {
@@ -11246,6 +11324,12 @@ export function App() {
   const contactProfileDetailRef = useRef<ContactProfileDetailV1 | null>(null);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('telegram');
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
+  const [platformInstanceNavDragPreview, setPlatformInstanceNavDragPreview] =
+    useState<PlatformInstanceNavDragPreview | null>(null);
+  const platformInstanceNavDragSessionRef = useRef<PlatformInstanceNavDragSession | null>(null);
+  const platformInstanceNavDragCleanupRef = useRef<(() => void) | null>(null);
+  const platformInstanceNavDragRafRef = useRef<number | null>(null);
+  const platformInstanceNavDragPendingPreviewRef = useRef<PlatformInstanceNavDragPreview | null>(null);
   const [platformHomeQuery, setPlatformHomeQuery] = useState('');
   const [platformHomeStatusFilter, setPlatformHomeStatusFilter] = useState<
     'all' | 'logged-in' | 'not-logged-in' | 'expired'
@@ -11407,13 +11491,17 @@ export function App() {
   const loginSceneLeadLines = effectiveLoginDescription ? [effectiveLoginDescription] : loginSceneCopy.leadLines;
   const effectiveLocalPersistence = summary?.localPersistence ?? restoredLocalPersistence;
   const effectiveWorkspacePreference = effectiveLocalPersistence?.workspacePreference;
+  const platformInstanceNavOrder = normalizePlatformInstanceNavOrderPreference(
+    effectiveWorkspacePreference?.platformInstanceNavOrder
+  );
   const contactProfileSummaryVisibilityOverrides = normalizeContactProfileSummaryVisibilityOverrides(
     effectiveWorkspacePreference?.contactProfileSummaryVisibilityOverrides ?? {}
   );
   const defaultCustomerLanguage = effectiveWorkspacePreference?.defaultCustomerLanguage ?? '';
   const defaultCustomerLanguageLabel = resolvePortLanguageLabel(locale, defaultCustomerLanguage);
+  const persistedDefaultTranslationChannel = effectiveWorkspacePreference?.defaultTranslationChannel ?? 'auto';
   const defaultTranslationChannel = normalizeDefaultTranslationChannelValue(
-    effectiveWorkspacePreference?.defaultTranslationChannel
+    persistedDefaultTranslationChannel
   );
   const forceDefaultTranslationChannel = effectiveWorkspacePreference?.forceDefaultTranslationChannel === true;
   const isLocalPersistenceRestoring = isAuthenticated && !effectiveLocalPersistence;
@@ -11423,6 +11511,18 @@ export function App() {
   const isMac = windowState?.platform === 'darwin';
   const isWindows = windowState?.platform === 'win32';
   const currentWorkspaceUserId = auth?.userId ?? effectiveLocalPersistence?.currentUserId ?? null;
+
+  useEffect(() => {
+    return () => {
+      platformInstanceNavDragCleanupRef.current?.();
+      platformInstanceNavDragCleanupRef.current = null;
+      platformInstanceNavDragSessionRef.current = null;
+      if (platformInstanceNavDragRafRef.current !== null) {
+        window.cancelAnimationFrame(platformInstanceNavDragRafRef.current);
+        platformInstanceNavDragRafRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -11537,6 +11637,178 @@ export function App() {
   const showAppError = (text: string) => {
     setError(text);
     showAppMessage(text, 'error');
+  };
+
+  const flushPlatformInstanceNavDragPreview = () => {
+    if (platformInstanceNavDragRafRef.current !== null) {
+      window.cancelAnimationFrame(platformInstanceNavDragRafRef.current);
+      platformInstanceNavDragRafRef.current = null;
+    }
+    const pendingPreview = platformInstanceNavDragPendingPreviewRef.current;
+    platformInstanceNavDragPendingPreviewRef.current = null;
+    setPlatformInstanceNavDragPreview(pendingPreview);
+  };
+
+  const schedulePlatformInstanceNavDragPreview = (preview: PlatformInstanceNavDragPreview | null) => {
+    platformInstanceNavDragPendingPreviewRef.current = preview;
+    if (platformInstanceNavDragRafRef.current !== null) {
+      return;
+    }
+    platformInstanceNavDragRafRef.current = window.requestAnimationFrame(() => {
+      platformInstanceNavDragRafRef.current = null;
+      const pendingPreview = platformInstanceNavDragPendingPreviewRef.current;
+      platformInstanceNavDragPendingPreviewRef.current = null;
+      setPlatformInstanceNavDragPreview(pendingPreview);
+    });
+  };
+
+  const measurePlatformInstanceNavDragRects = (listElement: HTMLElement): PlatformInstanceNavDragRect[] =>
+    Array.from(listElement.querySelectorAll<HTMLElement>('[data-platform-nav-instance-id]'))
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          instanceId: element.dataset.platformNavInstanceId ?? '',
+          midpointY: rect.top + rect.height / 2
+        };
+      })
+      .filter((item) => Boolean(item.instanceId));
+
+  const beginPlatformInstanceNavDrag = (
+    event: ReactPointerEvent<HTMLElement>,
+    args: {
+      platformId: string;
+      sourceInstanceId: string;
+      platformInstances: DesktopPlatformInstanceV1[];
+      variant: PlatformInstanceNavDragVariant;
+    }
+  ) => {
+    if (event.button !== 0 || args.platformInstances.length < 2) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (!bridge?.setPlatformInstanceNavOrder) {
+      showAppMessage('preload bridge unavailable', 'error');
+      return;
+    }
+
+    platformInstanceNavDragCleanupRef.current?.();
+    const listElement = event.currentTarget.closest('[data-platform-nav-list]') as HTMLElement | null;
+    if (!listElement) {
+      return;
+    }
+    const initialOrderedInstanceIds = args.platformInstances.map((instance) => instance.instanceId);
+    const sourceIndex = initialOrderedInstanceIds.indexOf(args.sourceInstanceId);
+    if (sourceIndex < 0) {
+      return;
+    }
+
+    const session: PlatformInstanceNavDragSession = {
+      platformId: args.platformId,
+      sourceInstanceId: args.sourceInstanceId,
+      initialOrderedInstanceIds,
+      orderedInstanceIds: initialOrderedInstanceIds,
+      rects: measurePlatformInstanceNavDragRects(listElement),
+      sourceIndex,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      variant: args.variant
+    };
+    platformInstanceNavDragSessionRef.current = session;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // The handle can be detached during fast workspace changes.
+    }
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      window.removeEventListener('keydown', handleKeyDown);
+      platformInstanceNavDragCleanupRef.current = null;
+    };
+
+    const finishDrag = async (shouldCommit: boolean) => {
+      const finishedSession = platformInstanceNavDragSessionRef.current;
+      cleanup();
+      platformInstanceNavDragSessionRef.current = null;
+      schedulePlatformInstanceNavDragPreview(null);
+      if (
+        !shouldCommit ||
+        !finishedSession?.active ||
+        areStringArraysEqual(finishedSession.initialOrderedInstanceIds, finishedSession.orderedInstanceIds)
+      ) {
+        return;
+      }
+      try {
+        const localPersistence = await bridge.setPlatformInstanceNavOrder({
+          platform: finishedSession.platformId,
+          orderedInstanceIds: finishedSession.orderedInstanceIds
+        });
+        applyLocalPersistenceSnapshot(localPersistence);
+      } catch (error) {
+        setPlatformInstanceNavDragPreview(null);
+        showAppMessage(normalizeDesktopBridgeError(error), 'error');
+      }
+    };
+
+    function handlePointerMove(pointerEvent: PointerEvent) {
+      const currentSession = platformInstanceNavDragSessionRef.current;
+      if (!currentSession) {
+        return;
+      }
+      const deltaX = pointerEvent.clientX - currentSession.startX;
+      const deltaY = pointerEvent.clientY - currentSession.startY;
+      if (!currentSession.active && Math.hypot(deltaX, deltaY) < 6) {
+        return;
+      }
+      currentSession.active = true;
+      const rawTargetIndex = currentSession.rects.findIndex((rect) => pointerEvent.clientY < rect.midpointY);
+      const targetIndex = rawTargetIndex === -1 ? currentSession.rects.length : rawTargetIndex;
+      const insertionIndex = currentSession.sourceIndex < targetIndex ? targetIndex - 1 : targetIndex;
+      const nextOrderedInstanceIds = reorderPlatformInstanceIds(
+        currentSession.initialOrderedInstanceIds,
+        currentSession.sourceInstanceId,
+        insertionIndex
+      );
+      if (!areStringArraysEqual(currentSession.orderedInstanceIds, nextOrderedInstanceIds)) {
+        currentSession.orderedInstanceIds = nextOrderedInstanceIds;
+      }
+      schedulePlatformInstanceNavDragPreview({
+        platformId: currentSession.platformId,
+        sourceInstanceId: currentSession.sourceInstanceId,
+        orderedInstanceIds: currentSession.orderedInstanceIds,
+        active: true,
+        variant: currentSession.variant
+      });
+      pointerEvent.preventDefault();
+    }
+
+    function handlePointerUp(pointerEvent: PointerEvent) {
+      pointerEvent.preventDefault();
+      void finishDrag(true);
+    }
+
+    function handlePointerCancel() {
+      void finishDrag(false);
+    }
+
+    function handleKeyDown(keyboardEvent: KeyboardEvent) {
+      if (keyboardEvent.key !== 'Escape') {
+        return;
+      }
+      keyboardEvent.preventDefault();
+      flushPlatformInstanceNavDragPreview();
+      void finishDrag(false);
+    }
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: false });
+    window.addEventListener('pointerup', handlePointerUp, { passive: false });
+    window.addEventListener('pointercancel', handlePointerCancel);
+    window.addEventListener('keydown', handleKeyDown);
+    platformInstanceNavDragCleanupRef.current = cleanup;
   };
 
   const clearPlatformAutoRestoreProgressTimer = (instanceId: string) => {
@@ -13579,7 +13851,7 @@ export function App() {
       return;
     }
     const normalizedChannel = normalizeDefaultTranslationChannelValue(channel);
-    if (normalizedChannel === defaultTranslationChannel) {
+    if (normalizedChannel === persistedDefaultTranslationChannel) {
       return;
     }
 
@@ -14545,12 +14817,17 @@ export function App() {
     platformInstanceMap.set(instance.platform, existing);
   }
   for (const instances of platformInstanceMap.values()) {
-    instances.sort((left, right) => left.sortOrder - right.sortOrder);
+    instances.sort(comparePlatformInstancesByBaseOrder);
   }
   const registeredPlatforms = Array.from(platformInstanceMap.keys());
   const primaryNavPlatformInstanceMap = new Map<string, DesktopPlatformInstanceV1[]>();
   for (const [platformId, instances] of platformInstanceMap.entries()) {
-    const visibleInstances = instances.filter(shouldShowPlatformInstanceInSecondaryNav);
+    const visibleInstances = orderPlatformInstancesForNav(
+      platformId,
+      instances.filter(shouldShowPlatformInstanceInSecondaryNav),
+      platformInstanceNavOrder,
+      platformInstanceNavDragPreview
+    );
     if (visibleInstances.length > 0) {
       primaryNavPlatformInstanceMap.set(platformId, visibleInstances);
     }
@@ -14558,7 +14835,12 @@ export function App() {
   const primaryNavPlatformIds = Array.from(primaryNavPlatformInstanceMap.keys());
   const primaryNavPlatformIdSet = new Set(primaryNavPlatformIds);
   const selectedPlatformAllInstances = platformInstanceMap.get(selectedPlatform) ?? [];
-  const selectedPlatformVisibleInstances = selectedPlatformAllInstances.filter(shouldShowPlatformInstanceInSecondaryNav);
+  const selectedPlatformVisibleInstances = orderPlatformInstancesForNav(
+    selectedPlatform,
+    selectedPlatformAllInstances.filter(shouldShowPlatformInstanceInSecondaryNav),
+    platformInstanceNavOrder,
+    platformInstanceNavDragPreview
+  );
 
   async function promotePlatformInstanceToNav(instance: DesktopPlatformInstanceV1) {
     if (!bridge) {
@@ -20994,7 +21276,12 @@ export function App() {
     if (section === 'platform') {
       const platformId = options?.platformId ?? selectedPlatform;
       const platformLabel = resolvePlatformLabel(platformId);
-      const platformInstances = (platformInstanceMap.get(platformId) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav);
+      const platformInstances = orderPlatformInstancesForNav(
+        platformId,
+        (platformInstanceMap.get(platformId) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav),
+        platformInstanceNavOrder,
+        platformInstanceNavDragPreview
+      );
       const rememberedInstanceId = platformSelectionMemoryRef.current[platformId] ?? null;
       const effectiveSelectedInstanceId =
         selectedSection === 'platform' && selectedPlatform === platformId
@@ -21036,7 +21323,7 @@ export function App() {
             {modeToggle}
           </Group>
           <ScrollArea h="100%">
-            <Stack gap="xs">
+            <Stack gap="xs" data-platform-nav-list={`${platformId}:secondary`}>
               {platformInstances.map((instance) => {
                 const isActive = effectiveSelectedInstanceId === instance.instanceId;
                 const observedState = resolveObservedPlatformInstanceState(platformId, instance.instanceId);
@@ -21052,12 +21339,18 @@ export function App() {
                 const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
                 const portRemark = instance.remark?.trim() || null;
                 const portUsername = identityDisplay.accountUsername ?? identityDisplay.subtitle;
+                const isNavDragSource =
+                  platformInstanceNavDragPreview?.active === true &&
+                  platformInstanceNavDragPreview.platformId === platformId &&
+                  platformInstanceNavDragPreview.sourceInstanceId === instance.instanceId;
 
                 return (
                   <UnstyledButton
                     key={instance.instanceId}
                     className="workspace-port-nav-item"
+                    data-platform-nav-instance-id={instance.instanceId}
                     data-active={isActive ? 'true' : 'false'}
+                    data-nav-dragging={isNavDragSource ? 'true' : 'false'}
                     onClick={() => {
                       markManualWorkspaceSelection();
                       setSelectedSection('platform');
@@ -21068,6 +21361,24 @@ export function App() {
                     }}
                   >
                     <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
+                      <span
+                        className="workspace-port-nav-item__drag-handle"
+                        title={resolveDesktopUiBinaryValue(locale, '拖拽排序', 'Drag to reorder')}
+                        onPointerDown={(event) =>
+                          beginPlatformInstanceNavDrag(event, {
+                            platformId,
+                            sourceInstanceId: instance.instanceId,
+                            platformInstances,
+                            variant: 'secondary'
+                          })
+                        }
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                        }}
+                      >
+                        <IconGripVertical size={15} stroke={1.8} />
+                      </span>
                       <Group gap="sm" wrap="nowrap" className="workspace-port-nav-item__main">
                         <Box
                           className={`workspace-port-nav-item__icon${isDimmed ? ' is-dimmed' : ''}${
@@ -22146,7 +22457,7 @@ export function App() {
 
               {primaryPlatformNav.map((platform) => {
                 const active = selectedSection === 'platform' && selectedPlatform === platform.id;
-                const platformInstances = (platformInstanceMap.get(platform.id) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav);
+                const platformInstances = primaryNavPlatformInstanceMap.get(platform.id) ?? [];
                 const hasPlatformInstances = platformInstances.length > 0;
                 const platformUnreadCount = platformUnreadCountMap.get(platform.id) ?? 0;
                 const isPlatformBranchExpanded = expandedPrimaryPlatformMap[platform.id] ?? active;
@@ -22221,7 +22532,7 @@ export function App() {
                       </ActionIcon>
                     ) : null}
                     {hasPlatformInstances && isPlatformBranchExpanded ? (
-                      <Box className="workspace-primary-platform-children">
+                      <Box className="workspace-primary-platform-children" data-platform-nav-list={`${platform.id}:primary`}>
                         {platformInstances.map((instance) => {
                           const childActive = active && selectedInstanceId === instance.instanceId;
                           const observedState = resolveObservedPlatformInstanceState(platform.id, instance.instanceId);
@@ -22236,6 +22547,10 @@ export function App() {
                           const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
                           const portRemark = instance.remark?.trim() || null;
                           const portUsername = identityDisplay.accountUsername ?? identityDisplay.subtitle;
+                          const isNavDragSource =
+                            platformInstanceNavDragPreview?.active === true &&
+                            platformInstanceNavDragPreview.platformId === platform.id &&
+                            platformInstanceNavDragPreview.sourceInstanceId === instance.instanceId;
                           const selectInstance = () => {
                             openPlatformInstanceFromPrimary(instance);
                           };
@@ -22246,8 +22561,10 @@ export function App() {
                               role="button"
                               tabIndex={0}
                               className="workspace-primary-platform-child"
+                              data-platform-nav-instance-id={instance.instanceId}
                               data-active={childActive ? 'true' : 'false'}
                               data-dimmed={isDimmed ? 'true' : 'false'}
+                              data-nav-dragging={isNavDragSource ? 'true' : 'false'}
                               title={identityDisplay.title}
                               onClick={selectInstance}
                               onKeyDown={(event) => {
@@ -22257,6 +22574,24 @@ export function App() {
                                 }
                               }}
                             >
+                              <span
+                                className="workspace-primary-platform-child__drag-handle"
+                                title={resolveDesktopUiBinaryValue(locale, '拖拽排序', 'Drag to reorder')}
+                                onPointerDown={(event) =>
+                                  beginPlatformInstanceNavDrag(event, {
+                                    platformId: platform.id,
+                                    sourceInstanceId: instance.instanceId,
+                                    platformInstances,
+                                    variant: 'primary'
+                                  })
+                                }
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                }}
+                              >
+                                <IconGripVertical size={13} stroke={1.8} />
+                              </span>
                               <span
                                 className={`workspace-primary-platform-child__icon${
                                   autoRestoreProgress ? ' workspace-platform-auto-restore-avatar' : ''
@@ -24399,12 +24734,6 @@ export function App() {
                                         </Text>
                                       </Tooltip>
                                     </Card>
-                                    <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{workspaceText(locale, 'settings.translation.preSendPreview')}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {workspaceText(locale, 'settings.translation.preSendPreviewLead')}
-                                      </Text>
-                                    </Card>
                                   </SimpleGrid>
                                 ) : effectiveSelectedSettingsSection === 'notifications' ? (
                                   <Card withBorder className="home-settings-action-card">
@@ -25230,14 +25559,6 @@ export function App() {
                                         {workspaceText(locale, 'settings.translation.unknownCustomerLabel')}
                                       </Text>
                                     </Tooltip>
-                                  </Stack>
-                                </Card>
-                                <Card withBorder>
-                                  <Stack gap="xs">
-                                    <Text fw={700}>{workspaceText(locale, 'settings.translation.preSendPreview')}</Text>
-                                    <Text size="sm" c="dimmed">
-                                      {workspaceText(locale, 'settings.translation.preSendPreviewLead')}
-                                    </Text>
                                   </Stack>
                                 </Card>
                               </SimpleGrid>

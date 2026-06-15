@@ -1001,6 +1001,10 @@ export interface DesktopBridgeApi {
     geoLocation?: string | null;
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformInstanceNavVisibility(args: { instanceId: string; navVisible: boolean }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setPlatformInstanceNavOrder(args: {
+    platform: string;
+    orderedInstanceIds: string[];
+  }): Promise<DesktopLocalPersistenceSnapshotV1>;
   releasePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -1898,6 +1902,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setPlatformInstanceNavVisibility(args) {
     return invokeDesktopChannel('set-platform-instance-nav-visibility', args);
+  },
+  async setPlatformInstanceNavOrder(args) {
+    return invokeDesktopChannel('set-platform-instance-nav-order', args);
   },
   async releasePlatformInstance(args) {
     return invokeDesktopChannel('release-platform-instance', args);

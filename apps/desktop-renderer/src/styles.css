@@ -1691,12 +1691,18 @@ select {
   width: calc(100% - 4px);
   margin: 0 2px;
   display: block;
-  padding: 10px 10px 10px 2px;
+  padding: 10px 10px 10px 24px;
   border-radius: 3px;
   border: 1px solid transparent;
   background: transparent;
   text-align: left;
   transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.workspace-port-nav-item[data-nav-dragging='true'] {
+  opacity: 0.64;
+  border-color: #bfdbfe;
+  border-style: dashed;
 }
 
 .workspace-port-nav-item + .workspace-port-nav-item {
@@ -1718,6 +1724,43 @@ select {
   flex: 1 1 auto;
   padding-right: 44px;
   align-items: flex-start;
+}
+
+.workspace-port-nav-item__drag-handle {
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 18px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  color: #94a3b8;
+  cursor: grab;
+  opacity: 0;
+  transition:
+    opacity 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+  transform: translateY(-50%);
+  z-index: 4;
+}
+
+.workspace-port-nav-item__drag-handle:hover,
+.workspace-port-nav-item__drag-handle:focus-visible {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.workspace-port-nav-item:hover .workspace-port-nav-item__drag-handle,
+.workspace-port-nav-item:focus-within .workspace-port-nav-item__drag-handle,
+.workspace-port-nav-item[data-nav-dragging='true'] .workspace-port-nav-item__drag-handle {
+  opacity: 1;
+}
+
+.workspace-port-nav-item[data-nav-dragging='true'] .workspace-port-nav-item__drag-handle {
+  cursor: grabbing;
 }
 
 .workspace-port-nav-item__icon {
@@ -15671,7 +15714,7 @@ textarea.kt4-themed-field__input {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 7px;
+  padding: 0 7px 0 20px;
   border: 1px solid transparent;
   border-radius: 13px;
   background: transparent;
@@ -15683,6 +15726,12 @@ textarea.kt4-themed-field__input {
     background 140ms ease,
     border-color 140ms ease,
     color 140ms ease;
+}
+
+.workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child[data-nav-dragging='true'] {
+  opacity: 0.64;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--home-accent) 48%, var(--home-border));
 }
 
 .workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child:hover,
@@ -15704,6 +15753,43 @@ textarea.kt4-themed-field__input {
 
 .workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child[data-dimmed='true'] .workspace-primary-platform-child__icon {
   filter: grayscale(1) saturate(0);
+}
+
+.workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child__drag-handle {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 16px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--home-text-subtle);
+  cursor: grab;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition:
+    opacity 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
+  z-index: 5;
+}
+
+.workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child__drag-handle:hover,
+.workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child__drag-handle:focus-visible {
+  background: color-mix(in srgb, var(--home-pill-bg) 78%, transparent);
+  color: var(--home-text);
+}
+
+.workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child:hover .workspace-primary-platform-child__drag-handle,
+.workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child:focus-within .workspace-primary-platform-child__drag-handle,
+.workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child[data-nav-dragging='true'] .workspace-primary-platform-child__drag-handle {
+  opacity: 1;
+}
+
+.workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child[data-nav-dragging='true'] .workspace-primary-platform-child__drag-handle {
+  cursor: grabbing;
 }
 
 .workspace-shell-frame:is([data-inner-scene='true'], [data-home-scene='true']) .workspace-primary-platform-child__icon {

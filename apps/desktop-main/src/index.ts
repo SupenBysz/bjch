@@ -27801,6 +27801,22 @@ ipcMain.handle(
   }
 );
 
+ipcMain.handle(
+  'kt4-desktop:set-platform-instance-nav-order',
+  async (_event, args: { platform: string; orderedInstanceIds: string[] }) => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+
+    return localPersistenceRuntime.setPlatformInstanceNavOrder({
+      userId: authSnapshot.userId,
+      platform: args.platform,
+      orderedInstanceIds: args.orderedInstanceIds
+    });
+  }
+);
+
 ipcMain.handle('kt4-desktop:release-platform-instance', async (_event, args: { instanceId: string }) => {
   const authSnapshot = authRuntime.snapshot();
   if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {

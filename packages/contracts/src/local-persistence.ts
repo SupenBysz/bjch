@@ -170,6 +170,8 @@ export interface DesktopPlatformInstanceV1 {
   archivedAt?: string | null;
 }
 
+export type DesktopPlatformInstanceNavOrderV1 = Record<string, string[]>;
+
 export interface DesktopWorkspacePreferenceSnapshotV1 {
   secondaryNavMode: 'fixed' | 'floating';
   secondaryNavWidth: number;
@@ -183,6 +185,7 @@ export interface DesktopWorkspacePreferenceSnapshotV1 {
   mainWindowAlwaysOnTop?: boolean;
   defaultProxyAssignmentMode?: Exclude<DesktopSocialProxyAssignmentModeV1, 'manual'>;
   businessDns?: DesktopBusinessDnsPreferenceV1;
+  platformInstanceNavOrder?: DesktopPlatformInstanceNavOrderV1;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;

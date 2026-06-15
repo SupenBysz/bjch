@@ -27,6 +27,7 @@ import type {
   DesktopConversationTranslationPreferenceKeyV1,
   DesktopConversationTranslationPreferenceUpsertRequestV1,
   DesktopConversationTranslationPreferenceV1,
+  DesktopPlatformInstanceNavOrderV1,
   TranslationLocalProviderIdV1
 } from '@kt4/contracts';
 
@@ -72,6 +73,7 @@ interface SetWorkspacePreferenceArgs {
   mainWindowAlwaysOnTop?: boolean;
   defaultProxyAssignmentMode?: Exclude<DesktopSocialProxyAssignmentModeV1, 'manual'> | null;
   businessDns?: DesktopBusinessDnsPreferenceV1 | null;
+  platformInstanceNavOrder?: DesktopPlatformInstanceNavOrderV1 | null;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
@@ -198,6 +200,12 @@ interface SetPlatformInstanceNavVisibilityArgs {
   navVisible: boolean;
 }
 
+interface SetPlatformInstanceNavOrderArgs {
+  userId: string;
+  platform: string;
+  orderedInstanceIds: string[];
+}
+
 interface ReleasePlatformInstanceArgs {
   userId: string;
   instanceId: string;
@@ -315,6 +323,7 @@ export interface LocalPersistenceRuntime {
   createPlatformInstance(args: CreatePlatformInstanceArgs): Promise<DesktopPlatformInstanceV1>;
   updatePlatformInstance(args: UpdatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformInstanceNavVisibility(args: SetPlatformInstanceNavVisibilityArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setPlatformInstanceNavOrder(args: SetPlatformInstanceNavOrderArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   releasePlatformInstance(args: ReleasePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: ArchivePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
 }
@@ -483,6 +492,7 @@ function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): Desktop
         mainWindowAlwaysOnTop: false,
       defaultProxyAssignmentMode: 'direct',
       businessDns: normalizeBusinessDnsPreference(),
+      platformInstanceNavOrder: {},
       lastSection: 'home'
     },
     instances: []
@@ -621,6 +631,71 @@ function parseContactProfileSummaryVisibilityOverrides(value?: string | null) {
   }
 }
 
+function normalizePlatformInstanceNavOrder(value?: unknown): DesktopPlatformInstanceNavOrderV1 {
+  const parsed =
+    typeof value === 'string' && value.trim()
+      ? (() => {
+          try {
+            return JSON.parse(value) as unknown;
+          } catch {
+            return {};
+          }
+        })()
+      : value;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {};
+  }
+
+  const normalized: DesktopPlatformInstanceNavOrderV1 = {};
+  for (const [rawPlatform, rawInstanceIds] of Object.entries(parsed as Record<string, unknown>)) {
+    const platform = normalizeSegment(rawPlatform);
+    if (!platform || !Array.isArray(rawInstanceIds)) {
+      continue;
+    }
+    const seen = new Set<string>();
+    const instanceIds: string[] = [];
+    for (const rawInstanceId of rawInstanceIds) {
+      const instanceId = `${rawInstanceId ?? ''}`.trim();
+      if (!instanceId || seen.has(instanceId)) {
+        continue;
+      }
+      seen.add(instanceId);
+      instanceIds.push(instanceId);
+    }
+    if (instanceIds.length > 0) {
+      normalized[platform] = instanceIds;
+    }
+  }
+  return normalized;
+}
+
+function omitPlatformInstanceFromNavOrder(
+  current: DesktopPlatformInstanceNavOrderV1 | undefined,
+  platform: string,
+  instanceId: string
+): DesktopPlatformInstanceNavOrderV1 {
+  const normalized = normalizePlatformInstanceNavOrder(current);
+  const normalizedPlatform = normalizeSegment(platform);
+  const nextList = (normalized[normalizedPlatform] ?? []).filter((item) => item !== instanceId);
+  if (nextList.length > 0) {
+    normalized[normalizedPlatform] = nextList;
+  } else {
+    delete normalized[normalizedPlatform];
+  }
+  return normalized;
+}
+
+function appendPlatformInstanceToNavOrder(
+  current: DesktopPlatformInstanceNavOrderV1 | undefined,
+  platform: string,
+  instanceId: string
+): DesktopPlatformInstanceNavOrderV1 {
+  const normalized = omitPlatformInstanceFromNavOrder(current, platform, instanceId);
+  const normalizedPlatform = normalizeSegment(platform);
+  normalized[normalizedPlatform] = [...(normalized[normalizedPlatform] ?? []), instanceId];
+  return normalized;
+}
+
 function mapPlatformInstance(row: PlatformInstanceRow): DesktopPlatformInstanceV1 {
   return {
     instanceId: row.instance_id,
@@ -713,6 +788,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         business_dns_last_checked_at TEXT,
         business_dns_last_error TEXT,
         business_dns_results TEXT,
+        platform_instance_nav_order TEXT,
         last_section TEXT,
         last_platform TEXT,
         last_instance_id TEXT,
@@ -893,6 +969,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     if (!workspacePreferenceColumns.has('business_dns_results')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN business_dns_results TEXT`);
     }
+    if (!workspacePreferenceColumns.has('platform_instance_nav_order')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN platform_instance_nav_order TEXT`);
+    }
     if (!workspacePreferenceColumns.has('last_section')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN last_section TEXT`);
     }
@@ -962,6 +1041,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         mainWindowAlwaysOnTop: false,
         defaultProxyAssignmentMode: 'direct',
         businessDns: normalizeBusinessDnsPreference(),
+        platformInstanceNavOrder: {},
         lastSection: 'home',
         lastPlatform: null,
         lastInstanceId: null
@@ -988,6 +1068,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           business_dns_last_checked_at,
           business_dns_last_error,
           business_dns_results,
+          platform_instance_nav_order,
           last_section,
           last_platform,
           last_instance_id
@@ -1013,6 +1094,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           business_dns_last_checked_at?: string | null;
           business_dns_last_error?: string | null;
           business_dns_results?: string | null;
+          platform_instance_nav_order?: string | null;
           last_section?: string | null;
           last_platform?: string | null;
           last_instance_id?: string | null;
@@ -1043,6 +1125,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         lastError: row?.business_dns_last_error ?? null,
         results: normalizeBusinessDnsResults(row?.business_dns_results)
       }),
+      platformInstanceNavOrder: normalizePlatformInstanceNavOrder(row?.platform_instance_nav_order),
       lastSection:
         row?.last_section === 'platform' ||
         row?.last_section === 'user' ||
@@ -1103,6 +1186,107 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       .all(userId) as unknown as PlatformInstanceRow[];
 
     return rows.map(mapPlatformInstance);
+  }
+
+  function writeWorkspacePreferenceSnapshot(
+    db: DatabaseSync,
+    userId: string,
+    preference: DesktopWorkspacePreferenceSnapshotV1,
+    now: string
+  ) {
+    const businessDns = normalizeBusinessDnsPreference(preference.businessDns);
+    db.prepare(`
+      INSERT INTO workspace_preference (
+        user_id,
+        secondary_nav_mode,
+        secondary_nav_width,
+        platform_aside_width,
+        zoom_factor,
+        default_customer_language,
+        contact_profile_summary_visibility_overrides,
+        default_translation_channel,
+        force_default_translation_channel,
+        composer_translation_channel,
+        main_window_always_on_top,
+        default_proxy_assignment_mode,
+        business_dns_mode,
+        business_dns_selected_provider,
+        business_dns_recommended_provider,
+        business_dns_last_checked_at,
+        business_dns_last_error,
+        business_dns_results,
+        platform_instance_nav_order,
+        last_section,
+        last_platform,
+        last_instance_id,
+        updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        secondary_nav_mode = excluded.secondary_nav_mode,
+        secondary_nav_width = excluded.secondary_nav_width,
+        platform_aside_width = excluded.platform_aside_width,
+        zoom_factor = excluded.zoom_factor,
+        default_customer_language = excluded.default_customer_language,
+        contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
+        default_translation_channel = excluded.default_translation_channel,
+        force_default_translation_channel = excluded.force_default_translation_channel,
+        composer_translation_channel = excluded.composer_translation_channel,
+        main_window_always_on_top = excluded.main_window_always_on_top,
+        default_proxy_assignment_mode = excluded.default_proxy_assignment_mode,
+        business_dns_mode = excluded.business_dns_mode,
+        business_dns_selected_provider = excluded.business_dns_selected_provider,
+        business_dns_recommended_provider = excluded.business_dns_recommended_provider,
+        business_dns_last_checked_at = excluded.business_dns_last_checked_at,
+        business_dns_last_error = excluded.business_dns_last_error,
+        business_dns_results = excluded.business_dns_results,
+        platform_instance_nav_order = excluded.platform_instance_nav_order,
+        last_section = excluded.last_section,
+        last_platform = excluded.last_platform,
+        last_instance_id = excluded.last_instance_id,
+        updated_at = excluded.updated_at
+    `).run(
+      userId,
+      preference.secondaryNavMode ?? defaultSecondaryNavMode,
+      clampSecondaryNavWidth(preference.secondaryNavWidth ?? defaultSecondaryNavWidth),
+      clampPlatformAsideWidth(preference.platformAsideWidth ?? DEFAULT_PLATFORM_ASIDE_WIDTH),
+      clampWorkspaceZoomFactor(preference.zoomFactor ?? defaultWorkspaceZoomFactor),
+      normalizeWorkspacePreferenceLanguage(preference.defaultCustomerLanguage),
+      JSON.stringify(normalizeContactProfileSummaryVisibilityOverrides(preference.contactProfileSummaryVisibilityOverrides)),
+      normalizeDefaultTranslationChannel(preference.defaultTranslationChannel),
+      preference.forceDefaultTranslationChannel === true ? 1 : 0,
+      normalizeComposerTranslationChannel(preference.composerTranslationChannel),
+      preference.mainWindowAlwaysOnTop === true ? 1 : 0,
+      normalizeDefaultProxyAssignmentMode(preference.defaultProxyAssignmentMode),
+      businessDns.mode,
+      businessDns.selectedProviderId ?? null,
+      businessDns.recommendedProviderId ?? null,
+      businessDns.lastCheckedAt ?? null,
+      businessDns.lastError ?? null,
+      JSON.stringify(businessDns.results),
+      JSON.stringify(normalizePlatformInstanceNavOrder(preference.platformInstanceNavOrder)),
+      preference.lastSection ?? 'home',
+      preference.lastPlatform ?? null,
+      preference.lastInstanceId ?? null,
+      now
+    );
+  }
+
+  function writePlatformInstanceNavOrder(
+    db: DatabaseSync,
+    userId: string,
+    nextOrder: DesktopPlatformInstanceNavOrderV1,
+    now: string
+  ) {
+    writeWorkspacePreferenceSnapshot(
+      db,
+      userId,
+      {
+        ...loadWorkspacePreference(db, userId),
+        platformInstanceNavOrder: normalizePlatformInstanceNavOrder(nextOrder)
+      },
+      now
+    );
   }
 
   function loadSocialProxyConfigs(db: DatabaseSync, userId?: string): DesktopSocialProxyConfigV1[] {
@@ -1239,6 +1423,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           const nextBusinessDns = Object.prototype.hasOwnProperty.call(args, 'businessDns')
             ? normalizeBusinessDnsPreference(args.businessDns)
             : normalizeBusinessDnsPreference(snapshot.workspacePreference?.businessDns);
+          const nextPlatformInstanceNavOrder = Object.prototype.hasOwnProperty.call(args, 'platformInstanceNavOrder')
+            ? normalizePlatformInstanceNavOrder(args.platformInstanceNavOrder)
+            : normalizePlatformInstanceNavOrder(snapshot.workspacePreference?.platformInstanceNavOrder);
           db.prepare(`
             INSERT INTO workspace_preference (
               user_id,
@@ -1259,12 +1446,13 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               business_dns_last_checked_at,
               business_dns_last_error,
               business_dns_results,
+              platform_instance_nav_order,
               last_section,
               last_platform,
               last_instance_id,
               updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               secondary_nav_mode = excluded.secondary_nav_mode,
               secondary_nav_width = excluded.secondary_nav_width,
@@ -1283,6 +1471,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               business_dns_last_checked_at = excluded.business_dns_last_checked_at,
               business_dns_last_error = excluded.business_dns_last_error,
               business_dns_results = excluded.business_dns_results,
+              platform_instance_nav_order = excluded.platform_instance_nav_order,
               last_section = excluded.last_section,
               last_platform = excluded.last_platform,
               last_instance_id = excluded.last_instance_id,
@@ -1306,6 +1495,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             nextBusinessDns.lastCheckedAt ?? null,
             nextBusinessDns.lastError ?? null,
             JSON.stringify(nextBusinessDns.results),
+            JSON.stringify(nextPlatformInstanceNavOrder),
             args.lastSection ?? snapshot.workspacePreference?.lastSection ?? 'home',
             args.lastPlatform ?? snapshot.workspacePreference?.lastPlatform ?? null,
             args.lastInstanceId ?? snapshot.workspacePreference?.lastInstanceId ?? null,
@@ -2150,17 +2340,89 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
       return refreshSnapshot(args.userId);
     },
+    async setPlatformInstanceNavOrder(args) {
+      await ensureStorageRoot();
+      const db = getDatabase();
+      ensureSchema(db);
+
+      const platform = normalizeSegment(args.platform);
+      const orderedInstanceIds = Array.isArray(args.orderedInstanceIds)
+        ? args.orderedInstanceIds.map((item) => `${item ?? ''}`.trim()).filter(Boolean)
+        : [];
+      if (!platform) {
+        throw new Error('platform_required');
+      }
+      if (orderedInstanceIds.length !== new Set(orderedInstanceIds).size) {
+        throw new Error('platform_instance_nav_order_duplicate');
+      }
+
+      const visibleInstances = loadPlatformInstances(db, args.userId).filter(
+        (instance) =>
+          instance.platform === platform &&
+          instance.navVisible &&
+          !instance.archivedAt &&
+          isActiveInstance(instance.status)
+      );
+      const visibleInstanceIdSet = new Set(visibleInstances.map((instance) => instance.instanceId));
+      if (orderedInstanceIds.length !== visibleInstances.length) {
+        throw new Error('platform_instance_nav_order_mismatch');
+      }
+      for (const instanceId of orderedInstanceIds) {
+        if (!visibleInstanceIdSet.has(instanceId)) {
+          throw new Error('platform_instance_nav_order_invalid_instance');
+        }
+      }
+
+      const now = new Date().toISOString();
+      const nextOrder = normalizePlatformInstanceNavOrder(loadWorkspacePreference(db, args.userId).platformInstanceNavOrder);
+      if (orderedInstanceIds.length > 0) {
+        nextOrder[platform] = orderedInstanceIds;
+      } else {
+        delete nextOrder[platform];
+      }
+      writePlatformInstanceNavOrder(db, args.userId, nextOrder, now);
+
+      return refreshSnapshot(args.userId);
+    },
     async setPlatformInstanceNavVisibility(args) {
       await ensureStorageRoot();
       const db = getDatabase();
       ensureSchema(db);
 
       const now = new Date().toISOString();
-      db.prepare(`
-        UPDATE platform_instance
-        SET nav_visible = ?, updated_at = ?
-        WHERE instance_id = ? AND user_id = ? AND archived_at IS NULL
-      `).run(args.navVisible ? 1 : 0, now, args.instanceId, args.userId);
+      const currentRow = db
+        .prepare(`
+          SELECT platform, nav_visible, status, archived_at
+          FROM platform_instance
+          WHERE instance_id = ? AND user_id = ?
+        `)
+        .get(args.instanceId, args.userId) as
+        | { platform?: string | null; nav_visible?: number | null; status?: DesktopPlatformInstanceStatusV1 | null; archived_at?: string | null }
+        | undefined;
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(`
+          UPDATE platform_instance
+          SET nav_visible = ?, updated_at = ?
+          WHERE instance_id = ? AND user_id = ? AND archived_at IS NULL
+        `).run(args.navVisible ? 1 : 0, now, args.instanceId, args.userId);
+
+        if (currentRow?.platform && !currentRow.archived_at && isActiveInstance(currentRow.status ?? 'initialized')) {
+          const currentOrder = loadWorkspacePreference(db, args.userId).platformInstanceNavOrder;
+          const nextOrder = args.navVisible
+            ? currentRow.nav_visible === 1
+              ? normalizePlatformInstanceNavOrder(currentOrder)
+              : appendPlatformInstanceToNavOrder(currentOrder, currentRow.platform, args.instanceId)
+            : omitPlatformInstanceFromNavOrder(currentOrder, currentRow.platform, args.instanceId);
+          writePlatformInstanceNavOrder(db, args.userId, nextOrder, now);
+        }
+
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
 
       return refreshSnapshot(args.userId);
     },
@@ -2170,19 +2432,48 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       ensureSchema(db);
 
       const now = new Date().toISOString();
-      db.prepare(`
-        UPDATE platform_instance
-        SET nav_visible = 0,
-            updated_at = ?
-        WHERE instance_id = ? AND user_id = ? AND archived_at IS NULL
-      `).run(now, args.instanceId, args.userId);
+      const currentRow = db
+        .prepare(`
+          SELECT platform
+          FROM platform_instance
+          WHERE instance_id = ? AND user_id = ?
+        `)
+        .get(args.instanceId, args.userId) as { platform?: string | null } | undefined;
 
-      db.prepare(`
-        UPDATE workspace_preference
-        SET last_instance_id = NULL,
-            updated_at = ?
-        WHERE user_id = ? AND last_instance_id = ?
-      `).run(now, args.userId, args.instanceId);
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(`
+          UPDATE platform_instance
+          SET nav_visible = 0,
+              updated_at = ?
+          WHERE instance_id = ? AND user_id = ? AND archived_at IS NULL
+        `).run(now, args.instanceId, args.userId);
+
+        db.prepare(`
+          UPDATE workspace_preference
+          SET last_instance_id = NULL,
+              updated_at = ?
+          WHERE user_id = ? AND last_instance_id = ?
+        `).run(now, args.userId, args.instanceId);
+
+        if (currentRow?.platform) {
+          writePlatformInstanceNavOrder(
+            db,
+            args.userId,
+            omitPlatformInstanceFromNavOrder(
+              loadWorkspacePreference(db, args.userId).platformInstanceNavOrder,
+              currentRow.platform,
+              args.instanceId
+            ),
+            now
+          );
+        }
+
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
 
       return refreshSnapshot(args.userId);
     },
@@ -2192,11 +2483,40 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       ensureSchema(db);
 
       const now = new Date().toISOString();
-      db.prepare(`
-        UPDATE platform_instance
-        SET status = 'archived', archived_at = ?, updated_at = ?
-        WHERE instance_id = ? AND user_id = ?
-      `).run(now, now, args.instanceId, args.userId);
+      const currentRow = db
+        .prepare(`
+          SELECT platform
+          FROM platform_instance
+          WHERE instance_id = ? AND user_id = ?
+        `)
+        .get(args.instanceId, args.userId) as { platform?: string | null } | undefined;
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(`
+          UPDATE platform_instance
+          SET status = 'archived', archived_at = ?, updated_at = ?
+          WHERE instance_id = ? AND user_id = ?
+        `).run(now, now, args.instanceId, args.userId);
+
+        if (currentRow?.platform) {
+          writePlatformInstanceNavOrder(
+            db,
+            args.userId,
+            omitPlatformInstanceFromNavOrder(
+              loadWorkspacePreference(db, args.userId).platformInstanceNavOrder,
+              currentRow.platform,
+              args.instanceId
+            ),
+            now
+          );
+        }
+
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
 
       return refreshSnapshot(args.userId);
     }
