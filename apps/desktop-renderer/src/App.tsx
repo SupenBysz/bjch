@@ -6590,17 +6590,54 @@ type PlatformAutoRestoreProgressState = {
 
 type PlatformInstanceNavDragVariant = 'primary' | 'secondary';
 
+type PlatformInstanceNavDragBounds = {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  bottom: number;
+};
+
 type PlatformInstanceNavDragRect = {
   instanceId: string;
+  top: number;
+  bottom: number;
+  height: number;
   midpointY: number;
+};
+
+type PlatformInstanceNavDragFloatingCard = {
+  platformId: string;
+  platformLabel: string;
+  title: string;
+  subtitle?: string | null;
+  avatarUrl?: string | null;
+  avatarLetters?: string | null;
+  avatarColor?: string | null;
+  identityName?: string | null;
+  identityUid?: string | null;
+  accountId?: string | null;
+  loggedIn?: boolean;
 };
 
 type PlatformInstanceNavDragPreview = {
   platformId: string;
   sourceInstanceId: string;
+  initialOrderedInstanceIds: string[];
   orderedInstanceIds: string[];
   active: boolean;
   variant: PlatformInstanceNavDragVariant;
+  visualTargetIndex: number;
+  commitTargetIndex: number;
+  pointerX: number;
+  pointerY: number;
+  sourceRect: PlatformInstanceNavDragBounds;
+  listRect: PlatformInstanceNavDragBounds;
+  dragOffsetX: number;
+  dragOffsetY: number;
+  dropLineTop: number;
+  itemTransforms: Record<string, number>;
+  floatingCard: PlatformInstanceNavDragFloatingCard;
 };
 
 type PlatformInstanceNavDragSession = {
@@ -6609,11 +6646,17 @@ type PlatformInstanceNavDragSession = {
   initialOrderedInstanceIds: string[];
   orderedInstanceIds: string[];
   rects: PlatformInstanceNavDragRect[];
+  listRect: PlatformInstanceNavDragBounds;
+  sourceRect: PlatformInstanceNavDragBounds;
   sourceIndex: number;
   startX: number;
   startY: number;
+  dragOffsetX: number;
+  dragOffsetY: number;
+  shiftDistance: number;
   active: boolean;
   variant: PlatformInstanceNavDragVariant;
+  floatingCard: PlatformInstanceNavDragFloatingCard;
 };
 
 type PlatformAutoRestorePromptAccountPayload = {
@@ -11007,14 +11050,10 @@ function comparePlatformInstancesByBaseOrder(left: DesktopPlatformInstanceV1, ri
 function orderPlatformInstancesForNav(
   platformId: string,
   instances: DesktopPlatformInstanceV1[],
-  navOrder: DesktopPlatformInstanceNavOrderV1,
-  dragPreview?: PlatformInstanceNavDragPreview | null
+  navOrder: DesktopPlatformInstanceNavOrderV1
 ) {
   const baseOrdered = [...instances].sort(comparePlatformInstancesByBaseOrder);
-  const preferredOrder =
-    dragPreview?.platformId === platformId && dragPreview.active
-      ? dragPreview.orderedInstanceIds
-      : navOrder[platformId] ?? [];
+  const preferredOrder = navOrder[platformId] ?? [];
   if (preferredOrder.length === 0) {
     return baseOrdered;
   }
@@ -11052,6 +11091,103 @@ function reorderPlatformInstanceIds(sourceIds: string[], sourceInstanceId: strin
     sourceInstanceId,
     ...withoutSource.slice(boundedTargetIndex)
   ];
+}
+
+function rectToPlatformInstanceNavDragBounds(rect: DOMRect): PlatformInstanceNavDragBounds {
+  return {
+    top: rect.top,
+    left: rect.left,
+    width: rect.width,
+    height: rect.height,
+    bottom: rect.bottom
+  };
+}
+
+function resolvePlatformInstanceNavDragShiftDistance(rects: PlatformInstanceNavDragRect[], sourceIndex: number) {
+  const sourceRect = rects[sourceIndex];
+  if (!sourceRect) {
+    return 0;
+  }
+  const nextGap = rects[sourceIndex + 1] ? rects[sourceIndex + 1].top - sourceRect.bottom : null;
+  const previousGap = rects[sourceIndex - 1] ? sourceRect.top - rects[sourceIndex - 1].bottom : null;
+  const gap = Math.max(0, nextGap ?? previousGap ?? 0);
+  return sourceRect.height + gap;
+}
+
+function buildPlatformInstanceNavDragItemTransforms(
+  rects: PlatformInstanceNavDragRect[],
+  sourceIndex: number,
+  commitTargetIndex: number,
+  shiftDistance: number
+) {
+  const transforms: Record<string, number> = {};
+  if (commitTargetIndex < sourceIndex) {
+    rects.forEach((rect, index) => {
+      if (index >= commitTargetIndex && index < sourceIndex) {
+        transforms[rect.instanceId] = shiftDistance;
+      }
+    });
+  } else if (commitTargetIndex > sourceIndex) {
+    rects.forEach((rect, index) => {
+      if (index > sourceIndex && index <= commitTargetIndex) {
+        transforms[rect.instanceId] = -shiftDistance;
+      }
+    });
+  }
+  return transforms;
+}
+
+function buildPlatformInstanceNavDragPreview(
+  session: PlatformInstanceNavDragSession,
+  pointerX: number,
+  pointerY: number
+): PlatformInstanceNavDragPreview {
+  const rawTargetIndex = session.rects.findIndex((rect) => pointerY < rect.midpointY);
+  const visualTargetIndex = rawTargetIndex === -1 ? session.rects.length : rawTargetIndex;
+  const commitTargetIndex = Math.max(
+    0,
+    Math.min(
+      session.sourceIndex < visualTargetIndex ? visualTargetIndex - 1 : visualTargetIndex,
+      session.initialOrderedInstanceIds.length - 1
+    )
+  );
+  const orderedInstanceIds = reorderPlatformInstanceIds(
+    session.initialOrderedInstanceIds,
+    session.sourceInstanceId,
+    commitTargetIndex
+  );
+  const targetRect = session.rects[visualTargetIndex];
+  const lastRect = session.rects[session.rects.length - 1];
+  const dropLineTop = targetRect
+    ? targetRect.top - session.listRect.top
+    : lastRect
+      ? lastRect.bottom - session.listRect.top
+      : 0;
+
+  return {
+    platformId: session.platformId,
+    sourceInstanceId: session.sourceInstanceId,
+    initialOrderedInstanceIds: session.initialOrderedInstanceIds,
+    orderedInstanceIds,
+    active: true,
+    variant: session.variant,
+    visualTargetIndex,
+    commitTargetIndex,
+    pointerX,
+    pointerY,
+    sourceRect: session.sourceRect,
+    listRect: session.listRect,
+    dragOffsetX: session.dragOffsetX,
+    dragOffsetY: session.dragOffsetY,
+    dropLineTop,
+    itemTransforms: buildPlatformInstanceNavDragItemTransforms(
+      session.rects,
+      session.sourceIndex,
+      commitTargetIndex,
+      session.shiftDistance
+    ),
+    floatingCard: session.floatingCard
+  };
 }
 
 const PLATFORM_INSTANCE_REFRESH_SETTLE_MS = 2600;
@@ -11668,6 +11804,9 @@ export function App() {
         const rect = element.getBoundingClientRect();
         return {
           instanceId: element.dataset.platformNavInstanceId ?? '',
+          top: rect.top,
+          bottom: rect.bottom,
+          height: rect.height,
           midpointY: rect.top + rect.height / 2
         };
       })
@@ -11680,6 +11819,7 @@ export function App() {
       sourceInstanceId: string;
       platformInstances: DesktopPlatformInstanceV1[];
       variant: PlatformInstanceNavDragVariant;
+      floatingCard: PlatformInstanceNavDragFloatingCard;
     }
   ) => {
     if (event.button !== 0 || args.platformInstances.length < 2) {
@@ -11697,23 +11837,37 @@ export function App() {
     if (!listElement) {
       return;
     }
+    const dragListElement = listElement;
+    const sourceElement = event.currentTarget.closest('[data-platform-nav-instance-id]') as HTMLElement | null;
+    if (!sourceElement) {
+      return;
+    }
     const initialOrderedInstanceIds = args.platformInstances.map((instance) => instance.instanceId);
     const sourceIndex = initialOrderedInstanceIds.indexOf(args.sourceInstanceId);
     if (sourceIndex < 0) {
       return;
     }
+    const dragRects = measurePlatformInstanceNavDragRects(dragListElement);
+    const sourceRect = rectToPlatformInstanceNavDragBounds(sourceElement.getBoundingClientRect());
+    const listRect = rectToPlatformInstanceNavDragBounds(dragListElement.getBoundingClientRect());
 
     const session: PlatformInstanceNavDragSession = {
       platformId: args.platformId,
       sourceInstanceId: args.sourceInstanceId,
       initialOrderedInstanceIds,
       orderedInstanceIds: initialOrderedInstanceIds,
-      rects: measurePlatformInstanceNavDragRects(listElement),
+      rects: dragRects,
+      listRect,
+      sourceRect,
       sourceIndex,
       startX: event.clientX,
       startY: event.clientY,
+      dragOffsetX: event.clientX - sourceRect.left,
+      dragOffsetY: event.clientY - sourceRect.top,
+      shiftDistance: resolvePlatformInstanceNavDragShiftDistance(dragRects, sourceIndex),
       active: false,
-      variant: args.variant
+      variant: args.variant,
+      floatingCard: args.floatingCard
     };
     platformInstanceNavDragSessionRef.current = session;
     try {
@@ -11722,11 +11876,15 @@ export function App() {
       // The handle can be detached during fast workspace changes.
     }
 
+    let structureObserver: MutationObserver | null = null;
+
     const cleanup = () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerCancel);
       window.removeEventListener('keydown', handleKeyDown);
+      structureObserver?.disconnect();
+      structureObserver = null;
       platformInstanceNavDragCleanupRef.current = null;
     };
 
@@ -11759,30 +11917,19 @@ export function App() {
       if (!currentSession) {
         return;
       }
+      if (!dragListElement.isConnected) {
+        void finishDrag(false);
+        return;
+      }
       const deltaX = pointerEvent.clientX - currentSession.startX;
       const deltaY = pointerEvent.clientY - currentSession.startY;
       if (!currentSession.active && Math.hypot(deltaX, deltaY) < 6) {
         return;
       }
       currentSession.active = true;
-      const rawTargetIndex = currentSession.rects.findIndex((rect) => pointerEvent.clientY < rect.midpointY);
-      const targetIndex = rawTargetIndex === -1 ? currentSession.rects.length : rawTargetIndex;
-      const insertionIndex = currentSession.sourceIndex < targetIndex ? targetIndex - 1 : targetIndex;
-      const nextOrderedInstanceIds = reorderPlatformInstanceIds(
-        currentSession.initialOrderedInstanceIds,
-        currentSession.sourceInstanceId,
-        insertionIndex
-      );
-      if (!areStringArraysEqual(currentSession.orderedInstanceIds, nextOrderedInstanceIds)) {
-        currentSession.orderedInstanceIds = nextOrderedInstanceIds;
-      }
-      schedulePlatformInstanceNavDragPreview({
-        platformId: currentSession.platformId,
-        sourceInstanceId: currentSession.sourceInstanceId,
-        orderedInstanceIds: currentSession.orderedInstanceIds,
-        active: true,
-        variant: currentSession.variant
-      });
+      const nextPreview = buildPlatformInstanceNavDragPreview(currentSession, pointerEvent.clientX, pointerEvent.clientY);
+      currentSession.orderedInstanceIds = nextPreview.orderedInstanceIds;
+      schedulePlatformInstanceNavDragPreview(nextPreview);
       pointerEvent.preventDefault();
     }
 
@@ -11808,6 +11955,10 @@ export function App() {
     window.addEventListener('pointerup', handlePointerUp, { passive: false });
     window.addEventListener('pointercancel', handlePointerCancel);
     window.addEventListener('keydown', handleKeyDown);
+    structureObserver = new MutationObserver(() => {
+      void finishDrag(false);
+    });
+    structureObserver.observe(dragListElement, { childList: true });
     platformInstanceNavDragCleanupRef.current = cleanup;
   };
 
@@ -14825,8 +14976,7 @@ export function App() {
     const visibleInstances = orderPlatformInstancesForNav(
       platformId,
       instances.filter(shouldShowPlatformInstanceInSecondaryNav),
-      platformInstanceNavOrder,
-      platformInstanceNavDragPreview
+      platformInstanceNavOrder
     );
     if (visibleInstances.length > 0) {
       primaryNavPlatformInstanceMap.set(platformId, visibleInstances);
@@ -14838,8 +14988,7 @@ export function App() {
   const selectedPlatformVisibleInstances = orderPlatformInstancesForNav(
     selectedPlatform,
     selectedPlatformAllInstances.filter(shouldShowPlatformInstanceInSecondaryNav),
-    platformInstanceNavOrder,
-    platformInstanceNavDragPreview
+    platformInstanceNavOrder
   );
 
   async function promotePlatformInstanceToNav(instance: DesktopPlatformInstanceV1) {
@@ -21084,6 +21233,87 @@ export function App() {
     );
   };
 
+  const resolvePlatformInstanceNavDragItemState = (
+    platformId: string,
+    variant: PlatformInstanceNavDragVariant,
+    instanceId: string
+  ) => {
+    const preview = platformInstanceNavDragPreview;
+    const active = preview?.active === true && preview.platformId === platformId && preview.variant === variant;
+    const translateY = active ? preview.itemTransforms[instanceId] ?? 0 : 0;
+    return {
+      active,
+      source: active && preview?.sourceInstanceId === instanceId,
+      shifted: active && Math.abs(translateY) > 0.5,
+      style: active
+        ? ({
+            '--platform-nav-drag-translate-y': `${Math.round(translateY)}px`
+          } as CSSProperties)
+        : undefined
+    };
+  };
+
+  const renderPlatformInstanceNavDragVisuals = () => {
+    const preview = platformInstanceNavDragPreview;
+    if (!preview?.active) {
+      return null;
+    }
+    const card = preview.floatingCard;
+    const layerLeft = preview.pointerX - preview.dragOffsetX;
+    const layerTop = preview.pointerY - preview.dragOffsetY;
+    const dropLineTop = preview.listRect.top + preview.dropLineTop;
+
+    return (
+      <>
+        <span
+          className={`workspace-platform-nav-drop-line workspace-platform-nav-drop-line--${preview.variant}`}
+          data-workspace-theme={colorMode}
+          aria-hidden="true"
+          style={
+            {
+              left: `${Math.round(preview.listRect.left)}px`,
+              top: `${Math.round(dropLineTop)}px`,
+              width: `${Math.round(preview.listRect.width)}px`
+            } as CSSProperties
+          }
+        />
+        <Box
+          className={`workspace-platform-nav-drag-layer workspace-platform-nav-drag-layer--${preview.variant}`}
+          data-workspace-theme={colorMode}
+          aria-hidden="true"
+          style={
+            {
+              left: `${Math.round(layerLeft)}px`,
+              top: `${Math.round(layerTop)}px`,
+              width: `${Math.round(preview.sourceRect.width)}px`,
+              minHeight: `${Math.round(preview.sourceRect.height)}px`
+            } as CSSProperties
+          }
+        >
+          <span className="workspace-platform-nav-drag-layer__avatar">
+            {renderPlatformInstanceAvatarContent({
+              platformId: card.platformId,
+              platformLabel: card.platformLabel,
+              avatarUrl: card.avatarUrl,
+              fallbackLetters: card.avatarLetters,
+              fallbackColor: card.avatarColor,
+              identityName: card.identityName,
+              identityUid: card.identityUid,
+              accountId: card.accountId,
+              loggedIn: card.loggedIn,
+              preferPlatformGlyphFallback: true,
+              size: preview.variant === 'primary' ? 29 : 34
+            })}
+          </span>
+          <span className="workspace-platform-nav-drag-layer__copy">
+            <span className="workspace-platform-nav-drag-layer__title">{card.title}</span>
+            {card.subtitle ? <span className="workspace-platform-nav-drag-layer__subtitle">{card.subtitle}</span> : null}
+          </span>
+        </Box>
+      </>
+    );
+  };
+
   const resolveArtifactFailureReasonLabel = (
     reason: NonNullable<HostPluginExecutionSnapshot['platforms'][number]['loadedArtifactFailureReasons'][number]>
   ) => {
@@ -21279,8 +21509,7 @@ export function App() {
       const platformInstances = orderPlatformInstancesForNav(
         platformId,
         (platformInstanceMap.get(platformId) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav),
-        platformInstanceNavOrder,
-        platformInstanceNavDragPreview
+        platformInstanceNavOrder
       );
       const rememberedInstanceId = platformSelectionMemoryRef.current[platformId] ?? null;
       const effectiveSelectedInstanceId =
@@ -21339,10 +21568,7 @@ export function App() {
                 const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
                 const portRemark = instance.remark?.trim() || null;
                 const portUsername = identityDisplay.accountUsername ?? identityDisplay.subtitle;
-                const isNavDragSource =
-                  platformInstanceNavDragPreview?.active === true &&
-                  platformInstanceNavDragPreview.platformId === platformId &&
-                  platformInstanceNavDragPreview.sourceInstanceId === instance.instanceId;
+                const navDragItemState = resolvePlatformInstanceNavDragItemState(platformId, 'secondary', instance.instanceId);
 
                 return (
                   <UnstyledButton
@@ -21350,7 +21576,10 @@ export function App() {
                     className="workspace-port-nav-item"
                     data-platform-nav-instance-id={instance.instanceId}
                     data-active={isActive ? 'true' : 'false'}
-                    data-nav-dragging={isNavDragSource ? 'true' : 'false'}
+                    data-nav-drag-active={navDragItemState.active ? 'true' : 'false'}
+                    data-nav-dragging={navDragItemState.source ? 'true' : 'false'}
+                    data-nav-drag-shifted={navDragItemState.shifted ? 'true' : 'false'}
+                    style={navDragItemState.style}
                     onClick={() => {
                       markManualWorkspaceSelection();
                       setSelectedSection('platform');
@@ -21369,7 +21598,19 @@ export function App() {
                             platformId,
                             sourceInstanceId: instance.instanceId,
                             platformInstances,
-                            variant: 'secondary'
+                            variant: 'secondary',
+                            floatingCard: {
+                              platformId,
+                              platformLabel,
+                              title: portTitle,
+                              subtitle: portRemark ?? portUsername,
+                              avatarUrl: resolvePlatformInstanceAvatarUrl(instance, observedState),
+                              avatarLetters: identityDisplay.avatarLetters,
+                              identityName: identityDisplay.avatarName,
+                              identityUid: identityDisplay.avatarUid,
+                              accountId: instance.instanceId,
+                              loggedIn: effectiveStatus === 'authenticated'
+                            }
                           })
                         }
                         onClick={(event) => {
@@ -22547,10 +22788,7 @@ export function App() {
                           const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
                           const portRemark = instance.remark?.trim() || null;
                           const portUsername = identityDisplay.accountUsername ?? identityDisplay.subtitle;
-                          const isNavDragSource =
-                            platformInstanceNavDragPreview?.active === true &&
-                            platformInstanceNavDragPreview.platformId === platform.id &&
-                            platformInstanceNavDragPreview.sourceInstanceId === instance.instanceId;
+                          const navDragItemState = resolvePlatformInstanceNavDragItemState(platform.id, 'primary', instance.instanceId);
                           const selectInstance = () => {
                             openPlatformInstanceFromPrimary(instance);
                           };
@@ -22564,7 +22802,10 @@ export function App() {
                               data-platform-nav-instance-id={instance.instanceId}
                               data-active={childActive ? 'true' : 'false'}
                               data-dimmed={isDimmed ? 'true' : 'false'}
-                              data-nav-dragging={isNavDragSource ? 'true' : 'false'}
+                              data-nav-drag-active={navDragItemState.active ? 'true' : 'false'}
+                              data-nav-dragging={navDragItemState.source ? 'true' : 'false'}
+                              data-nav-drag-shifted={navDragItemState.shifted ? 'true' : 'false'}
+                              style={navDragItemState.style}
                               title={identityDisplay.title}
                               onClick={selectInstance}
                               onKeyDown={(event) => {
@@ -22582,7 +22823,19 @@ export function App() {
                                     platformId: platform.id,
                                     sourceInstanceId: instance.instanceId,
                                     platformInstances,
-                                    variant: 'primary'
+                                    variant: 'primary',
+                                    floatingCard: {
+                                      platformId: platform.id,
+                                      platformLabel: platform.label,
+                                      title: portTitle,
+                                      subtitle: portRemark ?? portUsername,
+                                      avatarUrl: resolvePlatformInstanceAvatarUrl(instance, observedState),
+                                      avatarLetters: identityDisplay.avatarLetters,
+                                      identityName: identityDisplay.avatarName,
+                                      identityUid: identityDisplay.avatarUid,
+                                      accountId: instance.instanceId,
+                                      loggedIn: effectiveStatus === 'authenticated'
+                                    }
                                   })
                                 }
                                 onClick={(event) => {
@@ -27908,6 +28161,7 @@ export function App() {
           onAction={handleAnnouncementModalAction}
         />
       </ThemedModal>
+      {renderPlatformInstanceNavDragVisuals()}
       <Modal
         opened={isNetworkLogOpen}
         onClose={() => setIsNetworkLogOpen(false)}
