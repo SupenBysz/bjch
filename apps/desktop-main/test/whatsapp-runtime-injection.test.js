@@ -658,7 +658,7 @@ test('local whatsapp native composer mode disables proxy input by default', () =
   const footerLifecycleSnippet = source.slice(footerLifecycleStart, footerLifecycleStart + 2600);
   const interceptSnippet = source.slice(interceptStart, interceptStart + 2600);
   const prepareSnippet = source.slice(prepareStart, prepareStart + 3600);
-  const readSourceSnippet = source.slice(readSourceStart, readSourceStart + 360);
+  const readSourceSnippet = source.slice(readSourceStart, readSourceStart + 520);
   const applySnippet = source.slice(applyStart, applyStart + 2600);
 
   assert.match(source, /const whatsAppManagedComposerInputEnabled = false/);
@@ -675,13 +675,13 @@ test('local whatsapp native composer mode disables proxy input by default', () =
   assert.match(refreshSnippet, /cleanupWhatsAppManagedComposer\(inputNode, whatsAppNativeComposerModeReason\)/);
   assert.match(readSourceSnippet, /const managedText = readWhatsAppManagedComposerText\(\)/);
   assert.match(readSourceSnippet, /const nativeText = readWhatsAppNativeOutgoingSourceText\(inputNode\)/);
-  assert.match(readSourceSnippet, /return nativeText \|\| managedText/);
+  assert.match(readSourceSnippet, /return hasContentText\(nativeText\) \? nativeText : managedText/);
   assert.match(applySnippet, /const nativeInput = getWhatsAppManagedComposerNativeInput\(null\)/);
   assert.match(applySnippet, /readWhatsAppComposerText\(nativeInput\)/);
   assert.match(applySnippet, /targetKind: 'native'/);
-  assert.match(interceptSnippet, /const nativeText = readWhatsAppComposerText\(inputNode\)\.trim\(\)/);
-  assert.match(interceptSnippet, /const sourceText = nativeText \|\| readWhatsAppOutgoingSourceText\(inputNode\)/);
-  assert.match(interceptSnippet, /nativeText && whatsAppManagedComposerInputEnabled/);
+  assert.match(interceptSnippet, /const nativeText = normalizeContentText\(readWhatsAppComposerText\(inputNode\)\)/);
+  assert.match(interceptSnippet, /const sourceText = hasContentText\(nativeText\) \? nativeText : readWhatsAppOutgoingSourceText\(inputNode\)/);
+  assert.match(interceptSnippet, /hasContentText\(nativeText\) && whatsAppManagedComposerInputEnabled/);
   assert.match(interceptSnippet, /sendButton,\s*trigger,\s*sourceText/);
   assert.match(prepareSnippet, /normalizeContentText\(input && input\.sourceText\) \|\| readWhatsAppOutgoingSourceText\(input\.inputNode\)/);
   assert.match(prepareSnippet, /if \(!hasContentText\(sourceText\)\)/);
@@ -1797,7 +1797,7 @@ test('local whatsapp runtime mounts translation preview overlay as portal kt4-ac
   assert.match(runtimeSnippet, /data-kt4-preview-role="panel-ai"/);
   assert.match(runtimeSnippet, /function handleWhatsAppTranslationPreviewAIAction\(shell\)/);
   assert.match(runtimeSnippet, /bridge\.requestAIComposerAssist\(\{/);
-  assert.match(runtimeSnippet, /const mode = sourceText \? 'refine_translate' : 'reply_suggest'/);
+  assert.match(runtimeSnippet, /const mode = hasContentText\(sourceText\) \? 'refine_translate' : 'reply_suggest'/);
   assert.match(runtimeSnippet, /sourceText: mode === 'refine_translate' \? sourceText : undefined/);
   assert.match(runtimeSnippet, /function handleWhatsAppTranslationPreviewPanelAIButtonClick\(shell\)/);
   assert.match(runtimeSnippet, /resolveWhatsAppPreviewAIActionState\(shell, context\)/);

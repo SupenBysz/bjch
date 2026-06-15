@@ -12,7 +12,11 @@ import type {
   TranslationResultV1
 } from '@kt4/contracts';
 import type { ContactProfileRuntime } from './contact-profile-runtime';
-import { isTranslationBypassText } from './translation-bypass-text';
+import {
+  classifyTranslationNeed,
+  hasMeaningfulTranslationContent,
+  normalizeTranslationContentText
+} from './translation-bypass-text';
 import { inferTargetLanguageFromPhone } from './phone-country-language';
 
 const PREVIEW_SOURCE_LANG = 'zh-Hans-CN';
@@ -591,10 +595,7 @@ export async function resolveConversationTranslationPreviewContext(input: {
 }
 
 function normalizePreviewRequestText(input: unknown) {
-  return `${input ?? ''}`
-    .replace(/^\uFEFF/, '')
-    .replace(/\r\n?/g, '\n')
-    .trim();
+  return normalizeTranslationContentText(input);
 }
 
 export async function requestLocalTranslationPreview(
@@ -606,13 +607,14 @@ export async function requestLocalTranslationPreview(
 ): Promise<LocalTranslationPreviewResultV1> {
   const startedAt = Date.now();
   const sourceText = normalizePreviewRequestText(input.sourceText);
+  const sourceClassification = classifyTranslationNeed(sourceText);
   const targetLang = normalizePreviewLanguageCode(input.targetLang) ?? `${input.targetLang ?? ''}`.trim();
   const normalizedSourceLang = normalizePreviewLanguageCode(input.sourceLang);
   const fallbackSourceLang = `${input.sourceLang ?? ''}`.trim();
   const sourceLang = normalizedSourceLang || fallbackSourceLang || 'zh-Hans-CN';
   const backwardTargetLang = sourceLang === 'auto' ? PREVIEW_SOURCE_LANG : sourceLang;
 
-  if (!sourceText) {
+  if (!hasMeaningfulTranslationContent(sourceText)) {
     return {
       sourceText: '',
       sourceLangDetected: sourceLang,
@@ -624,7 +626,7 @@ export async function requestLocalTranslationPreview(
     };
   }
 
-  if (isTranslationBypassText(sourceText)) {
+  if (sourceClassification.kind === 'source_original' || sourceClassification.kind === 'media_only') {
     const provider = input.provider ?? options?.selectedProvider ?? 'google-local';
     return {
       sourceText,
@@ -645,7 +647,7 @@ export async function requestLocalTranslationPreview(
         latencyMs: Math.max(1, Date.now() - startedAt),
         success: true,
         billable: false,
-        billingReason: 'translation_not_required',
+        billingReason: sourceClassification.reasonCode,
         billingStatus: 'not_required',
         usageVersion: 'translation-usage-v1',
         executionSide: 'client'

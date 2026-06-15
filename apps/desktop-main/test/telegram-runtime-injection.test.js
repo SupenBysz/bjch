@@ -1064,7 +1064,7 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /bridge\.requestAIComposerAssistAvailability\(\{/);
   assert.match(source, /function resolveTelegramAIComposerAssistErrorText\(error\)/);
   assert.match(source, /AI 响应超时，请重试/);
-  assert.match(aiActionSnippet, /const mode = sourceText \? 'refine_translate' : 'reply_suggest'/);
+  assert.match(aiActionSnippet, /const mode = hasContentText\(sourceText\) \? 'refine_translate' : 'reply_suggest'/);
   assert.match(aiActionSnippet, /sourceText: mode === 'refine_translate' \? sourceText : undefined/);
   assert.match(aiActionSnippet, /setTranslationPreviewMessage\(shell, mode === 'refine_translate' \? 'AI 润色翻译中…' : 'AI 生成回复中…'/);
   assert.ok(
@@ -1464,8 +1464,10 @@ test('local telegram native composer mode disables proxy input by default', () =
   assert.match(sendSnippet, /sourceText/);
   assert.match(interceptSnippet, /isTelegramInternalSendInterceptorReady\(\)/);
   assert.match(interceptSnippet, /return false;/);
-  assert.match(interceptSnippet, /const nativeText = getTelegramNativeComposerText\(inputNode\)\.trim\(\)/);
-  assert.match(interceptSnippet, /const sourceText = readTelegramManagedComposerText\(\)\.trim\(\) \|\| nativeText/);
+  assert.match(interceptSnippet, /const nativeText = normalizeContentText\(getTelegramNativeComposerText\(inputNode\)\)/);
+  assert.match(interceptSnippet, /const managedSourceText = normalizeContentText\(readTelegramManagedComposerText\(\)\)/);
+  assert.match(interceptSnippet, /const sourceText = hasContentText\(managedSourceText\) \? managedSourceText : nativeText/);
+  assert.match(interceptSnippet, /if \(!hasContentText\(sourceText\)\)/);
   assert.doesNotMatch(interceptSnippet, /clearTelegramNativeComposerIfUnauthorized\(inputNode, 'native_send_intercept_before_prepare'\)/);
   assert.match(prepareSnippet, /normalizeContentText\(input && input\.sourceText\)/);
   assert.match(prepareSnippet, /if \(!hasContentText\(sourceText\)\)/);

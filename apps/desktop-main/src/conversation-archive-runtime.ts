@@ -3658,13 +3658,13 @@ function readReusableTranslation(
         }
       | undefined;
 
-    const latestSourceText = `${latestMessageRow?.source_text ?? ''}`.trim();
-    const latestTranslatedText = `${latestMessageRow?.translated_text_latest ?? ''}`.trim();
+    const latestSourceText = `${latestMessageRow?.source_text ?? ''}`;
+    const latestTranslatedText = `${latestMessageRow?.translated_text_latest ?? ''}`;
     const latestTargetLang = `${latestMessageRow?.translated_target_lang_latest ?? ''}`.trim();
 
     if (
-      latestSourceText &&
-      latestTranslatedText &&
+      latestSourceText.trim() &&
+      latestTranslatedText.trim() &&
       latestTargetLang === input.targetLang &&
       buildConversationTranslationSourceTextHash(latestSourceText) ===
         buildConversationTranslationSourceTextHash(input.sourceText)

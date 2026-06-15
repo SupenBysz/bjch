@@ -8,7 +8,11 @@ import type {
   TranslationResultV1,
   TranslationUsageV1
 } from '@kt4/contracts';
-import { isTranslationBypassText } from './translation-bypass-text';
+import {
+  classifyTranslationNeed,
+  hasMeaningfulTranslationContent,
+  normalizeTranslationContentText
+} from './translation-bypass-text';
 
 export type OutgoingPrepareTranslationRequestV1 = TranslationRequestV1 & {
   messageId?: string;
@@ -327,7 +331,7 @@ export async function prepareOutgoingMessageWithTranslation(
   const nextSeq = options.nextSeq ?? defaultNextSeq;
   const request = options.request;
   const eventBase = buildEventBase(request);
-  const sourceText = normalizeText(request.sourceText);
+  const sourceText = normalizeTranslationContentText(request.sourceText);
   const provider = request.provider ?? options.provider;
   const targetLang = normalizeOutgoingLanguageCode(request.targetLang);
   const requestedSourceLang = normalizeOutgoingLanguageCode(request.requestedSourceLang);
@@ -360,7 +364,7 @@ export async function prepareOutgoingMessageWithTranslation(
     })
   );
 
-  if (!sourceText) {
+  if (!hasMeaningfulTranslationContent(sourceText)) {
     return appendFailedEvent({
       request,
       eventBase,
@@ -394,7 +398,13 @@ export async function prepareOutgoingMessageWithTranslation(
     });
   }
 
-  const translationNotRequired = isTranslationBypassText(sourceText);
+  const sourceClassification = classifyTranslationNeed(sourceText);
+  const translationNotRequired =
+    sourceClassification.kind === 'source_original' ||
+    sourceClassification.kind === 'media_only';
+  const translationNotRequiredReason = translationNotRequired
+    ? sourceClassification.reasonCode
+    : undefined;
 
   if (!targetLang || targetLang === 'auto') {
     if (translationNotRequired) {
@@ -426,7 +436,7 @@ export async function prepareOutgoingMessageWithTranslation(
           mode: 'translate',
           translationPurpose: 'outgoing_prepare',
           translationNotRequired: true,
-          translationNotRequiredReason: 'no_translatable_letters'
+          translationNotRequiredReason
         }
       });
 
@@ -451,7 +461,7 @@ export async function prepareOutgoingMessageWithTranslation(
           translationId,
           translationStatus: 'not_required',
           translationNotRequired: true,
-          translationNotRequiredReason: 'no_translatable_letters',
+          translationNotRequiredReason,
           deliveryStatus: 'preflight'
         }
       });
@@ -538,9 +548,9 @@ export async function prepareOutgoingMessageWithTranslation(
     translationBillingStatus = 'not_required';
     translationUsageVersion = 'translation-usage-v1';
     translationExecutionSide = 'client';
-    translationContextDigest = 'translation-not-required:no-translatable-letters';
+    translationContextDigest = `translation-not-required:${translationNotRequiredReason ?? 'source_original'}`;
   } else if (preparedTranslation) {
-    translatedText = preparedTranslation.translatedText;
+    translatedText = normalizeTranslationContentText(preparedTranslation.translatedText);
     resolvedProvider = preparedTranslation.provider;
     detectedSourceLang = preparedTranslation.detectedSourceLang || sourceLang || undefined;
     translationMode = preparedTranslation.mode ?? translationMode;
@@ -574,7 +584,7 @@ export async function prepareOutgoingMessageWithTranslation(
     ? `${translationRequestId}:not-required`
     : preparedTranslation?.translationId ?? `${translationRequestId}:completed`;
 
-  if (!translatedText) {
+  if (!hasMeaningfulTranslationContent(translatedText)) {
     return appendFailedEvent({
       request,
       eventBase,
@@ -624,7 +634,7 @@ export async function prepareOutgoingMessageWithTranslation(
       requestFingerprint: translationRequestFingerprint,
       previewReused: Boolean(preparedTranslation),
       translationNotRequired,
-      translationNotRequiredReason: translationNotRequired ? 'no_translatable_letters' : undefined
+      translationNotRequiredReason
     }
   });
 
@@ -649,7 +659,7 @@ export async function prepareOutgoingMessageWithTranslation(
       translationId,
       translationStatus: translationNotRequired ? 'not_required' : 'completed',
       translationNotRequired,
-      translationNotRequiredReason: translationNotRequired ? 'no_translatable_letters' : undefined,
+      translationNotRequiredReason,
       deliveryStatus: 'preflight'
     }
   });

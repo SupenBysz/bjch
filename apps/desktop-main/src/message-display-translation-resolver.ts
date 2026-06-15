@@ -17,6 +17,12 @@ import type {
 import type { ConversationArchiveRuntime } from './conversation-archive-runtime';
 import { buildConversationTranslationSourceTextHash } from './conversation-translation-archive';
 import { createDesktopPerformanceTimer, measureDesktopPerformance } from './diagnostics/performance';
+import {
+  classifyTranslationNeed,
+  hasMeaningfulTranslationContent,
+  normalizeTranslationContentText,
+  type TranslationNeedClassification
+} from './translation-bypass-text';
 
 export interface MessageDisplayTranslationResolverOptions {
   archiveRuntime: Pick<ConversationArchiveRuntime, 'findCurrentMessage' | 'findReusableTranslation' | 'queryConversationAttachments'>;
@@ -101,9 +107,18 @@ function normalizeText(input: unknown) {
   return `${input ?? ''}`.trim();
 }
 
+function normalizeDisplayContentText(input: unknown) {
+  return normalizeTranslationContentText(input);
+}
+
+function hasDisplayContentText(input: unknown) {
+  return hasMeaningfulTranslationContent(input);
+}
+
 function normalizeComparableText(input: unknown) {
-  return normalizeText(input)
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+  return normalizeDisplayContentText(input)
+    .trim()
+    .replace(/[\u200B\u200C\uFEFF]/g, '')
     .replace(/\s+/g, ' ')
     .toLocaleLowerCase();
 }
@@ -324,9 +339,16 @@ function buildVoiceAttachmentKey(voice: VoiceAttachmentResolution) {
 }
 
 function resolveNonLinguisticDisplaySkipReason(value: unknown) {
-  const text = normalizeText(value);
-  if (!text) {
+  const classification = classifyTranslationNeed(value);
+  const text = normalizeText(classification.sourceText);
+  if (classification.kind === 'empty_filtered') {
     return 'empty_source';
+  }
+  if (classification.kind === 'media_only') {
+    return 'pure_media_message';
+  }
+  if (classification.kind === 'source_original') {
+    return classification.reasonCode;
   }
   if (isEvmWalletAddressText(text)) {
     return 'wallet_address';
@@ -351,6 +373,10 @@ function resolveNonLinguisticDisplaySkipReason(value: unknown) {
     return 'non_linguistic_content';
   }
   return '';
+}
+
+function isSourceOriginalClassification(classification: TranslationNeedClassification) {
+  return classification.kind === 'source_original';
 }
 
 function canUseOutgoingSourceAsDisplay(input: {
@@ -624,10 +650,10 @@ function resolveDisplaySource(input: {
   const item = input.item;
   const messageId = normalizeText(archivedMessage?.messageId || item.messageId);
   const clientMessageId = normalizeText(archivedMessage?.clientMessageId || item.clientMessageId) || undefined;
-  const observedText = normalizeText(item.observedText);
-  const archivedSourceText = normalizeText(archivedMessage?.sourceText);
-  const itemSourceText = normalizeText(item.sourceText);
-  const itemTranslatedText = normalizeText(item.translatedText);
+  const observedText = normalizeDisplayContentText(item.observedText);
+  const archivedSourceText = normalizeDisplayContentText(archivedMessage?.sourceText);
+  const itemSourceText = normalizeDisplayContentText(item.sourceText);
+  const itemTranslatedText = normalizeDisplayContentText(item.translatedText);
   const itemTranslationStatus = normalizeText(item.translationStatus);
   const direction = normalizeDirection(item, archivedMessage);
   const archivedSourceLang = normalizeText(archivedMessage?.sourceLangDetected) || undefined;
@@ -654,9 +680,9 @@ function resolveDisplaySource(input: {
   }
 
   if (direction === 'outgoing') {
-    if (archivedSourceText) {
+    if (hasDisplayContentText(archivedSourceText)) {
       const canReuseArchivedSourceAsDisplay =
-        !observedText || !isDisplayTextEquivalent(archivedSourceText, observedText);
+        !hasDisplayContentText(observedText) || !isDisplayTextEquivalent(archivedSourceText, observedText);
       return {
         messageId,
         clientMessageId,
@@ -670,9 +696,9 @@ function resolveDisplaySource(input: {
           : 'outgoing_source_same_as_visible'
       };
     }
-    if (itemSourceText) {
+    if (hasDisplayContentText(itemSourceText)) {
       const canReuseRuntimeSourceAsDisplay =
-        !observedText || !isDisplayTextEquivalent(itemSourceText, observedText);
+        !hasDisplayContentText(observedText) || !isDisplayTextEquivalent(itemSourceText, observedText);
       return {
         messageId,
         clientMessageId,
@@ -686,8 +712,8 @@ function resolveDisplaySource(input: {
           : 'outgoing_source_same_as_visible'
       };
     }
-    if (observedText) {
-      if (itemTranslatedText || itemTranslationStatus === 'not_required') {
+    if (hasDisplayContentText(observedText)) {
+      if (hasDisplayContentText(itemTranslatedText) || itemTranslationStatus === 'not_required') {
         return {
           messageId,
           clientMessageId,
@@ -711,7 +737,7 @@ function resolveDisplaySource(input: {
     return null;
   }
 
-  if (archivedSourceText) {
+  if (hasDisplayContentText(archivedSourceText)) {
     return {
       messageId,
       clientMessageId,
@@ -721,7 +747,7 @@ function resolveDisplaySource(input: {
       reasonCode: 'archived_incoming_source'
     };
   }
-  if (observedText) {
+  if (hasDisplayContentText(observedText)) {
     return {
       messageId,
       clientMessageId,
@@ -833,7 +859,7 @@ export function createMessageDisplayTranslationResolver(
   }
 
   async function appendTranslationEvent(input: QueuedTranslationInput, result: TranslationResultV1) {
-    const translatedText = normalizeText(result.translatedText);
+    const translatedText = normalizeDisplayContentText(result.translatedText);
     const translationRequestId = buildTranslationRequestId({
       platform: input.request.platform,
       accountId: input.request.accountId,
@@ -910,8 +936,8 @@ export function createMessageDisplayTranslationResolver(
           provider: input.provider
         }
       );
-      const translatedText = normalizeText(result.translatedText);
-      if (!translatedText) {
+      const translatedText = normalizeDisplayContentText(result.translatedText);
+      if (!hasDisplayContentText(translatedText)) {
         return {
           messageId: input.source.messageId,
           clientMessageId: input.source.clientMessageId,
@@ -1445,13 +1471,14 @@ export function createMessageDisplayTranslationResolver(
       };
     }
 
+    const lookupObservedText = normalizeDisplayContentText(item.observedText);
     const archivedMessage = await options.archiveRuntime.findCurrentMessage({
       platform: request.platform,
       accountId: request.accountId,
       conversationId: request.conversationId,
       messageId: itemMessageId || undefined,
       clientMessageId: itemClientMessageId || undefined,
-      observedText: `${item.observedText ?? ''}`.trim() || undefined
+      observedText: hasDisplayContentText(lookupObservedText) ? lookupObservedText : undefined
     }).catch((error) => {
       logger.warn('[message-display-translation] archive message lookup failed', {
         platform: request.platform,
@@ -1524,9 +1551,9 @@ export function createMessageDisplayTranslationResolver(
       }
     }
 
-    const nonLinguisticSkipReason = resolveNonLinguisticDisplaySkipReason(source.sourceText);
-    if (nonLinguisticSkipReason) {
-      if (nonLinguisticSkipReason === 'pure_media_message') {
+    const sourceClassification = classifyTranslationNeed(source.sourceText);
+    if (sourceClassification.kind === 'empty_filtered' || sourceClassification.kind === 'media_only') {
+      if (sourceClassification.kind === 'media_only') {
         const voice = await resolveVoiceAttachment(request, item, archivedMessage);
         if (voice) {
           return resolveVoiceItem(request, item, voice, targetLang, awaitQueued);
@@ -1538,7 +1565,48 @@ export function createMessageDisplayTranslationResolver(
         status: 'skipped',
         sourceText: source.sourceText,
         targetLang,
-        reasonCode: nonLinguisticSkipReason
+        reasonCode: sourceClassification.kind === 'media_only' ? 'pure_media_message' : sourceClassification.reasonCode
+      });
+    }
+    if (isSourceOriginalClassification(sourceClassification)) {
+      return rememberResolved({
+        messageId: source.messageId,
+        clientMessageId: source.clientMessageId,
+        status: 'ready',
+        sourceText: source.sourceText,
+        displayText: source.sourceText,
+        targetLang,
+        provider: 'source-original',
+        reasonCode: sourceClassification.reasonCode
+      });
+    }
+    const legacyNonLinguisticReason = resolveNonLinguisticDisplaySkipReason(source.sourceText);
+    if (legacyNonLinguisticReason) {
+      if (legacyNonLinguisticReason === 'pure_media_message') {
+        const voice = await resolveVoiceAttachment(request, item, archivedMessage);
+        if (voice) {
+          return resolveVoiceItem(request, item, voice, targetLang, awaitQueued);
+        }
+        return rememberResolved({
+          messageId: source.messageId,
+          clientMessageId: source.clientMessageId,
+          status: 'skipped',
+          sourceText: source.sourceText,
+          targetLang,
+          reasonCode: legacyNonLinguisticReason
+        });
+      }
+      return rememberResolved({
+        messageId: source.messageId,
+        clientMessageId: source.clientMessageId,
+        status: 'ready',
+        sourceText: source.sourceText,
+        displayText: source.sourceText,
+        targetLang,
+        provider: 'source-original',
+        reasonCode: legacyNonLinguisticReason === 'media_file_name'
+          ? 'source_original_file_name'
+          : legacyNonLinguisticReason
       });
     }
 

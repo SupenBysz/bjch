@@ -8,6 +8,7 @@ const {
   buildConversationTranslationReuseKey,
   buildConversationTranslationSourceTextHash,
   canReuseConversationTranslation,
+  createConversationTranslationArchiveRecordFromCompletedEvent,
   selectReusableConversationTranslation
 } = require('../dist/conversation-translation-archive.js');
 
@@ -82,6 +83,31 @@ test('buildConversationTranslationSourceTextHash normalizes line endings but pre
     buildConversationTranslationSourceTextHash('Hello world'),
     buildConversationTranslationSourceTextHash('Hello  world')
   );
+});
+
+test('createConversationTranslationArchiveRecordFromCompletedEvent preserves surrounding newlines', () => {
+  const record = createConversationTranslationArchiveRecordFromCompletedEvent({
+    eventId: 'translation-newline-1',
+    conversationId: 'conversation-1',
+    platform: 'telegram',
+    accountId: 'account-1',
+    eventType: 'translation.completed',
+    messageId: 'msg-newline-1',
+    seq: 1,
+    occurredAt: '2026-06-15T00:00:00.000Z',
+    payload: {
+      requestId: 'request-newline-1',
+      text: '\r\nHello 😊\r\n',
+      targetLang: 'zh-CN',
+      translatedText: '\r\n你好 😊\r\n',
+      provider: 'google-local',
+      mode: 'translate'
+    }
+  });
+
+  assert.ok(record);
+  assert.equal(record.sourceText, '\nHello 😊\n');
+  assert.equal(record.translatedText, '\n你好 😊\n');
 });
 
 test('buildConversationTranslationReuseKey derives the hash and key equality is exact', () => {
@@ -465,6 +491,38 @@ test('buildConversationArchiveQueryConversationContextResult reuses historical t
   assert.equal(result.translatedView[1].text, '已有最新译文');
   assert.equal(result.translatedView[1].lang, 'zh-CN');
   assert.equal(result.translatedView[1].targetLang, 'zh-CN');
+});
+
+test('buildConversationArchiveQueryConversationContextResult preserves source and translated view formatting', () => {
+  const input = {
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    messageLimit: 20,
+    translatedMessageLimit: 20,
+    attachmentLimit: 20,
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  };
+  const result = buildConversationArchiveQueryConversationContextResult(
+    input,
+    buildThread(),
+    [
+      buildMessage({
+        messageId: 'msg-format-1',
+        sourceText: '\nHello 😊\n',
+        sourceTextHash: buildConversationTranslationSourceTextHash('\nHello 😊\n'),
+        translatedTextLatest: '\n你好 😊\n',
+        translatedTargetLangLatest: 'zh-CN'
+      })
+    ],
+    [],
+    []
+  );
+
+  assert.equal(result.sourceView[0].text, '\nHello 😊\n');
+  assert.equal(result.messages[0].resolvedTranslatedText, '\n你好 😊\n');
+  assert.equal(result.translatedView[0].text, '\n你好 😊\n');
 });
 
 test('buildConversationArchiveQueryConversationContextResult exposes outgoing translated send readback state', () => {

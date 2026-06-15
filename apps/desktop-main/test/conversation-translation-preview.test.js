@@ -435,6 +435,46 @@ test('requestLocalTranslationPreview preserves internal newlines through provide
   assert.equal(result.translatedText, 'First line\nSecond line');
 });
 
+test('requestLocalTranslationPreview preserves surrounding newlines for non-empty text', async () => {
+  const calls = [];
+  const result = await requestLocalTranslationPreview(
+    {
+      platform: 'telegram',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText: '\r\n第一行\r\n第二行\r\n',
+      sourceLang: 'auto',
+      targetLang: 'en-US',
+      mode: 'forward'
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        return {
+          requestId: request.requestId,
+          translatedText: '\nFirst line\nSecond line\n',
+          detectedSourceLang: 'zh-CN',
+          contextUsed: false,
+          usage: {
+            sourceCharCount: request.text.length,
+            resultCharCount: 24,
+            billableCharCount: 0,
+            provider: 'google-local',
+            mode: request.mode,
+            latencyMs: 10,
+            success: true
+          }
+        };
+      }
+    }
+  );
+
+  assert.equal(calls[0].text, '\n第一行\n第二行\n');
+  assert.equal(result.sourceText, '\n第一行\n第二行\n');
+  assert.equal(result.translatedText, '\nFirst line\nSecond line\n');
+});
+
 test('requestLocalTranslationPreview bypasses translation for number and emoji only text', async () => {
   const calls = [];
   const result = await requestLocalTranslationPreview(
@@ -462,6 +502,33 @@ test('requestLocalTranslationPreview bypasses translation for number and emoji o
   assert.equal(result.translatedText, '12345🎉');
   assert.equal(result.usage.billingStatus, 'not_required');
   assert.equal(result.usage.billableCharCount, 0);
+});
+
+test('requestLocalTranslationPreview bypasses translation for pure mention text', async () => {
+  const calls = [];
+  const result = await requestLocalTranslationPreview(
+    {
+      platform: 'telegram',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText: '@john.doe',
+      sourceLang: 'auto',
+      targetLang: 'zh-CN',
+      mode: 'forward',
+      provider: 'google-local'
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        throw new Error('translation should not run');
+      }
+    }
+  );
+
+  assert.equal(calls.length, 0);
+  assert.equal(result.translatedText, '@john.doe');
+  assert.equal(result.usage.billingStatus, 'not_required');
 });
 
 test('requestLocalTranslationPreview bypasses translation for link and email only text', async () => {

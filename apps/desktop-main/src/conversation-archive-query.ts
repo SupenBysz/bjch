@@ -5,6 +5,10 @@ import {
   type ConversationTranslationReuseKey
 } from './conversation-translation-archive';
 
+function hasContentText(input: unknown) {
+  return `${input ?? ''}`.trim().length > 0;
+}
+
 export interface ConversationArchiveOpenConversationQueryInput {
   platform: string;
   accountId: string;
@@ -325,8 +329,9 @@ export function buildConversationArchiveOpenConversationResult(
       mode: input.mode
     });
     const reusableTranslation = selectReusableConversationTranslation(historicalTranslations, reuseKey);
+    const latestTranslatedText = `${message.translatedTextLatest ?? ''}`;
     const latestTranslationUsable =
-      `${message.translatedTextLatest ?? ''}`.trim() &&
+      hasContentText(latestTranslatedText) &&
       `${message.translatedTargetLangLatest ?? ''}`.trim() === input.targetLang;
     const translationResolution: ConversationArchiveOpenConversationItem['translationResolution'] =
       reusableTranslation !== null
@@ -336,7 +341,7 @@ export function buildConversationArchiveOpenConversationResult(
           : 'missing';
     const resolvedTranslatedText =
       reusableTranslation?.translatedText ??
-      (latestTranslationUsable ? `${message.translatedTextLatest ?? ''}`.trim() : null);
+      (latestTranslationUsable ? latestTranslatedText : null);
 
     return {
       message,
@@ -396,8 +401,8 @@ export function buildConversationArchiveQueryConversationContextResult(
   const translationAware = `${input.targetLang ?? ''}`.trim() && `${input.mode ?? ''}`.trim();
   const resolvedMessages = translationAware
     ? messages.map((message) => {
-        const sourceText = `${message.sourceText ?? ''}`.trim();
-        if (!sourceText) {
+        const sourceText = `${message.sourceText ?? ''}`;
+        if (!hasContentText(sourceText)) {
           return {
             ...message,
             translationResolution: null,
@@ -415,7 +420,7 @@ export function buildConversationArchiveQueryConversationContextResult(
         });
         const reusableTranslation = selectReusableConversationTranslation(historicalTranslations, reuseKey);
         const latestTranslationUsable =
-          `${message.translatedTextLatest ?? ''}`.trim() &&
+          hasContentText(message.translatedTextLatest) &&
           `${message.translatedTargetLangLatest ?? ''}`.trim() === `${input.targetLang}`;
         const translationResolution: ConversationQueryTranslationResolution =
           reusableTranslation !== null
@@ -428,29 +433,31 @@ export function buildConversationArchiveQueryConversationContextResult(
           translationResolution,
           resolvedTranslatedText:
             reusableTranslation?.translatedText ??
-            (latestTranslationUsable ? `${message.translatedTextLatest ?? ''}`.trim() : null)
+            (latestTranslationUsable ? `${message.translatedTextLatest ?? ''}` : null)
         } satisfies ConversationArchiveQueryConversationMessageRow;
       })
     : messages.map((message) => ({
         ...message,
-        translationResolution: (`${message.translatedTextLatest ?? ''}`.trim()
+        translationResolution: (hasContentText(message.translatedTextLatest)
           ? 'message_latest'
           : null) as ConversationQueryTranslationResolution,
-        resolvedTranslatedText: `${message.translatedTextLatest ?? ''}`.trim() || null
+        resolvedTranslatedText: hasContentText(message.translatedTextLatest)
+          ? `${message.translatedTextLatest ?? ''}`
+          : null
       }));
 
   const translatedMessages = resolvedMessages
-    .filter((item) => `${item.resolvedTranslatedText ?? ''}`.trim())
+    .filter((item) => hasContentText(item.resolvedTranslatedText))
     .slice(0, input.translatedMessageLimit ?? input.messageLimit);
 
   const sourceView = resolvedMessages
-    .filter((item) => `${item.sourceText ?? ''}`.trim())
+    .filter((item) => hasContentText(item.sourceText))
     .map((item) => ({
       messageId: item.messageId,
       clientMessageId: item.clientMessageId ?? null,
       direction: item.direction ?? null,
       senderRole: item.senderRole ?? null,
-      text: `${item.sourceText ?? ''}`.trim(),
+      text: `${item.sourceText ?? ''}`,
       lang: item.sourceLangDetected ?? null,
       targetLang: null,
       sentAt: item.sentAt ?? null,
@@ -462,7 +469,7 @@ export function buildConversationArchiveQueryConversationContextResult(
     clientMessageId: item.clientMessageId ?? null,
     direction: item.direction ?? null,
     senderRole: item.senderRole ?? null,
-    text: `${item.resolvedTranslatedText ?? ''}`.trim(),
+    text: `${item.resolvedTranslatedText ?? ''}`,
     lang: item.deliveredLang ?? item.translatedTargetLangLatest ?? input.targetLang ?? null,
     targetLang: input.targetLang ?? item.translatedTargetLangLatest ?? null,
     sentAt: item.sentAt ?? null,

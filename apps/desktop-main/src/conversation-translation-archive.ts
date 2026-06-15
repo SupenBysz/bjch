@@ -54,15 +54,17 @@ export function createConversationTranslationArchiveRecordFromCompletedEvent(
     return null;
   }
 
-  const sourceText = `${event.payload.text ?? event.payload.sourceText ?? ''}`.trim();
+  const sourceText = normalizeConversationTranslationSourceText(
+    `${event.payload.text ?? event.payload.sourceText ?? ''}`
+  );
   const targetLang = `${event.payload.targetLang ?? ''}`.trim();
-  const translatedText = `${event.payload.translatedText ?? ''}`.trim();
+  const translatedText = normalizeConversationTranslationSourceText(`${event.payload.translatedText ?? ''}`);
   const mode = `${event.payload.mode ?? 'translate'}`.trim() || 'translate';
   const provider = `${event.payload.provider ?? 'unknown'}`.trim() || 'unknown';
   const messageId =
     `${event.messageId ?? event.payload.messageId ?? event.clientMessageId ?? event.payload.clientMessageId ?? event.payload.requestId ?? ''}`.trim();
 
-  if (!sourceText || !targetLang || !translatedText || !messageId) {
+  if (!sourceText.trim() || !targetLang || !translatedText.trim() || !messageId) {
     return null;
   }
 

@@ -52,7 +52,7 @@ function createTranslationResult(request, translatedText) {
   };
 }
 
-test('message display resolver skips pure media attachment filenames before translation', async () => {
+test('message display resolver keeps media attachment filenames as source original before translation', async () => {
   const translateCalls = [];
   const resolver = createMessageDisplayTranslationResolver({
     archiveRuntime: {
@@ -98,10 +98,20 @@ test('message display resolver skips pure media attachment filenames before tran
   }, { awaitQueued: true });
 
   assert.equal(translateCalls.length, 0);
-  assert.equal(result.summary.skippedCount, 3);
+  assert.equal(result.summary.readyCount, 3);
+  assert.equal(result.summary.skippedCount, 0);
   assert.equal(result.summary.pendingCount, 0);
-  assert.deepEqual(result.items.map((item) => item.status), ['skipped', 'skipped', 'skipped']);
-  assert.deepEqual(result.items.map((item) => item.reasonCode), ['media_file_name', 'media_file_name', 'media_file_name']);
+  assert.deepEqual(result.items.map((item) => item.status), ['ready', 'ready', 'ready']);
+  assert.deepEqual(result.items.map((item) => item.displayText), [
+    'tg_image_2859813530.png',
+    'Alice: IMG-20260609-WA0001.jpg',
+    'WhatsApp Video 2026-06-09 at 20.18.00.mp4'
+  ]);
+  assert.deepEqual(result.items.map((item) => item.reasonCode), [
+    'source_original_file_name',
+    'source_original_file_name',
+    'source_original_file_name'
+  ]);
 });
 
 test('message display resolver queues incoming translations and reuses persisted display rows', async () => {
@@ -1523,7 +1533,7 @@ test('message display resolver translates outgoing delivered text when original 
   }
 });
 
-test('message display resolver skips outgoing non-linguistic visible text without original source', async () => {
+test('message display resolver returns source original for outgoing protected tokens without translation', async () => {
   const resolver = createMessageDisplayTranslationResolver({
     archiveRuntime: {
       findCurrentMessage: async () => null,
@@ -1563,15 +1573,22 @@ test('message display resolver skips outgoing non-linguistic visible text withou
     ]
   }, { awaitQueued: true });
 
-  assert.equal(result.summary.skippedCount, 3);
+  assert.equal(result.summary.readyCount, 3);
+  assert.equal(result.summary.skippedCount, 0);
+  assert.deepEqual(result.items.map((item) => item.status), ['ready', 'ready', 'ready']);
+  assert.deepEqual(result.items.map((item) => item.displayText), [
+    '123456',
+    'https://example.com/order/1',
+    'sales@example.com'
+  ]);
   assert.deepEqual(result.items.map((item) => item.reasonCode), [
-    'non_linguistic_content',
-    'url_text',
-    'email_text'
+    'source_original_number',
+    'source_original_url',
+    'source_original_email'
   ]);
 });
 
-test('message display resolver skips non-linguistic incoming content before translation', async () => {
+test('message display resolver keeps protected incoming content as source original before translation', async () => {
   const translateCalls = [];
   const resolver = createMessageDisplayTranslationResolver({
     archiveRuntime: {
@@ -1624,6 +1641,16 @@ test('message display resolver skips non-linguistic incoming content before tran
         observedText: '0x1111111111111111111111111111111111111111'
       },
       {
+        messageId: 'incoming-emoji',
+        direction: 'incoming',
+        observedText: '👨‍👩‍👧‍👦'
+      },
+      {
+        messageId: 'incoming-mention',
+        direction: 'incoming',
+        observedText: '@john.doe'
+      },
+      {
         messageId: 'incoming-media-placeholder',
         direction: 'incoming',
         observedText: 'Photo'
@@ -1632,13 +1659,34 @@ test('message display resolver skips non-linguistic incoming content before tran
   }, { awaitQueued: true });
 
   assert.equal(translateCalls.length, 0);
-  assert.equal(result.summary.skippedCount, 6);
+  assert.equal(result.summary.readyCount, 7);
+  assert.equal(result.summary.skippedCount, 1);
+  assert.deepEqual(result.items.slice(0, 7).map((item) => item.status), [
+    'ready',
+    'ready',
+    'ready',
+    'ready',
+    'ready',
+    'ready',
+    'ready'
+  ]);
+  assert.deepEqual(result.items.slice(0, 7).map((item) => item.displayText), [
+    '1234567890',
+    '+1 (202) 555-0199',
+    'https://example.com/order/1',
+    'sales@example.com',
+    '0x1111111111111111111111111111111111111111',
+    '👨‍👩‍👧‍👦',
+    '@john.doe'
+  ]);
   assert.deepEqual(result.items.map((item) => item.reasonCode), [
-    'non_linguistic_content',
-    'non_linguistic_content',
-    'url_text',
-    'email_text',
-    'wallet_address',
+    'source_original_number',
+    'source_original_number',
+    'source_original_url',
+    'source_original_email',
+    'source_original_wallet',
+    'source_original_non_linguistic',
+    'source_original_mention',
     'pure_media_message'
   ]);
 });
