@@ -729,6 +729,7 @@ type DesktopBridgeApi = {
   switchActiveContext?(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  requestLogoutAndQuit?(args?: { locale?: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   forceLogout?(args?: { reason?: string }): Promise<DesktopAuthSnapshotV1>;
   getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
   applyAutoConsumptionMode?(args: {
@@ -3570,6 +3571,8 @@ type WorkspaceUiTextKey =
   | 'settings.account.passwordLead'
   | 'settings.account.changePassword'
   | 'settings.account.signOut'
+  | 'settings.account.signOutAndQuitTooltip'
+  | 'settings.account.logoutAndQuitUnavailable'
   | 'settings.account.signOutLead'
   | 'settings.about.clientInfo'
   | 'settings.about.runtimeMode'
@@ -4901,18 +4904,44 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
 'es-ES': 'Cerrar sesión',
     'pt-BR': 'Sair'
   },
+  'settings.account.signOutAndQuitTooltip': {
+    'zh-CN': '退出登录并关闭客户端',
+    'en-US': 'Log out and close the client',
+    'zh-TW': '登出並關閉客戶端',
+    'ja-JP': 'ログアウトしてクライアントを閉じる',
+    'ko-KR': '로그아웃하고 클라이언트 닫기',
+    'th-TH': 'ออกจากระบบและปิดไคลเอนต์',
+    'vi-VN': 'Đăng xuất và đóng ứng dụng',
+    'id-ID': 'Keluar dan tutup klien',
+        'my': 'အကောင့်ထွက်ပြီး ကလိုင်းယင့်ကို ပိတ်ရန်',
+'es-ES': 'Cerrar sesión y cerrar el cliente',
+    'pt-BR': 'Sair e fechar o cliente'
+  },
+  'settings.account.logoutAndQuitUnavailable': {
+    'zh-CN': '当前客户端暂不支持退出登录并关闭。',
+    'en-US': 'Log out and quit is not available in this client.',
+    'zh-TW': '目前客戶端暫不支援登出並關閉。',
+    'ja-JP': 'このクライアントではログアウトして終了する操作を利用できません。',
+    'ko-KR': '현재 클라이언트에서는 로그아웃 후 종료를 사용할 수 없습니다.',
+    'th-TH': 'ไคลเอนต์นี้ยังไม่รองรับการออกจากระบบและปิดแอป',
+    'vi-VN': 'Ứng dụng hiện chưa hỗ trợ đăng xuất rồi đóng.',
+    'id-ID': 'Klien ini belum mendukung keluar lalu menutup aplikasi.',
+        'my': 'ဤကလိုင်းယင့်တွင် အကောင့်ထွက်ပြီး ပိတ်ခြင်းကို မထောက်ပံ့သေးပါ။',
+'es-ES': 'Este cliente no permite cerrar sesión y salir.',
+    'pt-BR': 'Este cliente ainda não permite sair da sessão e fechar.'
+  },
   'settings.account.signOutLead': {
-    'zh-CN': '退出前会二次确认，不会清除本机偏好设置。',
-    'en-US': 'Requires confirmation and keeps local preferences.',
-    'zh-TW': '登出前會二次確認，不會清除本機偏好設定。',
-    'ja-JP': '確認後にログアウトし、ローカル設定は保持します。',
-    'ko-KR': '확인 후 로그아웃하며 로컬 설정은 유지됩니다.',
-    'th-TH': 'ต้องยืนยันก่อนออก และคงค่าตั้งค่าในเครื่องไว้',
-    'vi-VN': 'Cần xác nhận và giữ tùy chọn cục bộ.',
-    'id-ID': 'Perlu konfirmasi dan menjaga preferensi lokal.',
-        'my': 'သင်မထွက်မီ နှစ်ကြိမ် အတည်ပြုခိုင်းမည်ဖြစ်ပြီး ဒေသတွင်း စိတ်ကြိုက်ရွေးချယ်မှုများကို ရှင်းလင်းမည်မဟုတ်ပါ။',
-'es-ES': 'Requiere confirmación y conserva preferencias locales.',
-    'pt-BR': 'Exige confirmação e mantém preferências locais.'
+    'zh-CN': '确认后会退出登录并关闭客户端，不会清除本机偏好设置。',
+    'en-US': 'After confirmation, the client logs out, closes, and keeps local preferences.',
+    'zh-TW': '確認後會登出並關閉客戶端，不會清除本機偏好設定。',
+    'ja-JP': '確認後にログアウトしてクライアントを閉じ、ローカル設定は保持します。',
+    'ko-KR': '확인 후 로그아웃하고 클라이언트를 닫으며 로컬 설정은 유지됩니다.',
+    'th-TH': 'หลังยืนยันจะออกจากระบบและปิดไคลเอนต์ โดยคงค่าตั้งค่าในเครื่องไว้',
+    'vi-VN': 'Sau khi xác nhận, ứng dụng sẽ đăng xuất, đóng lại và giữ tùy chọn cục bộ.',
+    'id-ID': 'Setelah dikonfirmasi, klien akan keluar, ditutup, dan preferensi lokal tetap disimpan.',
+        'my': 'အတည်ပြုပြီးနောက် အကောင့်ထွက်ကာ ကလိုင်းယင့်ကို ပိတ်မည်ဖြစ်ပြီး စက်တွင်းစိတ်ကြိုက်ရွေးချယ်မှုများကို သိမ်းထားမည်။',
+'es-ES': 'Tras confirmar, se cerrará la sesión, se cerrará el cliente y se conservarán las preferencias locales.',
+    'pt-BR': 'Após confirmar, a sessão será encerrada, o cliente será fechado e as preferências locais serão mantidas.'
   },
   'settings.about.clientInfo': {
     'zh-CN': '客户端信息',
@@ -11304,8 +11333,6 @@ export function App() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [quickLoginKey, setQuickLoginKey] = useState<string | null>(null);
-  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
-  const [isLogoutSubmitting, setIsLogoutSubmitting] = useState(false);
   const [isAuthSessionExpiredOpen, setIsAuthSessionExpiredOpen] = useState(false);
   const [isAuthSessionExpiredSubmitting, setIsAuthSessionExpiredSubmitting] = useState(false);
   const [authSessionExpiredPayload, setAuthSessionExpiredPayload] = useState<DesktopAuthSessionExpiredPayload | null>(null);
@@ -13573,37 +13600,19 @@ export function App() {
     void bridge.openRegisterAccountWindow({ locale, theme: colorMode });
   }
 
-  async function handleLogout() {
-    if (!bridge) {
-      return;
-    }
-    const snapshot = await bridge.logout();
-    commitAuth(snapshot);
-    commitSummary(null);
-    commitPluginResolutionSnapshot(null);
-    setPluginDebugSessionId('');
-    setPluginActionError(null);
-    setPluginActionResult(null);
-    if ((isDevelopmentOrDebugMode || isEngineeringModeEnabled) && DEFAULT_DEBUG_LOGIN_ACCOUNT) {
-      setUsername(DEFAULT_DEBUG_LOGIN_ACCOUNT.username);
-      setPassword(DEFAULT_DEBUG_LOGIN_ACCOUNT.password);
-      didAutofillDebugCredentialsRef.current = true;
-      return;
-    }
-    setPassword('');
-  }
-
-  async function handleConfirmLogout() {
-    if (isLogoutSubmitting) {
+  async function requestLogoutAndQuit() {
+    if (!bridge?.requestLogoutAndQuit) {
+      showAppError(workspaceText(locale, 'settings.account.logoutAndQuitUnavailable'));
       return;
     }
 
-    setIsLogoutSubmitting(true);
     try {
-      await handleLogout();
-      setIsLogoutConfirmOpen(false);
-    } finally {
-      setIsLogoutSubmitting(false);
+      await bridge.requestLogoutAndQuit({
+        locale,
+        theme: colorMode
+      });
+    } catch (error) {
+      showAppError(normalizeDesktopBridgeError(error));
     }
   }
 
@@ -21750,7 +21759,7 @@ export function App() {
               leftSection={<IconLogout size={16} stroke={1.75} />}
               onClick={() => {
                 closeIfNeeded();
-                setIsLogoutConfirmOpen(true);
+                void requestLogoutAndQuit();
               }}
             >
               {workspaceCopy.logout}
@@ -22554,6 +22563,20 @@ export function App() {
               >
                 {colorMode === 'light' ? <IconMoon size={26} stroke={1.35} /> : <IconSunHigh size={26} stroke={1.35} />}
               </ActionIcon>
+
+              {isAuthenticated ? (
+                <ActionIcon
+                  className="workspace-utility-controls__logout"
+                  size={42}
+                  variant="subtle"
+                  color="red"
+                  aria-label={workspaceText(locale, 'settings.account.signOutAndQuitTooltip')}
+                  title={workspaceText(locale, 'settings.account.signOutAndQuitTooltip')}
+                  onClick={() => void requestLogoutAndQuit()}
+                >
+                  <IconLogout size={25} stroke={1.35} />
+                </ActionIcon>
+              ) : null}
             </Group>
           </Box>
           <Box className="workspace-branding" pl={16} pr={8}>
@@ -25057,7 +25080,7 @@ export function App() {
                                           size="compact-sm"
                                           className="home-settings-logout-button"
                                           variant="light"
-                                          onClick={() => setIsLogoutConfirmOpen(true)}
+                                          onClick={() => void requestLogoutAndQuit()}
                                         >
                                           {workspaceCopy.logout}
                                         </Button>
@@ -25896,7 +25919,7 @@ export function App() {
                                         size="xs"
                                         className="home-settings-logout-button"
                                         variant="light"
-                                        onClick={() => setIsLogoutConfirmOpen(true)}
+                                        onClick={() => void requestLogoutAndQuit()}
                                       >
                                         {workspaceCopy.logout}
                                       </Button>
@@ -28588,41 +28611,6 @@ export function App() {
               onClick={() => void handleConfirmAuthSessionExpired()}
             >
               {resolveDesktopUiBinaryValue(locale, '重新登录', 'Sign in again')}
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
-      <Modal
-        opened={isLogoutConfirmOpen}
-        onClose={() => {
-          if (!isLogoutSubmitting) {
-            setIsLogoutConfirmOpen(false);
-          }
-        }}
-        title={
-          resolveDesktopUiBinaryValue(locale, `确认退出 ${effectiveClientTitle}？`, `Log out of ${effectiveClientTitle}?`)
-        }
-        centered
-        withCloseButton={!isLogoutSubmitting}
-      >
-        <Stack gap="md">
-          <Text size="sm" c="dimmed">
-            {resolveDesktopUiBinaryValue(locale, `退出后会清理当前登录状态，并返回 ${effectiveClientTitle} 登录页。`, `This will clear the current session and return to the ${effectiveClientTitle} sign-in page.`)}
-          </Text>
-          <Group justify="flex-end" gap="sm">
-            <Button
-              variant="default"
-              disabled={isLogoutSubmitting}
-              onClick={() => setIsLogoutConfirmOpen(false)}
-            >
-              {workspaceCopy.logoutConfirmCancel}
-            </Button>
-            <Button
-              color="red"
-              loading={isLogoutSubmitting}
-              onClick={() => void handleConfirmLogout()}
-            >
-              {workspaceCopy.logoutConfirmConfirm}
             </Button>
           </Group>
         </Stack>

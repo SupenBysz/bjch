@@ -167,6 +167,21 @@ type DesktopConsumptionModeSwitchResult = {
 
 type DesktopWindowTheme = 'light' | 'dark';
 type DesktopProxySettingsWindowPanel = 'login-proxy' | 'proxy' | 'business-dns';
+type DesktopConfirmWindowKind = 'logout-and-quit' | 'quit-client';
+type DesktopConfirmWindowTone = 'danger' | 'default';
+
+export interface DesktopConfirmWindowPayload {
+  kind: DesktopConfirmWindowKind;
+  locale: DesktopUiLocale;
+  theme?: DesktopWindowTheme;
+  tone: DesktopConfirmWindowTone;
+  nonce?: number;
+}
+
+export interface DesktopConfirmWindowResult {
+  confirmed: boolean;
+  action?: 'confirm' | 'cancel' | 'closed';
+}
 
 export interface QuickPhraseEditWindowPayload {
   mode?: 'create' | 'edit';
@@ -743,6 +758,7 @@ export interface DesktopBridgeApi {
   registerAccount(args: Kt4InvitationAcceptRequestV1): Promise<Kt4InvitationAcceptResultV1>;
   changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  requestLogoutAndQuit(args?: { locale?: DesktopUiLocale; theme?: DesktopWindowTheme }): Promise<void>;
   forceLogout(args?: { reason?: string }): Promise<DesktopAuthSnapshotV1>;
   getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
   applyAutoConsumptionMode(args: {
@@ -1220,6 +1236,9 @@ export interface DesktopBridgeApi {
   getPlatformAutoRestorePromptWindowPayload(): Promise<PlatformAutoRestorePromptWindowPayload | null>;
   submitPlatformAutoRestorePromptWindow(args: PlatformAutoRestorePromptWindowResult): Promise<void>;
   closePlatformAutoRestorePromptWindow(): Promise<void>;
+  getDesktopConfirmWindowPayload(): Promise<DesktopConfirmWindowPayload | null>;
+  submitDesktopConfirmWindow(args: DesktopConfirmWindowResult): Promise<void>;
+  closeDesktopConfirmWindow(): Promise<void>;
   onQuickPhraseCapabilityChanged(
     listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void
   ): () => void;
@@ -1233,6 +1252,9 @@ export interface DesktopBridgeApi {
     listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
   onPlatformAutoRestorePromptWindowThemeChanged(
+    listener: (payload: { theme: DesktopWindowTheme }) => void
+  ): () => void;
+  onDesktopConfirmWindowThemeChanged(
     listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
   onSupportFeedbackThemeChanged(
@@ -1605,6 +1627,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async logout() {
     return invokeDesktopChannel('auth-logout');
+  },
+  async requestLogoutAndQuit(args) {
+    await invokeDesktopChannel('auth-request-logout-and-quit', args);
   },
   async forceLogout(args) {
     return invokeDesktopChannel('auth-force-logout', args);
@@ -2199,6 +2224,15 @@ const bridgeApi: DesktopBridgeApi = {
   async closePlatformAutoRestorePromptWindow() {
     await invokeDesktopChannel('close-platform-auto-restore-prompt-window');
   },
+  async getDesktopConfirmWindowPayload() {
+    return invokeDesktopChannel('get-desktop-confirm-window-payload');
+  },
+  async submitDesktopConfirmWindow(args) {
+    await invokeDesktopChannel('submit-desktop-confirm-window', args);
+  },
+  async closeDesktopConfirmWindow() {
+    await invokeDesktopChannel('close-desktop-confirm-window');
+  },
   onAnnouncementSnapshotChanged(listener) {
     const handler = (
       _event: Electron.IpcRendererEvent,
@@ -2252,6 +2286,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(payload);
     };
     return onDesktopChannel('platform-auto-restore-prompt-theme-changed', handler);
+  },
+  onDesktopConfirmWindowThemeChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { theme: DesktopWindowTheme }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('desktop-confirm-window-theme-changed', handler);
   },
   onSupportFeedbackThemeChanged(listener) {
     const handler = (

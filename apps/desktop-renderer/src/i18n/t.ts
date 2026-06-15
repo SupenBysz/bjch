@@ -130,7 +130,15 @@ const zhCN: TranslationDictionary = {
   'languagePicker.subtitle.customer': '按区域筛选并选择语言。选择后会立即写回端口设置。',
   'languagePicker.close': '关闭语言选择',
   'languagePicker.searchPlaceholder': '搜索语言或代码',
-  'languagePicker.empty': '没有匹配的语言'
+  'languagePicker.empty': '没有匹配的语言',
+  'desktopConfirm.subtitle': '请确认本次操作',
+  'desktopConfirm.loading': '正在读取确认信息...',
+  'desktopConfirm.logoutAndQuit.title': '确认退出登录并关闭客户端？',
+  'desktopConfirm.logoutAndQuit.message': '退出后会清理当前登录状态，并关闭客户端。',
+  'desktopConfirm.logoutAndQuit.confirm': '确认退出',
+  'desktopConfirm.quitClient.title': '确认关闭客户端？',
+  'desktopConfirm.quitClient.message': '关闭后会退出客户端，下次启动将继续使用当前登录状态。',
+  'desktopConfirm.quitClient.confirm': '退出客户端'
 };
 
 const enUS: TranslationDictionary = {
@@ -255,7 +263,15 @@ const enUS: TranslationDictionary = {
   'languagePicker.subtitle.customer': 'Browse by region and pick a language. The selected value will be applied immediately.',
   'languagePicker.close': 'Close language picker',
   'languagePicker.searchPlaceholder': 'Search language or code',
-  'languagePicker.empty': 'No languages matched your search'
+  'languagePicker.empty': 'No languages matched your search',
+  'desktopConfirm.subtitle': 'Confirm this action',
+  'desktopConfirm.loading': 'Loading confirmation...',
+  'desktopConfirm.logoutAndQuit.title': 'Log out and close the client?',
+  'desktopConfirm.logoutAndQuit.message': 'This will clear the current sign-in state and close the client.',
+  'desktopConfirm.logoutAndQuit.confirm': 'Log Out',
+  'desktopConfirm.quitClient.title': 'Close the client?',
+  'desktopConfirm.quitClient.message': 'The client will close. Your current sign-in state will be used the next time it starts.',
+  'desktopConfirm.quitClient.confirm': 'Exit Client'
 };
 
 const zhTW: TranslationDictionary = {
@@ -372,7 +388,15 @@ const zhTW: TranslationDictionary = {
   'languagePicker.subtitle.customer': '依區域篩選並選擇語言。選擇後會立即寫回端口設定。',
   'languagePicker.close': '關閉語言選擇',
   'languagePicker.searchPlaceholder': '搜尋語言或代碼',
-  'languagePicker.empty': '沒有符合的語言'
+  'languagePicker.empty': '沒有符合的語言',
+  'desktopConfirm.subtitle': '請確認本次操作',
+  'desktopConfirm.loading': '正在讀取確認資訊...',
+  'desktopConfirm.logoutAndQuit.title': '確認登出並關閉客戶端？',
+  'desktopConfirm.logoutAndQuit.message': '登出後會清理目前登入狀態，並關閉客戶端。',
+  'desktopConfirm.logoutAndQuit.confirm': '確認登出',
+  'desktopConfirm.quitClient.title': '確認關閉客戶端？',
+  'desktopConfirm.quitClient.message': '關閉後會退出客戶端，下次啟動將繼續使用目前登入狀態。',
+  'desktopConfirm.quitClient.confirm': '退出客戶端'
 };
 
 const jaJP: TranslationDictionary = {
@@ -497,7 +521,15 @@ const jaJP: TranslationDictionary = {
   'languagePicker.subtitle.customer': '地域で絞り込んで言語を選択します。選択内容はすぐに反映されます。',
   'languagePicker.close': '言語選択を閉じる',
   'languagePicker.searchPlaceholder': '言語またはコードを検索',
-  'languagePicker.empty': '一致する言語はありません'
+  'languagePicker.empty': '一致する言語はありません',
+  'desktopConfirm.subtitle': 'この操作を確認してください',
+  'desktopConfirm.loading': '確認情報を読み込み中...',
+  'desktopConfirm.logoutAndQuit.title': 'ログアウトしてクライアントを閉じますか？',
+  'desktopConfirm.logoutAndQuit.message': '現在のサインイン状態を消去し、クライアントを閉じます。',
+  'desktopConfirm.logoutAndQuit.confirm': 'ログアウト',
+  'desktopConfirm.quitClient.title': 'クライアントを閉じますか？',
+  'desktopConfirm.quitClient.message': 'クライアントを終了します。次回起動時は現在のサインイン状態を使用します。',
+  'desktopConfirm.quitClient.confirm': 'クライアントを終了'
 };
 
 const koKR: TranslationDictionary = {
@@ -622,7 +654,15 @@ const koKR: TranslationDictionary = {
   'languagePicker.subtitle.customer': '지역별로 필터링해 언어를 선택합니다. 선택값은 즉시 적용됩니다.',
   'languagePicker.close': '언어 선택 닫기',
   'languagePicker.searchPlaceholder': '언어 또는 코드 검색',
-  'languagePicker.empty': '일치하는 언어가 없습니다'
+  'languagePicker.empty': '일치하는 언어가 없습니다',
+  'desktopConfirm.subtitle': '이 작업을 확인하세요',
+  'desktopConfirm.loading': '확인 정보를 불러오는 중...',
+  'desktopConfirm.logoutAndQuit.title': '로그아웃하고 클라이언트를 닫을까요?',
+  'desktopConfirm.logoutAndQuit.message': '현재 로그인 상태를 정리하고 클라이언트를 닫습니다.',
+  'desktopConfirm.logoutAndQuit.confirm': '로그아웃',
+  'desktopConfirm.quitClient.title': '클라이언트를 닫을까요?',
+  'desktopConfirm.quitClient.message': '클라이언트가 종료됩니다. 다음 시작 시 현재 로그인 상태를 계속 사용합니다.',
+  'desktopConfirm.quitClient.confirm': '클라이언트 종료'
 };
 
 const thTH: TranslationDictionary = {
@@ -747,7 +787,15 @@ const thTH: TranslationDictionary = {
   'languagePicker.subtitle.customer': 'กรองตามภูมิภาคและเลือกภาษา ค่าที่เลือกจะมีผลทันที',
   'languagePicker.close': 'ปิดตัวเลือกภาษา',
   'languagePicker.searchPlaceholder': 'ค้นหาภาษาหรือรหัส',
-  'languagePicker.empty': 'ไม่พบภาษาที่ตรงกัน'
+  'languagePicker.empty': 'ไม่พบภาษาที่ตรงกัน',
+  'desktopConfirm.subtitle': 'ยืนยันการดำเนินการนี้',
+  'desktopConfirm.loading': 'กำลังโหลดข้อมูลยืนยัน...',
+  'desktopConfirm.logoutAndQuit.title': 'ออกจากระบบและปิดไคลเอนต์หรือไม่',
+  'desktopConfirm.logoutAndQuit.message': 'ระบบจะล้างสถานะเข้าสู่ระบบปัจจุบันและปิดไคลเอนต์',
+  'desktopConfirm.logoutAndQuit.confirm': 'ออกจากระบบ',
+  'desktopConfirm.quitClient.title': 'ปิดไคลเอนต์หรือไม่',
+  'desktopConfirm.quitClient.message': 'ไคลเอนต์จะปิด และจะใช้สถานะเข้าสู่ระบบปัจจุบันเมื่อเปิดครั้งถัดไป',
+  'desktopConfirm.quitClient.confirm': 'ออกจากไคลเอนต์'
 };
 
 const viVN: TranslationDictionary = {
@@ -872,7 +920,15 @@ const viVN: TranslationDictionary = {
   'languagePicker.subtitle.customer': 'Lọc theo khu vực và chọn ngôn ngữ. Giá trị đã chọn sẽ được áp dụng ngay.',
   'languagePicker.close': 'Đóng chọn ngôn ngữ',
   'languagePicker.searchPlaceholder': 'Tìm ngôn ngữ hoặc mã',
-  'languagePicker.empty': 'Không có ngôn ngữ phù hợp'
+  'languagePicker.empty': 'Không có ngôn ngữ phù hợp',
+  'desktopConfirm.subtitle': 'Xác nhận thao tác này',
+  'desktopConfirm.loading': 'Đang tải thông tin xác nhận...',
+  'desktopConfirm.logoutAndQuit.title': 'Đăng xuất và đóng ứng dụng?',
+  'desktopConfirm.logoutAndQuit.message': 'Trạng thái đăng nhập hiện tại sẽ được xóa và ứng dụng sẽ đóng.',
+  'desktopConfirm.logoutAndQuit.confirm': 'Đăng xuất',
+  'desktopConfirm.quitClient.title': 'Đóng ứng dụng?',
+  'desktopConfirm.quitClient.message': 'Ứng dụng sẽ đóng. Lần khởi động sau sẽ tiếp tục dùng trạng thái đăng nhập hiện tại.',
+  'desktopConfirm.quitClient.confirm': 'Thoát ứng dụng'
 };
 
 const idID: TranslationDictionary = {
@@ -997,7 +1053,15 @@ const idID: TranslationDictionary = {
   'languagePicker.subtitle.customer': 'Filter berdasarkan wilayah lalu pilih bahasa. Pilihan akan langsung diterapkan.',
   'languagePicker.close': 'Tutup pemilih bahasa',
   'languagePicker.searchPlaceholder': 'Cari bahasa atau kode',
-  'languagePicker.empty': 'Tidak ada bahasa yang cocok'
+  'languagePicker.empty': 'Tidak ada bahasa yang cocok',
+  'desktopConfirm.subtitle': 'Konfirmasi tindakan ini',
+  'desktopConfirm.loading': 'Memuat konfirmasi...',
+  'desktopConfirm.logoutAndQuit.title': 'Keluar dan tutup klien?',
+  'desktopConfirm.logoutAndQuit.message': 'Status masuk saat ini akan dibersihkan dan klien akan ditutup.',
+  'desktopConfirm.logoutAndQuit.confirm': 'Keluar',
+  'desktopConfirm.quitClient.title': 'Tutup klien?',
+  'desktopConfirm.quitClient.message': 'Klien akan ditutup. Status masuk saat ini akan digunakan saat mulai berikutnya.',
+  'desktopConfirm.quitClient.confirm': 'Tutup Klien'
 };
 
 const esES: TranslationDictionary = {
@@ -1122,7 +1186,15 @@ const esES: TranslationDictionary = {
   'languagePicker.subtitle.customer': 'Filtra por región y elige un idioma. La selección se aplicará de inmediato.',
   'languagePicker.close': 'Cerrar selector de idioma',
   'languagePicker.searchPlaceholder': 'Buscar idioma o código',
-  'languagePicker.empty': 'No hay idiomas coincidentes'
+  'languagePicker.empty': 'No hay idiomas coincidentes',
+  'desktopConfirm.subtitle': 'Confirma esta acción',
+  'desktopConfirm.loading': 'Cargando confirmación...',
+  'desktopConfirm.logoutAndQuit.title': '¿Cerrar sesión y cerrar el cliente?',
+  'desktopConfirm.logoutAndQuit.message': 'Se limpiará la sesión actual y se cerrará el cliente.',
+  'desktopConfirm.logoutAndQuit.confirm': 'Cerrar sesión',
+  'desktopConfirm.quitClient.title': '¿Cerrar el cliente?',
+  'desktopConfirm.quitClient.message': 'El cliente se cerrará. En el próximo inicio se usará la sesión actual.',
+  'desktopConfirm.quitClient.confirm': 'Salir del cliente'
 };
 
 const ptBR: TranslationDictionary = {
@@ -1247,7 +1319,15 @@ const ptBR: TranslationDictionary = {
   'languagePicker.subtitle.customer': 'Filtre por região e escolha um idioma. A seleção será aplicada imediatamente.',
   'languagePicker.close': 'Fechar seletor de idioma',
   'languagePicker.searchPlaceholder': 'Buscar idioma ou código',
-  'languagePicker.empty': 'Nenhum idioma correspondente'
+  'languagePicker.empty': 'Nenhum idioma correspondente',
+  'desktopConfirm.subtitle': 'Confirme esta ação',
+  'desktopConfirm.loading': 'Carregando confirmação...',
+  'desktopConfirm.logoutAndQuit.title': 'Sair e fechar o cliente?',
+  'desktopConfirm.logoutAndQuit.message': 'A sessão atual será limpa e o cliente será fechado.',
+  'desktopConfirm.logoutAndQuit.confirm': 'Sair',
+  'desktopConfirm.quitClient.title': 'Fechar o cliente?',
+  'desktopConfirm.quitClient.message': 'O cliente será fechado. Na próxima inicialização, a sessão atual será usada.',
+  'desktopConfirm.quitClient.confirm': 'Sair do cliente'
 };
 
 
@@ -1374,7 +1454,15 @@ const my: TranslationDictionary = {
   'languagePicker.subtitle.customer': 'ဒေသအလိုက် စစ်ထုတ်ပြီး ဘာသာစကား ရွေးပါ။ ရွေးချယ်မှုသည် ချက်ချင်း သက်ရောက်ပါမည်။',
   'languagePicker.close': 'ဘာသာစကားရွေးချယ်မှု ပိတ်ရန်',
   'languagePicker.searchPlaceholder': 'ဘာသာစကား သို့မဟုတ် ကုဒ် ရှာရန်',
-  'languagePicker.empty': 'ကိုက်ညီသော ဘာသာစကား မရှိပါ'
+  'languagePicker.empty': 'ကိုက်ညီသော ဘာသာစကား မရှိပါ',
+  'desktopConfirm.subtitle': 'ဤလုပ်ဆောင်ချက်ကို အတည်ပြုပါ',
+  'desktopConfirm.loading': 'အတည်ပြုအချက်အလက် ဖတ်နေသည်...',
+  'desktopConfirm.logoutAndQuit.title': 'အကောင့်ထွက်ပြီး ကလိုင်းယင့်ကို ပိတ်မလား။',
+  'desktopConfirm.logoutAndQuit.message': 'လက်ရှိဝင်ရောက်မှုအခြေအနေကို ရှင်းလင်းပြီး ကလိုင်းယင့်ကို ပိတ်ပါမည်။',
+  'desktopConfirm.logoutAndQuit.confirm': 'အကောင့်ထွက်မည်',
+  'desktopConfirm.quitClient.title': 'ကလိုင်းယင့်ကို ပိတ်မလား။',
+  'desktopConfirm.quitClient.message': 'ကလိုင်းယင့်ကို ပိတ်ပါမည်။ နောက်တစ်ကြိမ်စတင်ချိန်တွင် လက်ရှိဝင်ရောက်မှုအခြေအနေကို ဆက်အသုံးပြုပါမည်။',
+  'desktopConfirm.quitClient.confirm': 'ကလိုင်းယင့်မှ ထွက်မည်'
 };
 
 const announcementDictionaries: Record<DesktopUiLocale, TranslationDictionary> = {

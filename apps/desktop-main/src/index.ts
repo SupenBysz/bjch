@@ -373,6 +373,8 @@ const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
 };
 type DesktopWindowTheme = 'light' | 'dark';
 type ProxySettingsWindowPanel = 'login-proxy' | 'proxy' | 'business-dns';
+type DesktopConfirmWindowKind = 'logout-and-quit' | 'quit-client';
+type DesktopConfirmWindowTone = 'danger' | 'default';
 
 function normalizeIpcAuthErrorText(error: unknown) {
   const candidate = error as {
@@ -430,6 +432,7 @@ function shouldForceLogoutForIpcAuthError(channel: string, error: unknown) {
     normalizedChannel === 'kt4-desktop:auth-login' ||
     normalizedChannel === 'kt4-desktop:auth-logout' ||
     normalizedChannel === 'kt4-desktop:auth-force-logout' ||
+    normalizedChannel === 'kt4-desktop:auth-request-logout-and-quit' ||
     normalizedChannel === 'kt4-desktop:auth-change-password' ||
     normalizedChannel === 'kt4-desktop:get-auth-snapshot'
   ) {
@@ -1099,6 +1102,29 @@ interface PlatformAutoRestorePromptWindowResult {
   failedCount?: number;
   skippedCount?: number;
   unconfirmedCount?: number;
+}
+
+interface DesktopConfirmWindowPayload {
+  kind: DesktopConfirmWindowKind;
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+  tone: DesktopConfirmWindowTone;
+  nonce: number;
+}
+
+interface DesktopConfirmWindowResult {
+  confirmed: boolean;
+  action: 'confirm' | 'cancel' | 'closed';
+}
+
+interface DesktopConfirmWindowHandle {
+  window: BrowserWindow;
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+  payload: DesktopConfirmWindowPayload;
+  promise: Promise<DesktopConfirmWindowResult>;
+  resolve: (value: DesktopConfirmWindowResult) => void;
+  settled: boolean;
 }
 
 interface PlatformAutoRestorePromptWindowHandle {
@@ -6574,6 +6600,8 @@ let duplicateFanDetectionWindowHandle: DuplicateFanDetectionWindowHandle | null 
 let whatsAppDuplicateFanDetailWindowHandle: WhatsAppDuplicateFanDetailWindowHandle | null = null;
 let quickPhraseEditWindowHandle: QuickPhraseEditWindowHandle | null = null;
 let platformAutoRestorePromptWindowHandle: PlatformAutoRestorePromptWindowHandle | null = null;
+let desktopConfirmWindowHandle: DesktopConfirmWindowHandle | null = null;
+let logoutAndQuitInFlight: Promise<void> | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
 let isHandlingPrimaryWindowClose = false;
@@ -22202,6 +22230,48 @@ async function exitApplication(source = 'exit_application') {
   closeApplicationWindows();
 }
 
+async function requestLogoutAndQuit(
+  args?: {
+    locale?: DesktopBrandLocale | string | null;
+    theme?: DesktopWindowTheme | string | null;
+  },
+  ownerWindow?: BrowserWindow | null
+) {
+  if (logoutAndQuitInFlight) {
+    return logoutAndQuitInFlight;
+  }
+
+  logoutAndQuitInFlight = (async () => {
+    const locale = normalizeDesktopBrandLocale(args?.locale) ?? resolveDesktopBrandLocale();
+    const theme = resolveDesktopWindowTheme(args?.theme ?? workspaceRuntimeTheme);
+    const confirmation = await openDesktopConfirmWindow({
+      kind: 'logout-and-quit',
+      locale,
+      theme,
+      tone: 'danger'
+    }, ownerWindow ?? primaryWindow);
+
+    if (!confirmation.confirmed) {
+      return;
+    }
+
+    const snapshot = await authRuntime.logout();
+    const publicBrandSnapshot = await authRuntime.refreshPublicBrandProfile({
+      status: snapshot.status,
+      lastError: snapshot.lastError
+    });
+    syncDesktopBrandPresentation(publicBrandSnapshot);
+    await clearSignedInDesktopState();
+    applyPrimaryWindowSizingForAuthState(primaryWindow, false);
+    void setPrimaryWindowAlwaysOnTop(false, false);
+    await exitApplication('auth_logout_and_quit');
+  })().finally(() => {
+    logoutAndQuitInFlight = null;
+  });
+
+  return logoutAndQuitInFlight;
+}
+
 async function handlePrimaryWindowClose(mainWindow: BrowserWindow) {
   if (isQuitting || isHandlingPrimaryWindowClose) {
     return;
@@ -22210,26 +22280,26 @@ async function handlePrimaryWindowClose(mainWindow: BrowserWindow) {
   const authSnapshot = authRuntime.snapshot();
 
   if (authSnapshot.status !== 'authenticated') {
-    await exitApplication();
+    await exitApplication('primary_window_close');
     return;
   }
 
   isHandlingPrimaryWindowClose = true;
   try {
-    const { response } = await dialog.showMessageBox(mainWindow, {
-      type: 'question',
-      buttons: ['取消', '退出'],
-      defaultId: 1,
-      cancelId: 0,
-      noLink: true,
-      title: resolveDesktopAppTitle(authSnapshot),
-      message: `确认退出${resolveDesktopAppTitle(authSnapshot)}？`,
-      detail: '当前已登录，退出后会关闭桌面客户端。'
-    });
+    const confirmation = await openDesktopConfirmWindow({
+      kind: 'quit-client',
+      locale: resolveDesktopBrandLocale(),
+      theme: workspaceRuntimeTheme,
+      tone: 'danger'
+    }, mainWindow);
 
-    if (response === 1) {
-      await exitApplication();
+    if (confirmation.confirmed) {
+      await exitApplication('primary_window_close');
     }
+  } catch (error) {
+    console.warn('[app] close confirmation failed', {
+      error: error instanceof Error ? error.message : String(error)
+    });
   } finally {
     if (!isQuitting) {
       isHandlingPrimaryWindowClose = false;
@@ -22476,6 +22546,30 @@ function closePlatformAutoRestorePromptWindow() {
   settlePlatformAutoRestorePromptWindow('later');
 }
 
+function settleDesktopConfirmWindow(result: DesktopConfirmWindowResult) {
+  const currentHandle = desktopConfirmWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.settled) {
+    currentHandle.settled = true;
+    currentHandle.resolve(result);
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (desktopConfirmWindowHandle === currentHandle) {
+    desktopConfirmWindowHandle = null;
+  }
+}
+
+function closeDesktopConfirmWindow(action: DesktopConfirmWindowResult['action'] = 'closed') {
+  settleDesktopConfirmWindow({ confirmed: false, action });
+}
+
 function syncSupportFeedbackWindowTheme(theme: DesktopWindowTheme) {
   const currentHandle = supportFeedbackWindowHandle;
   if (!currentHandle || currentHandle.window.isDestroyed()) {
@@ -22550,6 +22644,21 @@ function syncPlatformAutoRestorePromptWindowTheme(theme: DesktopWindowTheme) {
   currentHandle.window.webContents.send('kt4-desktop:platform-auto-restore-prompt-theme-changed', { theme });
 }
 
+function syncDesktopConfirmWindowTheme(theme: DesktopWindowTheme) {
+  const currentHandle = desktopConfirmWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  currentHandle.theme = theme;
+  currentHandle.payload = {
+    ...currentHandle.payload,
+    theme
+  };
+  currentHandle.window.setBackgroundColor('#00000000');
+  currentHandle.window.webContents.send('kt4-desktop:desktop-confirm-window-theme-changed', { theme });
+}
+
 function broadcastQuickPhraseSaved(phrase: QuickPhraseV1) {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
@@ -22592,6 +22701,116 @@ function resizeAnnouncementDetailWindow(height: number) {
     ...currentBounds,
     height: nextHeight
   });
+}
+
+async function openDesktopConfirmWindow(
+  args: {
+    kind: DesktopConfirmWindowKind;
+    locale?: DesktopBrandLocale | string | null;
+    theme?: DesktopWindowTheme | string | null;
+    tone?: DesktopConfirmWindowTone | string | null;
+  },
+  parentWindow?: BrowserWindow | null
+): Promise<DesktopConfirmWindowResult> {
+  const existingHandle = desktopConfirmWindowHandle;
+  if (existingHandle && !existingHandle.window.isDestroyed()) {
+    existingHandle.window.show();
+    existingHandle.window.focus();
+    return existingHandle.promise;
+  }
+  if (existingHandle) {
+    desktopConfirmWindowHandle = null;
+  }
+
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    return { confirmed: false, action: 'closed' };
+  }
+
+  const kind: DesktopConfirmWindowKind = args.kind === 'quit-client' ? 'quit-client' : 'logout-and-quit';
+  const locale = normalizeDesktopBrandLocale(args.locale) ?? resolveDesktopBrandLocale();
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+  const tone: DesktopConfirmWindowTone = args.tone === 'default' ? 'default' : 'danger';
+  const payload: DesktopConfirmWindowPayload = {
+    kind,
+    locale,
+    theme,
+    tone,
+    nonce: Date.now()
+  };
+
+  let resolveResult: (value: DesktopConfirmWindowResult) => void = () => undefined;
+  const promise = new Promise<DesktopConfirmWindowResult>((resolve) => {
+    resolveResult = resolve;
+  });
+
+  const confirmWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: true,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: false,
+    width: 480,
+    height: 272,
+    minWidth: 440,
+    minHeight: 248,
+    backgroundColor: '#00000000',
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: resolveDesktopAppTitle()
+  });
+
+  const handle: DesktopConfirmWindowHandle = {
+    window: confirmWindow,
+    locale,
+    theme,
+    payload,
+    promise,
+    resolve: resolveResult,
+    settled: false
+  };
+  desktopConfirmWindowHandle = handle;
+
+  confirmWindow.on('closed', () => {
+    if (desktopConfirmWindowHandle === handle) {
+      desktopConfirmWindowHandle = null;
+    }
+    if (!handle.settled) {
+      handle.settled = true;
+      handle.resolve({ confirmed: false, action: 'closed' });
+    }
+  });
+
+  confirmWindow.once('ready-to-show', () => {
+    centerChildWindowInParent(confirmWindow, resolvedParent, 16);
+    confirmWindow.show();
+    confirmWindow.focus();
+  });
+
+  void loadRendererWindow(confirmWindow, buildThemedRendererQuery({
+    modal: 'desktop-confirm',
+    kind,
+    locale,
+    nonce: String(payload.nonce)
+  }, theme)).catch((error) => {
+    if (!handle.settled) {
+      handle.settled = true;
+      handle.resolve({ confirmed: false, action: 'closed' });
+    }
+    if (!confirmWindow.isDestroyed()) {
+      confirmWindow.destroy();
+    }
+    if (desktopConfirmWindowHandle === handle) {
+      desktopConfirmWindowHandle = null;
+    }
+    console.error('[desktop-confirm] failed to load confirm window', error);
+  });
+
+  return promise;
 }
 
 async function openLanguagePickerWindow(
@@ -27406,6 +27625,32 @@ ipcMain.handle('kt4-desktop:close-platform-auto-restore-prompt-window', async ()
 });
 
 ipcMain.handle(
+  'kt4-desktop:get-desktop-confirm-window-payload',
+  async (): Promise<DesktopConfirmWindowPayload | null> => {
+    return desktopConfirmWindowHandle?.payload ?? null;
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:submit-desktop-confirm-window',
+  async (_event, args?: Partial<DesktopConfirmWindowResult> | null): Promise<void> => {
+    const action: DesktopConfirmWindowResult['action'] = args?.confirmed
+      ? 'confirm'
+      : args?.action === 'cancel'
+        ? 'cancel'
+        : 'closed';
+    settleDesktopConfirmWindow({
+      confirmed: Boolean(args?.confirmed),
+      action
+    });
+  }
+);
+
+ipcMain.handle('kt4-desktop:close-desktop-confirm-window', async (): Promise<void> => {
+  closeDesktopConfirmWindow('cancel');
+});
+
+ipcMain.handle(
   'kt4-desktop:open-announcements-panel',
   async (
     event,
@@ -27959,6 +28204,7 @@ ipcMain.handle(
     syncWhatsAppDuplicateFanDetailWindowTheme(workspaceRuntimeTheme);
     syncQuickPhraseEditWindowTheme(workspaceRuntimeTheme);
     syncPlatformAutoRestorePromptWindowTheme(workspaceRuntimeTheme);
+    syncDesktopConfirmWindowTheme(workspaceRuntimeTheme);
     await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
 );
@@ -28120,6 +28366,13 @@ ipcMain.handle('kt4-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV
   void setPrimaryWindowAlwaysOnTop(false, false);
   return publicBrandSnapshot;
 });
+
+ipcMain.handle(
+  'kt4-desktop:auth-request-logout-and-quit',
+  async (_event, args?: { locale?: DesktopBrandLocale | string | null; theme?: DesktopWindowTheme | string | null }): Promise<void> => {
+    await requestLogoutAndQuit(args, BrowserWindow.fromWebContents(_event.sender));
+  }
+);
 
 ipcMain.handle(
   'kt4-desktop:auth-force-logout',

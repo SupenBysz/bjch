@@ -58,6 +58,9 @@ const MODAL_COMPONENTS: Record<string, ComponentType> = {
     import('../PlatformAutoRestorePromptWindowApp').then((module) => ({
       default: module.PlatformAutoRestorePromptWindowApp
     }))
+  ),
+  'desktop-confirm': lazy(() =>
+    import('../DesktopConfirmWindowApp').then((module) => ({ default: module.DesktopConfirmWindowApp }))
   )
 };
 
