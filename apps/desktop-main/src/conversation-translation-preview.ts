@@ -5,6 +5,7 @@ import type {
   ConversationTranslationPreviewProviderOptionV1,
   ConversationTranslationPreviewContextRequestV1,
   ConversationTranslationPreviewContextV1,
+  DefaultTranslationChannelV1,
   LocalTranslationPreviewRequestV1,
   LocalTranslationPreviewResultV1,
   TranslationProviderIdV1,
@@ -273,6 +274,16 @@ export function normalizeComposerTranslationChannel(value?: string | null): Comp
   return 'local-provider';
 }
 
+export function normalizeDefaultTranslationChannel(value?: string | null): DefaultTranslationChannelV1 {
+  if (value === 'google-local' || value === 'gogopad-local') {
+    return value;
+  }
+  if (value === 'gpt-input-refine-translate' || value === 'source-original') {
+    return value;
+  }
+  return 'auto';
+}
+
 export function buildConversationTranslationPreviewChannelOptions(input?: {
   selectedProvider?: 'google-local' | 'gogopad-local';
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
@@ -514,8 +525,12 @@ export async function resolveConversationTranslationPreviewContext(input: {
   selectedProvider?: 'google-local' | 'gogopad-local';
   availableProviders?: string[];
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
-  translationPreferenceScope?: 'conversation' | 'workspace';
+  translationPreferenceScope?: ConversationTranslationPreviewContextV1['translationPreferenceScope'];
   translationPreferenceUpdatedAt?: string | null;
+  defaultTranslationChannel?: DefaultTranslationChannelV1 | null;
+  forceDefaultTranslationChannel?: boolean | null;
+  hasConversationPreference?: boolean | null;
+  conversationPreferenceSuppressed?: boolean | null;
 }): Promise<ConversationTranslationPreviewContextV1> {
   const sourceLang = PREVIEW_SOURCE_LANG;
   const sourceLangLabel = resolvePreviewLanguageLabel(sourceLang);
@@ -582,8 +597,12 @@ export async function resolveConversationTranslationPreviewContext(input: {
     selectedProviderLabel: PROVIDER_LABELS[selectedProvider],
     availableLocalProviders,
     composerTranslationChannel,
-    translationPreferenceScope: input.translationPreferenceScope === 'conversation' ? 'conversation' : 'workspace',
+    translationPreferenceScope: input.translationPreferenceScope ?? 'workspace',
     translationPreferenceUpdatedAt: input.translationPreferenceUpdatedAt ?? null,
+    defaultTranslationChannel: normalizeDefaultTranslationChannel(input.defaultTranslationChannel),
+    forceDefaultTranslationChannel: input.forceDefaultTranslationChannel === true,
+    hasConversationPreference: input.hasConversationPreference === true,
+    conversationPreferenceSuppressed: input.conversationPreferenceSuppressed === true,
     availableTranslationChannels,
     enabled: Boolean(targetLang),
     disabledReason: targetLang

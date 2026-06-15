@@ -1034,6 +1034,7 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /channel: 'gpt-input-refine-translate'/);
   assert.match(source, /description: 'AI 润色翻译，不读取上下文'/);
   assert.match(source, /id: 'conversation-default'/);
+  assert.match(source, /translationPreferenceScope === 'temporary'/);
   assert.match(source, /resetConversationPreference: true/);
   assert.match(source, /仅当前对话生效/);
   assert.match(source, /function resolveTranslationPreviewSourceOriginalCopy\(key\)/);

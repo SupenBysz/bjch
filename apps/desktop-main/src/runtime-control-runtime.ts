@@ -9,7 +9,8 @@ import {
   type DeviceRuntimeDeviceInfo,
   type DeviceRuntimeEffectiveKeepAliveConfig,
   type DeviceRuntimeNetworkInfo,
-  type DeviceRuntimeResourceUsage
+  type DeviceRuntimeResourceUsage,
+  type DeviceRuntimeSummary
 } from '@kt4/communication';
 
 export interface RuntimeControlRuntimeSnapshot {
@@ -63,6 +64,7 @@ interface RuntimeControlRuntimeOptions {
     context: RuntimeControlCommandExecutionContext
   ) => Promise<void> | void;
   onRuntimeConfig?: (config: DeviceRuntimeEffectiveKeepAliveConfig | undefined) => Promise<void> | void;
+  runtimeSummaryProvider?: () => DeviceRuntimeSummary | undefined;
 }
 
 interface CpuSnapshot {
@@ -473,7 +475,8 @@ export function createRuntimeControlRuntime(
         platform: options.platform,
         deviceInfo: telemetry.deviceInfo,
         networkInfo: telemetry.networkInfo,
-        resourceUsage: telemetry.resourceUsage
+        resourceUsage: telemetry.resourceUsage,
+        runtimeSummary: options.runtimeSummaryProvider?.()
       },
       correlationId
     );

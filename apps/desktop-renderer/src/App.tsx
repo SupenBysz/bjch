@@ -118,6 +118,7 @@ import type {
   AnnouncementOpenSourceV1,
   ClientAnnouncementSnapshotV1,
   ClientAnnouncementV1,
+  DefaultTranslationChannelV1,
   CreateQuickPhraseCategoryRequestV1,
   CreateQuickPhraseRequestV1,
   ConversationArchiveOpenConversationQueryInputV1,
@@ -772,6 +773,10 @@ type DesktopBridgeApi = {
   }) => void): () => void;
   setWorkspaceSection(section: WorkspaceSection): Promise<DesktopLocalPersistenceSnapshotV1>;
   setDefaultCustomerLanguage(language: string | null): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setTranslationChannelPreference(args: {
+    defaultTranslationChannel?: DefaultTranslationChannelV1 | null;
+    forceDefaultTranslationChannel?: boolean | null;
+  }): Promise<DesktopLocalPersistenceSnapshotV1>;
   openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1 & { theme?: DesktopWindowTheme }): Promise<DesktopPlatformPortDialogResultV1 | null>;
   openLanguagePicker(args: {
     locale: Locale;
@@ -3536,6 +3541,15 @@ type WorkspaceUiTextKey =
   | 'settings.translation.unknownCustomerLabel'
   | 'settings.translation.preSendPreview'
   | 'settings.translation.preSendPreviewLead'
+  | 'settings.translation.defaultChannel'
+  | 'settings.translation.defaultChannelLead'
+  | 'settings.translation.forceDefaultChannel'
+  | 'settings.translation.forceDefaultChannelLead'
+  | 'settings.translation.channel.auto'
+  | 'settings.translation.channel.google'
+  | 'settings.translation.channel.gogopad'
+  | 'settings.translation.channel.gpt'
+  | 'settings.translation.channel.sourceOriginal'
   | 'settings.notifications.soundAlerts'
   | 'settings.notifications.muted'
   | 'settings.notifications.enabled'
@@ -4597,6 +4611,123 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
 'es-ES': 'Enviar usa solo la vista previa lista; se bloquea hasta que esté preparada.',
     'pt-BR': 'Enviar usa apenas a prévia pronta; bloqueia até a tradução estar pronta.'
   },
+  'settings.translation.defaultChannel': {
+    'zh-CN': '默认翻译通道',
+    'en-US': 'Default Translation Channel',
+    'zh-TW': '預設翻譯通道',
+    'ja-JP': '既定の翻訳チャネル',
+    'ko-KR': '기본 번역 채널',
+    'th-TH': 'ช่องทางแปลเริ่มต้น',
+    'vi-VN': 'Kênh dịch mặc định',
+    'id-ID': 'Kanal terjemahan default',
+        'my': 'မူရင်းဘာသာပြန်ချန်နယ်',
+'es-ES': 'Canal de traducción predeterminado',
+    'pt-BR': 'Canal de tradução padrão'
+  },
+  'settings.translation.defaultChannelLead': {
+    'zh-CN': '会话未单独设置时使用该通道；自动会跟随当前可用本地通道。',
+    'en-US': 'Used when a conversation has no custom channel; Auto follows the current local channel.',
+    'zh-TW': '會話未單獨設定時使用該通道；自動會跟隨目前可用本地通道。',
+    'ja-JP': '会話別設定がない場合に使用します。自動は現在利用可能なローカルチャネルに従います。',
+    'ko-KR': '대화별 설정이 없을 때 사용합니다. 자동은 현재 사용 가능한 로컬 채널을 따릅니다.',
+    'th-TH': 'ใช้เมื่อแชทยังไม่มีช่องทางเฉพาะ อัตโนมัติจะตามช่องทางในเครื่องที่พร้อมใช้',
+    'vi-VN': 'Dùng khi hội thoại chưa đặt riêng; Tự động theo kênh cục bộ hiện có.',
+    'id-ID': 'Dipakai saat percakapan belum punya kanal khusus; Otomatis mengikuti kanal lokal aktif.',
+        'my': 'စကားဝိုင်းတွင် သီးခြားချန်နယ်မရှိသေးပါက အသုံးပြုသည်။ အလိုအလျောက်သည် လက်ရှိရရှိနိုင်သော local ချန်နယ်ကို လိုက်နာသည်။',
+'es-ES': 'Se usa si la conversación no tiene canal propio; Automático sigue el canal local disponible.',
+    'pt-BR': 'Usado quando a conversa não tem canal próprio; Automático segue o canal local disponível.'
+  },
+  'settings.translation.forceDefaultChannel': {
+    'zh-CN': '强制覆盖各会话自定义设置',
+    'en-US': 'Force override conversation channels',
+    'zh-TW': '強制覆蓋各會話自訂設定',
+    'ja-JP': '会話別チャネルを強制上書き',
+    'ko-KR': '대화별 채널 강제 덮어쓰기',
+    'th-TH': 'บังคับทับช่องทางของแต่ละแชท',
+    'vi-VN': 'Buộc ghi đè kênh từng hội thoại',
+    'id-ID': 'Paksa timpa kanal percakapan',
+        'my': 'စကားဝိုင်းချန်နယ်များကို အတင်းအစားထိုးပါ',
+'es-ES': 'Forzar anulación de canales por conversación',
+    'pt-BR': 'Forçar substituição dos canais da conversa'
+  },
+  'settings.translation.forceDefaultChannelLead': {
+    'zh-CN': '开启后仍可在会话内临时切换，重新加载会话后恢复默认；原会话设置会保留。',
+    'en-US': 'When enabled, conversation changes are temporary and reset on reload; saved conversation settings stay intact.',
+    'zh-TW': '開啟後仍可在會話內臨時切換，重新載入會話後恢復預設；原會話設定會保留。',
+    'ja-JP': '有効時も会話内で一時変更できます。再読み込み後は既定に戻り、保存済み設定は保持されます。',
+    'ko-KR': '켜면 대화 안 변경은 임시이며 다시 로드하면 기본값으로 돌아갑니다. 저장된 설정은 유지됩니다.',
+    'th-TH': 'เมื่อเปิดอยู่ การเปลี่ยนในแชทเป็นแบบชั่วคราวและกลับค่าเดิมหลังโหลดใหม่ โดยยังเก็บค่าที่บันทึกไว้',
+    'vi-VN': 'Khi bật, đổi trong hội thoại chỉ tạm thời và hoàn về mặc định khi tải lại; thiết lập đã lưu vẫn giữ.',
+    'id-ID': 'Saat aktif, perubahan di percakapan bersifat sementara dan kembali saat dimuat ulang; setelan tersimpan tetap ada.',
+        'my': 'ဖွင့်ထားပါက စကားဝိုင်းအတွင်းပြောင်းလဲမှုများသည် ယာယီသာဖြစ်ပြီး ပြန်လည်တင်သည့်အခါ မူရင်းသို့ပြန်သွားသည်။ သိမ်းထားသောဆက်တင်များ မပျက်ပါ။',
+'es-ES': 'Si está activo, los cambios de conversación son temporales y se restablecen al recargar; lo guardado se conserva.',
+    'pt-BR': 'Quando ativo, mudanças na conversa são temporárias e voltam ao recarregar; as salvas são preservadas.'
+  },
+  'settings.translation.channel.auto': {
+    'zh-CN': '自动',
+    'en-US': 'Auto',
+    'zh-TW': '自動',
+    'ja-JP': '自動',
+    'ko-KR': '자동',
+    'th-TH': 'อัตโนมัติ',
+    'vi-VN': 'Tự động',
+    'id-ID': 'Otomatis',
+        'my': 'အလိုအလျောက်',
+'es-ES': 'Automático',
+    'pt-BR': 'Automático'
+  },
+  'settings.translation.channel.google': {
+    'zh-CN': 'Google',
+    'en-US': 'Google',
+    'zh-TW': 'Google',
+    'ja-JP': 'Google',
+    'ko-KR': 'Google',
+    'th-TH': 'Google',
+    'vi-VN': 'Google',
+    'id-ID': 'Google',
+        'my': 'Google',
+'es-ES': 'Google',
+    'pt-BR': 'Google'
+  },
+  'settings.translation.channel.gogopad': {
+    'zh-CN': 'GoGoPad',
+    'en-US': 'GoGoPad',
+    'zh-TW': 'GoGoPad',
+    'ja-JP': 'GoGoPad',
+    'ko-KR': 'GoGoPad',
+    'th-TH': 'GoGoPad',
+    'vi-VN': 'GoGoPad',
+    'id-ID': 'GoGoPad',
+        'my': 'GoGoPad',
+'es-ES': 'GoGoPad',
+    'pt-BR': 'GoGoPad'
+  },
+  'settings.translation.channel.gpt': {
+    'zh-CN': 'GPT',
+    'en-US': 'GPT',
+    'zh-TW': 'GPT',
+    'ja-JP': 'GPT',
+    'ko-KR': 'GPT',
+    'th-TH': 'GPT',
+    'vi-VN': 'GPT',
+    'id-ID': 'GPT',
+        'my': 'GPT',
+'es-ES': 'GPT',
+    'pt-BR': 'GPT'
+  },
+  'settings.translation.channel.sourceOriginal': {
+    'zh-CN': '不翻译',
+    'en-US': 'Do Not Translate',
+    'zh-TW': '不翻譯',
+    'ja-JP': '翻訳しない',
+    'ko-KR': '번역 안 함',
+    'th-TH': 'ไม่แปล',
+    'vi-VN': 'Không dịch',
+    'id-ID': 'Jangan terjemahkan',
+        'my': 'ဘာသာမပြန်ပါ',
+'es-ES': 'No traducir',
+    'pt-BR': 'Não traduzir'
+  },
   'settings.notifications.soundAlerts': {
     'zh-CN': '声音提醒',
     'en-US': 'Sound Alerts',
@@ -5005,6 +5136,40 @@ function workspaceText(locale: Locale, key: WorkspaceUiTextKey, values?: Record<
     }
   }
   return text;
+}
+
+const DEFAULT_TRANSLATION_CHANNEL_OPTIONS: DefaultTranslationChannelV1[] = [
+  'auto',
+  'google-local',
+  'gogopad-local',
+  'gpt-input-refine-translate',
+  'source-original'
+];
+
+function normalizeDefaultTranslationChannelValue(value?: string | null): DefaultTranslationChannelV1 {
+  if (value === 'google-local' || value === 'gogopad-local') {
+    return value;
+  }
+  if (value === 'gpt-input-refine-translate' || value === 'source-original') {
+    return value;
+  }
+  return 'auto';
+}
+
+function formatDefaultTranslationChannelLabel(locale: Locale, channel: DefaultTranslationChannelV1) {
+  switch (channel) {
+    case 'google-local':
+      return workspaceText(locale, 'settings.translation.channel.google');
+    case 'gogopad-local':
+      return workspaceText(locale, 'settings.translation.channel.gogopad');
+    case 'gpt-input-refine-translate':
+      return workspaceText(locale, 'settings.translation.channel.gpt');
+    case 'source-original':
+      return workspaceText(locale, 'settings.translation.channel.sourceOriginal');
+    case 'auto':
+    default:
+      return workspaceText(locale, 'settings.translation.channel.auto');
+  }
 }
 
 function formatQuickPhraseSeconds(seconds?: number | null) {
@@ -11247,6 +11412,10 @@ export function App() {
   );
   const defaultCustomerLanguage = effectiveWorkspacePreference?.defaultCustomerLanguage ?? '';
   const defaultCustomerLanguageLabel = resolvePortLanguageLabel(locale, defaultCustomerLanguage);
+  const defaultTranslationChannel = normalizeDefaultTranslationChannelValue(
+    effectiveWorkspacePreference?.defaultTranslationChannel
+  );
+  const forceDefaultTranslationChannel = effectiveWorkspacePreference?.forceDefaultTranslationChannel === true;
   const isLocalPersistenceRestoring = isAuthenticated && !effectiveLocalPersistence;
   const activeHomeWorkspaceTab =
     homeWorkspaceTabs.find((tab) => tab.id === activeHomeWorkspaceTabId) ?? HOME_WORKSPACE_DEFAULT_TAB;
@@ -13404,6 +13573,76 @@ export function App() {
       showAppError(saveError instanceof Error ? saveError.message : 'default customer language save failed');
     }
   }
+
+  async function handleSetDefaultTranslationChannel(channel: DefaultTranslationChannelV1) {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+    const normalizedChannel = normalizeDefaultTranslationChannelValue(channel);
+    if (normalizedChannel === defaultTranslationChannel) {
+      return;
+    }
+
+    try {
+      const localPersistence = await bridge.setTranslationChannelPreference({
+        defaultTranslationChannel: normalizedChannel
+      });
+      applyLocalPersistenceSnapshot(localPersistence);
+    } catch (saveError) {
+      showAppError(saveError instanceof Error ? saveError.message : 'default translation channel save failed');
+    }
+  }
+
+  async function handleSetForceDefaultTranslationChannel(checked: boolean) {
+    if (!bridge || !isAuthenticated || checked === forceDefaultTranslationChannel) {
+      return;
+    }
+
+    try {
+      const localPersistence = await bridge.setTranslationChannelPreference({
+        forceDefaultTranslationChannel: checked
+      });
+      applyLocalPersistenceSnapshot(localPersistence);
+    } catch (saveError) {
+      showAppError(saveError instanceof Error ? saveError.message : 'translation channel override save failed');
+    }
+  }
+
+  const renderTranslationChannelPreferenceCard = (options: {
+    titleWeight: number;
+    buttonSize: 'compact-sm' | 'xs';
+    cardClassName?: string;
+  }) => (
+    <Card withBorder className={options.cardClassName}>
+      <Stack gap="sm">
+        <Box>
+          <Text fw={options.titleWeight}>{workspaceText(locale, 'settings.translation.defaultChannel')}</Text>
+          <Text size="sm" c="dimmed" mt={4}>
+            {workspaceText(locale, 'settings.translation.defaultChannelLead')}
+          </Text>
+        </Box>
+        <Group gap="xs" wrap="wrap">
+          {DEFAULT_TRANSLATION_CHANNEL_OPTIONS.map((channel) => (
+            <Button
+              key={channel}
+              size={options.buttonSize}
+              variant={defaultTranslationChannel === channel ? 'filled' : 'light'}
+              onClick={() => void handleSetDefaultTranslationChannel(channel)}
+            >
+              {formatDefaultTranslationChannelLabel(locale, channel)}
+            </Button>
+          ))}
+        </Group>
+        <Switch
+          className="home-settings-theme-switch"
+          checked={forceDefaultTranslationChannel}
+          label={workspaceText(locale, 'settings.translation.forceDefaultChannel')}
+          description={workspaceText(locale, 'settings.translation.forceDefaultChannelLead')}
+          onChange={(event) => void handleSetForceDefaultTranslationChannel(event.currentTarget.checked)}
+        />
+      </Stack>
+    </Card>
+  );
 
   function handleSecondaryNavResizeMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -24140,6 +24379,11 @@ export function App() {
                                   </SimpleGrid>
                                 ) : effectiveSelectedSettingsSection === 'translation' ? (
                                   <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+                                    {renderTranslationChannelPreferenceCard({
+                                      titleWeight: 800,
+                                      buttonSize: 'compact-sm',
+                                      cardClassName: 'home-settings-action-card'
+                                    })}
                                     <Card withBorder className="home-settings-action-card">
                                       <Text fw={800}>{workspaceText(locale, 'settings.translation.defaultTarget')}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
@@ -24967,6 +25211,10 @@ export function App() {
                             ) : null}
                             {effectiveSelectedSettingsSection === 'translation' ? (
                               <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+                                {renderTranslationChannelPreferenceCard({
+                                  titleWeight: 700,
+                                  buttonSize: 'xs'
+                                })}
                                 <Card withBorder>
                                   <Stack gap="xs">
                                     <Text fw={700}>{workspaceText(locale, 'settings.translation.defaultTarget')}</Text>

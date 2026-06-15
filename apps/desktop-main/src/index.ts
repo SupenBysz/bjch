@@ -48,6 +48,7 @@ import {
   type DeviceRuntimeCommandStatusReport,
   type DeviceRuntimeCommandView,
   type DeviceRuntimeEffectiveKeepAliveConfig,
+  type DeviceRuntimeSummary,
   type PrivateServiceClient
 } from '@kt4/communication';
 import { createConversationPipelineSkeleton } from '@kt4/conversation-pipeline';
@@ -103,6 +104,7 @@ import type {
   DesktopDuplicateFanWorkbenchRestoreBatchRequestV1,
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
+  DefaultTranslationChannelV1,
   DesktopValidContactAccountBindingListResponseV1,
   DesktopValidContactAccountBindingV1,
   DesktopValidContactAddedContactListRequestV1,
@@ -264,6 +266,7 @@ import {
   buildConversationTranslationPreviewChannelOptions,
   formatPreviewLanguageLabelForCompactDisplay,
   normalizeComposerTranslationChannel,
+  normalizeDefaultTranslationChannel,
   normalizePreviewLanguageCode,
   requestLocalTranslationPreview,
   resolvePreviewLanguageLabel,
@@ -2984,6 +2987,7 @@ const runtimeControlRuntime = createRuntimeControlRuntime({
   onRuntimeConfig: async (config) => {
     applyWorkspaceBrowserKeepaliveConfig(config);
   },
+  runtimeSummaryProvider: buildDeviceRuntimeSummary,
   onCommand: handleDeviceRuntimeCommand
 });
 
@@ -8125,6 +8129,56 @@ function applyWorkspaceBrowserBindingToHandle(
 
 function resolveWorkspaceBrowserAvailableMemoryMb() {
   return Math.round(os.freemem() / 1024 / 1024);
+}
+
+function buildDeviceRuntimeSummary(): DeviceRuntimeSummary {
+  const handles = listWorkspaceBrowserViewHandles();
+  const activeHandle = activeWorkspaceBrowserInstanceId
+    ? workspaceBrowserViewHandles.get(activeWorkspaceBrowserInstanceId)
+    : undefined;
+  type RuntimePlatformCounter = {
+    platform: string;
+    instance_count: number;
+    logged_in_count: number;
+    active_account_id: string;
+  };
+  const platformStats = handles.reduce(
+    (result, handle) => {
+      const platform = handle.binding.platform || 'unknown';
+      const current = result.get(platform) ?? {
+        platform,
+        instance_count: 0,
+        logged_in_count: 0,
+        active_account_id: ''
+      };
+      current.instance_count += 1;
+      if (handle.runtimeController) {
+        current.logged_in_count += 1;
+      }
+      if (activeHandle?.binding.instanceId === handle.binding.instanceId) {
+        current.active_account_id = handle.binding.instanceId;
+      }
+      result.set(platform, current);
+      return result;
+    },
+    new Map<string, RuntimePlatformCounter>()
+  );
+  const resolutionSnapshot = pluginResolutionRuntime.snapshot();
+  return {
+    open_instance_count: handles.length,
+    keep_alive_instance_count: handles.length,
+    keep_alive_limit: getWorkspaceBrowserKeepaliveLimit(),
+    runtime_window_count: runtimeWindowHandles.size,
+    logged_in_social_count: handles.filter((handle) => Boolean(handle.runtimeController)).length,
+    active_platform: activeHandle?.binding.platform,
+    active_account_id: activeHandle?.binding.instanceId,
+    active_instance_id: activeHandle?.binding.instanceId,
+    plugin_issue_count: pluginExecutionSnapshot.issueCount,
+    plugin_loaded_count: pluginExecutionSnapshot.planCount,
+    plugin_effective_count: resolutionSnapshot.effective.plugins.length,
+    platform_instances: Array.from(platformStats.values()),
+    collected_at: new Date().toISOString()
+  };
 }
 
 function buildWorkspaceBrowserLifecycleSnapshot(
@@ -17105,6 +17159,11 @@ async function closeRuntimeWindow(platform: RuntimePlatform) {
   }
 
   runtimeInjectionControllers.delete(buildRuntimeControllerKey(existingHandle.binding));
+  clearRuntimeTemporaryTranslationChannelPreferences({
+    userId: authRuntime.snapshot().userId,
+    platform: existingHandle.binding.platform,
+    accountId: existingHandle.binding.accountId
+  });
   runtimeWindowHandles.delete(platform);
 
   if (!existingHandle.window.isDestroyed()) {
@@ -17188,6 +17247,11 @@ async function ensureRuntimeWindow(binding: RuntimeWindowBinding): Promise<Brows
       runtimeWindowHandles.delete(binding.platform);
     }
     runtimeInjectionControllers.delete(buildRuntimeControllerKey(binding));
+    clearRuntimeTemporaryTranslationChannelPreferences({
+      userId: authRuntime.snapshot().userId,
+      platform: binding.platform,
+      accountId: binding.accountId
+    });
   });
 
   applyManagedBrowserUserAgentToWebContents(runtimeWindow.webContents, binding.userAgent);
@@ -17700,6 +17764,13 @@ function destroyWorkspaceBrowserView(
   clearWorkspaceRuntimePreferredColorSchemeState(handle);
   if (handle.runtimeControllerKey) {
     runtimeInjectionControllers.delete(handle.runtimeControllerKey);
+  }
+  if (handle.binding.runtimeBinding) {
+    clearRuntimeTemporaryTranslationChannelPreferences({
+      userId: authRuntime.snapshot().userId,
+      platform: handle.binding.runtimeBinding.platform,
+      accountId: handle.binding.runtimeBinding.accountId
+    });
   }
   if (activeWorkspaceBrowserInstanceId === handle.binding.instanceId) {
     activeWorkspaceBrowserInstanceId = null;
@@ -18790,6 +18861,13 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
   view.webContents.on('did-finish-load', () => {
     clearWorkspaceBrowserNavigationInFlight(handle, 'did_finish_load');
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
+    if (binding.runtimeBinding) {
+      clearRuntimeTemporaryTranslationChannelPreferences({
+        userId: authRuntime.snapshot().userId,
+        platform: binding.runtimeBinding.platform,
+        accountId: binding.runtimeBinding.accountId
+      });
+    }
     view.webContents.focus();
     void applyWorkspaceRuntimeThemeToHandle(handle);
     console.info('[workspace-browser] did-finish-load', {
@@ -24028,39 +24106,241 @@ ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
   await controller.handleSignal(signal);
 });
 
+type RuntimeLocalTranslationProviderId = 'google-local' | 'gogopad-local';
+
+type RuntimeResolvedTranslationChannelPreference = {
+  selectedProvider: RuntimeLocalTranslationProviderId;
+  composerTranslationChannel: ComposerTranslationChannelV1;
+  translationPreferenceScope: NonNullable<ConversationTranslationPreviewContextV1['translationPreferenceScope']>;
+  translationPreferenceUpdatedAt: string | null;
+  defaultTranslationChannel: DefaultTranslationChannelV1;
+  forceDefaultTranslationChannel: boolean;
+  hasConversationPreference: boolean;
+  conversationPreferenceSuppressed: boolean;
+};
+
+type RuntimeTemporaryTranslationChannelPreference = {
+  provider: RuntimeLocalTranslationProviderId;
+  composerTranslationChannel: ComposerTranslationChannelV1;
+  updatedAt: string;
+};
+
+const RUNTIME_TEMP_TRANSLATION_CHANNEL_KEY_SEPARATOR = '\u001f';
+const runtimeTemporaryTranslationChannelPreferences = new Map<string, RuntimeTemporaryTranslationChannelPreference>();
+
+function resolveAvailableLocalTranslationProvider(
+  preferred?: string | null
+): RuntimeLocalTranslationProviderId {
+  const availableProviders = getAvailableLocalTranslationProviderIds();
+  const preferredProvider = preferred === 'gogopad-local' ? 'gogopad-local' : preferred === 'google-local' ? 'google-local' : null;
+  if (preferredProvider && availableProviders.includes(preferredProvider)) {
+    return preferredProvider;
+  }
+
+  const selectedProvider = coerceSelectedLocalTranslationProviderId(
+    translationOrchestrator.snapshot().selectedPrimaryProvider
+  );
+  if (availableProviders.includes(selectedProvider)) {
+    return selectedProvider;
+  }
+  return availableProviders[0] ?? 'google-local';
+}
+
+function resolveWorkspaceDefaultTranslationChannel(): DefaultTranslationChannelV1 {
+  const workspacePreference = localPersistenceRuntime.snapshot().workspacePreference;
+  if (workspacePreference?.defaultTranslationChannel !== undefined && workspacePreference.defaultTranslationChannel !== null) {
+    return normalizeDefaultTranslationChannel(workspacePreference.defaultTranslationChannel);
+  }
+  const legacyComposerChannel = workspacePreference?.composerTranslationChannel;
+  if (legacyComposerChannel === 'gpt-input-refine-translate' || legacyComposerChannel === 'source-original') {
+    return legacyComposerChannel;
+  }
+  return 'auto';
+}
+
+function isWorkspaceDefaultTranslationChannelForced(): boolean {
+  return localPersistenceRuntime.snapshot().workspacePreference?.forceDefaultTranslationChannel === true;
+}
+
+function resolveDefaultTranslationChannelRuntimePreference(
+  defaultTranslationChannel: DefaultTranslationChannelV1
+): Pick<RuntimeResolvedTranslationChannelPreference, 'selectedProvider' | 'composerTranslationChannel'> {
+  if (defaultTranslationChannel === 'google-local' || defaultTranslationChannel === 'gogopad-local') {
+    return {
+      selectedProvider: resolveAvailableLocalTranslationProvider(defaultTranslationChannel),
+      composerTranslationChannel: 'local-provider'
+    };
+  }
+
+  const selectedProvider = resolveAvailableLocalTranslationProvider(
+    translationOrchestrator.snapshot().selectedPrimaryProvider
+  );
+  if (defaultTranslationChannel === 'gpt-input-refine-translate' || defaultTranslationChannel === 'source-original') {
+    return {
+      selectedProvider,
+      composerTranslationChannel: defaultTranslationChannel
+    };
+  }
+
+  return {
+    selectedProvider,
+    composerTranslationChannel: 'local-provider'
+  };
+}
+
+function buildRuntimeTemporaryTranslationChannelPreferenceKey(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
+): string | null {
+  const args = buildConversationTranslationPreferenceArgs(request);
+  if (!args) {
+    return null;
+  }
+  return [
+    args.userId,
+    args.platform,
+    args.accountId,
+    args.conversationId ?? '',
+    args.peerId ?? '',
+    args.title ?? ''
+  ].join(RUNTIME_TEMP_TRANSLATION_CHANNEL_KEY_SEPARATOR);
+}
+
+function clearRuntimeTemporaryTranslationChannelPreferences(scope?: {
+  userId?: string | null;
+  platform?: string | null;
+  accountId?: string | null;
+}) {
+  if (!scope?.userId && !scope?.platform && !scope?.accountId) {
+    runtimeTemporaryTranslationChannelPreferences.clear();
+    return;
+  }
+
+  const prefix = [
+    `${scope.userId ?? ''}`.trim(),
+    `${scope.platform ?? ''}`.trim(),
+    `${scope.accountId ?? ''}`.trim()
+  ].join(RUNTIME_TEMP_TRANSLATION_CHANNEL_KEY_SEPARATOR);
+  for (const key of runtimeTemporaryTranslationChannelPreferences.keys()) {
+    if (key.startsWith(prefix)) {
+      runtimeTemporaryTranslationChannelPreferences.delete(key);
+    }
+  }
+}
+
+function resolveRuntimeTemporaryTranslationChannelPreference(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
+): RuntimeTemporaryTranslationChannelPreference | null {
+  const key = buildRuntimeTemporaryTranslationChannelPreferenceKey(request);
+  return key ? runtimeTemporaryTranslationChannelPreferences.get(key) ?? null : null;
+}
+
+function setRuntimeTemporaryTranslationChannelPreference(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1,
+  preference: Omit<RuntimeTemporaryTranslationChannelPreference, 'updatedAt'>
+): RuntimeTemporaryTranslationChannelPreference | null {
+  const key = buildRuntimeTemporaryTranslationChannelPreferenceKey(request);
+  if (!key) {
+    return null;
+  }
+  const nextPreference = {
+    ...preference,
+    updatedAt: new Date().toISOString()
+  };
+  runtimeTemporaryTranslationChannelPreferences.set(key, nextPreference);
+  return nextPreference;
+}
+
+function deleteRuntimeTemporaryTranslationChannelPreference(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
+): boolean {
+  const key = buildRuntimeTemporaryTranslationChannelPreferenceKey(request);
+  return key ? runtimeTemporaryTranslationChannelPreferences.delete(key) : false;
+}
+
+function resolveRuntimeTranslationChannelPreference(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
+): RuntimeResolvedTranslationChannelPreference {
+  const defaultTranslationChannel = resolveWorkspaceDefaultTranslationChannel();
+  const forceDefaultTranslationChannel = isWorkspaceDefaultTranslationChannelForced();
+  const workspacePreference = resolveDefaultTranslationChannelRuntimePreference(defaultTranslationChannel);
+  const conversationPreference = resolveConversationTranslationPreference(request);
+  const temporaryPreference = forceDefaultTranslationChannel
+    ? resolveRuntimeTemporaryTranslationChannelPreference(request)
+    : null;
+
+  if (temporaryPreference) {
+    return {
+      selectedProvider: resolveAvailableLocalTranslationProvider(temporaryPreference.provider),
+      composerTranslationChannel: normalizeComposerTranslationChannel(temporaryPreference.composerTranslationChannel),
+      translationPreferenceScope: 'temporary',
+      translationPreferenceUpdatedAt: temporaryPreference.updatedAt,
+      defaultTranslationChannel,
+      forceDefaultTranslationChannel,
+      hasConversationPreference: Boolean(conversationPreference),
+      conversationPreferenceSuppressed: false
+    };
+  }
+
+  if (forceDefaultTranslationChannel) {
+    return {
+      ...workspacePreference,
+      translationPreferenceScope: 'forced-workspace',
+      translationPreferenceUpdatedAt: null,
+      defaultTranslationChannel,
+      forceDefaultTranslationChannel,
+      hasConversationPreference: Boolean(conversationPreference),
+      conversationPreferenceSuppressed: Boolean(conversationPreference)
+    };
+  }
+
+  if (conversationPreference) {
+    return {
+      selectedProvider: resolveAvailableLocalTranslationProvider(conversationPreference.provider),
+      composerTranslationChannel: normalizeComposerTranslationChannel(conversationPreference.composerTranslationChannel),
+      translationPreferenceScope: 'conversation',
+      translationPreferenceUpdatedAt: conversationPreference.updatedAt ?? null,
+      defaultTranslationChannel,
+      forceDefaultTranslationChannel,
+      hasConversationPreference: true,
+      conversationPreferenceSuppressed: false
+    };
+  }
+
+  return {
+    ...workspacePreference,
+    translationPreferenceScope: 'workspace',
+    translationPreferenceUpdatedAt: null,
+    defaultTranslationChannel,
+    forceDefaultTranslationChannel,
+    hasConversationPreference: false,
+    conversationPreferenceSuppressed: false
+  };
+}
+
 async function resolveConversationTranslationPreviewContextForRuntime(
   request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
 ): Promise<ConversationTranslationPreviewContextV1> {
-  const workspaceSelectedProvider = coerceSelectedLocalTranslationProviderId(
-    translationOrchestrator.snapshot().selectedPrimaryProvider
-  );
-  const workspaceComposerTranslationChannel = resolveWorkspaceComposerTranslationChannel();
-  const conversationPreference = resolveConversationTranslationPreference(request);
-  const selectedProvider = conversationPreference?.provider ?? workspaceSelectedProvider;
-  const composerTranslationChannel =
-    conversationPreference?.composerTranslationChannel ?? workspaceComposerTranslationChannel;
+  const translationPreference = resolveRuntimeTranslationChannelPreference(request);
   const scopedAccountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
   const context = await resolveConversationTranslationPreviewContext({
     platform: request.platform,
     accountId: scopedAccountId,
     request,
     contactProfileRuntime,
-    selectedProvider,
+    selectedProvider: translationPreference.selectedProvider,
     availableProviders: getAvailableLocalTranslationProviderIds(),
-    composerTranslationChannel,
-    translationPreferenceScope: conversationPreference ? 'conversation' : 'workspace',
-    translationPreferenceUpdatedAt: conversationPreference?.updatedAt ?? null
+    composerTranslationChannel: translationPreference.composerTranslationChannel,
+    translationPreferenceScope: translationPreference.translationPreferenceScope,
+    translationPreferenceUpdatedAt: translationPreference.translationPreferenceUpdatedAt,
+    defaultTranslationChannel: translationPreference.defaultTranslationChannel,
+    forceDefaultTranslationChannel: translationPreference.forceDefaultTranslationChannel,
+    hasConversationPreference: translationPreference.hasConversationPreference,
+    conversationPreferenceSuppressed: translationPreference.conversationPreferenceSuppressed
   });
   const ensuredContext = await ensureRuntimeTranslationPreviewContactProfile(request, context);
   return applyConversationTranslationPreviewLanguageOverride(
     request,
     applyConversationTranslationPreviewEffectiveCustomerLanguage(request, ensuredContext)
-  );
-}
-
-function resolveWorkspaceComposerTranslationChannel(): ComposerTranslationChannelV1 {
-  return normalizeComposerTranslationChannel(
-    localPersistenceRuntime.snapshot().workspacePreference?.composerTranslationChannel
   );
 }
 
@@ -24771,8 +25051,9 @@ ipcMain.handle(
   ): Promise<ConversationTranslationPreviewContextV1> => {
     const controller = resolveRuntimeInjectionController(request);
     if (!controller || (request.platform !== 'telegram' && request.platform !== 'whatsapp')) {
-      const selectedProvider = coerceSelectedLocalTranslationProviderId(translationOrchestrator.snapshot().selectedPrimaryProvider);
-      const composerTranslationChannel = resolveWorkspaceComposerTranslationChannel();
+      const translationPreference = resolveRuntimeTranslationChannelPreference(request);
+      const selectedProvider = translationPreference.selectedProvider;
+      const composerTranslationChannel = translationPreference.composerTranslationChannel;
       const availableLocalProviders = getAvailableLocalTranslationProviderIds().map((provider) => ({
         id: provider,
         label: provider === 'gogopad-local' ? 'GoGoPad' : 'Google',
@@ -24794,8 +25075,12 @@ ipcMain.handle(
         selectedProviderLabel: selectedProvider === 'gogopad-local' ? 'GoGoPad' : 'Google',
         availableLocalProviders,
         composerTranslationChannel,
-        translationPreferenceScope: 'workspace',
-        translationPreferenceUpdatedAt: null,
+        translationPreferenceScope: translationPreference.translationPreferenceScope,
+        translationPreferenceUpdatedAt: translationPreference.translationPreferenceUpdatedAt,
+        defaultTranslationChannel: translationPreference.defaultTranslationChannel,
+        forceDefaultTranslationChannel: translationPreference.forceDefaultTranslationChannel,
+        hasConversationPreference: translationPreference.hasConversationPreference,
+        conversationPreferenceSuppressed: translationPreference.conversationPreferenceSuppressed,
         availableTranslationChannels: buildConversationTranslationPreviewChannelOptions({
           selectedProvider,
           composerTranslationChannel
@@ -24838,12 +25123,7 @@ ipcMain.handle(
       throw new Error('runtime controller not found');
     }
 
-    const currentPreference = resolveConversationTranslationPreference(request);
-    const currentProvider =
-      currentPreference?.provider ??
-      coerceSelectedLocalTranslationProviderId(translationOrchestrator.snapshot().selectedPrimaryProvider);
-    const currentChannel =
-      currentPreference?.composerTranslationChannel ?? resolveWorkspaceComposerTranslationChannel();
+    const currentPreference = resolveRuntimeTranslationChannelPreference(request);
     const nextProvider = request.provider === 'gogopad-local' ? 'gogopad-local' : 'google-local';
     const nextChannel = normalizeComposerTranslationChannel(request.composerTranslationChannel);
     const availableProviders = getAvailableLocalTranslationProviderIds();
@@ -24851,9 +25131,13 @@ ipcMain.handle(
     if (!preferenceArgs) {
       throw new Error('conversation translation preference target not found');
     }
+    const useTemporaryPreference =
+      isWorkspaceDefaultTranslationChannelForced() || request.temporary === true;
 
     if (request.resetConversationPreference === true) {
-      const deleted = localPersistenceRuntime.deleteConversationTranslationPreference(preferenceArgs);
+      const deleted = useTemporaryPreference
+        ? deleteRuntimeTemporaryTranslationChannelPreference(request)
+        : localPersistenceRuntime.deleteConversationTranslationPreference(preferenceArgs);
       return {
         changed: deleted,
         context: await resolveConversationTranslationPreviewContextForRuntime(request)
@@ -24864,9 +25148,22 @@ ipcMain.handle(
       throw new Error('translation provider unavailable');
     }
 
-    const providerChanged = currentProvider !== nextProvider;
-    const channelChanged = currentChannel !== nextChannel;
-    const scopeChanged = !currentPreference;
+    const providerChanged = currentPreference.selectedProvider !== nextProvider;
+    const channelChanged = currentPreference.composerTranslationChannel !== nextChannel;
+    const scopeChanged = useTemporaryPreference
+      ? currentPreference.translationPreferenceScope !== 'temporary'
+      : currentPreference.translationPreferenceScope !== 'conversation';
+    if (useTemporaryPreference) {
+      setRuntimeTemporaryTranslationChannelPreference(request, {
+        provider: nextProvider,
+        composerTranslationChannel: nextChannel
+      });
+      return {
+        changed: scopeChanged || providerChanged || channelChanged,
+        context: await resolveConversationTranslationPreviewContextForRuntime(request)
+      };
+    }
+
     localPersistenceRuntime.setConversationTranslationPreference({
       ...preferenceArgs,
       provider: nextProvider,
@@ -24903,7 +25200,9 @@ ipcMain.handle(
     const selectedProvider =
       request.provider === 'ai-context'
         ? 'ai-context'
-        : coerceSelectedLocalTranslationProviderId(runtimeSnapshot.selectedPrimaryProvider);
+        : request.provider === 'google-local' || request.provider === 'gogopad-local'
+          ? request.provider
+          : coerceSelectedLocalTranslationProviderId(runtimeSnapshot.selectedPrimaryProvider);
     const previewCacheKey = buildLocalTranslationPreviewResultCacheKey(requestWithContext, selectedProvider);
 
     return requestLocalTranslationPreview(requestWithContext, {
@@ -26753,6 +27052,36 @@ ipcMain.handle('kt4-desktop:set-default-customer-language', async (_event, langu
     defaultCustomerLanguage: typeof language === 'string' ? language.trim() || null : null
   });
 });
+
+ipcMain.handle(
+  'kt4-desktop:set-translation-channel-preference',
+  async (
+    _event,
+    args: {
+      defaultTranslationChannel?: DefaultTranslationChannelV1 | null;
+      forceDefaultTranslationChannel?: boolean | null;
+    } | null
+  ) => {
+    const patch: {
+      userId?: string;
+      defaultTranslationChannel?: DefaultTranslationChannelV1;
+      forceDefaultTranslationChannel?: boolean;
+    } = {
+      userId: authRuntime.snapshot().userId ?? undefined
+    };
+
+    if (args && Object.prototype.hasOwnProperty.call(args, 'defaultTranslationChannel')) {
+      patch.defaultTranslationChannel = normalizeDefaultTranslationChannel(args.defaultTranslationChannel);
+    }
+    if (args && Object.prototype.hasOwnProperty.call(args, 'forceDefaultTranslationChannel')) {
+      patch.forceDefaultTranslationChannel = args.forceDefaultTranslationChannel === true;
+    }
+
+    const snapshot = await localPersistenceRuntime.setWorkspacePreference(patch);
+    clearRuntimeTemporaryTranslationChannelPreferences();
+    return snapshot;
+  }
+);
 
 ipcMain.handle(
   'kt4-desktop:set-contact-profile-summary-visibility-overrides',

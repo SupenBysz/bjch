@@ -1,4 +1,8 @@
-import type { ComposerTranslationChannelV1, TranslationLocalProviderIdV1 } from './translation';
+import type {
+  ComposerTranslationChannelV1,
+  DefaultTranslationChannelV1,
+  TranslationLocalProviderIdV1
+} from './translation';
 
 export type DesktopPlatformInstanceStatusV1 =
   | 'placeholder'
@@ -173,6 +177,8 @@ export interface DesktopWorkspacePreferenceSnapshotV1 {
   zoomFactor: number;
   defaultCustomerLanguage?: string | null;
   contactProfileSummaryVisibilityOverrides?: Record<string, boolean>;
+  defaultTranslationChannel?: DefaultTranslationChannelV1;
+  forceDefaultTranslationChannel?: boolean;
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
   mainWindowAlwaysOnTop?: boolean;
   defaultProxyAssignmentMode?: Exclude<DesktopSocialProxyAssignmentModeV1, 'manual'>;

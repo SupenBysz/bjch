@@ -17402,7 +17402,7 @@ ${contactProfileInjectedPanelRuntime}
           enabled: true
         });
       }
-      if (context && context.translationPreferenceScope === 'conversation') {
+      if (context && (context.translationPreferenceScope === 'conversation' || context.translationPreferenceScope === 'temporary')) {
         options.push({
           id: 'conversation-default',
           providerId: selectedProvider,
@@ -36038,7 +36038,7 @@ ${contactProfileInjectedPanelRuntime}
           enabled: true
         });
       }
-      if (context && context.translationPreferenceScope === 'conversation') {
+      if (context && (context.translationPreferenceScope === 'conversation' || context.translationPreferenceScope === 'temporary')) {
         options.push({
           id: 'conversation-default',
           providerId: selectedProvider,

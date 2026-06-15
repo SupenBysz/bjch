@@ -23,13 +23,14 @@ import type {
   DesktopQuickPhraseCustomerSendStateV1,
   DesktopQuickPhraseCustomerSendStatusV1,
   ComposerTranslationChannelV1,
+  DefaultTranslationChannelV1,
   DesktopConversationTranslationPreferenceKeyV1,
   DesktopConversationTranslationPreferenceUpsertRequestV1,
   DesktopConversationTranslationPreferenceV1,
   TranslationLocalProviderIdV1
 } from '@kt4/contracts';
 
-const STORAGE_VERSION = 8;
+const STORAGE_VERSION = 9;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');
 const PARTITION_PATTERN = 'persist:kt4.<userId>.<platform>.<instanceId>';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
@@ -65,6 +66,8 @@ interface SetWorkspacePreferenceArgs {
   zoomFactor?: number;
   defaultCustomerLanguage?: string | null;
   contactProfileSummaryVisibilityOverrides?: Record<string, boolean> | null;
+  defaultTranslationChannel?: DefaultTranslationChannelV1 | null;
+  forceDefaultTranslationChannel?: boolean | null;
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
   mainWindowAlwaysOnTop?: boolean;
   defaultProxyAssignmentMode?: Exclude<DesktopSocialProxyAssignmentModeV1, 'manual'> | null;
@@ -472,10 +475,12 @@ function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): Desktop
       secondaryNavWidth: clampSecondaryNavWidth(options.defaultSecondaryNavWidth ?? DEFAULT_SECONDARY_NAV_WIDTH),
       platformAsideWidth: DEFAULT_PLATFORM_ASIDE_WIDTH,
       zoomFactor: clampWorkspaceZoomFactor(options.defaultWorkspaceZoomFactor ?? DEFAULT_WORKSPACE_ZOOM_FACTOR),
-      defaultCustomerLanguage: null,
-      contactProfileSummaryVisibilityOverrides: {},
-      composerTranslationChannel: 'local-provider',
-      mainWindowAlwaysOnTop: false,
+        defaultCustomerLanguage: null,
+        contactProfileSummaryVisibilityOverrides: {},
+        defaultTranslationChannel: 'auto',
+        forceDefaultTranslationChannel: false,
+        composerTranslationChannel: 'local-provider',
+        mainWindowAlwaysOnTop: false,
       defaultProxyAssignmentMode: 'direct',
       businessDns: normalizeBusinessDnsPreference(),
       lastSection: 'home'
@@ -524,6 +529,23 @@ function normalizeComposerTranslationChannel(value?: string | null): ComposerTra
     return 'source-original';
   }
   return 'local-provider';
+}
+
+function normalizeDefaultTranslationChannel(value?: string | null): DefaultTranslationChannelV1 {
+  if (value === 'google-local' || value === 'gogopad-local') {
+    return value;
+  }
+  if (value === 'gpt-input-refine-translate' || value === 'source-original') {
+    return value;
+  }
+  return 'auto';
+}
+
+function defaultTranslationChannelFromLegacyComposer(value?: string | null): DefaultTranslationChannelV1 {
+  if (value === 'gpt-input-refine-translate' || value === 'source-original') {
+    return value;
+  }
+  return 'auto';
 }
 
 function normalizeTranslationLocalProvider(value?: string | null): TranslationLocalProviderIdV1 {
@@ -680,6 +702,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         zoom_factor REAL NOT NULL DEFAULT 1,
         default_customer_language TEXT,
         contact_profile_summary_visibility_overrides TEXT,
+        default_translation_channel TEXT NOT NULL DEFAULT 'auto',
+        force_default_translation_channel INTEGER NOT NULL DEFAULT 0,
         composer_translation_channel TEXT,
         main_window_always_on_top INTEGER NOT NULL DEFAULT 0,
         default_proxy_assignment_mode TEXT NOT NULL DEFAULT 'direct',
@@ -825,8 +849,25 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     if (!workspacePreferenceColumns.has('contact_profile_summary_visibility_overrides')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN contact_profile_summary_visibility_overrides TEXT`);
     }
+    const addedDefaultTranslationChannelColumn = !workspacePreferenceColumns.has('default_translation_channel');
+    if (addedDefaultTranslationChannelColumn) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN default_translation_channel TEXT NOT NULL DEFAULT 'auto'`);
+    }
+    if (!workspacePreferenceColumns.has('force_default_translation_channel')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN force_default_translation_channel INTEGER NOT NULL DEFAULT 0`);
+    }
     if (!workspacePreferenceColumns.has('composer_translation_channel')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN composer_translation_channel TEXT`);
+    }
+    if (addedDefaultTranslationChannelColumn) {
+      db.exec(`
+        UPDATE workspace_preference
+        SET default_translation_channel = CASE
+          WHEN composer_translation_channel = 'gpt-input-refine-translate' THEN 'gpt-input-refine-translate'
+          WHEN composer_translation_channel = 'source-original' THEN 'source-original'
+          ELSE 'auto'
+        END
+      `);
     }
     if (!workspacePreferenceColumns.has('main_window_always_on_top')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN main_window_always_on_top INTEGER NOT NULL DEFAULT 0`);
@@ -915,6 +956,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         zoomFactor: defaultWorkspaceZoomFactor,
         defaultCustomerLanguage: null,
         contactProfileSummaryVisibilityOverrides: {},
+        defaultTranslationChannel: 'auto',
+        forceDefaultTranslationChannel: false,
         composerTranslationChannel: 'local-provider',
         mainWindowAlwaysOnTop: false,
         defaultProxyAssignmentMode: 'direct',
@@ -934,6 +977,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           zoom_factor,
           default_customer_language,
           contact_profile_summary_visibility_overrides,
+          default_translation_channel,
+          force_default_translation_channel,
           composer_translation_channel,
           main_window_always_on_top,
           default_proxy_assignment_mode,
@@ -957,6 +1002,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           zoom_factor?: number | null;
           default_customer_language?: string | null;
           contact_profile_summary_visibility_overrides?: string | null;
+          default_translation_channel?: string | null;
+          force_default_translation_channel?: number | null;
           composer_translation_channel?: string | null;
           main_window_always_on_top?: number | null;
           default_proxy_assignment_mode?: string | null;
@@ -981,6 +1028,10 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       contactProfileSummaryVisibilityOverrides: parseContactProfileSummaryVisibilityOverrides(
         row?.contact_profile_summary_visibility_overrides
       ),
+      defaultTranslationChannel: normalizeDefaultTranslationChannel(
+        row?.default_translation_channel ?? defaultTranslationChannelFromLegacyComposer(row?.composer_translation_channel)
+      ),
+      forceDefaultTranslationChannel: Boolean(row?.force_default_translation_channel),
       composerTranslationChannel: normalizeComposerTranslationChannel(row?.composer_translation_channel),
       mainWindowAlwaysOnTop: Boolean(row?.main_window_always_on_top),
       defaultProxyAssignmentMode: normalizeDefaultProxyAssignmentMode(row?.default_proxy_assignment_mode),
@@ -1170,6 +1221,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           )
             ? normalizeContactProfileSummaryVisibilityOverrides(args.contactProfileSummaryVisibilityOverrides)
             : snapshot.workspacePreference?.contactProfileSummaryVisibilityOverrides ?? {};
+          const nextDefaultTranslationChannel = Object.prototype.hasOwnProperty.call(args, 'defaultTranslationChannel')
+            ? normalizeDefaultTranslationChannel(args.defaultTranslationChannel)
+            : snapshot.workspacePreference?.defaultTranslationChannel ?? 'auto';
+          const nextForceDefaultTranslationChannel = Object.prototype.hasOwnProperty.call(args, 'forceDefaultTranslationChannel')
+            ? args.forceDefaultTranslationChannel === true
+            : snapshot.workspacePreference?.forceDefaultTranslationChannel === true;
           const nextComposerTranslationChannel = Object.prototype.hasOwnProperty.call(args, 'composerTranslationChannel')
             ? normalizeComposerTranslationChannel(args.composerTranslationChannel)
             : snapshot.workspacePreference?.composerTranslationChannel ?? 'local-provider';
@@ -1191,6 +1248,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               zoom_factor,
               default_customer_language,
               contact_profile_summary_visibility_overrides,
+              default_translation_channel,
+              force_default_translation_channel,
               composer_translation_channel,
               main_window_always_on_top,
               default_proxy_assignment_mode,
@@ -1205,7 +1264,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               last_instance_id,
               updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               secondary_nav_mode = excluded.secondary_nav_mode,
               secondary_nav_width = excluded.secondary_nav_width,
@@ -1213,6 +1272,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               zoom_factor = excluded.zoom_factor,
               default_customer_language = excluded.default_customer_language,
               contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
+              default_translation_channel = excluded.default_translation_channel,
+              force_default_translation_channel = excluded.force_default_translation_channel,
               composer_translation_channel = excluded.composer_translation_channel,
               main_window_always_on_top = excluded.main_window_always_on_top,
               default_proxy_assignment_mode = excluded.default_proxy_assignment_mode,
@@ -1234,6 +1295,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             nextZoomFactor,
             nextDefaultCustomerLanguage,
             JSON.stringify(nextContactProfileSummaryVisibilityOverrides),
+            nextDefaultTranslationChannel,
+            nextForceDefaultTranslationChannel ? 1 : 0,
             nextComposerTranslationChannel,
             nextMainWindowAlwaysOnTop ? 1 : 0,
             nextDefaultProxyAssignmentMode,
@@ -1778,6 +1841,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           zoom_factor,
           default_customer_language,
           contact_profile_summary_visibility_overrides,
+          default_translation_channel,
+          force_default_translation_channel,
           composer_translation_channel,
           main_window_always_on_top,
           default_proxy_assignment_mode,
@@ -1792,7 +1857,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           last_instance_id,
           updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           secondary_nav_mode = excluded.secondary_nav_mode,
           secondary_nav_width = excluded.secondary_nav_width,
@@ -1800,6 +1865,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           zoom_factor = excluded.zoom_factor,
           default_customer_language = excluded.default_customer_language,
           contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
+          default_translation_channel = excluded.default_translation_channel,
+          force_default_translation_channel = excluded.force_default_translation_channel,
           composer_translation_channel = excluded.composer_translation_channel,
           main_window_always_on_top = excluded.main_window_always_on_top,
           default_proxy_assignment_mode = excluded.default_proxy_assignment_mode,
@@ -1821,6 +1888,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         snapshot.workspacePreference?.zoomFactor ?? defaultWorkspaceZoomFactor,
         snapshot.workspacePreference?.defaultCustomerLanguage ?? null,
         JSON.stringify(snapshot.workspacePreference?.contactProfileSummaryVisibilityOverrides ?? {}),
+        snapshot.workspacePreference?.defaultTranslationChannel ?? 'auto',
+        snapshot.workspacePreference?.forceDefaultTranslationChannel === true ? 1 : 0,
         snapshot.workspacePreference?.composerTranslationChannel ?? 'local-provider',
         snapshot.workspacePreference?.mainWindowAlwaysOnTop === true ? 1 : 0,
         snapshot.workspacePreference?.defaultProxyAssignmentMode ?? 'direct',

@@ -14,6 +14,12 @@ export type TranslationModeV1 = 'translate' | 'translate_with_context' | 'refine
 
 export type ComposerTranslationChannelV1 = 'local-provider' | 'gpt-input-refine-translate' | 'source-original';
 
+export type DefaultTranslationChannelV1 =
+  | 'auto'
+  | TranslationLocalProviderIdV1
+  | 'gpt-input-refine-translate'
+  | 'source-original';
+
 export type TranslationObservedConsumptionModeV1 = 'character' | 'port' | 'day';
 
 export type TranslationRequestPurposeV1 =
@@ -72,8 +78,12 @@ export interface ConversationTranslationPreviewContextV1 {
   selectedProviderLabel: string;
   availableLocalProviders: ConversationTranslationPreviewProviderOptionV1[];
   composerTranslationChannel: ComposerTranslationChannelV1;
-  translationPreferenceScope?: 'conversation' | 'workspace';
+  translationPreferenceScope?: 'conversation' | 'workspace' | 'forced-workspace' | 'temporary';
   translationPreferenceUpdatedAt?: string | null;
+  defaultTranslationChannel?: DefaultTranslationChannelV1;
+  forceDefaultTranslationChannel?: boolean;
+  hasConversationPreference?: boolean;
+  conversationPreferenceSuppressed?: boolean;
   availableTranslationChannels: ConversationTranslationPreviewChannelOptionV1[];
   enabled: boolean;
   disabledReason?: string | null;
@@ -136,6 +146,7 @@ export interface ConversationTranslationPreviewProviderSelectionRequestV1
   provider: TranslationLocalProviderIdV1;
   composerTranslationChannel?: ComposerTranslationChannelV1;
   resetConversationPreference?: boolean;
+  temporary?: boolean;
 }
 
 export interface ConversationTranslationPreviewProviderSelectionResultV1 {

@@ -18,6 +18,7 @@ export interface DeviceRuntimeHeartbeatRequest {
   deviceInfo?: DeviceRuntimeDeviceInfo;
   networkInfo?: DeviceRuntimeNetworkInfo;
   resourceUsage?: DeviceRuntimeResourceUsage;
+  runtimeSummary?: DeviceRuntimeSummary;
 }
 
 export interface DeviceRuntimeSessionView {
@@ -41,6 +42,7 @@ export interface DeviceRuntimeSessionView {
   device_info?: DeviceRuntimeDeviceInfo;
   network_info?: DeviceRuntimeNetworkInfo;
   resource_usage?: DeviceRuntimeResourceUsage;
+  runtime_summary?: DeviceRuntimeSummary;
   has_telemetry?: boolean;
   resource_status?: string;
   resource_summary?: string;
@@ -87,6 +89,30 @@ export interface DeviceRuntimeResourceUsage {
   disk_free?: number;
   disk_total?: number;
   disk_percent?: number;
+  collected_at?: string;
+  collection_error?: string;
+}
+
+export interface DeviceRuntimePlatformInstanceSummary {
+  platform: string;
+  instance_count?: number;
+  logged_in_count?: number;
+  active_account_id?: string;
+}
+
+export interface DeviceRuntimeSummary {
+  open_instance_count?: number;
+  keep_alive_instance_count?: number;
+  keep_alive_limit?: number;
+  runtime_window_count?: number;
+  logged_in_social_count?: number;
+  active_platform?: string;
+  active_account_id?: string;
+  active_instance_id?: string;
+  plugin_issue_count?: number;
+  plugin_loaded_count?: number;
+  plugin_effective_count?: number;
+  platform_instances?: DeviceRuntimePlatformInstanceSummary[];
   collected_at?: string;
   collection_error?: string;
 }
@@ -431,6 +457,7 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
           device_info?: DeviceRuntimeDeviceInfo;
           network_info?: DeviceRuntimeNetworkInfo;
           resource_usage?: DeviceRuntimeResourceUsage;
+          runtime_summary?: DeviceRuntimeSummary;
         },
         DeviceRuntimeHeartbeatResult
       >({
@@ -449,7 +476,8 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
           platform: request.platform,
           device_info: request.deviceInfo,
           network_info: request.networkInfo,
-          resource_usage: request.resourceUsage
+          resource_usage: request.resourceUsage,
+          runtime_summary: request.runtimeSummary
         },
         getDeviceToken: options.getDeviceToken,
         getAccessToken: options.getAccessToken,

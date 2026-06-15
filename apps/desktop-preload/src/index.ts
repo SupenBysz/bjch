@@ -33,6 +33,7 @@ import type {
   AnnouncementOpenSourceV1,
   ClientAnnouncementSnapshotV1,
   ClientAnnouncementV1,
+  DefaultTranslationChannelV1,
   DesktopAppUpdatePackageV1,
   DesktopAppUpdateStateV1,
   DesktopSupportAddMessageRequestV1,
@@ -808,6 +809,10 @@ export interface DesktopBridgeApi {
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceZoomFactor(zoomFactor: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setDefaultCustomerLanguage(language: string | null): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setTranslationChannelPreference(args: {
+    defaultTranslationChannel?: DefaultTranslationChannelV1 | null;
+    forceDefaultTranslationChannel?: boolean | null;
+  }): Promise<DesktopLocalPersistenceSnapshotV1>;
   setContactProfileSummaryVisibilityOverrides(overrides: Record<string, boolean>): Promise<DesktopLocalPersistenceSnapshotV1>;
   onWorkspaceZoomFactorChanged(
     listener: (payload: {
@@ -1710,6 +1715,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setDefaultCustomerLanguage(language) {
     return invokeDesktopChannel('set-default-customer-language', language);
+  },
+  async setTranslationChannelPreference(args) {
+    return invokeDesktopChannel('set-translation-channel-preference', args);
   },
   async setContactProfileSummaryVisibilityOverrides(overrides) {
     return invokeDesktopChannel('set-contact-profile-summary-visibility-overrides', overrides);

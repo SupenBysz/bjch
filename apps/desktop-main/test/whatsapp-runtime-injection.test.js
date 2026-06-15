@@ -1807,6 +1807,7 @@ test('local whatsapp runtime mounts translation preview overlay as portal kt4-ac
   assert.match(runtimeSnippet, /channel: 'gpt-input-refine-translate'/);
   assert.match(runtimeSnippet, /description: 'AI 润色翻译，不读取上下文'/);
   assert.match(runtimeSnippet, /id: 'conversation-default'/);
+  assert.match(runtimeSnippet, /translationPreferenceScope === 'temporary'/);
   assert.match(runtimeSnippet, /resetConversationPreference: true/);
   assert.match(runtimeSnippet, /仅当前对话生效/);
   assert.match(source, /function resolveWhatsAppTranslationPreviewSourceOriginalCopy\(key\)/);
