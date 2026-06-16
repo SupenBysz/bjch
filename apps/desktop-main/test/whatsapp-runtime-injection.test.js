@@ -2658,6 +2658,112 @@ test('whatsapp duplicate fan uses merged phone and whatsapp id results for list 
   assert.match(rendererSource, /key: \['whatsapp:conversation', conversationId, externalUid, phone\]/);
 });
 
+test('whatsapp current conversation duplicate fan status bar sync is event driven from the active row', () => {
+  const contractSource = fs.readFileSync(path.join(__dirname, '../../../packages/contracts/src/runtime-bridge.ts'), 'utf8');
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const artifactSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../../desktop-preload/src/index.ts'), 'utf8');
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+
+  const applyStart = artifactSource.indexOf('function applyWhatsAppConversationDecorationsFromCache(rows, activeConversation)');
+  const statusBarStart = rendererSource.indexOf('const statusBarCurrentConversationDuplicateFan =');
+  assert.notEqual(applyStart, -1);
+  assert.notEqual(statusBarStart, -1);
+
+  const applySnippet = artifactSource.slice(applyStart, applyStart + 3200);
+  const statusBarSnippet = rendererSource.slice(statusBarStart, statusBarStart + 1200);
+  const selectionIntentStart = artifactSource.indexOf('function handleWhatsAppConversationSelectionIntent(event)');
+  const mutationStart = artifactSource.indexOf('if (hasConversationSelectionMutation) {');
+  assert.notEqual(selectionIntentStart, -1);
+  assert.notEqual(mutationStart, -1);
+  const selectionIntentSnippet = artifactSource.slice(selectionIntentStart, selectionIntentStart + 3600);
+  const mutationSnippet = artifactSource.slice(mutationStart, mutationStart + 1800);
+  const tryBindStart = artifactSource.indexOf('function tryBindWhatsAppCurrentConversationPendingSelection(activeConversation, reason)');
+  assert.notEqual(tryBindStart, -1);
+  const tryBindSnippet = artifactSource.slice(tryBindStart, tryBindStart + 1500);
+
+  assert.match(contractSource, /interface RuntimeCurrentConversationDecorationChangedPayloadV1/);
+  assert.match(contractSource, /conversationId\?: string/);
+  assert.match(contractSource, /selectionKey\?: string/);
+  assert.match(contractSource, /pendingSelection\?: boolean/);
+  assert.match(contractSource, /status\?: 'checking' \| 'hit' \| 'not_hit' \| 'error'/);
+  assert.match(contractSource, /'conversation-selection'/);
+  assert.match(contractSource, /'active-refresh'/);
+  assert.match(contractSource, /generation\?: number/);
+  assert.match(contractSource, /type: 'current_conversation_decoration_changed'/);
+  assert.match(mainSource, /normalizeRuntimeCurrentConversationDecorationPayload/);
+  assert.match(mainSource, /const selectionKey = normalizeRuntimeCurrentConversationDecorationString\(signal\.payload\.selectionKey\)/);
+  assert.match(mainSource, /!\(conversationId \|\| selectionKey\) \|\| !accountId/);
+  assert.match(mainSource, /pendingSelection: signal\.payload\.pendingSelection === true/);
+  assert.match(mainSource, /signal\.payload\.status === 'checking'/);
+  assert.match(mainSource, /signal\.payload\.source === 'active-refresh'/);
+  assert.match(mainSource, /current-conversation-decoration-changed/);
+  assert.match(preloadSource, /onCurrentConversationDecorationChanged/);
+  assert.match(preloadSource, /current-conversation-decoration-changed/);
+  assert.match(artifactSource, /WHATSAPP_CURRENT_CONVERSATION_SELECTION_BIND_DELAYS_MS = \[0, 80, 240, 600\]/);
+  assert.match(artifactSource, /function emitWhatsAppCurrentConversationPendingSelection/);
+  assert.match(artifactSource, /selectionKey,\n\s*pendingSelection: true/);
+  assert.match(artifactSource, /function resolveWhatsAppCurrentConversationSelectionDecoration/);
+  assert.match(artifactSource, /getCachedWhatsAppConversationDecoration\(row\)/);
+  assert.match(artifactSource, /extractRenderedWhatsAppConversationDecoration\(row\.node\)/);
+  assert.match(artifactSource, /function buildWhatsAppCurrentConversationSelectionDecorationPayload/);
+  assert.match(artifactSource, /selectionDecorationPayload \|\| \{/);
+  assert.match(artifactSource, /function tryBindWhatsAppCurrentConversationPendingSelection/);
+  assert.match(artifactSource, /let boundSelection = null/);
+  assert.match(artifactSource, /selectionKey: boundSelection\.selectionKey/);
+  assert.match(artifactSource, /generation: boundSelection\.generation/);
+  assert.match(artifactSource, /return pendingSelection;/);
+  assert.doesNotMatch(tryBindSnippet, /scheduleWhatsAppCurrentConversationDuplicateFanActiveRefresh/);
+  assert.doesNotMatch(artifactSource, /scheduleWhatsAppCurrentConversationDuplicateFanActiveRefresh/);
+  assert.doesNotMatch(artifactSource, /refreshWhatsAppCurrentConversationDuplicateFanDecoration/);
+  assert.match(artifactSource, /function enqueueWhatsAppCurrentConversationDuplicateFanDecorationPayload/);
+  assert.match(artifactSource, /function scheduleWhatsAppCurrentConversationDuplicateFanDecorationEmit/);
+  assert.doesNotMatch(artifactSource, /WHATSAPP_CURRENT_CONVERSATION_DUPLICATE_FAN_REFRESH_COOLDOWN_MS/);
+  assert.match(artifactSource, /requestAnimationFrame\.bind\(window\)/);
+  assert.match(artifactSource, /emit\('current_conversation_decoration_changed', pendingPayload\)/);
+  assert.match(selectionIntentSnippet, /isWhatsAppConversationSelectionTargetAlreadyActive\(target, fingerprint\)[\s\S]*return;[\s\S]*emitWhatsAppCurrentConversationPendingSelection\(target, fingerprint, 'conversation_row_click'\);[\s\S]*markWhatsAppConversationSwitchSettling\('conversation_row_click'\)/);
+  assert.ok(
+    selectionIntentSnippet.indexOf("emitWhatsAppCurrentConversationPendingSelection(target, fingerprint, 'conversation_row_click')") <
+      selectionIntentSnippet.indexOf("markWhatsAppConversationSwitchSettling('conversation_row_click')")
+  );
+  assert.match(mutationSnippet, /emitWhatsAppCurrentConversationPendingSelection\([\s\S]*'conversation_selection_mutation'/);
+  assert.match(applySnippet, /hasRenderableWhatsAppConversationDecoration\(decoration\)[\s\S]*scheduleWhatsAppCurrentConversationDuplicateFanDecorationEmit/);
+  assert.doesNotMatch(applySnippet, /scheduleWhatsAppCurrentConversationSelectionDuplicateFanEmit\(activeConversation\)/);
+  assert.doesNotMatch(rendererSource, /checkWhatsAppDuplicateFanBadge\(whatsappCurrentConversationDuplicateFanLookup\)/);
+  assert.match(rendererSource, /payload\.status === 'checking'/);
+  assert.match(rendererSource, /const selectionKey = normalizeCurrentConversationDecorationText\(payload\?\.selectionKey\)/);
+  assert.match(rendererSource, /!\(conversationId \|\| selectionKey\)/);
+  assert.match(rendererSource, /pendingSelection: payload\.pendingSelection === true/);
+  assert.match(rendererSource, /CURRENT_CONVERSATION_DECORATION_STATE_MAX_ENTRIES = 32/);
+  assert.match(rendererSource, /function buildCurrentConversationDecorationInstanceKey/);
+  assert.match(rendererSource, /useState<Record<string, CurrentConversationDuplicateFanDecorationState>>\(\{\}\)/);
+  assert.match(rendererSource, /const stateKey = buildCurrentConversationDecorationInstanceKey\(nextState\.platform, nextState\.instanceId\)/);
+  assert.match(rendererSource, /setCurrentConversationDecorationDuplicateFans/);
+  assert.match(rendererSource, /const currentForInstance = current\[stateKey\]/);
+  assert.match(rendererSource, /current\.generation > nextState\.generation/);
+  assert.match(rendererSource, /current\.badge\.status !== 'checking'[\s\S]*nextState\.badge\.status === 'checking'/);
+  assert.match(rendererSource, /function doCurrentConversationDecorationStatesShareLease/);
+  assert.match(rendererSource, /function isCurrentConversationDecorationSelectionLease/);
+  assert.match(rendererSource, /function mergeCurrentConversationDecorationLeaseState/);
+  assert.match(rendererSource, /nextState\.source === 'conversation-list-decoration'[\s\S]*!doCurrentConversationDecorationStatesShareLease\(current, nextState\)/);
+  assert.match(rendererSource, /mergeCurrentConversationDecorationLeaseState\(currentForInstance, nextState\)/);
+  assert.match(rendererSource, /pruneCurrentConversationDecorationStates/);
+  assert.match(rendererSource, /const selectedCurrentConversationDecorationDuplicateFan = useMemo/);
+  assert.match(rendererSource, /currentConversationDecorationDuplicateFans\[[\s\S]*buildCurrentConversationDecorationInstanceKey\(selectedPlatform, selectedInstance\.instanceId\)/);
+  assert.doesNotMatch(rendererSource, /shouldSuppressCurrentConversationDuplicateFanFallback/);
+  assert.doesNotMatch(rendererSource, /whatsappCurrentConversationDuplicateFanLookupSeqRef/);
+  assert.doesNotMatch(rendererSource, /setWhatsappCurrentConversationDuplicateFan/);
+  assert.match(rendererSource, /const activeCurrentConversationDecorationDuplicateFan = useMemo/);
+  assert.match(rendererSource, /const isAuthoritativeCurrentConversationEvent =/);
+  assert.match(rendererSource, /eventState\.source === 'conversation-selection'/);
+  assert.match(rendererSource, /isCurrentConversationDecorationSelectionLease\(eventState\)/);
+  assert.match(rendererSource, /doesCurrentConversationDecorationMatchIdentityCandidates/);
+  assert.match(statusBarSnippet, /activeCurrentConversationDecorationDuplicateFan\?\.platform === selectedPlatform/);
+  assert.match(statusBarSnippet, /: EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE/);
+  assert.doesNotMatch(statusBarSnippet, /baseStatusBarCurrentConversationDuplicateFan/);
+  assert.doesNotMatch(statusBarSnippet, /listSyncedStatusBarCurrentConversationDuplicateFan/);
+});
+
 test('local whatsapp current conversation snapshot prefers selected stable chat id over title fallback', () => {
   const artifactSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   assert.match(artifactSource, /function resolveCurrentWhatsAppStableChatId\(selectedConversation, title\)/);

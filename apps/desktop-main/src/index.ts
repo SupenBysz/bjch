@@ -16489,6 +16489,123 @@ type RuntimeConversationListDuplicateFanDecoration = NonNullable<
   RuntimeConversationListDecorationsResultV1['decorations'][number]['duplicateFan']
 >;
 
+const RUNTIME_CURRENT_CONVERSATION_DECORATION_MATCH_LIMIT = 80;
+
+function normalizeRuntimeCurrentConversationDecorationString(value: unknown) {
+  return normalizeRuntimeContactProfilePanelText(value);
+}
+
+function sanitizeRuntimeCurrentConversationDuplicateFan(
+  value: unknown
+): RuntimeConversationListDuplicateFanDecoration | null {
+  if (!value || typeof value !== 'object') {
+    return null;
+  }
+  const input = value as Partial<RuntimeConversationListDuplicateFanDecoration>;
+  if (input.duplicated !== true) {
+    return null;
+  }
+  const matchedBy =
+    input.matchedBy === 'whatsapp_id' ||
+    input.matchedBy === 'telegram_id' ||
+    input.matchedBy === 'username' ||
+    input.matchedBy === 'phone'
+      ? input.matchedBy
+      : 'phone';
+  const matches = Array.isArray(input.matches)
+    ? input.matches.slice(0, RUNTIME_CURRENT_CONVERSATION_DECORATION_MATCH_LIMIT)
+    : [];
+  const rawMatchCount = typeof input.matchCount === 'number' ? input.matchCount : matches.length;
+  const matchCount = Math.max(0, Math.min(
+    Number.isFinite(rawMatchCount) ? Math.floor(rawMatchCount) : matches.length,
+    RUNTIME_CURRENT_CONVERSATION_DECORATION_MATCH_LIMIT
+  ));
+  if (matchCount <= 0 && matches.length === 0) {
+    return null;
+  }
+  return {
+    duplicated: true,
+    matchedBy,
+    matchCount: matchCount || matches.length,
+    normalizedValue: normalizeRuntimeCurrentConversationDecorationString(input.normalizedValue),
+    label: normalizeRuntimeCurrentConversationDecorationString(input.label) || '重粉',
+    tooltip: normalizeRuntimeCurrentConversationDecorationString(input.tooltip) || '查看重粉记录',
+    matches
+  };
+}
+
+function normalizeRuntimeCurrentConversationDecorationPayload(signal: RuntimeInjectionSignalV1) {
+  if (
+    signal.type !== 'current_conversation_decoration_changed' ||
+    (signal.platform !== 'whatsapp' && signal.platform !== 'telegram')
+  ) {
+    return null;
+  }
+  const conversationId = normalizeRuntimeCurrentConversationDecorationString(signal.payload.conversationId);
+  const selectionKey = normalizeRuntimeCurrentConversationDecorationString(signal.payload.selectionKey);
+  const accountId = normalizeRuntimeCurrentConversationDecorationString(signal.accountId);
+  if (!(conversationId || selectionKey) || !accountId) {
+    return null;
+  }
+  const duplicateFan = sanitizeRuntimeCurrentConversationDuplicateFan(signal.payload.duplicateFan);
+  const status =
+    signal.payload.status === 'checking' ||
+    signal.payload.status === 'hit' ||
+    signal.payload.status === 'not_hit' ||
+    signal.payload.status === 'error'
+      ? signal.payload.status
+      : duplicateFan
+        ? 'hit'
+        : 'not_hit';
+  const source =
+    signal.payload.source === 'conversation-selection' ||
+    signal.payload.source === 'conversation-list-badge' ||
+    signal.payload.source === 'active-refresh' ||
+    signal.payload.source === 'statusbar-refresh' ||
+    signal.payload.source === 'conversation-list-decoration'
+      ? signal.payload.source
+      : 'conversation-list-decoration';
+  const generation =
+    typeof signal.payload.generation === 'number' && Number.isFinite(signal.payload.generation)
+      ? Math.max(0, Math.floor(signal.payload.generation))
+      : undefined;
+  const version =
+    typeof signal.payload.version === 'number' && Number.isFinite(signal.payload.version)
+      ? Math.max(0, Math.floor(signal.payload.version))
+      : Date.now();
+  const signature =
+    normalizeRuntimeCurrentConversationDecorationString(signal.payload.signature) ||
+    JSON.stringify([
+      signal.platform,
+      accountId,
+      conversationId || selectionKey,
+      status,
+      generation ?? '',
+      duplicateFan?.matchedBy ?? '',
+      duplicateFan?.matchCount ?? 0,
+      duplicateFan?.normalizedValue ?? ''
+    ]);
+  return {
+    platform: signal.platform,
+    instanceId: accountId,
+    viewId: normalizeRuntimeCurrentConversationDecorationString(signal.viewId) || undefined,
+    occurredAt: normalizeRuntimeCurrentConversationDecorationString(signal.occurredAt) || new Date().toISOString(),
+    conversationId,
+    selectionKey: selectionKey || undefined,
+    pendingSelection: signal.payload.pendingSelection === true,
+    peerId: normalizeRuntimeCurrentConversationDecorationString(signal.payload.peerId) || undefined,
+    chatId: normalizeRuntimeCurrentConversationDecorationString(signal.payload.chatId) || undefined,
+    title: normalizeRuntimeCurrentConversationDecorationString(signal.payload.title) || undefined,
+    status,
+    duplicateFan,
+    signature,
+    source,
+    generation,
+    version,
+    updatedAt: normalizeRuntimeCurrentConversationDecorationString(signal.payload.updatedAt) || new Date().toISOString()
+  };
+}
+
 type RuntimeWhatsAppDuplicateFanCandidate = {
   conversationId: string;
   rawInput: string;
@@ -24263,6 +24380,17 @@ ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
       theme: signal.payload.theme ?? workspaceRuntimeTheme,
       source: signal.payload.source ?? 'conversation-list-badge'
     });
+    return;
+  }
+
+  if (
+    signal.type === 'current_conversation_decoration_changed' &&
+    (signal.platform === 'telegram' || signal.platform === 'whatsapp')
+  ) {
+    const payload = normalizeRuntimeCurrentConversationDecorationPayload(signal);
+    if (payload && primaryWindow && !primaryWindow.isDestroyed()) {
+      sendDesktopChannel(primaryWindow.webContents, 'kt4-desktop:current-conversation-decoration-changed', payload);
+    }
     return;
   }
 

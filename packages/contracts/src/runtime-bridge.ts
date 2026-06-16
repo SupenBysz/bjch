@@ -8,6 +8,7 @@ import type {
 } from './translation';
 import type {
   ContactConversationListDecorationsResponseV1,
+  ContactConversationListDuplicateFanV1,
   ContactConversationListLookupV1,
   ContactProfileDetailV1,
   ContactProfileFieldSchemaSetV1,
@@ -56,6 +57,27 @@ export interface WhatsAppDuplicateFanDetailWindowPayloadV1 {
   loading?: boolean;
   errorMessage?: string;
   records: WhatsAppDuplicateFanDetailRecordV1[];
+}
+
+export interface RuntimeCurrentConversationDecorationChangedPayloadV1 {
+  conversationId?: string;
+  selectionKey?: string;
+  pendingSelection?: boolean;
+  peerId?: string;
+  chatId?: string;
+  title?: string;
+  status?: 'checking' | 'hit' | 'not_hit' | 'error';
+  duplicateFan?: ContactConversationListDuplicateFanV1 | null;
+  signature: string;
+  source?:
+    | 'conversation-selection'
+    | 'conversation-list-decoration'
+    | 'conversation-list-badge'
+    | 'active-refresh'
+    | 'statusbar-refresh';
+  generation?: number;
+  version?: number;
+  updatedAt?: string;
 }
 
 export type RuntimeInjectionSignalV1 =
@@ -219,6 +241,14 @@ export type RuntimeInjectionSignalV1 =
       occurredAt: string;
       type: 'duplicate_fan_detail_request';
       payload: WhatsAppDuplicateFanDetailWindowPayloadV1;
+    }
+  | {
+      platform: 'whatsapp' | 'telegram';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
+      type: 'current_conversation_decoration_changed';
+      payload: RuntimeCurrentConversationDecorationChangedPayloadV1;
     }
   | {
       platform: 'whatsapp';

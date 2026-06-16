@@ -103,6 +103,7 @@ import type {
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
+  ContactConversationListDuplicateFanV1,
   ContactConversationListLookupV1,
   ContactProfileDetailV1,
   ContactProfileEffectiveSchemasV1,
@@ -199,6 +200,7 @@ import type {
   ReorderQuickPhrasesRequestV1,
   RuntimeComposerTextInjectionResultV1,
   RuntimeConversationListDecorationsResultV1,
+  RuntimeCurrentConversationDecorationChangedPayloadV1,
   ReorderQuickPhrasesResponseV1,
   UpdateContactProfileResponseV1,
   UpdateQuickPhraseCategoryRequestV1,
@@ -339,6 +341,14 @@ interface DuplicateFanWindowContextPayload {
   avatarUrl?: string | null;
 }
 
+interface DesktopCurrentConversationDecorationChangedPayload
+  extends RuntimeCurrentConversationDecorationChangedPayloadV1 {
+  platform: 'telegram' | 'whatsapp';
+  instanceId: string;
+  viewId?: string;
+  occurredAt?: string;
+}
+
 type WhatsAppDuplicateFanBadgeState = {
   status: 'idle' | 'checking' | 'hit' | 'not_hit' | 'error';
   key: string;
@@ -352,6 +362,15 @@ type WhatsAppDuplicateFanBadgeState = {
 };
 
 const EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE: WhatsAppDuplicateFanBadgeState = { status: 'idle', key: '' };
+
+interface CurrentConversationDuplicateFanDecorationState
+  extends DesktopCurrentConversationDecorationChangedPayload {
+  badge: WhatsAppDuplicateFanBadgeState;
+  receivedAt: number;
+}
+
+const CURRENT_CONVERSATION_DECORATION_STATE_TTL_MS = 10 * 60 * 1000;
+const CURRENT_CONVERSATION_DECORATION_STATE_MAX_ENTRIES = 32;
 
 interface WhatsAppDuplicateFanSelfContext {
   instanceId?: string | null;
@@ -434,6 +453,252 @@ function isDuplicateFanBatchResultHit(response: DesktopDuplicateFanBatchCheckRes
 
 function buildWhatsAppDuplicateFanLookupCacheKey(key: string, selfFingerprint: string) {
   return key + '|self:' + selfFingerprint;
+}
+
+function buildCurrentConversationDecorationInstanceKey(
+  platform: 'telegram' | 'whatsapp',
+  instanceId: string
+) {
+  return `${platform}:${instanceId}`;
+}
+
+function normalizeCurrentConversationDecorationText(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function shouldIgnoreCurrentConversationDecorationState(
+  current: CurrentConversationDuplicateFanDecorationState | undefined,
+  nextState: CurrentConversationDuplicateFanDecorationState
+) {
+  if (!current) {
+    return false;
+  }
+  if (
+    current.platform === nextState.platform &&
+    current.instanceId === nextState.instanceId &&
+    typeof current.generation === 'number' &&
+    typeof nextState.generation === 'number' &&
+    current.generation > nextState.generation
+  ) {
+    return true;
+  }
+  if (
+    current.platform === nextState.platform &&
+    current.instanceId === nextState.instanceId &&
+    current.generation === nextState.generation &&
+    current.badge.status !== 'checking' &&
+    nextState.badge.status === 'checking'
+  ) {
+    return true;
+  }
+  if (
+    current.platform === nextState.platform &&
+    current.instanceId === nextState.instanceId &&
+    nextState.source === 'conversation-list-decoration' &&
+    isCurrentConversationDecorationSelectionLease(current) &&
+    !doCurrentConversationDecorationStatesShareLease(current, nextState)
+  ) {
+    return true;
+  }
+  return (
+    current.platform === nextState.platform &&
+    current.instanceId === nextState.instanceId &&
+    current.conversationId === nextState.conversationId &&
+    current.selectionKey === nextState.selectionKey &&
+    current.signature === nextState.signature
+  );
+}
+
+function pruneCurrentConversationDecorationStates(
+  states: Record<string, CurrentConversationDuplicateFanDecorationState>,
+  nowMs: number
+) {
+  const entries = Object.entries(states)
+    .filter(([, state]) => nowMs - state.receivedAt < CURRENT_CONVERSATION_DECORATION_STATE_TTL_MS)
+    .sort(([, left], [, right]) => right.receivedAt - left.receivedAt)
+    .slice(0, CURRENT_CONVERSATION_DECORATION_STATE_MAX_ENTRIES);
+  return Object.fromEntries(entries) as Record<string, CurrentConversationDuplicateFanDecorationState>;
+}
+
+function normalizeCurrentConversationDecorationIdentity(
+  platform: 'telegram' | 'whatsapp',
+  value: unknown
+) {
+  const text =
+    platform === 'telegram'
+      ? normalizeTelegramDuplicateFanLookupText(value)
+      : normalizeWhatsAppDuplicateFanLookupText(value);
+  return text.toLowerCase();
+}
+
+function collectCurrentConversationDecorationPayloadIdentities(
+  payload: Pick<DesktopCurrentConversationDecorationChangedPayload, 'platform' | 'conversationId' | 'peerId' | 'chatId'>
+) {
+  return new Set(
+    [payload.conversationId, payload.peerId, payload.chatId]
+      .map((value) => normalizeCurrentConversationDecorationIdentity(payload.platform, value))
+      .filter(Boolean)
+  );
+}
+
+function doCurrentConversationDecorationStatesShareLease(
+  current: CurrentConversationDuplicateFanDecorationState,
+  nextState: CurrentConversationDuplicateFanDecorationState
+) {
+  if (current.platform !== nextState.platform || current.instanceId !== nextState.instanceId) {
+    return false;
+  }
+  if (current.selectionKey && nextState.selectionKey && current.selectionKey === nextState.selectionKey) {
+    return true;
+  }
+  const currentIdentities = collectCurrentConversationDecorationPayloadIdentities(current);
+  const nextIdentities = collectCurrentConversationDecorationPayloadIdentities(nextState);
+  for (const identity of currentIdentities) {
+    if (nextIdentities.has(identity)) {
+      return true;
+    }
+  }
+  if (
+    typeof current.generation === 'number' &&
+    typeof nextState.generation === 'number' &&
+    current.generation === nextState.generation
+  ) {
+    if (current.selectionKey || nextState.selectionKey) {
+      return !currentIdentities.size || !nextIdentities.size;
+    }
+  }
+  return false;
+}
+
+function isCurrentConversationDecorationSelectionLease(
+  state: CurrentConversationDuplicateFanDecorationState
+) {
+  return (
+    state.source === 'conversation-selection' ||
+    state.pendingSelection === true ||
+    Boolean(state.selectionKey && typeof state.generation === 'number')
+  );
+}
+
+function mergeCurrentConversationDecorationLeaseState(
+  current: CurrentConversationDuplicateFanDecorationState | undefined,
+  nextState: CurrentConversationDuplicateFanDecorationState
+): CurrentConversationDuplicateFanDecorationState {
+  if (!current || !doCurrentConversationDecorationStatesShareLease(current, nextState)) {
+    return nextState;
+  }
+  return {
+    ...nextState,
+    selectionKey: nextState.selectionKey || current.selectionKey,
+    pendingSelection: nextState.pendingSelection === true || current.pendingSelection === true,
+    generation: typeof nextState.generation === 'number' ? nextState.generation : current.generation
+  };
+}
+
+function doesCurrentConversationDecorationMatchIdentityCandidates(
+  payload: Pick<DesktopCurrentConversationDecorationChangedPayload, 'platform' | 'conversationId' | 'peerId' | 'chatId'>,
+  candidates: unknown[]
+) {
+  const payloadIdentities = collectCurrentConversationDecorationPayloadIdentities(payload);
+  if (!payloadIdentities.size) {
+    return false;
+  }
+  return candidates.some((candidate) => {
+    const normalized = normalizeCurrentConversationDecorationIdentity(payload.platform, candidate);
+    return Boolean(normalized && payloadIdentities.has(normalized));
+  });
+}
+
+function buildCurrentConversationDuplicateFanBadgeState(
+  payload: DesktopCurrentConversationDecorationChangedPayload
+): WhatsAppDuplicateFanBadgeState {
+  const duplicateFan = payload.duplicateFan as ContactConversationListDuplicateFanV1 | null | undefined;
+  const key = [
+    'current-decoration',
+    payload.platform,
+    payload.instanceId,
+    payload.conversationId,
+    payload.selectionKey,
+    payload.peerId,
+    payload.chatId
+  ].filter(Boolean).join(':');
+  const matchedBy =
+    duplicateFan?.matchedBy ??
+    (payload.platform === 'telegram' ? 'telegram_id' : 'whatsapp_id');
+  const matches = Array.isArray(duplicateFan?.matches) ? duplicateFan.matches : [];
+  const matchCount =
+    typeof duplicateFan?.matchCount === 'number' && Number.isFinite(duplicateFan.matchCount)
+      ? Math.max(0, Math.floor(duplicateFan.matchCount))
+      : matches.length;
+  const normalizedValue =
+    normalizeCurrentConversationDecorationText(duplicateFan?.normalizedValue) ||
+    normalizeCurrentConversationDecorationText(payload.peerId) ||
+    normalizeCurrentConversationDecorationText(payload.chatId) ||
+    normalizeCurrentConversationDecorationText(payload.conversationId);
+  const externalUid =
+    payload.platform === 'telegram'
+      ? normalizeTelegramDuplicateFanExternalUidLookup(payload.peerId || payload.conversationId)
+      : normalizeWhatsAppDuplicateFanExternalUidLookup(payload.chatId || payload.peerId || payload.conversationId);
+  const phone =
+    duplicateFan?.matchedBy === 'phone'
+      ? normalizeWhatsAppDuplicateFanPhoneLookup(duplicateFan.normalizedValue)
+      : '';
+  if (payload.status === 'checking') {
+    return {
+      status: 'checking',
+      key,
+      matchedBy,
+      normalizedValue,
+      externalUid: externalUid || undefined,
+      phone: phone || undefined,
+      matches: []
+    };
+  }
+  if (payload.status === 'error') {
+    return {
+      status: 'error',
+      key,
+      matchedBy,
+      normalizedValue,
+      externalUid: externalUid || undefined,
+      phone: phone || undefined,
+      matches: [],
+      tooltip: '重粉记录加载失败'
+    };
+  }
+  if (duplicateFan?.duplicated === true && (matchCount > 0 || matches.length > 0)) {
+    return {
+      status: 'hit',
+      key,
+      matchedBy,
+      matchCount: matchCount || matches.length,
+      normalizedValue,
+      externalUid: externalUid || undefined,
+      phone: phone || undefined,
+      matches,
+      tooltip: duplicateFan.tooltip || '查看重粉记录'
+    };
+  }
+  if (payload.status === 'hit') {
+    return {
+      status: 'not_hit',
+      key,
+      matchedBy,
+      normalizedValue,
+      externalUid: externalUid || undefined,
+      phone: phone || undefined,
+      matches: []
+    };
+  }
+  return {
+    status: 'not_hit',
+    key,
+    matchedBy,
+    normalizedValue,
+    externalUid: externalUid || undefined,
+    phone: phone || undefined,
+    matches: []
+  };
 }
 
 function normalizeWhatsAppDuplicateFanDetailText(value: unknown) {
@@ -1122,6 +1387,9 @@ type DesktopBridgeApi = {
   openWhatsAppDirectChatByPhone(args: { instanceId: string; phone: string }): Promise<{ status: 'ok' }>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
+  ): () => void;
+  onCurrentConversationDecorationChanged?(
+    listener: (payload: DesktopCurrentConversationDecorationChangedPayload) => void
   ): () => void;
   onContactProfileRefreshRequest?(
     listener: (request: DesktopContactProfileRefreshRequest) => void
@@ -11593,17 +11861,82 @@ export function App() {
   const [whatsappDirectChatOpening, setWhatsappDirectChatOpening] = useState(false);
   const [whatsappDirectChatDuplicateFan, setWhatsappDirectChatDuplicateFan] =
     useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
-  const [whatsappCurrentConversationDuplicateFan, setWhatsappCurrentConversationDuplicateFan] =
-    useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
-  const [telegramCurrentConversationDuplicateFan, setTelegramCurrentConversationDuplicateFan] =
-    useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
+  const [currentConversationDecorationDuplicateFans, setCurrentConversationDecorationDuplicateFans] =
+    useState<Record<string, CurrentConversationDuplicateFanDecorationState>>({});
   const whatsappDirectChatLastOpenedPhoneRef = useRef<string | null>(null);
   const whatsappDuplicateFanLookupCacheRef = useRef(new Map<string, WhatsAppDuplicateFanBadgeState>());
-  const telegramDuplicateFanLookupCacheRef = useRef(new Map<string, WhatsAppDuplicateFanBadgeState>());
   const whatsappDuplicateFanLookupSeqRef = useRef(0);
   const supportUnreadRefreshSeqRef = useRef(0);
   const [engineeringModePreference, setEngineeringModePreference] = useState(false);
   const engineeringUnlockClickRef = useRef({ count: 0, lastClickAt: 0 });
+
+  useEffect(() => {
+    if (!bridge || typeof bridge.onCurrentConversationDecorationChanged !== 'function') {
+      return undefined;
+    }
+    return bridge.onCurrentConversationDecorationChanged((payload) => {
+      const platform = payload?.platform;
+      const instanceId = normalizeCurrentConversationDecorationText(payload?.instanceId);
+      const conversationId = normalizeCurrentConversationDecorationText(payload?.conversationId);
+      const selectionKey = normalizeCurrentConversationDecorationText(payload?.selectionKey);
+      const signature = normalizeCurrentConversationDecorationText(payload?.signature);
+      if (
+        (platform !== 'telegram' && platform !== 'whatsapp') ||
+        !instanceId ||
+        !(conversationId || selectionKey) ||
+        !signature
+      ) {
+        return;
+      }
+      const normalizedPayload: DesktopCurrentConversationDecorationChangedPayload = {
+        ...payload,
+        platform,
+        instanceId,
+        conversationId,
+        selectionKey: selectionKey || undefined,
+        pendingSelection: payload.pendingSelection === true,
+        peerId: normalizeCurrentConversationDecorationText(payload.peerId) || undefined,
+        chatId: normalizeCurrentConversationDecorationText(payload.chatId) || undefined,
+        title: normalizeCurrentConversationDecorationText(payload.title) || undefined,
+        signature,
+        status:
+          payload.status === 'checking' ||
+          payload.status === 'hit' ||
+          payload.status === 'not_hit' ||
+          payload.status === 'error'
+            ? payload.status
+            : undefined,
+        duplicateFan: payload.duplicateFan ?? null,
+        source: payload.source,
+        generation: typeof payload.generation === 'number' && Number.isFinite(payload.generation)
+          ? Math.max(0, Math.floor(payload.generation))
+          : undefined,
+        version: typeof payload.version === 'number' && Number.isFinite(payload.version)
+          ? payload.version
+          : Date.now(),
+        updatedAt: normalizeCurrentConversationDecorationText(payload.updatedAt) || new Date().toISOString(),
+        occurredAt: normalizeCurrentConversationDecorationText(payload.occurredAt) || undefined
+      };
+      const nextState: CurrentConversationDuplicateFanDecorationState = {
+        ...normalizedPayload,
+        badge: buildCurrentConversationDuplicateFanBadgeState(normalizedPayload),
+        receivedAt: Date.now()
+      };
+      const stateKey = buildCurrentConversationDecorationInstanceKey(nextState.platform, nextState.instanceId);
+      setCurrentConversationDecorationDuplicateFans((current) => {
+        const currentForInstance = current[stateKey];
+        if (shouldIgnoreCurrentConversationDecorationState(currentForInstance, nextState)) {
+          return current;
+        }
+        const pruned = pruneCurrentConversationDecorationStates(current, nextState.receivedAt);
+        const mergedNextState = mergeCurrentConversationDecorationLeaseState(currentForInstance, nextState);
+        return {
+          ...pruned,
+          [stateKey]: mergedNextState
+        };
+      });
+    });
+  }, [bridge]);
 
   const isAuthenticated = auth?.status === 'authenticated';
   const copyLocale: AnnouncementLocaleV1 = resolveDesktopUiBinaryValue(locale, 'zh-CN', 'en-US');
@@ -17210,28 +17543,6 @@ export function App() {
     whatsappDuplicateFanSelfContext.accountUid ?? '',
     whatsappDuplicateFanSelfContext.accountPhone ?? ''
   ]), [whatsappDuplicateFanSelfContext]);
-  const telegramDuplicateFanSelfContext = useMemo<WhatsAppDuplicateFanSelfContext>(() => ({
-    instanceId: selectedInstance?.instanceId ?? null,
-    accountDisplayName: selectedInstanceIdentityName,
-    accountUid: selectedPlatform === 'telegram'
-      ? selectedObservedIdentity?.uid ?? selectedObservedIdentity?.username ?? selectedInstanceIdentityUid
-      : null,
-    accountPhone: selectedPlatform === 'telegram' ? selectedObservedIdentity?.phone ?? null : null
-  }), [
-    selectedInstance?.instanceId,
-    selectedInstanceIdentityName,
-    selectedInstanceIdentityUid,
-    selectedObservedIdentity?.phone,
-    selectedObservedIdentity?.uid,
-    selectedObservedIdentity?.username,
-    selectedPlatform
-  ]);
-  const telegramDuplicateFanSelfFingerprint = useMemo(() => JSON.stringify([
-    telegramDuplicateFanSelfContext.instanceId ?? '',
-    telegramDuplicateFanSelfContext.accountDisplayName ?? '',
-    telegramDuplicateFanSelfContext.accountUid ?? '',
-    telegramDuplicateFanSelfContext.accountPhone ?? ''
-  ]), [telegramDuplicateFanSelfContext]);
   const shouldShowWhatsAppDirectChatEntry = Boolean(
     selectedSection === 'platform' &&
       selectedPlatform === 'whatsapp'
@@ -17458,6 +17769,23 @@ export function App() {
       selectedContactProfileAccountId &&
       ((isPlatformAsideExpanded && selectedPlatformAsideTab === 'contactTags') || socialContactProfileDockOpen)
   );
+  const selectedCurrentConversationDecorationDuplicateFan = useMemo(() => {
+    if (
+      selectedSection !== 'platform' ||
+      (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp') ||
+      !selectedInstance
+    ) {
+      return null;
+    }
+    return currentConversationDecorationDuplicateFans[
+      buildCurrentConversationDecorationInstanceKey(selectedPlatform, selectedInstance.instanceId)
+    ] ?? null;
+  }, [
+    currentConversationDecorationDuplicateFans,
+    selectedInstance,
+    selectedPlatform,
+    selectedSection
+  ]);
   const whatsappCurrentConversationDuplicateFanLookup = useMemo(() => {
     if (
       selectedSection !== 'platform' ||
@@ -17517,45 +17845,6 @@ export function App() {
     selectedPlatform,
     selectedSection
   ]);
-
-  useEffect(() => {
-    if (!whatsappCurrentConversationDuplicateFanLookup) {
-      setWhatsappCurrentConversationDuplicateFan(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
-      return;
-    }
-    const cacheKey = buildWhatsAppDuplicateFanLookupCacheKey(
-      whatsappCurrentConversationDuplicateFanLookup.key,
-      whatsappDuplicateFanSelfFingerprint
-    );
-    const cached = whatsappDuplicateFanLookupCacheRef.current.get(cacheKey);
-    if (cached) {
-      setWhatsappCurrentConversationDuplicateFan(cached);
-      return;
-    }
-    let active = true;
-    setWhatsappCurrentConversationDuplicateFan({
-      status: 'checking',
-      key: whatsappCurrentConversationDuplicateFanLookup.key,
-      matchedBy: whatsappCurrentConversationDuplicateFanLookup.matchedBy
-    });
-    void checkWhatsAppDuplicateFanBadge(whatsappCurrentConversationDuplicateFanLookup).then((nextState) => {
-      if (active) {
-        setWhatsappCurrentConversationDuplicateFan(nextState);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [checkWhatsAppDuplicateFanBadge, whatsappCurrentConversationDuplicateFanLookup, whatsappDuplicateFanSelfFingerprint]);
-  const whatsappCurrentConversationDuplicateFanVisibleCount = useMemo(() => {
-    if (whatsappCurrentConversationDuplicateFan.status !== 'hit') {
-      return 0;
-    }
-    return buildWhatsAppDuplicateFanDetailRecords(
-      whatsappCurrentConversationDuplicateFan.matches,
-      whatsappDuplicateFanSelfContext
-    ).length;
-  }, [whatsappCurrentConversationDuplicateFan, whatsappDuplicateFanSelfContext]);
   const telegramCurrentConversationDuplicateFanLookup = useMemo(() => {
     if (
       selectedSection !== 'platform' ||
@@ -17690,116 +17979,105 @@ export function App() {
     selectedPlatform,
     selectedSection
   ]);
-  const checkTelegramDuplicateFanBadge = useCallback(async (lookup: {
-    key: string;
-    normalizedValue: string;
-    row: ContactConversationListLookupV1;
-  }): Promise<WhatsAppDuplicateFanBadgeState> => {
-    const cacheKey = buildWhatsAppDuplicateFanLookupCacheKey(lookup.key, telegramDuplicateFanSelfFingerprint);
-    const cached = telegramDuplicateFanLookupCacheRef.current.get(cacheKey);
-    if (cached) {
-      return cached;
+  const activeCurrentConversationDecorationDuplicateFan = useMemo(() => {
+    const eventState = selectedCurrentConversationDecorationDuplicateFan;
+    if (
+      !eventState ||
+      selectedSection !== 'platform' ||
+      eventState.platform !== selectedPlatform ||
+      eventState.instanceId !== selectedInstance?.instanceId
+    ) {
+      return null;
     }
-    if (!bridge?.requestConversationListDecorations || !selectedInstance) {
-      return EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE;
-    }
-    try {
-      const response = await bridge.requestConversationListDecorations({
-        platform: selectedInstance.platform,
-        accountId: selectedInstance.instanceId,
-        viewId: `${selectedInstance.platform}-workspace-${selectedInstance.instanceId}`,
-        rows: [lookup.row],
-        currentAccountDisplayName: telegramDuplicateFanSelfContext.accountDisplayName ?? undefined,
-        currentAccountUid: telegramDuplicateFanSelfContext.accountUid ?? undefined,
-        currentAccountPhone: telegramDuplicateFanSelfContext.accountPhone ?? undefined,
-        force: true,
-        decorationMode: 'duplicate_only'
-      });
-      const decoration = Array.isArray(response.decorations)
-        ? response.decorations.find((item) => item.conversationId === lookup.row.conversationId) ?? response.decorations[0]
-        : null;
-      const duplicateFan = decoration?.duplicateFan;
-      const matches = Array.isArray(duplicateFan?.matches) ? duplicateFan.matches : [];
-      const telegramMatchCount = filterWhatsAppDuplicateFanMatches(matches, NO_DUPLICATE_FAN_SELF_CONTEXT).length;
-      const matchedBy = duplicateFan?.matchedBy ?? (lookup.row.phone ? 'phone' : lookup.row.username ? 'username' : 'telegram_id');
-      const nextState: WhatsAppDuplicateFanBadgeState =
-        duplicateFan?.duplicated === true && telegramMatchCount > 0
-          ? {
-              status: 'hit',
-              key: lookup.key,
-              matchedBy,
-              matchCount: telegramMatchCount,
-              normalizedValue: duplicateFan.normalizedValue || lookup.normalizedValue,
-              externalUid: lookup.row.peerId,
-              phone: lookup.row.phone,
-              matches,
-              tooltip: '查看重粉记录'
-            }
-          : {
-              status: 'not_hit',
-              key: lookup.key,
-              matchedBy,
-              normalizedValue: duplicateFan?.normalizedValue || lookup.normalizedValue,
-              externalUid: lookup.row.peerId,
-              phone: lookup.row.phone,
-              matches: []
-            };
-      telegramDuplicateFanLookupCacheRef.current.set(cacheKey, nextState);
-      return nextState;
-    } catch {
-      return {
-        status: 'error',
-        key: lookup.key,
-        matchedBy: lookup.row.phone ? 'phone' : lookup.row.username ? 'username' : 'telegram_id',
-        normalizedValue: lookup.normalizedValue,
-        externalUid: lookup.row.peerId,
-        phone: lookup.row.phone,
-        matches: [],
-        tooltip: '重粉记录加载失败'
-      };
-    }
-  }, [bridge, selectedInstance, telegramDuplicateFanSelfContext, telegramDuplicateFanSelfFingerprint]);
-  useEffect(() => {
-    if (!telegramCurrentConversationDuplicateFanLookup) {
-      setTelegramCurrentConversationDuplicateFan(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
-      return;
-    }
-    const cacheKey = buildWhatsAppDuplicateFanLookupCacheKey(
-      telegramCurrentConversationDuplicateFanLookup.key,
-      telegramDuplicateFanSelfFingerprint
-    );
-    const cached = telegramDuplicateFanLookupCacheRef.current.get(cacheKey);
-    if (cached) {
-      setTelegramCurrentConversationDuplicateFan(cached);
-      return;
-    }
-    let active = true;
-    setTelegramCurrentConversationDuplicateFan({
-      status: 'checking',
-      key: telegramCurrentConversationDuplicateFanLookup.key
-    });
-    void checkTelegramDuplicateFanBadge(telegramCurrentConversationDuplicateFanLookup).then((nextState) => {
-      if (active) {
-        setTelegramCurrentConversationDuplicateFan(nextState);
+    const observedConversation = (selectedObservedPlatformState?.currentConversation ?? null) as
+      | (Partial<DesktopContactProfileObservedConversation> & {
+          chatId?: string;
+          username?: string;
+          phone?: string;
+          titlePhone?: string;
+        })
+      | null;
+    const isAuthoritativeCurrentConversationEvent =
+      eventState.source === 'conversation-selection' ||
+      eventState.source === 'active-refresh' ||
+      isCurrentConversationDecorationSelectionLease(eventState);
+    if (eventState.platform === 'whatsapp') {
+      if (isAuthoritativeCurrentConversationEvent) {
+        return eventState;
       }
-    });
-    return () => {
-      active = false;
-    };
-  }, [
-    checkTelegramDuplicateFanBadge,
-    telegramCurrentConversationDuplicateFanLookup,
-    telegramDuplicateFanSelfFingerprint
-  ]);
-  const telegramCurrentConversationDuplicateFanVisibleCount = useMemo(() => {
-    if (telegramCurrentConversationDuplicateFan.status !== 'hit') {
-      return 0;
+      if (
+        whatsappCurrentConversationDuplicateFanLookup &&
+        doesCurrentConversationDecorationMatchIdentityCandidates(eventState, [
+          whatsappCurrentConversationDuplicateFanLookup.conversationId,
+          whatsappCurrentConversationDuplicateFanLookup.externalUid,
+          whatsappCurrentConversationDuplicateFanLookup.phone,
+          whatsappCurrentConversationDuplicateFanLookup.rawInput,
+          whatsappCurrentConversationDuplicateFanLookup.normalizedValue
+        ])
+      ) {
+        return eventState;
+      }
+      if (
+        doesCurrentConversationDecorationMatchIdentityCandidates(eventState, [
+          contactProfileObservedConversation?.conversationId,
+          contactProfileObservedConversation?.peerId,
+          observedConversation?.conversationId,
+          observedConversation?.peerId,
+          observedConversation?.chatId,
+          selectedObservedPlatformState?.activeConversationId,
+          selectedObservedPlatformState?.conversationId
+        ])
+      ) {
+        return eventState;
+      }
+      return null;
     }
-    return buildWhatsAppDuplicateFanDetailRecords(
-      telegramCurrentConversationDuplicateFan.matches,
-      NO_DUPLICATE_FAN_SELF_CONTEXT
-    ).length;
-  }, [telegramCurrentConversationDuplicateFan]);
+
+    if (isAuthoritativeCurrentConversationEvent) {
+      return eventState;
+    }
+    if (
+      telegramCurrentConversationDuplicateFanLookup &&
+      doesCurrentConversationDecorationMatchIdentityCandidates(eventState, [
+        telegramCurrentConversationDuplicateFanLookup.row.conversationId,
+        telegramCurrentConversationDuplicateFanLookup.row.peerId,
+        telegramCurrentConversationDuplicateFanLookup.row.username,
+        telegramCurrentConversationDuplicateFanLookup.row.phone,
+        telegramCurrentConversationDuplicateFanLookup.normalizedValue
+      ])
+    ) {
+      return eventState;
+    }
+    if (
+      doesCurrentConversationDecorationMatchIdentityCandidates(eventState, [
+        contactProfileObservedConversation?.conversationId,
+        contactProfileObservedConversation?.peerId,
+        observedConversation?.conversationId,
+        observedConversation?.peerId,
+        observedConversation?.chatId,
+        observedConversation?.username,
+        observedConversation?.phone,
+        selectedObservedPlatformState?.activeConversationId,
+        selectedObservedPlatformState?.conversationId
+      ])
+    ) {
+      return eventState;
+    }
+    return null;
+  }, [
+    contactProfileObservedConversation?.conversationId,
+    contactProfileObservedConversation?.peerId,
+    selectedCurrentConversationDecorationDuplicateFan,
+    selectedInstance?.instanceId,
+    selectedObservedPlatformState?.activeConversationId,
+    selectedObservedPlatformState?.conversationId,
+    selectedObservedPlatformState?.currentConversation,
+    selectedPlatform,
+    selectedSection,
+    telegramCurrentConversationDuplicateFanLookup,
+    whatsappCurrentConversationDuplicateFanLookup
+  ]);
+
   const openWhatsAppDuplicateFanDetailWindow = useCallback((
     state: WhatsAppDuplicateFanBadgeState,
     fallbackPhone?: string,
@@ -17828,17 +18106,24 @@ export function App() {
     });
   }, [bridge, colorMode, locale, whatsappDuplicateFanSelfContext]);
   const statusBarCurrentConversationDuplicateFan =
-    selectedPlatform === 'telegram' ? telegramCurrentConversationDuplicateFan : whatsappCurrentConversationDuplicateFan;
-  const statusBarCurrentConversationDuplicateFanVisibleCount =
-    selectedPlatform === 'telegram'
-      ? telegramCurrentConversationDuplicateFanVisibleCount
-      : whatsappCurrentConversationDuplicateFanVisibleCount;
+    activeCurrentConversationDecorationDuplicateFan?.platform === selectedPlatform
+      ? activeCurrentConversationDecorationDuplicateFan.badge
+      : EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE;
   const statusBarCurrentConversationDuplicateFanLookup =
     selectedPlatform === 'telegram'
       ? telegramCurrentConversationDuplicateFanLookup
       : whatsappCurrentConversationDuplicateFanLookup;
   const statusBarCurrentConversationDuplicateFanSelfContext =
     selectedPlatform === 'telegram' ? NO_DUPLICATE_FAN_SELF_CONTEXT : whatsappDuplicateFanSelfContext;
+  const statusBarCurrentConversationDuplicateFanVisibleCount = useMemo(() => {
+    if (statusBarCurrentConversationDuplicateFan.status !== 'hit') {
+      return 0;
+    }
+    return buildWhatsAppDuplicateFanDetailRecords(
+      statusBarCurrentConversationDuplicateFan.matches,
+      statusBarCurrentConversationDuplicateFanSelfContext
+    ).length;
+  }, [statusBarCurrentConversationDuplicateFan, statusBarCurrentConversationDuplicateFanSelfContext]);
   const contactProfileObservedConversationSignature = buildObservedConversationSignature(contactProfileObservedConversation);
   const contactProfileFocusedMatchedContactId =
     typeof effectiveContactProfileFocusRequest?.matchedContactId === 'string'

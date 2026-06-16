@@ -147,6 +147,7 @@ import type {
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
   RuntimeComposerTextInjectionResultV1,
+  RuntimeCurrentConversationDecorationChangedPayloadV1,
   RuntimeExternalLinkOpenResultV1,
   RuntimeInjectionSignalTypeV1,
   WhatsAppDuplicateFanDetailWindowPayloadV1,
@@ -305,6 +306,14 @@ export interface DesktopContactProfileFocusRequest {
   matchedContactId?: string | null;
   source: 'conversation-list-edit-button';
   conversation: DesktopContactProfileObservedConversation;
+}
+
+export interface DesktopCurrentConversationDecorationChangedPayload
+  extends RuntimeCurrentConversationDecorationChangedPayloadV1 {
+  platform: 'telegram' | 'whatsapp';
+  instanceId: string;
+  viewId?: string;
+  occurredAt?: string;
 }
 
 export interface DesktopContactProfileRefreshRequest {
@@ -1316,6 +1325,9 @@ export interface DesktopBridgeApi {
   ): () => void;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
+  ): () => void;
+  onCurrentConversationDecorationChanged(
+    listener: (payload: DesktopCurrentConversationDecorationChangedPayload) => void
   ): () => void;
   onContactProfileRefreshRequest(
     listener: (request: DesktopContactProfileRefreshRequest) => void
@@ -2415,6 +2427,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(request);
     };
     return onDesktopChannel('contact-profile-focus-requested', handler);
+  },
+  onCurrentConversationDecorationChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: DesktopCurrentConversationDecorationChangedPayload
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('current-conversation-decoration-changed', handler);
   },
   onContactProfileRefreshRequest(listener) {
     const handler = (
