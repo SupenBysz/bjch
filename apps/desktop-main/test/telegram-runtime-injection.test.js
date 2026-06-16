@@ -1153,6 +1153,25 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /kt4-telegram-ai-retranslate-pulse/);
 });
 
+test('local telegram translation preview preserves multiline content text in panel and prepared send cache', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const messageStart = source.indexOf('function setTranslationPreviewMessage(shell, text, options) {');
+  const messageEnd = source.indexOf('function syncTranslationPreviewComposerHeight', messageStart);
+  const messageSnippet = source.slice(messageStart, messageEnd);
+  const rememberStart = source.indexOf('function rememberTelegramPreparedOutgoingTranslation(input) {');
+  const rememberEnd = source.indexOf('function resolveTelegramAIReplyDraftMatch', rememberStart);
+  const rememberSnippet = source.slice(rememberStart, rememberEnd);
+
+  assert.ok(messageStart >= 0 && messageEnd > messageStart);
+  assert.match(messageSnippet, /textNode\.textContent = typeof text === 'string' \? text : '';/);
+  assert.doesNotMatch(messageSnippet, /normalizeText\(text\)|normalizeWhitespace\(text\)|text\.trim\(\)/);
+  assert.match(source, /\.kt4-telegram-translation-preview-text \{[\s\S]*white-space: pre-wrap;/);
+  assert.ok(rememberStart >= 0 && rememberEnd > rememberStart);
+  assert.match(rememberSnippet, /const translatedText = normalizeContentText\(input && input\.translatedText\)/);
+  assert.match(rememberSnippet, /const sourceText = normalizeContentText\(input && input\.sourceText\)/);
+  assert.doesNotMatch(rememberSnippet, /normalizeText\(input && input\.translatedText\)|normalizeText\(input && input\.sourceText\)/);
+});
+
 test('telegram artifact wrapper exposes message display translation resolver to page runtime', () => {
   const recorder = createHostApiRecorder();
   const controller = createTelegramRuntimeInjectionController({
@@ -1321,7 +1340,7 @@ test('local telegram live runtime captures internal send intents and resumes ori
   assert.match(source, /已加入发送队列，将按顺序发送/);
   assert.match(liveSnippet, /setOutgoingSendStatus\(input\.inputNode, '正在翻译，完成后自动发送', 'loading', \{ queueStatus: true \}\)/);
   assert.match(liveSnippet, /preparedTranslation = await requestTelegramOutgoingTranslationForQueuedSend\(prepareRequest, context\)/);
-  assert.match(liveSnippet, /let preparedTranslation = prepareRequest\.preparedTranslation/);
+  assert.match(liveSnippet, /let preparedTranslation = input\.preparedTranslation \|\| prepareRequest\.preparedTranslation/);
   assert.doesNotMatch(liveSnippet, /译文还未准备好，请稍后重试/);
   assert.match(liveSnippet, /mode: 'send_first_async_report'/);
   assert.doesNotMatch(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
@@ -2136,7 +2155,7 @@ test('local telegram outgoing send queue exposes visible pill and compact popove
 
   assert.match(source, /data-kt4-preview-role="send-queue" hidden>待发 0<\/button>/);
   assert.match(source, /function updateTelegramOutgoingSendQueueControls\(reason\) \{/);
-  assert.match(source, /pill\.textContent = '待发 ' \+ count/);
+  assert.match(source, /pill\.textContent = resolveTelegramOutgoingSendQueueText\('queue_pill'\) \+ count/);
   assert.match(source, /function renderTelegramOutgoingSendQueuePopover\(anchor\) \{/);
   assert.match(source, /popover\.className = 'kt4-telegram-outgoing-send-queue-popover'/);
   assert.match(source, /function cleanupTelegramPluginUpdatePendingTasks\(options\) \{/);
@@ -2145,8 +2164,39 @@ test('local telegram outgoing send queue exposes visible pill and compact popove
   assert.match(source, /cancelled_by_plugin_update/);
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-item \{[\s\S]*border-bottom: 1px solid var\(--kt4-tg-preview-border/);
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-item \{[\s\S]*background: transparent;/);
+  assert.match(source, /\.kt4-telegram-outgoing-send-queue-popover \{[\s\S]*user-select: text;/);
+  assert.match(source, /\.kt4-telegram-outgoing-send-queue-item-text \{[\s\S]*cursor: text;[\s\S]*user-select: text;/);
+  assert.match(source, /\.kt4-telegram-outgoing-send-queue-item-error \{[\s\S]*cursor: text;[\s\S]*user-select: text;/);
+  assert.match(source, /\.kt4-telegram-outgoing-send-queue-actions button \{[\s\S]*user-select: none;/);
   assert.match(source, /:root\[data-kt4-desktop-theme="light"\] \.kt4-telegram-outgoing-send-queue-popover/);
   assert.match(source, /body\[data-kt4-desktop-theme="dark"\] \.kt4-telegram-outgoing-send-queue-popover/);
+});
+
+test('local telegram queued send suspends translated tasks until original conversation is active', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const processStart = source.indexOf('async function processTelegramOutgoingSendQueue()');
+  const prepareStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {');
+  assert.notEqual(processStart, -1);
+  assert.notEqual(prepareStart, -1);
+
+  const processSnippet = source.slice(processStart, processStart + 3400);
+  const prepareSnippet = source.slice(prepareStart, prepareStart + 19000);
+
+  assert.match(source, /function refreshTelegramOutgoingSendQueueConversationState\(reason\)/);
+  assert.match(source, /function scheduleTelegramOutgoingSuspendedQueueResume\(reason, delayMs\)/);
+  assert.match(source, /function isTelegramOutgoingSendTaskDeferredForConversation\(item\)/);
+  assert.match(source, /scheduleTelegramOutgoingSuspendedQueueResume\('managed_composer_conversation_changed', 160\)/);
+  assert.match(source, /refreshTelegramOutgoingSendQueueConversationState\('translation_preview_context'\)/);
+  assert.match(processSnippet, /isTelegramOutgoingSendTaskDeferredForConversation\(queuedInput\)/);
+  assert.match(processSnippet, /queued_send_deferred_for_conversation/);
+  assert.doesNotMatch(processSnippet, /processed === false[\s\S]*break/);
+  assert.match(prepareSnippet, /input\.preparedTranslation \|\| prepareRequest\.preparedTranslation/);
+  assert.match(prepareSnippet, /input\.status = 'translated_suspended'/);
+  assert.match(prepareSnippet, /outgoingSendQueue\.push\(input\)/);
+  assert.match(prepareSnippet, /queued_translated_suspended/);
+  assert.match(prepareSnippet, /input\.sendAttemptId = 'telegram-send-attempt-/);
+  assert.match(prepareSnippet, /const pendingEcho = rememberPendingOutgoingSentEcho\(\{/);
+  assert.match(source, /retryTelegramOutgoingSendQueueItem\(item\.queueId, ''\)/);
 });
 
 test('local telegram queued send waits for real echo before removing task', () => {
@@ -2724,7 +2774,7 @@ test('local telegram runtime auto-scrolls after safe outgoing sends and opens me
   assert.notEqual(successStart, -1);
   assert.notEqual(linkHandlerStart, -1);
 
-  const processSnippet = source.slice(processStart, processStart + 2400);
+  const processSnippet = source.slice(processStart, processStart + 3600);
   const successSnippet = source.slice(successStart - 260, successStart + 420);
   const linkSnippet = source.slice(linkHandlerStart, linkHandlerStart + 1800);
   const telegramRuntimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');

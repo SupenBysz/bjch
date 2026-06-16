@@ -2412,6 +2412,9 @@ KT4Runtime.define({
     window.__kt4TelegramOutgoingSendQueueFailures = outgoingSendQueueFailures;
     let outgoingSendQueueProcessing = false;
     let outgoingSendActiveQueueItem = null;
+    let outgoingSendResumeTimer = 0;
+    let outgoingSendRetryTimer = 0;
+    let outgoingSendLastActiveConversationId = '';
     const outgoingSendDiagnostics =
       window.__kt4TelegramOutgoingSendDiagnostics &&
       typeof window.__kt4TelegramOutgoingSendDiagnostics === 'object'
@@ -14086,6 +14089,7 @@ ${contactProfileInjectedPanelRuntime}
         saveTelegramManagedComposerDraft({ deleteEmpty: false });
         telegramManagedComposerConversationId = nextConversationId;
         restoreTelegramManagedComposerDraft(nextConversationId);
+        scheduleTelegramOutgoingSuspendedQueueResume('managed_composer_conversation_changed', 160);
       }
       clearTelegramNativeComposerIfUnauthorized(inputNode, 'managed_composer_ensure');
       ensureTelegramManagedComposerLayoutObservers(host, inputNode);
@@ -15303,6 +15307,175 @@ ${contactProfileInjectedPanelRuntime}
       return items;
     }
 
+    function resolveTelegramOutgoingSendQueueText(key) {
+      const locale = resolveTranslationPreviewLocale && resolveTranslationPreviewLocale();
+      const isEnglish = locale === 'en-US';
+      const messages = {
+        echo_timeout: isEnglish ? 'Echo timeout' : '回显超时',
+        send_failed: isEnglish ? 'Send failed' : '发送失败',
+        translation_failed: isEnglish ? 'Translation failed' : '翻译失败',
+        sent_unconfirmed: isEnglish ? 'Waiting for echo' : '等待回显',
+        waiting_echo: isEnglish ? 'Waiting for echo' : '等待回显',
+        sending: isEnglish ? 'Sending' : '发送中',
+        translated_suspended: isEnglish ? 'Ready, waiting for original chat' : '译文已生成，等待回到原会话发送',
+        translating_suspended: isEnglish ? 'Translating, waiting for original chat' : '正在翻译，切回原会话后自动发送',
+        send_channel_pending: isEnglish ? 'Waiting for secure send channel' : '等待安全发送通道',
+        ready_to_send: isEnglish ? 'Ready to send' : '待发送',
+        translated_ready: isEnglish ? 'Ready to send' : '待发送',
+        translating: isEnglish ? 'Translating' : '翻译中',
+        queued: isEnglish ? 'Queued for translation' : '待翻译',
+        processing: isEnglish ? 'Processing' : '处理中',
+        pending_send: isEnglish ? 'Pending send' : '待发送',
+        queue_title: isEnglish ? 'Pending send queue' : '待发送队列',
+        queue_empty: isEnglish ? 'No pending messages' : '暂无待发送消息',
+        source_label: isEnglish ? 'Source: ' : '原文：',
+        translated_label: isEnglish ? 'Translation: ' : '译文：',
+        translating_placeholder: isEnglish ? 'Translation pending' : '译文生成中',
+        reason_label: isEnglish ? 'Reason: ' : '原因：',
+        send_now: isEnglish ? 'Send now' : '立即发送',
+        cancel: isEnglish ? 'Cancel' : '取消',
+        recheck: isEnglish ? 'Recheck' : '重新检测',
+        confirm: isEnglish ? 'Mark sent' : '手动确认',
+        retry_send: isEnglish ? 'Retry send' : '重试发送',
+        retry_ai: isEnglish ? 'Retry AI' : 'AI重试',
+        retry_google: isEnglish ? 'Retry Google' : '谷歌重试',
+        remove: isEnglish ? 'Delete' : '删除',
+        queue_pill: isEnglish ? 'Pending ' : '待发 ',
+        queue_pill_title: isEnglish ? 'View pending send queue' : '查看待发送队列',
+        recheck_pending: isEnglish ? 'Rechecked; echo is still not confirmed' : '已重新检测，仍未确认当前对话回显',
+        suspended_reason: isEnglish ? 'Conversation changed; sending is paused to avoid misdelivery' : '会话已切换，为避免误发已暂停发送',
+        suspended_ready_reason: isEnglish ? 'Translation is ready; waiting for the original chat' : '译文已生成，等待回到原会话发送'
+      };
+      return messages[key] || key;
+    }
+
+    function resolveTelegramOutgoingQueueActiveConversationId() {
+      const request = buildTranslationPreviewConversationRequest();
+      return normalizeText(
+        (request && request.conversationId) ||
+        telegramManagedComposerConversationId ||
+        ''
+      );
+    }
+
+    function isTelegramOutgoingSendSuspendedStatus(status) {
+      const normalizedStatus = normalizeText(status);
+      return normalizedStatus === 'translating_suspended' || normalizedStatus === 'translated_suspended';
+    }
+
+    function isTelegramOutgoingSendTaskActiveConversation(item) {
+      const conversationId = normalizeText(item && item.conversationId);
+      if (!conversationId) {
+        return true;
+      }
+      const activeConversationId = resolveTelegramOutgoingQueueActiveConversationId();
+      return !!activeConversationId && activeConversationId === conversationId;
+    }
+
+    function markTelegramOutgoingSendTaskSuspended(item, reason) {
+      if (!item || typeof item !== 'object') {
+        return false;
+      }
+      const status = normalizeText(item.status);
+      const nextStatus = status === 'translating'
+        ? 'translating_suspended'
+        : status === 'ready_to_send' || status === 'translated_ready'
+          ? 'translated_suspended'
+          : '';
+      if (!nextStatus || status === nextStatus) {
+        return false;
+      }
+      item.status = nextStatus;
+      item.suspendedAt = Date.now();
+      item.lastSuspendReasonCode = reason || 'conversation_changed';
+      item.failureReason = nextStatus === 'translated_suspended'
+        ? resolveTelegramOutgoingSendQueueText('suspended_ready_reason')
+        : resolveTelegramOutgoingSendQueueText('suspended_reason');
+      updateOutgoingSendDiagnostics('queued_send_suspended', {
+        lastPrepareReasonCode: reason || 'conversation_changed',
+        lastQueuedSendId: item.queueId,
+        lastConversationId: item.conversationId,
+        lastQueuedSendStatus: nextStatus
+      });
+      return true;
+    }
+
+    function restoreTelegramOutgoingSendTaskIfActive(item, reason) {
+      if (!item || typeof item !== 'object' || !isTelegramOutgoingSendTaskActiveConversation(item)) {
+        return false;
+      }
+      const status = normalizeText(item.status);
+      const nextStatus = status === 'translating_suspended'
+        ? 'translating'
+        : status === 'translated_suspended'
+          ? 'ready_to_send'
+          : '';
+      if (!nextStatus) {
+        return false;
+      }
+      item.status = nextStatus;
+      item.failureReason = '';
+      item.lastActivatedAt = Date.now();
+      updateOutgoingSendDiagnostics('queued_send_resumed_on_conversation_active', {
+        lastPrepareReasonCode: reason || 'conversation_active',
+        lastQueuedSendId: item.queueId,
+        lastConversationId: item.conversationId,
+        lastQueuedSendStatus: nextStatus
+      });
+      return true;
+    }
+
+    function isTelegramOutgoingSendTaskDeferredForConversation(item) {
+      if (!item || item.status === 'cancelled') {
+        return false;
+      }
+      if (isTelegramOutgoingSendSuspendedStatus(item.status)) {
+        if (restoreTelegramOutgoingSendTaskIfActive(item, 'queue_active_conversation')) {
+          return false;
+        }
+        return true;
+      }
+      return false;
+    }
+
+    function scheduleTelegramOutgoingSuspendedQueueResume(reason, delayMs) {
+      if (outgoingSendResumeTimer) {
+        window.clearTimeout(outgoingSendResumeTimer);
+      }
+      outgoingSendResumeTimer = window.setTimeout(() => {
+        outgoingSendResumeTimer = 0;
+        refreshTelegramOutgoingSendQueueConversationState(reason || 'resume_timer');
+      }, typeof delayMs === 'number' ? Math.max(0, delayMs) : 180);
+    }
+
+    function refreshTelegramOutgoingSendQueueConversationState(reason) {
+      const activeConversationId = resolveTelegramOutgoingQueueActiveConversationId();
+      const changed = activeConversationId !== outgoingSendLastActiveConversationId;
+      outgoingSendLastActiveConversationId = activeConversationId;
+      let restored = false;
+      let suspended = false;
+      const inspect = (item) => {
+        if (!item || item.status === 'cancelled') {
+          return;
+        }
+        if (isTelegramOutgoingSendSuspendedStatus(item.status)) {
+          restored = restoreTelegramOutgoingSendTaskIfActive(item, reason || 'conversation_state_refresh') || restored;
+          return;
+        }
+        if (!isTelegramOutgoingSendTaskActiveConversation(item)) {
+          suspended = markTelegramOutgoingSendTaskSuspended(item, reason || 'conversation_state_refresh') || suspended;
+        }
+      };
+      inspect(outgoingSendActiveQueueItem);
+      outgoingSendQueue.forEach(inspect);
+      if (changed || restored || suspended) {
+        updateTelegramOutgoingSendQueueControls(reason || 'conversation_state_refresh');
+      }
+      if (restored) {
+        void processTelegramOutgoingSendQueue();
+      }
+    }
+
     function closeTelegramOutgoingSendQueuePopover() {
       const popover = document.querySelector('.kt4-telegram-outgoing-send-queue-popover[data-kt4-owned="true"]');
       if (popover instanceof HTMLElement) {
@@ -15342,30 +15515,38 @@ ${contactProfileInjectedPanelRuntime}
     function resolveTelegramOutgoingSendQueueStatusLabel(item, bucket) {
       const status = normalizeText(item && item.status);
       if (status === 'echo_timeout') {
-        return '回显超时';
+        return resolveTelegramOutgoingSendQueueText('echo_timeout');
       }
       if (status === 'send_failed') {
-        return '发送失败';
+        return resolveTelegramOutgoingSendQueueText('send_failed');
       }
       if (bucket === 'failed' || status === 'translation_failed') {
-        return '翻译失败';
+        return resolveTelegramOutgoingSendQueueText('translation_failed');
       }
-      if (status === 'waiting_echo') {
-        return '等待回显';
+      if (status === 'waiting_echo' || status === 'sent_unconfirmed') {
+        return resolveTelegramOutgoingSendQueueText('waiting_echo');
       }
       if (status === 'sending') {
-        return '发送中';
+        return resolveTelegramOutgoingSendQueueText('sending');
       }
-      if (status === 'ready_to_send') {
-        return '待发送';
+      if (status === 'translated_suspended') {
+        return resolveTelegramOutgoingSendQueueText('translated_suspended');
+      }
+      if (status === 'translating_suspended') {
+        return resolveTelegramOutgoingSendQueueText('translating_suspended');
+      }
+      if (status === 'ready_to_send' || status === 'translated_ready') {
+        return resolveTelegramOutgoingSendQueueText('ready_to_send');
       }
       if (status === 'translating') {
-        return '翻译中';
+        return resolveTelegramOutgoingSendQueueText('translating');
       }
       if (status === 'queued') {
-        return '待翻译';
+        return resolveTelegramOutgoingSendQueueText('queued');
       }
-      return bucket === 'active' ? '处理中' : '待发送';
+      return bucket === 'active'
+        ? resolveTelegramOutgoingSendQueueText('processing')
+        : resolveTelegramOutgoingSendQueueText('pending_send');
     }
 
     function resolveTelegramOutgoingSendQueueTranslatedText(item) {
@@ -15422,6 +15603,10 @@ ${contactProfileInjectedPanelRuntime}
       item.queuedAt = Date.now();
       item.sentPendingEcho = null;
       item.clientMessageId = '';
+      item.sendAttemptId = '';
+      if (!item.retryProvider && hasContentText(resolveTelegramOutgoingSendQueueTranslatedText(item))) {
+        item.status = isTelegramOutgoingSendTaskActiveConversation(item) ? 'ready_to_send' : 'translated_suspended';
+      }
       outgoingSendQueue.unshift(item);
       updateTelegramOutgoingSendQueueControls('queue_retry_enqueued');
       void processTelegramOutgoingSendQueue();
@@ -15498,7 +15683,7 @@ ${contactProfileInjectedPanelRuntime}
       if (isTelegramOutgoingSendEchoItemConfirmed(item)) {
         return confirmTelegramOutgoingSendQueueItem(normalizedQueueId);
       }
-      item.failureReason = '已重新检测，仍未确认当前对话回显';
+      item.failureReason = resolveTelegramOutgoingSendQueueText('recheck_pending');
       updateTelegramOutgoingSendQueueControls('queue_echo_recheck_pending');
       window.setTimeout(() => {
         if (isTelegramOutgoingSendEchoItemConfirmed(item)) {
@@ -15522,13 +15707,13 @@ ${contactProfileInjectedPanelRuntime}
       popover.dataset.kt4Owned = 'true';
       const header = document.createElement('div');
       header.className = 'kt4-telegram-outgoing-send-queue-header';
-      header.textContent = '待发送队列';
+      header.textContent = resolveTelegramOutgoingSendQueueText('queue_title');
       const list = document.createElement('div');
       list.className = 'kt4-telegram-outgoing-send-queue-list';
       if (!items.length) {
         const empty = document.createElement('div');
         empty.className = 'kt4-telegram-outgoing-send-queue-empty';
-        empty.textContent = '暂无待发送消息';
+        empty.textContent = resolveTelegramOutgoingSendQueueText('queue_empty');
         list.appendChild(empty);
       }
       items.forEach(({ item, bucket }) => {
@@ -15540,15 +15725,15 @@ ${contactProfileInjectedPanelRuntime}
         title.textContent = resolveTelegramOutgoingSendQueueStatusLabel(item, bucket);
         const sourceText = document.createElement('div');
         sourceText.className = 'kt4-telegram-outgoing-send-queue-item-text';
-        sourceText.textContent = '原文：' + (normalizeContentText(item.sourceText) || '-');
+        sourceText.textContent = resolveTelegramOutgoingSendQueueText('source_label') + (normalizeContentText(item.sourceText) || '-');
         const translatedText = document.createElement('div');
         translatedText.className = 'kt4-telegram-outgoing-send-queue-item-text kt4-telegram-outgoing-send-queue-item-translation';
-        translatedText.textContent = '译文：' + (resolveTelegramOutgoingSendQueueTranslatedText(item) || '译文生成中');
+        translatedText.textContent = resolveTelegramOutgoingSendQueueText('translated_label') + (resolveTelegramOutgoingSendQueueTranslatedText(item) || resolveTelegramOutgoingSendQueueText('translating_placeholder'));
         row.append(title, sourceText, translatedText);
         if (bucket === 'failed' || normalizeText(item.failureReason)) {
           const failure = document.createElement('div');
           failure.className = 'kt4-telegram-outgoing-send-queue-item-error';
-          failure.textContent = '原因：' + (normalizeText(item.failureReason) || '发送失败');
+          failure.textContent = resolveTelegramOutgoingSendQueueText('reason_label') + (normalizeText(item.failureReason) || resolveTelegramOutgoingSendQueueText('send_failed'));
           row.append(failure);
         }
         const actions = document.createElement('div');
@@ -15556,7 +15741,7 @@ ${contactProfileInjectedPanelRuntime}
         if (bucket === 'queued') {
           const sendNow = document.createElement('button');
           sendNow.type = 'button';
-          sendNow.textContent = '立即发送';
+          sendNow.textContent = resolveTelegramOutgoingSendQueueText('send_now');
           sendNow.addEventListener('click', () => {
             promoteTelegramOutgoingSendQueueItem(item.queueId);
             updateTelegramOutgoingSendQueueControls('queue_promoted');
@@ -15564,7 +15749,7 @@ ${contactProfileInjectedPanelRuntime}
           });
           const cancel = document.createElement('button');
           cancel.type = 'button';
-          cancel.textContent = '取消';
+          cancel.textContent = resolveTelegramOutgoingSendQueueText('cancel');
           cancel.addEventListener('click', () => {
             removeTelegramOutgoingSendQueuedItem(item.queueId);
             updateTelegramOutgoingSendQueueControls('queue_cancelled');
@@ -15574,21 +15759,21 @@ ${contactProfileInjectedPanelRuntime}
         } else if (bucket === 'failed' && item.status === 'echo_timeout') {
           const recheck = document.createElement('button');
           recheck.type = 'button';
-          recheck.textContent = '重新检测';
+          recheck.textContent = resolveTelegramOutgoingSendQueueText('recheck');
           recheck.addEventListener('click', () => {
             recheckTelegramOutgoingSendEcho(item.queueId);
             renderTelegramOutgoingSendQueuePopover(anchor);
           });
           const confirm = document.createElement('button');
           confirm.type = 'button';
-          confirm.textContent = '手动确认';
+          confirm.textContent = resolveTelegramOutgoingSendQueueText('confirm');
           confirm.addEventListener('click', () => {
             confirmTelegramOutgoingSendQueueItem(item.queueId);
             renderTelegramOutgoingSendQueuePopover(anchor);
           });
           const remove = document.createElement('button');
           remove.type = 'button';
-          remove.textContent = '删除';
+          remove.textContent = resolveTelegramOutgoingSendQueueText('remove');
           remove.addEventListener('click', () => {
             removeTelegramOutgoingSendQueuedItem(item.queueId);
             updateTelegramOutgoingSendQueueControls('queue_echo_timeout_removed');
@@ -15597,23 +15782,33 @@ ${contactProfileInjectedPanelRuntime}
           });
           actions.append(recheck, confirm, remove);
         } else if (bucket === 'failed') {
+          if (item.status === 'send_failed' && hasContentText(resolveTelegramOutgoingSendQueueTranslatedText(item))) {
+            const retrySend = document.createElement('button');
+            retrySend.type = 'button';
+            retrySend.textContent = resolveTelegramOutgoingSendQueueText('retry_send');
+            retrySend.addEventListener('click', () => {
+              retryTelegramOutgoingSendQueueItem(item.queueId, '');
+              renderTelegramOutgoingSendQueuePopover(anchor);
+            });
+            actions.append(retrySend);
+          }
           const retryAI = document.createElement('button');
           retryAI.type = 'button';
-          retryAI.textContent = 'AI重试';
+          retryAI.textContent = resolveTelegramOutgoingSendQueueText('retry_ai');
           retryAI.addEventListener('click', () => {
             retryTelegramOutgoingSendQueueItem(item.queueId, 'ai-context');
             renderTelegramOutgoingSendQueuePopover(anchor);
           });
           const retryGoogle = document.createElement('button');
           retryGoogle.type = 'button';
-          retryGoogle.textContent = '谷歌重试';
+          retryGoogle.textContent = resolveTelegramOutgoingSendQueueText('retry_google');
           retryGoogle.addEventListener('click', () => {
             retryTelegramOutgoingSendQueueItem(item.queueId, 'google-local');
             renderTelegramOutgoingSendQueuePopover(anchor);
           });
           const remove = document.createElement('button');
           remove.type = 'button';
-          remove.textContent = '删除';
+          remove.textContent = resolveTelegramOutgoingSendQueueText('remove');
           remove.addEventListener('click', () => {
             removeTelegramOutgoingSendQueuedItem(item.queueId);
             updateTelegramOutgoingSendQueueControls('queue_failed_removed');
@@ -15649,9 +15844,9 @@ ${contactProfileInjectedPanelRuntime}
         const pill = shell.querySelector('.kt4-telegram-translation-preview-pill[data-kt4-preview-role="send-queue"]');
         if (pill instanceof HTMLButtonElement) {
           pill.hidden = count <= 0;
-          pill.textContent = '待发 ' + count;
+          pill.textContent = resolveTelegramOutgoingSendQueueText('queue_pill') + count;
           pill.dataset.kt4QueueCount = String(count);
-          pill.title = count > 0 ? '查看待发送队列' : '';
+          pill.title = count > 0 ? resolveTelegramOutgoingSendQueueText('queue_pill_title') : '';
         }
       });
       rerenderTelegramOutgoingSendQueuePopoverIfOpen();
@@ -15932,6 +16127,7 @@ ${contactProfileInjectedPanelRuntime}
           (internalSendTarget && internalSendTarget.conversationId) ||
           (conversationRequest && conversationRequest.conversationId) ||
           normalizeText(input && input.conversationId),
+        sendAttemptId: '',
         internalSendTarget,
         telegramOriginalSendInvocation: input && input.telegramOriginalSendInvocation,
         telegramOriginalDraftSnapshot: cloneTelegramInternalDraftSnapshot(input && input.telegramOriginalDraftSnapshot),
@@ -16020,6 +16216,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       outgoingSendQueueProcessing = true;
       let sentInDrain = false;
+      let deferredCount = 0;
       try {
         while (outgoingSendQueue.length > 0) {
           const queuedInput = outgoingSendQueue.shift();
@@ -16027,8 +16224,22 @@ ${contactProfileInjectedPanelRuntime}
             updateTelegramOutgoingSendQueueControls('queued_send_cancelled_skipped');
             continue;
           }
+          if (isTelegramOutgoingSendTaskDeferredForConversation(queuedInput)) {
+            outgoingSendQueue.push(queuedInput);
+            deferredCount += 1;
+            updateTelegramOutgoingSendQueueControls('queued_send_deferred_for_conversation');
+            if (deferredCount >= outgoingSendQueue.length) {
+              break;
+            }
+            continue;
+          }
+          deferredCount = 0;
           outgoingSendActiveQueueItem = queuedInput;
-          queuedInput.status = 'translating';
+          if (!hasContentText(resolveTelegramOutgoingSendQueueTranslatedText(queuedInput))) {
+            queuedInput.status = 'translating';
+          } else if (queuedInput.status !== 'ready_to_send' && queuedInput.status !== 'translated_ready') {
+            queuedInput.status = 'ready_to_send';
+          }
           updateTelegramOutgoingSendQueueControls('queued_send_dequeued');
           updateOutgoingSendDiagnostics('queued_send_dequeued', {
             queuedSendCount: outgoingSendQueue.length,
@@ -16043,9 +16254,6 @@ ${contactProfileInjectedPanelRuntime}
             outgoingSendActiveQueueItem = null;
           }
           updateTelegramOutgoingSendQueueControls('queued_send_processed');
-          if (processed === false) {
-            break;
-          }
         }
       } finally {
         outgoingSendActiveQueueItem = null;
@@ -16293,7 +16501,16 @@ ${contactProfileInjectedPanelRuntime}
           lastTargetLang: prepareRequest.targetLang,
           lastProvider: prepareRequest.provider
         });
-        let preparedTranslation = prepareRequest.preparedTranslation;
+        if (input.retryProvider === 'ai-context') {
+          prepareRequest.provider = 'ai-context';
+          prepareRequest.preparedTranslation = undefined;
+          input.preparedTranslation = undefined;
+        } else if (input.retryProvider === 'google-local') {
+          prepareRequest.provider = 'google-local';
+          prepareRequest.preparedTranslation = undefined;
+          input.preparedTranslation = undefined;
+        }
+        let preparedTranslation = input.preparedTranslation || prepareRequest.preparedTranslation;
         if (!preparedTranslation || !hasContentText(preparedTranslation.translatedText)) {
           const pendingStatus = resolveTelegramOutgoingPendingStatus(input.inputNode);
           updateOutgoingSendDiagnostics('queued_translation_waiting', {
@@ -16321,15 +16538,16 @@ ${contactProfileInjectedPanelRuntime}
               conversationId: prepareRequest.conversationId
             });
             setOutgoingSendStatus(input.inputNode, '翻译失败，未发送', 'error', { queueStatus: true });
-          setTelegramManagedComposerState('failed', 'queued_translation_failed', {
-            lastErrorMessage: 'queued translation failed'
-          });
+            setTelegramManagedComposerState('failed', 'queued_translation_failed', {
+              lastErrorMessage: 'queued translation failed'
+            });
             input.status = 'translation_failed';
             rememberTelegramOutgoingQueueFailure(input, prepareRequest, 'translation_failed', '翻译失败，未发送');
             return false;
           }
           prepareRequest.preparedTranslation = preparedTranslation;
         }
+        prepareRequest.preparedTranslation = preparedTranslation;
         const sendText = applyTelegramMentionSendTextProtection(
           sourceText,
           normalizeContentText(preparedTranslation && preparedTranslation.translatedText),
@@ -16341,6 +16559,22 @@ ${contactProfileInjectedPanelRuntime}
         input.targetLang = (preparedTranslation && preparedTranslation.targetLang) || prepareRequest.targetLang;
         input.provider = (preparedTranslation && preparedTranslation.provider) || prepareRequest.provider;
         updateTelegramOutgoingSendQueueControls('queued_translation_ready');
+        if (!isTelegramOutgoingSendTaskActiveConversation(input)) {
+          input.status = 'translated_suspended';
+          input.failureReason = resolveTelegramOutgoingSendQueueText('suspended_ready_reason');
+          input.suspendedAt = Date.now();
+          input.lastSuspendReasonCode = 'conversation_changed_after_translation';
+          outgoingSendQueue.push(input);
+          updateOutgoingSendDiagnostics('queued_translated_suspended', {
+            lastPrepareReasonCode: 'conversation_changed_after_translation',
+            lastQueuedSendId: input.queueId,
+            lastConversationId: input.conversationId,
+            lastSendTextCharCount: sendText.length
+          });
+          updateTelegramOutgoingSendQueueControls('queued_translated_suspended');
+          scheduleTelegramOutgoingSuspendedQueueResume('translated_suspended', 240);
+          return 'suspended';
+        }
         const prepareResult = {
           allowed: true,
           mode: 'send_first_async_report',
@@ -16368,17 +16602,12 @@ ${contactProfileInjectedPanelRuntime}
           lastSendTextCharCount: sendText.length,
           lastErrorMessage: undefined
         });
-        const pendingEcho = rememberPendingOutgoingSentEcho({
-          prepareRequest,
-          prepareResult,
-          sendText
-        });
-        input.sentPendingEcho = pendingEcho || null;
         setOutgoingSendStatus(input.inputNode, resolveTelegramOutgoingReplayStatusMessage(prepareRequest, prepareResult), 'ready', { queueStatus: true });
         setTelegramManagedComposerState('sending', 'telegram_internal_send_requested', {
           lastSendTextCharCount: sendText.length
         });
         input.status = 'sending';
+        input.sendAttemptId = 'telegram-send-attempt-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
         updateTelegramOutgoingSendQueueControls('queued_send_sending');
         const sent = await triggerTelegramInternalOutgoingSend(input, prepareRequest, prepareResult);
         updateOutgoingSendDiagnostics(sent ? 'telegram_internal_sent' : 'telegram_internal_send_unavailable', {
@@ -16400,6 +16629,12 @@ ${contactProfileInjectedPanelRuntime}
           rememberTelegramOutgoingQueueFailure(input, prepareRequest, 'send_failed', '发送未完成');
           return false;
         } else {
+          const pendingEcho = rememberPendingOutgoingSentEcho({
+            prepareRequest,
+            prepareResult,
+            sendText
+          });
+          input.sentPendingEcho = pendingEcho || null;
           clearTelegramManagedComposerDraft(prepareRequest.conversationId);
           clearTelegramComposerAfterQueuedSend(input.inputNode, sourceText, input);
           scheduleTelegramNativeComposerCleanup(input.inputNode, sourceText, input);
@@ -18592,6 +18827,7 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const context = await resolveTranslationPreviewContext(shell);
+      refreshTelegramOutgoingSendQueueConversationState('translation_preview_context');
       syncTranslationPreviewProviderPill(shell, context);
       syncTranslationPreviewProviderMenu(shell, context);
       syncTranslationPreviewSourceModeToggle(shell, context);
@@ -24673,6 +24909,8 @@ body:has(.AttachMenu .bubble.menu-container.open) .kt4-telegram-translation-prev
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.34);
   pointer-events: auto;
   box-sizing: border-box;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 :root[data-kt4-desktop-theme="light"] .kt4-telegram-outgoing-send-queue-popover,
@@ -24690,6 +24928,8 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-outgoing-send-queue-popover {
   font-size: 13px;
   font-weight: 800;
   border-bottom: 1px solid var(--kt4-tg-preview-border, rgba(255, 255, 255, 0.14));
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .kt4-telegram-outgoing-send-queue-list {
@@ -24726,6 +24966,9 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-outgoing-send-queue-popover {
   color: var(--kt4-tg-preview-muted, rgba(255, 255, 255, 0.72));
   white-space: pre-wrap;
   word-break: break-word;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .kt4-telegram-outgoing-send-queue-item-translation {
@@ -24738,6 +24981,9 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-outgoing-send-queue-popover {
   line-height: 17px;
   color: #fca5a5;
   word-break: break-word;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .kt4-telegram-outgoing-send-queue-actions {
@@ -24758,6 +25004,8 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-outgoing-send-queue-popover {
   font-size: 12px;
   line-height: 16px;
   cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .kt4-telegram-outgoing-send-queue-actions button:hover,
@@ -26317,6 +26565,8 @@ KT4Runtime.define({
     window.__kt4WhatsAppOutgoingSendQueueFailures = outgoingSendQueueFailures;
     let outgoingSendActiveQueueItem = null;
     let outgoingSendQueueProcessing = false;
+    let outgoingSendResumeTimer = 0;
+    let outgoingSendLastActiveConversationId = '';
     let whatsAppPostSendScrollSession = null;
     let whatsAppPostSendUserScrollAbortUntil = 0;
     let whatsAppRecentOutgoingSendIntentUntil = 0;
@@ -26595,7 +26845,12 @@ KT4Runtime.define({
         return true;
       }
       const lastDispatchedAt = Number(outgoingSendRecentDispatches.get(key) || 0);
-      if (lastDispatchedAt && nowMs - lastDispatchedAt >= 0 && nowMs - lastDispatchedAt < 900) {
+      if (
+        lastDispatchedAt &&
+        nowMs - lastDispatchedAt >= 0 &&
+        nowMs - lastDispatchedAt < 900 &&
+        !(input && input.__kt4ManualRetry)
+      ) {
         updateOutgoingSendDiagnostics('queued_send_duplicate_suppressed', {
           duplicateSuppressedCount: (outgoingSendDiagnostics.duplicateSuppressedCount || 0) + 1,
           lastDuplicateSuppressedAt: new Date(nowMs).toISOString(),
@@ -33449,6 +33704,7 @@ ${contactProfileInjectedPanelRuntime}
         saveWhatsAppManagedComposerDraft({ deleteEmpty: false });
         managedComposerConversationId = nextConversationId;
         restoreWhatsAppManagedComposerDraft(nextConversationId);
+        scheduleWhatsAppOutgoingSuspendedQueueResume('managed_composer_conversation_changed', 160);
       }
       scheduleWhatsAppNativeComposerIdleCleanup(inputNode, 'managed_composer_ensure_idle_cleanup', 1100);
       ensureWhatsAppManagedComposerLayoutObservers(footer, inputNode);
@@ -35294,6 +35550,268 @@ ${contactProfileInjectedPanelRuntime}
       return items;
     }
 
+    function resolveWhatsAppOutgoingSendQueueText(key) {
+      const locale = resolveWhatsAppTranslationPreviewUiLocale && resolveWhatsAppTranslationPreviewUiLocale();
+      const isEnglish = locale === 'en-US';
+      const messages = {
+        send_failed: isEnglish ? 'Send failed' : '发送失败',
+        translation_failed: isEnglish ? 'Translation failed' : '翻译失败',
+        sending: isEnglish ? 'Sending' : '发送中',
+        translated_suspended: isEnglish ? 'Ready, waiting for original chat' : '译文已生成，等待回到原会话发送',
+        translating_suspended: isEnglish ? 'Translating, waiting for original chat' : '正在翻译，切回原会话后自动发送',
+        ready_to_send: isEnglish ? 'Ready to send' : '待发送',
+        translated_ready: isEnglish ? 'Ready to send' : '待发送',
+        translating: isEnglish ? 'Translating' : '翻译中',
+        queued: isEnglish ? 'Queued for translation' : '待翻译',
+        processing: isEnglish ? 'Processing' : '处理中',
+        pending_send: isEnglish ? 'Pending send' : '待发送',
+        queue_title: isEnglish ? 'Pending send queue' : '待发送队列',
+        queue_empty: isEnglish ? 'No pending messages' : '暂无待发送消息',
+        source_label: isEnglish ? 'Source: ' : '原文：',
+        translated_label: isEnglish ? 'Translation: ' : '译文：',
+        translating_placeholder: isEnglish ? 'Translation pending' : '译文生成中',
+        reason_label: isEnglish ? 'Reason: ' : '原因：',
+        send_now: isEnglish ? 'Send now' : '立即发送',
+        cancel: isEnglish ? 'Cancel' : '取消',
+        retry_send: isEnglish ? 'Retry send' : '重试发送',
+        retry_ai: isEnglish ? 'Retry AI' : 'AI重试',
+        retry_google: isEnglish ? 'Retry Google' : '谷歌重试',
+        remove: isEnglish ? 'Delete' : '删除',
+        queue_pill: isEnglish ? 'Pending ' : '待发 ',
+        queue_pill_title: isEnglish ? 'View pending send queue' : '查看待发送队列',
+        suspended_reason: isEnglish ? 'Conversation changed; sending is paused to avoid misdelivery' : '会话已切换，为避免误发已暂停发送',
+        suspended_ready_reason: isEnglish ? 'Translation is ready; waiting for the original chat' : '译文已生成，等待回到原会话发送',
+        send_channel_pending_reason: isEnglish ? 'Secure send channel is not ready; retrying automatically' : '安全发送通道准备中，稍后自动重试'
+      };
+      return messages[key] || key;
+    }
+
+    function resolveWhatsAppOutgoingQueueActiveConversationId() {
+      const snapshot = readConversationSnapshot();
+      return normalizeText(
+        (snapshot && snapshot.conversationId) ||
+        managedComposerConversationId ||
+        ''
+      );
+    }
+
+    function isWhatsAppOutgoingSendSuspendedStatus(status) {
+      const normalizedStatus = normalizeText(status);
+      return normalizedStatus === 'translating_suspended' || normalizedStatus === 'translated_suspended';
+    }
+
+    function resolveWhatsAppOutgoingSendTaskConversationId(item) {
+      return normalizeText(
+        (item && item.conversationId) ||
+        (item && item.sessionSnapshot && item.sessionSnapshot.conversationId) ||
+        ''
+      );
+    }
+
+    function isWhatsAppOutgoingSendTaskActiveConversation(item) {
+      const conversationId = resolveWhatsAppOutgoingSendTaskConversationId(item);
+      if (!conversationId) {
+        return true;
+      }
+      const activeConversationId = resolveWhatsAppOutgoingQueueActiveConversationId();
+      return !!activeConversationId && activeConversationId === conversationId;
+    }
+
+    function markWhatsAppOutgoingSendTaskSuspended(item, reason) {
+      if (!item || typeof item !== 'object') {
+        return false;
+      }
+      const status = normalizeText(item.status);
+      const nextStatus = status === 'translating'
+        ? 'translating_suspended'
+        : status === 'ready_to_send' || status === 'translated_ready'
+          ? 'translated_suspended'
+          : '';
+      if (!nextStatus || status === nextStatus) {
+        return false;
+      }
+      item.status = nextStatus;
+      item.suspendedAt = Date.now();
+      item.lastSuspendReasonCode = reason || 'conversation_changed';
+      item.failureReason = nextStatus === 'translated_suspended'
+        ? resolveWhatsAppOutgoingSendQueueText('suspended_ready_reason')
+        : resolveWhatsAppOutgoingSendQueueText('suspended_reason');
+      updateOutgoingSendDiagnostics('queued_send_suspended', {
+        lastPrepareReasonCode: reason || 'conversation_changed',
+        lastQueuedSendId: item.queueId,
+        lastConversationId: resolveWhatsAppOutgoingSendTaskConversationId(item),
+        lastQueuedSendStatus: nextStatus
+      });
+      return true;
+    }
+
+    function restoreWhatsAppOutgoingSendTaskIfActive(item, reason) {
+      if (!item || typeof item !== 'object' || !isWhatsAppOutgoingSendTaskActiveConversation(item)) {
+        return false;
+      }
+      const status = normalizeText(item.status);
+      const nextStatus = status === 'translating_suspended'
+        ? 'translating'
+        : status === 'translated_suspended'
+          ? 'ready_to_send'
+          : '';
+      if (!nextStatus) {
+        return false;
+      }
+      item.status = nextStatus;
+      item.failureReason = '';
+      item.lastActivatedAt = Date.now();
+      updateOutgoingSendDiagnostics('queued_send_resumed_on_conversation_active', {
+        lastPrepareReasonCode: reason || 'conversation_active',
+        lastQueuedSendId: item.queueId,
+        lastConversationId: resolveWhatsAppOutgoingSendTaskConversationId(item),
+        lastQueuedSendStatus: nextStatus
+      });
+      return true;
+    }
+
+    function isWhatsAppOutgoingSendTaskDeferredForConversation(item) {
+      if (!item || item.status === 'cancelled') {
+        return false;
+      }
+      if (isWhatsAppOutgoingSendSuspendedStatus(item.status)) {
+        if (restoreWhatsAppOutgoingSendTaskIfActive(item, 'queue_active_conversation')) {
+          return false;
+        }
+        return true;
+      }
+      return false;
+    }
+
+    function findWhatsAppOutgoingSendQueueIndexByIdentity(input) {
+      const queueId = normalizeText(input && input.queueId);
+      const dedupeKey = normalizeText(input && input.dedupeKey);
+      if (!queueId && !dedupeKey) {
+        return -1;
+      }
+      return outgoingSendQueue.findIndex((item) => {
+        if (!item || item.status === 'cancelled') {
+          return false;
+        }
+        return (queueId && item.queueId === queueId) ||
+          (dedupeKey && normalizeText(item.dedupeKey) === dedupeKey);
+      });
+    }
+
+    function upsertWhatsAppOutgoingSendQueueItem(input, position) {
+      if (!input || typeof input !== 'object' || input.status === 'cancelled') {
+        return null;
+      }
+      const existingIndex = findWhatsAppOutgoingSendQueueIndexByIdentity(input);
+      if (existingIndex >= 0) {
+        const existing = outgoingSendQueue[existingIndex];
+        outgoingSendQueue[existingIndex] = {
+          ...(existing && typeof existing === 'object' ? existing : {}),
+          ...input
+        };
+        if (position === 'front' && existingIndex > 0) {
+          const item = outgoingSendQueue.splice(existingIndex, 1)[0];
+          outgoingSendQueue.unshift(item);
+        }
+        return outgoingSendQueue[position === 'front' ? 0 : existingIndex];
+      }
+      if (position === 'front') {
+        outgoingSendQueue.unshift(input);
+      } else {
+        outgoingSendQueue.push(input);
+      }
+      return input;
+    }
+
+    function scheduleWhatsAppOutgoingSendQueueRetry(reason, delayMs) {
+      if (outgoingSendRetryTimer) {
+        window.clearTimeout(outgoingSendRetryTimer);
+      }
+      outgoingSendRetryTimer = window.setTimeout(() => {
+        outgoingSendRetryTimer = 0;
+        refreshWhatsAppOutgoingSendQueueConversationState(reason || 'send_channel_retry');
+        void processWhatsAppOutgoingSendQueue();
+      }, typeof delayMs === 'number' ? Math.max(0, delayMs) : 520);
+    }
+
+    function queueWhatsAppOutgoingSendChannelRetry(input, reason) {
+      if (!input || typeof input !== 'object' || input.status === 'cancelled') {
+        return false;
+      }
+      if (!isWhatsAppOutgoingSendTaskActiveConversation(input)) {
+        input.status = 'translated_suspended';
+        input.failureReason = resolveWhatsAppOutgoingSendQueueText('suspended_ready_reason');
+        input.suspendedAt = Date.now();
+        input.lastSuspendReasonCode = reason || 'send_channel_retry_conversation_changed';
+        upsertWhatsAppOutgoingSendQueueItem(input, 'back');
+        updateWhatsAppOutgoingSendDedupeLock(input, 'translated_suspended');
+        updateWhatsAppOutgoingSendQueueControls('send_channel_retry_suspended');
+        scheduleWhatsAppOutgoingSuspendedQueueResume('send_channel_retry_suspended', 360);
+        return true;
+      }
+      const retryCount = Math.max(0, Math.floor(Number(input.internalSendChannelRetryCount || 0))) + 1;
+      if (retryCount > 3) {
+        return false;
+      }
+      const retryDelayMs = retryCount === 1 ? 420 : retryCount === 2 ? 900 : 1500;
+      input.internalSendChannelRetryCount = retryCount;
+      input.status = 'send_channel_pending';
+      input.failureReason = resolveWhatsAppOutgoingSendQueueText('send_channel_pending_reason');
+      input.lastSendChannelRetryReason = normalizeText(reason) || 'internal_send_unavailable';
+      input.lastSendChannelRetryAt = Date.now();
+      input.nextSendChannelRetryAt = input.lastSendChannelRetryAt + retryDelayMs;
+      upsertWhatsAppOutgoingSendQueueItem(input, 'front');
+      updateWhatsAppOutgoingSendDedupeLock(input, 'send_channel_pending');
+      updateOutgoingSendDiagnostics('queued_send_channel_retry_scheduled', {
+        lastQueuedSendId: input.queueId,
+        lastPrepareReasonCode: input.lastSendChannelRetryReason,
+        lastSendChannelRetryCount: retryCount,
+        nextSendChannelRetryAt: input.nextSendChannelRetryAt,
+        lastInternalSendFailureReason: outgoingSendDiagnostics.lastInternalSendFailureReason || 'native_send_invocation_unavailable'
+      });
+      updateWhatsAppOutgoingSendQueueControls('queued_send_channel_retry_scheduled');
+      scheduleWhatsAppOutgoingSendQueueRetry('queued_send_channel_retry', retryDelayMs);
+      return true;
+    }
+
+    function scheduleWhatsAppOutgoingSuspendedQueueResume(reason, delayMs) {
+      if (outgoingSendResumeTimer) {
+        window.clearTimeout(outgoingSendResumeTimer);
+      }
+      outgoingSendResumeTimer = window.setTimeout(() => {
+        outgoingSendResumeTimer = 0;
+        refreshWhatsAppOutgoingSendQueueConversationState(reason || 'resume_timer');
+      }, typeof delayMs === 'number' ? Math.max(0, delayMs) : 180);
+    }
+
+    function refreshWhatsAppOutgoingSendQueueConversationState(reason) {
+      const activeConversationId = resolveWhatsAppOutgoingQueueActiveConversationId();
+      const changed = activeConversationId !== outgoingSendLastActiveConversationId;
+      outgoingSendLastActiveConversationId = activeConversationId;
+      let restored = false;
+      let suspended = false;
+      const inspect = (item) => {
+        if (!item || item.status === 'cancelled') {
+          return;
+        }
+        if (isWhatsAppOutgoingSendSuspendedStatus(item.status)) {
+          restored = restoreWhatsAppOutgoingSendTaskIfActive(item, reason || 'conversation_state_refresh') || restored;
+          return;
+        }
+        if (!isWhatsAppOutgoingSendTaskActiveConversation(item)) {
+          suspended = markWhatsAppOutgoingSendTaskSuspended(item, reason || 'conversation_state_refresh') || suspended;
+        }
+      };
+      inspect(outgoingSendActiveQueueItem);
+      outgoingSendQueue.forEach(inspect);
+      if (changed || restored || suspended) {
+        updateWhatsAppOutgoingSendQueueControls(reason || 'conversation_state_refresh');
+      }
+      if (restored) {
+        void processWhatsAppOutgoingSendQueue();
+      }
+    }
+
     function closeWhatsAppOutgoingSendQueuePopover() {
       const popover = document.querySelector('.kt4-whatsapp-outgoing-send-queue-popover[data-kt4-owned="true"]');
       if (popover instanceof HTMLElement) {
@@ -35331,24 +35849,35 @@ ${contactProfileInjectedPanelRuntime}
     function resolveWhatsAppOutgoingSendQueueStatusLabel(item, bucket) {
       const status = normalizeText(item && item.status);
       if (status === 'send_failed') {
-        return '发送失败';
+        return resolveWhatsAppOutgoingSendQueueText('send_failed');
       }
       if (bucket === 'failed' || status === 'translation_failed') {
-        return '翻译失败';
+        return resolveWhatsAppOutgoingSendQueueText('translation_failed');
+      }
+      if (status === 'translated_suspended') {
+        return resolveWhatsAppOutgoingSendQueueText('translated_suspended');
+      }
+      if (status === 'translating_suspended') {
+        return resolveWhatsAppOutgoingSendQueueText('translating_suspended');
+      }
+      if (status === 'send_channel_pending') {
+        return resolveWhatsAppOutgoingSendQueueText('send_channel_pending');
       }
       if (status === 'translating') {
-        return '翻译中';
+        return resolveWhatsAppOutgoingSendQueueText('translating');
       }
-      if (status === 'ready_to_send') {
-        return '待发送';
+      if (status === 'ready_to_send' || status === 'translated_ready') {
+        return resolveWhatsAppOutgoingSendQueueText('ready_to_send');
       }
       if (status === 'sending') {
-        return '发送中';
+        return resolveWhatsAppOutgoingSendQueueText('sending');
       }
       if (status === 'queued') {
-        return '待翻译';
+        return resolveWhatsAppOutgoingSendQueueText('queued');
       }
-      return bucket === 'active' ? '处理中' : '待发送';
+      return bucket === 'active'
+        ? resolveWhatsAppOutgoingSendQueueText('processing')
+        : resolveWhatsAppOutgoingSendQueueText('pending_send');
     }
 
     function resolveWhatsAppOutgoingSendQueueTranslatedText(item) {
@@ -35399,6 +35928,11 @@ ${contactProfileInjectedPanelRuntime}
       item.retryProvider = retryProvider === 'ai-context' ? 'ai-context' : retryProvider === 'google-local' ? 'google-local' : '';
       item.queueId = 'whatsapp-send-queue-retry-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
       item.queuedAt = Date.now();
+      item.sendAttemptId = '';
+      item.__kt4ManualRetry = true;
+      if (!item.retryProvider && hasContentText(resolveWhatsAppOutgoingSendQueueTranslatedText(item))) {
+        item.status = isWhatsAppOutgoingSendTaskActiveConversation(item) ? 'ready_to_send' : 'translated_suspended';
+      }
       if (shouldSuppressDuplicateWhatsAppOutgoingSend(item, item.sourceText)) {
         outgoingSendQueueFailures.unshift(item);
         return false;
@@ -35421,21 +35955,41 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function rememberWhatsAppOutgoingQueueFailure(input, prepareRequest, status, reason) {
+      const queueId = normalizeText(input && input.queueId) ||
+        'whatsapp-send-queue-failed-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      const dedupeKey = normalizeText(input && input.dedupeKey);
+      const existingFailureIndex = outgoingSendQueueFailures.findIndex((item) => {
+        if (!item) {
+          return false;
+        }
+        return (queueId && item.queueId === queueId) ||
+          (dedupeKey && normalizeText(item.dedupeKey) === dedupeKey);
+      });
+      const existingFailure = existingFailureIndex >= 0 ? outgoingSendQueueFailures[existingFailureIndex] : null;
+      const requestedReason = reason || '翻译失败';
+      const existingReason = normalizeText(existingFailure && existingFailure.failureReason);
+      const shouldPreserveSpecificReason = existingReason &&
+        /安全发送通道|引用消息/.test(existingReason) &&
+        /发送校验失败/.test(requestedReason);
       const item = {
+        ...(existingFailure && typeof existingFailure === 'object' ? existingFailure : {}),
         ...(input && typeof input === 'object' ? input : {}),
-        queueId: (input && input.queueId) || 'whatsapp-send-queue-failed-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+        queueId,
         queuedAt: (input && input.queuedAt) || Date.now(),
         failedAt: Date.now(),
         status: status || 'translation_failed',
-        failureReason: reason || '翻译失败',
-        sourceText: normalizeContentText((input && input.sourceText) || (prepareRequest && prepareRequest.sourceText)),
-        translatedText: normalizeContentText((input && input.translatedText) || ''),
-        preparedTranslation: input && input.preparedTranslation,
-        conversationId: normalizeText(prepareRequest && prepareRequest.conversationId),
-        targetLang: normalizeText(prepareRequest && prepareRequest.targetLang),
-        provider: normalizeText(prepareRequest && prepareRequest.provider)
+        failureReason: shouldPreserveSpecificReason ? existingReason : requestedReason,
+        sourceText: normalizeContentText((input && input.sourceText) || (prepareRequest && prepareRequest.sourceText) || (existingFailure && existingFailure.sourceText)),
+        translatedText: normalizeContentText((input && input.translatedText) || (existingFailure && existingFailure.translatedText) || ''),
+        preparedTranslation: (input && input.preparedTranslation) || (existingFailure && existingFailure.preparedTranslation),
+        conversationId: normalizeText((prepareRequest && prepareRequest.conversationId) || (input && input.conversationId) || (existingFailure && existingFailure.conversationId)),
+        targetLang: normalizeText((prepareRequest && prepareRequest.targetLang) || (input && input.targetLang) || (existingFailure && existingFailure.targetLang)),
+        provider: normalizeText((prepareRequest && prepareRequest.provider) || (input && input.provider) || (existingFailure && existingFailure.provider))
       };
       releaseWhatsAppOutgoingSendDedupeLock(item, 'queue_failure_recorded');
+      if (existingFailureIndex >= 0) {
+        outgoingSendQueueFailures.splice(existingFailureIndex, 1);
+      }
       outgoingSendQueueFailures.unshift(item);
       while (outgoingSendQueueFailures.length > 20) {
         outgoingSendQueueFailures.pop();
@@ -35455,13 +36009,13 @@ ${contactProfileInjectedPanelRuntime}
       popover.dataset.kt4Owned = 'true';
       const header = document.createElement('div');
       header.className = 'kt4-whatsapp-outgoing-send-queue-header';
-      header.textContent = '待发送队列';
+      header.textContent = resolveWhatsAppOutgoingSendQueueText('queue_title');
       const list = document.createElement('div');
       list.className = 'kt4-whatsapp-outgoing-send-queue-list';
       if (!items.length) {
         const empty = document.createElement('div');
         empty.className = 'kt4-whatsapp-outgoing-send-queue-empty';
-        empty.textContent = '暂无待发送消息';
+        empty.textContent = resolveWhatsAppOutgoingSendQueueText('queue_empty');
         list.appendChild(empty);
       }
       items.forEach(({ item, bucket }) => {
@@ -35473,14 +36027,14 @@ ${contactProfileInjectedPanelRuntime}
         title.textContent = resolveWhatsAppOutgoingSendQueueStatusLabel(item, bucket);
         const sourceText = document.createElement('div');
         sourceText.className = 'kt4-whatsapp-outgoing-send-queue-item-text';
-        sourceText.textContent = '原文：' + (normalizeContentText(item.sourceText) || '-');
+        sourceText.textContent = resolveWhatsAppOutgoingSendQueueText('source_label') + (normalizeContentText(item.sourceText) || '-');
         const translatedText = document.createElement('div');
         translatedText.className = 'kt4-whatsapp-outgoing-send-queue-item-text kt4-whatsapp-outgoing-send-queue-item-translation';
-        translatedText.textContent = '译文：' + (resolveWhatsAppOutgoingSendQueueTranslatedText(item) || '译文生成中');
+        translatedText.textContent = resolveWhatsAppOutgoingSendQueueText('translated_label') + (resolveWhatsAppOutgoingSendQueueTranslatedText(item) || resolveWhatsAppOutgoingSendQueueText('translating_placeholder'));
         if (bucket === 'failed' || normalizeText(item.failureReason)) {
           const failure = document.createElement('div');
           failure.className = 'kt4-whatsapp-outgoing-send-queue-item-error';
-          failure.textContent = '原因：' + (normalizeText(item.failureReason) || '发送失败');
+          failure.textContent = resolveWhatsAppOutgoingSendQueueText('reason_label') + (normalizeText(item.failureReason) || resolveWhatsAppOutgoingSendQueueText('send_failed'));
           row.append(title, sourceText, translatedText, failure);
         } else {
           row.append(title, sourceText, translatedText);
@@ -35490,7 +36044,7 @@ ${contactProfileInjectedPanelRuntime}
         if (bucket === 'queued') {
           const sendNow = document.createElement('button');
           sendNow.type = 'button';
-          sendNow.textContent = '立即发送';
+          sendNow.textContent = resolveWhatsAppOutgoingSendQueueText('send_now');
           sendNow.addEventListener('click', () => {
             promoteWhatsAppOutgoingSendQueueItem(item.queueId);
             updateWhatsAppOutgoingSendQueueControls('queue_promoted');
@@ -35498,7 +36052,7 @@ ${contactProfileInjectedPanelRuntime}
           });
           const cancel = document.createElement('button');
           cancel.type = 'button';
-          cancel.textContent = '取消';
+          cancel.textContent = resolveWhatsAppOutgoingSendQueueText('cancel');
           cancel.addEventListener('click', () => {
             removeWhatsAppOutgoingSendQueuedItem(item.queueId);
             updateWhatsAppOutgoingSendQueueControls('queue_cancelled');
@@ -35506,9 +36060,20 @@ ${contactProfileInjectedPanelRuntime}
           });
           actions.append(sendNow, cancel);
         } else if (bucket === 'failed') {
+          if (item.status === 'send_failed' && hasContentText(resolveWhatsAppOutgoingSendQueueTranslatedText(item))) {
+            const retrySend = document.createElement('button');
+            retrySend.type = 'button';
+            retrySend.textContent = resolveWhatsAppOutgoingSendQueueText('retry_send');
+            retrySend.addEventListener('click', () => {
+              retryWhatsAppOutgoingSendQueueItem(item.queueId, '');
+              updateWhatsAppOutgoingSendQueueControls('queue_retry_send');
+              renderWhatsAppOutgoingSendQueuePopover(anchor);
+            });
+            actions.append(retrySend);
+          }
           const retryAI = document.createElement('button');
           retryAI.type = 'button';
-          retryAI.textContent = 'AI重试';
+          retryAI.textContent = resolveWhatsAppOutgoingSendQueueText('retry_ai');
           retryAI.addEventListener('click', () => {
             retryWhatsAppOutgoingSendQueueItem(item.queueId, 'ai-context');
             updateWhatsAppOutgoingSendQueueControls('queue_retry_ai');
@@ -35516,7 +36081,7 @@ ${contactProfileInjectedPanelRuntime}
           });
           const retryGoogle = document.createElement('button');
           retryGoogle.type = 'button';
-          retryGoogle.textContent = '谷歌重试';
+          retryGoogle.textContent = resolveWhatsAppOutgoingSendQueueText('retry_google');
           retryGoogle.addEventListener('click', () => {
             retryWhatsAppOutgoingSendQueueItem(item.queueId, 'google-local');
             updateWhatsAppOutgoingSendQueueControls('queue_retry_google');
@@ -35524,7 +36089,7 @@ ${contactProfileInjectedPanelRuntime}
           });
           const remove = document.createElement('button');
           remove.type = 'button';
-          remove.textContent = '删除';
+          remove.textContent = resolveWhatsAppOutgoingSendQueueText('remove');
           remove.addEventListener('click', () => {
             removeWhatsAppOutgoingSendQueuedItem(item.queueId);
             updateWhatsAppOutgoingSendQueueControls('queue_failed_removed');
@@ -35559,9 +36124,9 @@ ${contactProfileInjectedPanelRuntime}
         const pill = shell.querySelector('.kt4-whatsapp-translation-preview-pill[data-kt4-preview-role="send-queue"]');
         if (pill instanceof HTMLButtonElement) {
           pill.hidden = count <= 0;
-          pill.textContent = '待发 ' + count;
+          pill.textContent = resolveWhatsAppOutgoingSendQueueText('queue_pill') + count;
           pill.dataset.kt4QueueCount = String(count);
-          pill.title = count > 0 ? '查看待发送队列' : '';
+          pill.title = count > 0 ? resolveWhatsAppOutgoingSendQueueText('queue_pill_title') : '';
         }
         syncWhatsAppTranslationPreviewToolbarOverflow(shell);
       });
@@ -38201,6 +38766,7 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const context = await resolveWhatsAppTranslationPreviewContext(shell);
+      refreshWhatsAppOutgoingSendQueueConversationState('translation_preview_context');
       syncWhatsAppTranslationPreviewProviderPill(shell, context);
       syncWhatsAppTranslationPreviewProviderMenu(shell, context);
       syncWhatsAppTranslationPreviewSourceModeToggle(shell, context);
@@ -38525,7 +39091,7 @@ ${contactProfileInjectedPanelRuntime}
         if (requestToken !== translationPreviewInFlightToken) {
           return;
         }
-        if (normalizeText(readWhatsAppOutgoingSourceText(inputNode)) !== normalizeText(currentInputText)) {
+        if (normalizeContentText(readWhatsAppOutgoingSourceText(inputNode)) !== normalizeContentText(currentInputText)) {
           return;
         }
         setWhatsAppTranslationPreviewMessage(shell, backward.translatedText, {
@@ -43488,16 +44054,91 @@ ${contactProfileInjectedPanelRuntime}
       applyWhatsAppConversationDecorationsFromCache(rows, activeConversation);
     }
 
+    function isWhatsAppComposerPlaceholderNode(node) {
+      return !!(
+        node instanceof Element &&
+        node.matches('[data-lexical-placeholder="true"], [data-testid="placeholder"], .selectable-text[aria-hidden="true"]')
+      );
+    }
+
+    function isWhatsAppComposerLineBlockNode(node) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      return node.nodeName === 'P' || node.nodeName === 'DIV' || node.nodeName === 'LI';
+    }
+
+    function readWhatsAppComposerInlineDomText(node) {
+      if (!node || isWhatsAppComposerPlaceholderNode(node)) {
+        return '';
+      }
+      if (node.nodeType === Node.TEXT_NODE) {
+        return node.nodeValue || '';
+      }
+      if (!(node instanceof HTMLElement)) {
+        return '';
+      }
+      if (node.nodeName === 'BR') {
+        return '\n';
+      }
+      return Array.from(node.childNodes)
+        .map((child) => readWhatsAppComposerInlineDomText(child))
+        .join('');
+    }
+
+    function readWhatsAppComposerLineBlockDomText(node) {
+      const text = readWhatsAppComposerInlineDomText(node);
+      if (!hasContentText(text)) {
+        return '';
+      }
+      return text.replace(/\n+$/g, '');
+    }
+
+    function readWhatsAppComposerStructuredDomText(node) {
+      if (!(node instanceof HTMLElement)) {
+        return '';
+      }
+      const children = Array.from(node.childNodes).filter((child) => {
+        if (isWhatsAppComposerPlaceholderNode(child)) {
+          return false;
+        }
+        return !(child.nodeType === Node.TEXT_NODE && !(child.nodeValue || '').trim());
+      });
+      const hasLineBlocks = children.some((child) => isWhatsAppComposerLineBlockNode(child));
+      const canUseLineBlocks = hasLineBlocks && children.every((child) => {
+        return (
+          isWhatsAppComposerLineBlockNode(child) ||
+          (child instanceof HTMLElement && child.nodeName === 'BR') ||
+          child.nodeType === Node.TEXT_NODE
+        );
+      });
+      if (canUseLineBlocks) {
+        return normalizeContentText(children.map((child) => {
+          if (isWhatsAppComposerLineBlockNode(child)) {
+            return readWhatsAppComposerLineBlockDomText(child);
+          }
+          if (child instanceof HTMLElement && child.nodeName === 'BR') {
+            return '';
+          }
+          return child.nodeType === Node.TEXT_NODE ? child.nodeValue || '' : readWhatsAppComposerInlineDomText(child);
+        }).join('\n'));
+      }
+      return normalizeContentText(readWhatsAppComposerInlineDomText(node));
+    }
+
     function readWhatsAppComposerText(node) {
       if (!(node instanceof HTMLElement)) {
         return '';
+      }
+      if (node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement) {
+        return normalizeContentText(node.value || '');
       }
       const clone = node.cloneNode(true);
       if (clone instanceof HTMLElement) {
         clone.querySelectorAll('[data-lexical-placeholder="true"], [data-testid="placeholder"], .selectable-text[aria-hidden="true"]').forEach((child) => {
           child.remove();
         });
-        return normalizeContentText(clone.innerText || clone.textContent || '');
+        return readWhatsAppComposerStructuredDomText(clone);
       }
       return normalizeContentText(node.innerText || node.textContent || '');
     }
@@ -47014,6 +47655,44 @@ ${contactProfileInjectedPanelRuntime}
       };
     }
 
+    async function invokeWhatsAppOriginalTextSendInvocation(textInvocation, sendText, quoteContext, input, conversationId, chatId, phase) {
+      if (!textInvocation || typeof textInvocation.originalTextSendMethod !== 'function') {
+        return false;
+      }
+      const replayArgs = buildWhatsAppInternalTextSendReplayArgs(textInvocation.args, sendText, quoteContext, input && input.mentionPayload);
+      try {
+        whatsAppInternalTextSendBypassDepth += 1;
+        const result = textInvocation.originalTextSendMethod.apply(textInvocation.thisArg, replayArgs);
+        if (result && typeof result.then === 'function') {
+          await result;
+        }
+        const sent = result !== false;
+        updateOutgoingSendDiagnostics(sent ? 'whatsapp_internal_text_send_invoked' : 'whatsapp_internal_text_send_returned_false', {
+          lastInternalSendCandidate: textInvocation.method || 'SendMessage.text',
+          lastInternalSendSuccess: sent,
+          lastInternalSendFailureReason: sent ? undefined : 'original_text_send_returned_false',
+          lastInternalSendTargetConversationId: conversationId,
+          lastInternalSendTargetChatId: chatId,
+          lastInternalTextSendReplayPhase: phase || 'original_args',
+          ...buildWhatsAppQuoteDiagnosticsFields(quoteContext ? { ...quoteContext, replayMode: 'original_args' } : null),
+          lastSendTextCharCount: sendText.length
+        });
+        return sent;
+      } catch (error) {
+        updateOutgoingSendDiagnostics('whatsapp_internal_text_send_failed', {
+          lastInternalSendCandidate: textInvocation.method || 'SendMessage.text',
+          lastInternalSendSuccess: false,
+          lastInternalSendFailureReason: error instanceof Error ? error.message : String(error),
+          lastInternalSendTargetConversationId: conversationId,
+          lastInternalSendTargetChatId: chatId,
+          lastInternalTextSendReplayPhase: phase || 'original_args'
+        });
+        return false;
+      } finally {
+        whatsAppInternalTextSendBypassDepth = Math.max(0, whatsAppInternalTextSendBypassDepth - 1);
+      }
+    }
+
     async function triggerWhatsAppInternalOutgoingSend(input, prepareRequest, prepareResult) {
       const rawSendText = sanitizeWhatsAppOutgoingTranslatedText(
         (prepareResult && (prepareResult.sendText || prepareResult.translatedText)) ||
@@ -47116,35 +47795,19 @@ ${contactProfileInjectedPanelRuntime}
         }
       }
       const textInvocation = input && input.whatsappOriginalTextSendInvocation;
-      if (textInvocation && typeof textInvocation.originalTextSendMethod === 'function') {
-        const replayArgs = buildWhatsAppInternalTextSendReplayArgs(textInvocation.args, sendText, quoteContext, input && input.mentionPayload);
-        try {
-          whatsAppInternalTextSendBypassDepth += 1;
-          const result = textInvocation.originalTextSendMethod.apply(textInvocation.thisArg, replayArgs);
-          if (result && typeof result.then === 'function') {
-            await result;
-          }
-          updateOutgoingSendDiagnostics('whatsapp_internal_text_send_invoked', {
-            lastInternalSendCandidate: textInvocation.method || 'SendMessage.text',
-            lastInternalSendSuccess: result !== false,
-            lastInternalSendFailureReason: undefined,
-            lastInternalSendTargetConversationId: conversationId,
-            lastInternalSendTargetChatId: chatId,
-            ...buildWhatsAppQuoteDiagnosticsFields(quoteContext ? { ...quoteContext, replayMode: 'original_args' } : null),
-            lastSendTextCharCount: sendText.length
-          });
-          return result !== false;
-        } catch (error) {
-          updateOutgoingSendDiagnostics('whatsapp_internal_text_send_failed', {
-            lastInternalSendCandidate: textInvocation.method || 'SendMessage.text',
-            lastInternalSendSuccess: false,
-            lastInternalSendFailureReason: error instanceof Error ? error.message : String(error),
-            lastInternalSendTargetConversationId: conversationId,
-            lastInternalSendTargetChatId: chatId
-          });
-          return false;
-        } finally {
-          whatsAppInternalTextSendBypassDepth = Math.max(0, whatsAppInternalTextSendBypassDepth - 1);
+      const shouldDeferOriginalTextInvocation = normalizeText(input && input.trigger) === 'whatsapp_internal_text';
+      if (textInvocation && typeof textInvocation.originalTextSendMethod === 'function' && !shouldDeferOriginalTextInvocation) {
+        const originalTextSent = await invokeWhatsAppOriginalTextSendInvocation(
+          textInvocation,
+          sendText,
+          quoteContext,
+          input,
+          conversationId,
+          chatId,
+          'before_generic'
+        );
+        if (originalTextSent) {
+          return true;
         }
       }
       const store = resolveWhatsAppInternalSendStore();
@@ -47253,6 +47916,20 @@ ${contactProfileInjectedPanelRuntime}
           ...buildWhatsAppQuoteDiagnosticsFields(quoteContext ? { ...quoteContext, replayMode: 'message_payload' } : null)
         });
         if (sent) {
+          return true;
+        }
+      }
+      if (textInvocation && typeof textInvocation.originalTextSendMethod === 'function' && shouldDeferOriginalTextInvocation) {
+        const originalTextSent = await invokeWhatsAppOriginalTextSendInvocation(
+          textInvocation,
+          sendText,
+          quoteContext,
+          input,
+          conversationId,
+          chatId,
+          'after_generic'
+        );
+        if (originalTextSent) {
           return true;
         }
       }
@@ -47384,6 +48061,7 @@ ${contactProfileInjectedPanelRuntime}
         return null;
       }
       const quoteContext = normalizeWhatsAppOutgoingQuoteContext(input);
+      const sessionSnapshot = input && input.sessionSnapshot ? input.sessionSnapshot : readConversationSnapshot();
       return {
         ...(input && typeof input === 'object' ? input : {}),
         __kt4SkipQueue: true,
@@ -47391,7 +48069,9 @@ ${contactProfileInjectedPanelRuntime}
         queuedAt: Date.now(),
         status: 'queued',
         sourceText: queuedSourceText,
-        sessionSnapshot: input && input.sessionSnapshot ? input.sessionSnapshot : readConversationSnapshot(),
+        conversationId: normalizeText(sessionSnapshot && sessionSnapshot.conversationId),
+        sendAttemptId: '',
+        sessionSnapshot,
         quoteContext: quoteContext || (input && input.quoteContext) || null,
         contextPromise: resolveWhatsAppOutgoingPrepareContext().catch(() => null),
         clearInputOnEnqueue: true
@@ -47542,6 +48222,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       outgoingSendQueueProcessing = true;
       let sentInDrain = false;
+      let deferredCount = 0;
       try {
         while (outgoingSendQueue.length > 0) {
           const queuedInput = outgoingSendQueue.shift();
@@ -47549,9 +48230,38 @@ ${contactProfileInjectedPanelRuntime}
             updateWhatsAppOutgoingSendQueueControls('queued_send_cancelled_skipped');
             continue;
           }
+          if (isWhatsAppOutgoingSendTaskDeferredForConversation(queuedInput)) {
+            outgoingSendQueue.push(queuedInput);
+            deferredCount += 1;
+            updateWhatsAppOutgoingSendQueueControls('queued_send_deferred_for_conversation');
+            if (deferredCount >= outgoingSendQueue.length) {
+              break;
+            }
+            continue;
+          }
+          if (queuedInput.status === 'send_channel_pending') {
+            const nextRetryAt = Number(queuedInput.nextSendChannelRetryAt || 0);
+            const nowMs = Date.now();
+            if (nextRetryAt > nowMs) {
+              outgoingSendQueue.unshift(queuedInput);
+              scheduleWhatsAppOutgoingSendQueueRetry('send_channel_pending_wait', nextRetryAt - nowMs);
+              updateWhatsAppOutgoingSendQueueControls('queued_send_channel_retry_waiting');
+              break;
+            }
+            queuedInput.status = hasContentText(resolveWhatsAppOutgoingSendQueueTranslatedText(queuedInput))
+              ? 'ready_to_send'
+              : 'queued';
+            queuedInput.failureReason = '';
+            queuedInput.nextSendChannelRetryAt = 0;
+          }
+          deferredCount = 0;
           outgoingSendActiveQueueItem = queuedInput;
-          queuedInput.status = 'translating';
-          updateWhatsAppOutgoingSendDedupeLock(queuedInput, 'translating');
+          if (!hasContentText(resolveWhatsAppOutgoingSendQueueTranslatedText(queuedInput))) {
+            queuedInput.status = 'translating';
+          } else if (queuedInput.status !== 'ready_to_send' && queuedInput.status !== 'translated_ready') {
+            queuedInput.status = 'ready_to_send';
+          }
+          updateWhatsAppOutgoingSendDedupeLock(queuedInput, queuedInput.status || 'translating');
           updateWhatsAppOutgoingSendQueueControls('queued_send_dequeued');
           updateOutgoingSendDiagnostics('queued_send_dequeued', {
             queuedSendCount: outgoingSendQueue.length,
@@ -47562,6 +48272,9 @@ ${contactProfileInjectedPanelRuntime}
           await prepareAndReplayOutgoingSend(queuedInput);
           if (queuedInput.status === 'sent') {
             sentInDrain = true;
+          }
+          if (queuedInput.status === 'send_channel_pending') {
+            break;
           }
           if (outgoingSendActiveQueueItem === queuedInput) {
             outgoingSendActiveQueueItem = null;
@@ -48059,9 +48772,11 @@ ${contactProfileInjectedPanelRuntime}
         if (input.retryProvider === 'ai-context') {
           prepareRequest.provider = 'ai-context';
           prepareRequest.preparedTranslation = undefined;
+          input.preparedTranslation = undefined;
         } else if (input.retryProvider === 'google-local') {
           prepareRequest.provider = 'google-local';
           prepareRequest.preparedTranslation = undefined;
+          input.preparedTranslation = undefined;
         }
         updateOutgoingSendDiagnostics('prepare_request_ready', {
           lastConversationId: prepareRequest.conversationId,
@@ -48071,7 +48786,7 @@ ${contactProfileInjectedPanelRuntime}
           lastProvider: prepareRequest.provider
         });
         const bypass = resolveWhatsAppOutgoingTranslationBypass(sourceText);
-        let preparedTranslation = prepareRequest.preparedTranslation;
+        let preparedTranslation = input.preparedTranslation || prepareRequest.preparedTranslation;
         if (preparedTranslation && !hasContentText(sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation.translatedText))) {
           preparedTranslation = undefined;
           prepareRequest.preparedTranslation = undefined;
@@ -48141,17 +48856,18 @@ ${contactProfileInjectedPanelRuntime}
             setWhatsAppOutgoingSendStatus(input.inputNode, '翻译失败，未发送', 'error', {
               conversationId: prepareRequest.conversationId,
               queueStatus: true
-          });
-          setWhatsAppManagedComposerState('failed', 'managed_composer_queued_translation_failed', {
-            lastSourceTextCharCount: sourceText.length,
-            lastErrorMessage: 'queued translation failed'
-          });
-          updateWhatsAppOutgoingSendDedupeLock(input, 'translation_failed');
-          rememberWhatsAppOutgoingQueueFailure(input, prepareRequest, 'translation_failed', '翻译失败，未发送');
-          return;
+            });
+            setWhatsAppManagedComposerState('failed', 'managed_composer_queued_translation_failed', {
+              lastSourceTextCharCount: sourceText.length,
+              lastErrorMessage: 'queued translation failed'
+            });
+            updateWhatsAppOutgoingSendDedupeLock(input, 'translation_failed');
+            rememberWhatsAppOutgoingQueueFailure(input, prepareRequest, 'translation_failed', '翻译失败，未发送');
+            return;
           }
           prepareRequest.preparedTranslation = preparedTranslation;
         }
+        prepareRequest.preparedTranslation = preparedTranslation;
         const sendText = applyWhatsAppMentionSendTextProtection(
           sourceText,
           sanitizeWhatsAppOutgoingTranslatedText(preparedTranslation && preparedTranslation.translatedText),
@@ -48186,6 +48902,23 @@ ${contactProfileInjectedPanelRuntime}
         input.provider = (preparedTranslation && preparedTranslation.provider) || prepareRequest.provider;
         updateWhatsAppOutgoingSendDedupeLock(input, 'ready_to_send');
         updateWhatsAppOutgoingSendQueueControls('queued_translation_ready');
+        if (!isWhatsAppOutgoingSendTaskActiveConversation(input)) {
+          input.status = 'translated_suspended';
+          input.failureReason = resolveWhatsAppOutgoingSendQueueText('suspended_ready_reason');
+          input.suspendedAt = Date.now();
+          input.lastSuspendReasonCode = 'conversation_changed_after_translation';
+          updateWhatsAppOutgoingSendDedupeLock(input, 'translated_suspended');
+          outgoingSendQueue.push(input);
+          updateOutgoingSendDiagnostics('queued_translated_suspended', {
+            lastPrepareReasonCode: 'conversation_changed_after_translation',
+            lastQueuedSendId: input.queueId,
+            lastConversationId: resolveWhatsAppOutgoingSendTaskConversationId(input),
+            lastSendTextCharCount: sendText.length
+          });
+          updateWhatsAppOutgoingSendQueueControls('queued_translated_suspended');
+          scheduleWhatsAppOutgoingSuspendedQueueResume('translated_suspended', 240);
+          return;
+        }
         const prepareResult = {
           allowed: true,
           mode: 'send_first_async_report',
@@ -48204,19 +48937,17 @@ ${contactProfileInjectedPanelRuntime}
           reservationId: preparedTranslation && preparedTranslation.reservationId
         };
 
-        rememberPendingOutgoingSentEcho({
-          prepareRequest,
-          prepareResult,
-          sendText
-        });
         setWhatsAppOutgoingSendStatus(input.inputNode, resolveWhatsAppOutgoingReplayStatusMessage(prepareRequest, prepareResult), 'ready', {
           conversationId: prepareRequest.conversationId,
           sendText,
           queueStatus: true
         });
         input.status = 'sending';
+        input.sendAttemptId = 'whatsapp-send-attempt-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
         updateWhatsAppOutgoingSendDedupeLock(input, 'sending');
         updateWhatsAppOutgoingSendQueueControls('queued_send_sending');
+        installWhatsAppInternalTextSendInterceptor('queued_send_before_internal_send');
+        installWhatsAppInternalMediaSendInterceptor('queued_send_before_internal_send');
         const sent = await triggerWhatsAppInternalOutgoingSend(input, prepareRequest, prepareResult);
         updateOutgoingSendDiagnostics(sent ? 'whatsapp_internal_sent' : 'whatsapp_internal_send_unavailable', {
           replayCount: sent ? (outgoingSendDiagnostics.replayCount || 0) + 1 : outgoingSendDiagnostics.replayCount || 0,
@@ -48225,6 +48956,11 @@ ${contactProfileInjectedPanelRuntime}
           lastErrorMessage: sent ? undefined : 'native_send_invocation_unavailable'
         });
         if (sent) {
+          rememberPendingOutgoingSentEcho({
+            prepareRequest,
+            prepareResult,
+            sendText
+          });
           input.status = 'sent';
           releaseWhatsAppOutgoingSendDedupeLock(input, 'whatsapp_internal_sent');
           if (input && input.quoteContext && (input.quoteContext.active || input.quoteContext.detected)) {
@@ -48236,6 +48972,14 @@ ${contactProfileInjectedPanelRuntime}
         } else {
           const quoteBlocked = outgoingSendDiagnostics.quoteSendBlockedReason === 'quoted_message_unavailable' ||
             input && input.quoteContext && input.quoteContext.blockedReason === 'quoted_message_unavailable';
+          if (!quoteBlocked && queueWhatsAppOutgoingSendChannelRetry(input, outgoingSendDiagnostics.lastInternalSendFailureReason || 'native_send_invocation_unavailable')) {
+            setWhatsAppOutgoingSendStatus(input.inputNode, resolveWhatsAppOutgoingSendQueueText('send_channel_pending_reason'), 'loading', {
+              conversationId: prepareRequest.conversationId,
+              sendText,
+              queueStatus: true
+            });
+            return;
+          }
           const failureReason = quoteBlocked ? '引用消息暂不可发送，请取消引用后重试' : '发送未完成：未找到安全发送通道';
           input.status = 'send_failed';
           updateWhatsAppOutgoingSendDedupeLock(input, 'send_failed');
@@ -54902,6 +55646,8 @@ body[data-kt4-whatsapp-composer-avoidance="quote-active-compact"] .kt4-social-qu
   box-shadow: var(--kt4-wa-preview-menu-shadow, 0 16px 42px rgba(0, 0, 0, 0.34));
   font-size: 12px;
   color-scheme: dark;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 :root[data-kt4-desktop-theme="light"] .kt4-whatsapp-outgoing-send-queue-popover,
@@ -54918,6 +55664,8 @@ body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-outgoing-send-queue-popover {
   padding: 8px 12px;
   font-weight: 800;
   border-bottom: 1px solid var(--kt4-wa-preview-control-border, rgba(255, 255, 255, 0.12));
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .kt4-whatsapp-outgoing-send-queue-list {
@@ -54956,6 +55704,9 @@ body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-outgoing-send-queue-popover {
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--kt4-wa-preview-panel-fg, rgba(255, 255, 255, 0.9));
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .kt4-whatsapp-outgoing-send-queue-item-translation {
@@ -54966,6 +55717,9 @@ body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-outgoing-send-queue-popover {
   color: var(--kt4-wa-preview-error, rgba(252, 165, 165, 0.95));
   line-height: 1.4;
   word-break: break-word;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .kt4-whatsapp-outgoing-send-queue-actions {
@@ -54984,6 +55738,8 @@ body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-outgoing-send-queue-popover {
   font: inherit;
   font-weight: 700;
   cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .kt4-whatsapp-outgoing-send-queue-actions button:hover,

@@ -278,7 +278,7 @@ test('local whatsapp live runtime gates native sends and uses safe queued delive
   assert.match(liveSnippet, /const prepareRequest = buildOutgoingPrepareRequest/);
   assert.match(source, /preparedTranslation: resolveWhatsAppPreparedOutgoingTranslation\(/);
   assert.match(liveSnippet, /const context = input\.context \|\|/);
-  assert.match(liveSnippet, /let preparedTranslation = prepareRequest\.preparedTranslation/);
+  assert.match(liveSnippet, /let preparedTranslation = input\.preparedTranslation \|\| prepareRequest\.preparedTranslation/);
   assert.match(liveSnippet, /translation_preview_not_ready_queued/);
   assert.match(liveSnippet, /preparedTranslation = await requestWhatsAppOutgoingTranslationForQueuedSend\(prepareRequest, context\)/);
   assert.match(liveSnippet, /queued_translation_failed/);
@@ -376,13 +376,14 @@ test('local whatsapp live runtime gates native sends and uses safe queued delive
   assert.match(source, /media_caption_click/);
   assert.match(source, /media_caption_keyboard/);
   assert.match(source, /skipComposerClearOnEnqueue: true/);
-  assert.match(source, /sessionSnapshot: input && input\.sessionSnapshot \? input\.sessionSnapshot : readConversationSnapshot\(\)/);
+  assert.match(source, /const sessionSnapshot = input && input\.sessionSnapshot \? input\.sessionSnapshot : readConversationSnapshot\(\)/);
+  assert.match(source, /conversationId: normalizeText\(sessionSnapshot && sessionSnapshot\.conversationId\)/);
   assert.match(source, /native_composer_cleanup_deferred/);
   assert.match(source, /scheduleWhatsAppNativeComposerIdleCleanup\(nativeInput, 'managed_composer_input_idle_cleanup', 900\)/);
   assert.match(source, /scheduleWhatsAppNativeComposerIdleCleanup\(inputNode, 'managed_composer_ensure_idle_cleanup', 1100\)/);
   assert.doesNotMatch(source, /setWhatsAppManagedComposerState\('translating', 'managed_composer_preview_loading'/);
   assert.match(source, /updateOutgoingSendDiagnostics\('managed_composer_preview_loading'/);
-  assert.match(source, /normalizeText\(readWhatsAppOutgoingSourceText\(inputNode\)\) !== normalizeText\(currentInputText\)/);
+  assert.match(source, /normalizeContentText\(readWhatsAppOutgoingSourceText\(inputNode\)\) !== normalizeContentText\(currentInputText\)/);
   assert.match(source, /focusWhatsAppManagedComposerCaretAtEnd\(managedInput\)/);
   assert.match(source, /lastNativeSendButtonWaitAttempts/);
   assert.match(source, /lastNativeSendButtonWaitResult/);
@@ -429,10 +430,18 @@ test('local whatsapp live runtime gates native sends and uses safe queued delive
   assert.match(source, /rightActionRect\.top - footerRect\.top \+ rightActionRect\.height \/ 2 - height \/ 2/);
   assert.match(source, /layoutMode = 'native-action-row'/);
   assert.doesNotMatch(source, /nativeRect\.height \+ 18/);
-  assert.match(liveSnippet, /let preparedTranslation = prepareRequest\.preparedTranslation/);
+  assert.match(liveSnippet, /let preparedTranslation = input\.preparedTranslation \|\| prepareRequest\.preparedTranslation/);
   assert.match(source, /provider: activePreviewProvider === 'ai-context' \? 'ai-context' : context\.selectedProvider/);
   assert.match(source, /const outgoingSendQueue = Array\.isArray\(window\.__kt4WhatsAppOutgoingSendQueue\)/);
   assert.match(source, /async function processWhatsAppOutgoingSendQueue\(\)/);
+  assert.match(source, /let outgoingSendRetryTimer = 0/);
+  assert.match(source, /function queueWhatsAppOutgoingSendChannelRetry\(input, reason\) \{/);
+  assert.match(source, /input\.status = 'send_channel_pending'/);
+  assert.match(source, /function upsertWhatsAppOutgoingSendQueueItem\(input, position\)/);
+  assert.match(source, /input\.nextSendChannelRetryAt = input\.lastSendChannelRetryAt \+ retryDelayMs/);
+  assert.match(source, /if \(queuedInput\.status === 'send_channel_pending'\) \{/);
+  assert.match(source, /scheduleWhatsAppOutgoingSendQueueRetry\('send_channel_pending_wait', nextRetryAt - nowMs\)/);
+  assert.match(source, /if \(queuedInput\.status === 'send_channel_pending'\) \{\n\s*break;\n\s*\}/);
   assert.match(source, /function enqueueWhatsAppOutgoingSend\(input\)/);
   assert.match(source, /const nativeSourceText = input && input\.inputNode instanceof HTMLElement/);
   assert.match(source, /clearWhatsAppComposerAfterQueuedSend\(input && input\.inputNode, queuedInput\.sourceText, nativeSourceText\)/);
@@ -449,6 +458,14 @@ test('local whatsapp live runtime gates native sends and uses safe queued delive
   assert.match(source, /currentInputText === String\(outgoingStatus\.sendText \|\| ''\)\.trim\(\)/);
   assert.match(source, /sendText:\s*details && typeof details\.sendText === 'string'/);
   assert.match(source, /setWhatsAppOutgoingSendStatus\(input\.inputNode, quoteBlocked \? failureReason : '发送未完成，请重试', 'error'/);
+  assert.match(source, /installWhatsAppInternalTextSendInterceptor\('queued_send_before_internal_send'\)/);
+  assert.match(source, /installWhatsAppInternalMediaSendInterceptor\('queued_send_before_internal_send'\)/);
+  assert.match(source, /if \(!quoteBlocked && queueWhatsAppOutgoingSendChannelRetry\(input, outgoingSendDiagnostics\.lastInternalSendFailureReason \|\| 'native_send_invocation_unavailable'\)\)/);
+  assert.match(source, /function invokeWhatsAppOriginalTextSendInvocation\(textInvocation, sendText, quoteContext, input, conversationId, chatId, phase\)/);
+  assert.match(source, /const shouldDeferOriginalTextInvocation = normalizeText\(input && input\.trigger\) === 'whatsapp_internal_text'/);
+  assert.match(source, /typeof textInvocation\.originalTextSendMethod === 'function' && !shouldDeferOriginalTextInvocation/);
+  assert.match(source, /typeof textInvocation\.originalTextSendMethod === 'function' && shouldDeferOriginalTextInvocation/);
+  assert.match(source, /'after_generic'/);
   assert.match(source, /function resolveWhatsAppOutgoingReplayStatusMessage\(prepareRequest, prepareResult\)/);
   assert.match(source, /sourceRoot && targetRoot && sourceRoot === targetRoot/);
   assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, resolveWhatsAppOutgoingReplayStatusMessage\(prepareRequest, prepareResult\), 'ready'/);
@@ -465,6 +482,9 @@ test('local whatsapp live runtime gates native sends and uses safe queued delive
   assert.doesNotMatch(liveSnippet, /triggerNativeOutgoingSend\(replayInputNode/);
   assert.match(source, /stopNativeOutgoingSendEvent\(event\)/);
   assert.match(source, /event\.__kt4OutgoingSendIntercepted/);
+  assert.match(source, /const existingFailureIndex = outgoingSendQueueFailures\.findIndex/);
+  assert.match(source, /outgoingSendQueueFailures\.splice\(existingFailureIndex, 1\)/);
+  assert.match(source, /shouldPreserveSpecificReason/);
   assert.match(source, /inputNode\.addEventListener\('keydown', outgoingSendBoundInputKeydownHandler, true\)/);
   assert.match(source, /window\.addEventListener\('click', handleOutgoingSendWindowClick, true\)/);
   assert.match(source, /window\.addEventListener\('keydown', outgoingSendGlobalKeydownHandler, true\)/);
@@ -493,6 +513,38 @@ test('local whatsapp queued send keeps translated text out of native composer re
   assert.match(prepareSnippet, /queueStatus:\s*true/);
   assert.doesNotMatch(prepareSnippet, /beginWhatsAppQueuedReplayPreviewGuard\(replayInputNode, sourceText, sendText\)/);
   assert.doesNotMatch(prepareSnippet, /scheduleWhatsAppQueuedReplayDraftRestore\(replayInputNode/);
+  assert.doesNotMatch(prepareSnippet, /setWhatsAppComposerInputText\(replayInputNode, sendText/);
+  assert.doesNotMatch(prepareSnippet, /queued_send_replay_write/);
+});
+
+test('local whatsapp queued send suspends translated tasks until original conversation is active', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  const processStart = source.indexOf('async function processWhatsAppOutgoingSendQueue()', runtimeStart);
+  const prepareStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {', runtimeStart);
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(processStart, -1);
+  assert.notEqual(prepareStart, -1);
+
+  const processSnippet = source.slice(processStart, processStart + 3600);
+  const prepareSnippet = source.slice(prepareStart, prepareStart + 23000);
+
+  assert.match(source, /function refreshWhatsAppOutgoingSendQueueConversationState\(reason\)/);
+  assert.match(source, /function scheduleWhatsAppOutgoingSuspendedQueueResume\(reason, delayMs\)/);
+  assert.match(source, /function isWhatsAppOutgoingSendTaskDeferredForConversation\(item\)/);
+  assert.match(source, /scheduleWhatsAppOutgoingSuspendedQueueResume\('managed_composer_conversation_changed', 160\)/);
+  assert.match(source, /refreshWhatsAppOutgoingSendQueueConversationState\('translation_preview_context'\)/);
+  assert.match(source, /conversationId: normalizeText\(sessionSnapshot && sessionSnapshot\.conversationId\)/);
+  assert.match(processSnippet, /isWhatsAppOutgoingSendTaskDeferredForConversation\(queuedInput\)/);
+  assert.match(processSnippet, /queued_send_deferred_for_conversation/);
+  assert.match(prepareSnippet, /input\.preparedTranslation \|\| prepareRequest\.preparedTranslation/);
+  assert.match(prepareSnippet, /input\.status = 'translated_suspended'/);
+  assert.match(prepareSnippet, /outgoingSendQueue\.push\(input\)/);
+  assert.match(prepareSnippet, /queued_translated_suspended/);
+  assert.match(prepareSnippet, /input\.sendAttemptId = 'whatsapp-send-attempt-/);
+  assert.match(source, /retryWhatsAppOutgoingSendQueueItem\(item\.queueId, ''\)/);
+  assert.match(source, /item\.__kt4ManualRetry = true/);
+  assert.match(source, /!\(input && input\.__kt4ManualRetry\)/);
   assert.doesNotMatch(prepareSnippet, /setWhatsAppComposerInputText\(replayInputNode, sendText/);
   assert.doesNotMatch(prepareSnippet, /queued_send_replay_write/);
 });
@@ -1465,10 +1517,14 @@ test('local whatsapp outgoing send queue popover follows desktop theme and uses 
   assert.match(source, /cancelled_by_plugin_update/);
   assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-popover \{[\s\S]*background: var\(--kt4-wa-preview-menu-bg/);
   assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-popover \{[\s\S]*color: var\(--kt4-wa-preview-panel-fg/);
+  assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-popover \{[\s\S]*user-select: text;/);
   assert.match(source, /:root\[data-kt4-desktop-theme="light"\] \.kt4-whatsapp-outgoing-send-queue-popover/);
   assert.match(source, /body\[data-kt4-desktop-theme="dark"\] \.kt4-whatsapp-outgoing-send-queue-popover/);
   assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-item \{[\s\S]*border-bottom: 1px solid var\(--kt4-wa-preview-control-border/);
   assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-item \{[\s\S]*background: transparent;/);
+  assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-item-text \{[\s\S]*cursor: text;[\s\S]*user-select: text;/);
+  assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-item-error \{[\s\S]*cursor: text;[\s\S]*user-select: text;/);
+  assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-actions button \{[\s\S]*user-select: none;/);
   assert.match(source, /\.kt4-whatsapp-outgoing-send-queue-item:last-child \{[\s\S]*border-bottom: 0;/);
   assert.doesNotMatch(source, /\.kt4-whatsapp-outgoing-send-queue-item \{[\s\S]*border-radius: 8px;[\s\S]*background: rgba\(255, 255, 255, 0\.06\)/);
 });
@@ -1932,6 +1988,40 @@ test('local whatsapp runtime mounts translation preview overlay as portal kt4-ac
   assert.match(source, /kt4-whatsapp-ai-composer-spin/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-overflow-trigger \{/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-pill\[data-kt4-preview-role="language"\]\.is-disabled \{/);
+});
+
+test('local whatsapp translation preview preserves multiline content text in panel and prepared send cache', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const messageStart = source.indexOf('function setWhatsAppTranslationPreviewMessage(shell, text, options) {');
+  const messageEnd = source.indexOf('function syncWhatsAppTranslationPreviewComposerHeight', messageStart);
+  const messageSnippet = source.slice(messageStart, messageEnd);
+  const rememberStart = source.indexOf('function rememberWhatsAppPreparedOutgoingTranslation(input) {');
+  const rememberEnd = source.indexOf('function resolveWhatsAppAIReplyDraftMatch', rememberStart);
+  const rememberSnippet = source.slice(rememberStart, rememberEnd);
+  const composerReadStart = source.indexOf('function readWhatsAppComposerText(node) {');
+  const composerReadEnd = source.indexOf('function dispatchComposerInputEvents(node) {', composerReadStart);
+  const composerReadSnippet = source.slice(composerReadStart, composerReadEnd);
+  const previewRenderStart = source.indexOf('async function renderWhatsAppTranslationPreview(shell, inputNode) {');
+  const previewRenderEnd = source.indexOf('function bindWhatsAppTranslationPreviewInput(inputNode) {', previewRenderStart);
+  const previewRenderSnippet = source.slice(previewRenderStart, previewRenderEnd);
+
+  assert.ok(messageStart >= 0 && messageEnd > messageStart);
+  assert.match(messageSnippet, /textNode\.textContent = typeof text === 'string' \? text : '';/);
+  assert.doesNotMatch(messageSnippet, /normalizeText\(text\)|normalizeWhitespace\(text\)|text\.trim\(\)/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-text \{[\s\S]*white-space: pre-wrap;/);
+  assert.ok(rememberStart >= 0 && rememberEnd > rememberStart);
+  assert.match(rememberSnippet, /const translatedText = sanitizeWhatsAppOutgoingTranslatedText\(input && input\.translatedText\)/);
+  assert.match(rememberSnippet, /const sourceText = normalizeContentText\(input && input\.sourceText\)/);
+  assert.doesNotMatch(rememberSnippet, /normalizeText\(input && input\.translatedText\)|normalizeText\(input && input\.sourceText\)/);
+  assert.ok(composerReadStart >= 0 && composerReadEnd > composerReadStart);
+  assert.match(source, /function readWhatsAppComposerStructuredDomText\(node\) \{/);
+  assert.match(source, /function readWhatsAppComposerLineBlockDomText\(node\) \{/);
+  assert.match(source, /node\.nodeName === 'P' \|\| node\.nodeName === 'DIV' \|\| node\.nodeName === 'LI'/);
+  assert.match(composerReadSnippet, /return readWhatsAppComposerStructuredDomText\(clone\);/);
+  assert.doesNotMatch(composerReadSnippet, /return normalizeContentText\(clone\.innerText \|\| clone\.textContent \|\| ''\);/);
+  assert.ok(previewRenderStart >= 0 && previewRenderEnd > previewRenderStart);
+  assert.match(previewRenderSnippet, /normalizeContentText\(readWhatsAppOutgoingSourceText\(inputNode\)\) !== normalizeContentText\(currentInputText\)/);
+  assert.doesNotMatch(previewRenderSnippet, /normalizeText\(readWhatsAppOutgoingSourceText\(inputNode\)\) !== normalizeText\(currentInputText\)/);
 });
 
 test('social quick toolbar anchors to webview viewport right edge', () => {
@@ -2785,7 +2875,7 @@ test('local whatsapp runtime auto-scrolls after safe outgoing sends and opens me
   assert.notEqual(successStart, -1);
   assert.notEqual(linkHandlerStart, -1);
 
-  const processSnippet = source.slice(processStart, processStart + 2400);
+  const processSnippet = source.slice(processStart, processStart + 3600);
   const successSnippet = source.slice(successStart - 260, successStart + 420);
   const linkSnippet = source.slice(linkHandlerStart, linkHandlerStart + 1800);
 
@@ -2804,7 +2894,7 @@ test('local whatsapp runtime auto-scrolls after safe outgoing sends and opens me
   assert.match(source, /nextState === 'ready'[\s\S]*scheduleWhatsAppPostSendScrollAfterMessageDisplayRender\(metadata\)/);
   assert.match(processSnippet, /let sentInDrain = false/);
   assert.match(processSnippet, /queuedInput\.status === 'sent'/);
-  assert.match(processSnippet, /scheduleWhatsAppPostSendScrollToBottom\('queued_send_drain_finished'\)/);
+  assert.match(source, /scheduleWhatsAppPostSendScrollToBottom\('queued_send_drain_finished'\)/);
   assert.match(successSnippet, /scheduleWhatsAppPostSendScrollToBottom\('whatsapp_internal_sent'\)/);
   assert.match(successSnippet, /scheduleWhatsAppPostSendObservationRefresh\('whatsapp_internal_sent'\)/);
   assert.match(linkSnippet, /bridge\.openExternalLinkPopup/);
