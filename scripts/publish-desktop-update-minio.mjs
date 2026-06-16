@@ -10,7 +10,7 @@ const rootDir = process.cwd();
 const require = createRequire(import.meta.url);
 const rootPackage = require(path.join(rootDir, 'package.json'));
 const releaseDir = path.join(rootDir, 'release');
-const MULTIPART_UPLOAD_THRESHOLD_BYTES = 80 * 1024 * 1024;
+const MULTIPART_UPLOAD_THRESHOLD_BYTES = resolveMultipartUploadThresholdBytes();
 const S3_UPLOAD_MAX_ATTEMPTS = 5;
 const S3_UPLOAD_RETRY_BASE_DELAY_MS = 1000;
 
@@ -1031,6 +1031,18 @@ function resolveMultipartPartSizeBytes() {
   const value = Number.parseInt(String(raw), 10);
   if (!Number.isFinite(value) || value < 5 || value > 128) {
     throw new Error('KT4_DESKTOP_UPDATE_MULTIPART_PART_SIZE_MB must be an integer between 5 and 128');
+  }
+  return value * 1024 * 1024;
+}
+
+function resolveMultipartUploadThresholdBytes() {
+  const raw =
+    getArgValue('--multipart-threshold-mb') ||
+    getEnv('KT4_DESKTOP_UPDATE_MULTIPART_THRESHOLD_MB') ||
+    '80';
+  const value = Number.parseInt(String(raw), 10);
+  if (!Number.isFinite(value) || value < 1 || value > 5120) {
+    throw new Error('KT4_DESKTOP_UPDATE_MULTIPART_THRESHOLD_MB must be an integer between 1 and 5120');
   }
   return value * 1024 * 1024;
 }
