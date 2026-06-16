@@ -77,6 +77,20 @@ function selectMatchingHistoryPackage(
   return packages.find((item) => item.platform === state.platform && item.arch === state.arch) ?? null;
 }
 
+function resolvePreferredPackageDownloadUrl(packageInfo: DesktopAppUpdatePackageV1 | null | undefined) {
+  if (!packageInfo) {
+    return '';
+  }
+  const sources = Array.isArray(packageInfo.downloadSources) ? packageInfo.downloadSources : [];
+  const acceleratedSources = sources.filter((source) => source.role === 'accelerated' && source.url?.startsWith('https://'));
+  const githubSource = acceleratedSources.find((source) => source.type === 'github');
+  return githubSource?.url ||
+    acceleratedSources[0]?.url ||
+    sources.find((source) => source.role === 'fallback' && source.url?.startsWith('https://'))?.url ||
+    packageInfo.downloadUrl?.trim() ||
+    '';
+}
+
 function clampProgressPercent(value: number | null | undefined) {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return null;
@@ -217,7 +231,7 @@ export function AppUpdateWindowApp() {
   };
 
   const copyPackageDownloadLink = async (key: string, packageInfo: DesktopAppUpdatePackageV1 | null | undefined) => {
-    const downloadUrl = packageInfo?.downloadUrl?.trim();
+    const downloadUrl = resolvePreferredPackageDownloadUrl(packageInfo);
     if (!downloadUrl) {
       showHistoryPackageDownloadUnavailable();
       return;

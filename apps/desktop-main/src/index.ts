@@ -83,6 +83,7 @@ import type {
   PatchContactProfileRequestV1,
   ConversationEventV1,
   DesktopAuthSnapshotV1,
+  DesktopAppUpdateDownloadSourceV1,
   DesktopAppUpdatePackageV1,
   DesktopAppUpdateStateV1,
   DesktopBusinessDnsModeV1,
@@ -337,7 +338,11 @@ import { createTelegramRuntimeInjectionController, type TelegramRuntimeInjection
 import { createWhatsAppRuntimeInjectionController, type WhatsAppRuntimeInjectionController } from './whatsapp-runtime-injection';
 import { loadDesktopEnv } from './dotenv';
 import { createNetworkLogRuntime } from './network-log-runtime';
-import { createDesktopAppUpdateRuntime, type DesktopAppUpdateRuntime } from './app-update-runtime';
+import {
+  createDesktopAppUpdateRuntime,
+  resolvePreferredDesktopAppUpdatePackageDownloadUrl,
+  type DesktopAppUpdateRuntime
+} from './app-update-runtime';
 import {
   createStartupSecurityPendingChecks,
   createStartupSecurityRuntime,
@@ -523,6 +528,15 @@ function broadcastAppUpdateState(state: DesktopAppUpdateStateV1) {
   }
 }
 
+const desktopAppUpdateFetch = ((
+  input: Parameters<typeof fetch>[0],
+  init?: Parameters<typeof fetch>[1]
+) =>
+  net.fetch(
+    input as Parameters<typeof net.fetch>[0],
+    init as Parameters<typeof net.fetch>[1]
+  ) as unknown as ReturnType<typeof fetch>) as typeof fetch;
+
 function getAppUpdateRuntime() {
   if (appUpdateRuntime) {
     return appUpdateRuntime;
@@ -534,6 +548,7 @@ function getAppUpdateRuntime() {
     channel: process.env.KT4_DESKTOP_UPDATE_CHANNEL || 'stable',
     manifestUrl: process.env.KT4_DESKTOP_UPDATE_MANIFEST_URL || null,
     betaManifestUrl: process.env.KT4_DESKTOP_BETA_UPDATE_MANIFEST_URL || null,
+    fetchImpl: desktopAppUpdateFetch,
     getAccessToken: () => authRuntime.getAccessToken(),
     openPath: (filePath) => shell.openPath(filePath),
     onStateChanged: broadcastAppUpdateState
@@ -27571,11 +27586,46 @@ function normalizeAppUpdatePackageDownloadTarget(value: unknown): DesktopAppUpda
   if (parsedUrl.protocol !== 'https:') {
     throw new Error('package downloadUrl must use HTTPS');
   }
+  const downloadSources: DesktopAppUpdateDownloadSourceV1[] = Array.isArray(source.downloadSources)
+    ? source.downloadSources
+        .map((item): DesktopAppUpdateDownloadSourceV1 | null => {
+          const role: DesktopAppUpdateDownloadSourceV1['role'] = item?.role === 'fallback' ? 'fallback' : 'accelerated';
+          const type: DesktopAppUpdateDownloadSourceV1['type'] = item?.type === 'github' || item?.type === 'cdn' || item?.type === 'oss' || item?.type === 'asset' || item?.type === 'default'
+            ? item.type
+            : 'other';
+          const url = typeof item?.url === 'string' ? item.url.trim() : '';
+          const label = typeof item?.label === 'string' && item.label.trim() ? item.label.trim() : '下载源';
+          if (!url) {
+            return null;
+          }
+          try {
+            const parsedSourceUrl = new URL(url);
+            if (parsedSourceUrl.protocol !== 'https:') {
+              return null;
+            }
+          } catch {
+            return null;
+          }
+          return {
+            role,
+            type,
+            region: typeof item?.region === 'string' ? item.region.trim() || null : item?.region ?? null,
+            label,
+            url
+          };
+        })
+        .filter((item): item is DesktopAppUpdateDownloadSourceV1 => Boolean(item))
+    : [];
+  const smartDownloadUrl = typeof source.smartDownloadUrl === 'string' && source.smartDownloadUrl.trim()
+    ? source.smartDownloadUrl.trim()
+    : undefined;
   return {
     platform,
     arch,
     fileName,
     downloadUrl,
+    smartDownloadUrl,
+    downloadSources,
     sha256,
     size
   };
@@ -27611,7 +27661,7 @@ ipcMain.handle(
   'kt4-desktop:open-app-update-package-download',
   async (_event, args?: { package?: DesktopAppUpdatePackageV1 | null }): Promise<void> => {
     const packageInfo = normalizeAppUpdatePackageDownloadTarget(args?.package);
-    await shell.openExternal(packageInfo.downloadUrl);
+    await shell.openExternal(resolvePreferredDesktopAppUpdatePackageDownloadUrl(packageInfo));
   }
 );
 

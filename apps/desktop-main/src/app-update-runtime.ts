@@ -26,7 +26,12 @@ const UPDATE_HISTORY_PAGE_SIZE = 10;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 const UPDATE_DOWNLOAD_CHUNK_CONCURRENCY = 8;
 const UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES = 1024 * 1024;
+const UPDATE_DOWNLOAD_SAMPLE_CHUNK_BYTES = 1024 * 1024;
+const UPDATE_DOWNLOAD_REGULAR_CHUNK_BYTES = 8 * 1024 * 1024;
+const UPDATE_DOWNLOAD_CHALLENGE_AFTER_REGULAR_CHUNKS = 4;
 const UPDATE_DOWNLOAD_CHUNK_RETRY_LIMIT = 3;
+const UPDATE_DOWNLOAD_SOURCE_SWITCH_ADVANTAGE_RATIO = 1.3;
+const UPDATE_DOWNLOAD_SOURCE_DEGRADE_RATIO = 0.55;
 const UPDATE_DOWNLOAD_DISK_SPACE_BUFFER_BYTES = 128 * 1024 * 1024;
 const activeAppUpdateDownloadLocks = new Set<string>();
 
@@ -68,12 +73,14 @@ interface UpdateRangeCapability {
 interface UpdateDownloadSourceProbe {
   source: DesktopAppUpdateDownloadSourceV1;
   rangeCapability: UpdateRangeCapability;
+  probeDurationMs?: number;
 }
 
 interface UpdateDownloadChunk {
   index: number;
   start: number;
   end: number;
+  purpose?: 'sample' | 'regular' | 'challenge';
 }
 
 interface UpdateDownloadCacheMeta {
@@ -88,8 +95,49 @@ interface UpdateDownloadCacheMeta {
   downloadUrl: string;
   etag?: string | null;
   lastModified?: string | null;
-  chunks: Array<UpdateDownloadChunk & { completed?: boolean; bytes?: number }>;
+  chunks: Array<UpdateDownloadChunk & { completed?: boolean; bytes?: number; sourceUrl?: string | null }>;
   updatedAt: string;
+}
+
+interface UpdateDownloadSourceRuntime {
+  probe: UpdateDownloadSourceProbe;
+  host: string;
+  completedChunks: number;
+  failedChunks: number;
+  downloadedBytes: number;
+  durationMs: number;
+  lastBytesPerSecond: number;
+  averageBytesPerSecond: number;
+  cooldownFailures: number;
+}
+
+interface UpdateRangeChunkResult {
+  sourceUrl: string;
+  sourceHost: string;
+  bytesDownloaded: number;
+  durationMs: number;
+  bytesPerSecond: number;
+}
+
+interface UpdateDownloadDiagnostics {
+  strategy: 'adaptive_range' | 'single';
+  rangeEnabled: boolean;
+  chunkCount: number;
+  primarySourceHost?: string | null;
+  actualSourceHosts: string[];
+  sourceMetrics: Array<{
+    host: string;
+    type: string;
+    role: string;
+    completedChunks: number;
+    failedChunks: number;
+    downloadedBytes: number;
+    averageBytesPerSecond: number;
+    lastBytesPerSecond: number;
+  }>;
+  switchCount: number;
+  challengeCount: number;
+  failureCount: number;
 }
 
 export interface DesktopAppUpdateRuntime {
@@ -128,6 +176,20 @@ export function selectDesktopAppUpdatePackage(
     return null;
   }
   return manifest.packages.find((item) => item.platform === platform && item.arch === arch) ?? null;
+}
+
+export function resolvePreferredDesktopAppUpdatePackageDownloadUrl(pkg: DesktopAppUpdatePackageV1) {
+  const acceleratedSources = resolvePackageDownloadSources(pkg, 'accelerated');
+  const githubSource = acceleratedSources.find((source) => source.type === 'github');
+  if (githubSource?.url) {
+    return githubSource.url;
+  }
+  const firstAcceleratedSource = acceleratedSources.find((source) => source.url);
+  if (firstAcceleratedSource?.url) {
+    return firstAcceleratedSource.url;
+  }
+  const firstFallbackSource = resolvePackageDownloadSources(pkg, 'fallback').find((source) => source.url);
+  return firstFallbackSource?.url ?? pkg.downloadUrl;
 }
 
 export function normalizeDesktopAppUpdateManifest(input: unknown): DesktopAppUpdateManifestV1 {
@@ -226,6 +288,7 @@ export function createDesktopAppUpdateRuntime(
   let currentHistoryUrl: string | null = null;
   let state: DesktopAppUpdateStateV1 = createBaseState('idle');
   let persistedStateLoadPromise: Promise<void> | null = null;
+  let lastDownloadDiagnostics: UpdateDownloadDiagnostics | null = null;
 
   void ensurePersistedStateLoaded().catch(() => undefined);
 
@@ -575,6 +638,7 @@ export function createDesktopAppUpdateRuntime(
     const downloadStartedAt = now().getTime();
     let activePackage = initialPackage;
     let totalBytes = activePackage.size;
+    lastDownloadDiagnostics = null;
 
     try {
       updateState({
@@ -589,7 +653,8 @@ export function createDesktopAppUpdateRuntime(
         channel: downloadChannel,
         downloadSessionId,
         bytesDownloaded: 0,
-        durationMs: 0
+        durationMs: 0,
+        diagnostics: null
       });
       try {
         totalBytes = await downloadPackageToFile(activePackage, packageVersion, targetDir, targetFilePath, abortController.signal);
@@ -617,7 +682,8 @@ export function createDesktopAppUpdateRuntime(
           downloadSessionId,
           bytesDownloaded: totalBytes,
           durationMs: now().getTime() - downloadStartedAt,
-          errorCode: 'checksum_failed'
+          errorCode: 'checksum_failed',
+          diagnostics: lastDownloadDiagnostics
         });
         await rm(targetFilePath, { force: true }).catch(() => undefined);
         downloadedFilePath = null;
@@ -632,7 +698,8 @@ export function createDesktopAppUpdateRuntime(
           downloadSessionId,
           bytesDownloaded: downloadedStats.size,
           durationMs: now().getTime() - downloadStartedAt,
-          errorCode: 'checksum_failed'
+          errorCode: 'checksum_failed',
+          diagnostics: lastDownloadDiagnostics
         });
         await rm(targetFilePath, { force: true }).catch(() => undefined);
         downloadedFilePath = null;
@@ -645,7 +712,8 @@ export function createDesktopAppUpdateRuntime(
         channel: downloadChannel,
         downloadSessionId,
         bytesDownloaded: downloadedStats.size,
-        durationMs: now().getTime() - downloadStartedAt
+        durationMs: now().getTime() - downloadStartedAt,
+        diagnostics: lastDownloadDiagnostics
       });
       downloadedFilePath = targetFilePath;
       return updateState({
@@ -665,7 +733,8 @@ export function createDesktopAppUpdateRuntime(
           downloadSessionId,
           bytesDownloaded: 0,
           durationMs: now().getTime() - downloadStartedAt,
-          errorCode: 'download_cancelled'
+          errorCode: 'download_cancelled',
+          diagnostics: lastDownloadDiagnostics
         });
         return fail('download_cancelled', 'Download was cancelled.');
       }
@@ -677,7 +746,8 @@ export function createDesktopAppUpdateRuntime(
         downloadSessionId,
         bytesDownloaded: 0,
         durationMs: now().getTime() - downloadStartedAt,
-        errorCode: code
+        errorCode: code,
+        diagnostics: lastDownloadDiagnostics
       });
       return fail(code, normalizeUpdateErrorMessage(error));
     } finally {
@@ -982,9 +1052,31 @@ export function createDesktopAppUpdateRuntime(
     signal: AbortSignal
   ) {
     let lastError: unknown = null;
-    for (const probe of sourceProbes) {
+    const orderedProbes = [...sourceProbes].sort((left, right) => (left.probeDurationMs ?? Number.MAX_SAFE_INTEGER) - (right.probeDurationMs ?? Number.MAX_SAFE_INTEGER));
+    for (const probe of orderedProbes) {
       try {
-        return await downloadPackageSingleConnection(packageInfo, targetFilePath, probe.source.url, signal);
+        const totalBytes = await downloadPackageSingleConnection(packageInfo, targetFilePath, probe.source.url, signal);
+        lastDownloadDiagnostics = {
+          strategy: 'single',
+          rangeEnabled: false,
+          chunkCount: 1,
+          primarySourceHost: getDownloadSourceHost(probe.source.url),
+          actualSourceHosts: [getDownloadSourceHost(probe.source.url)],
+          sourceMetrics: [{
+            host: getDownloadSourceHost(probe.source.url),
+            type: probe.source.type || 'other',
+            role: probe.source.role,
+            completedChunks: 1,
+            failedChunks: 0,
+            downloadedBytes: totalBytes,
+            averageBytesPerSecond: 0,
+            lastBytesPerSecond: 0
+          }],
+          switchCount: 0,
+          challengeCount: 0,
+          failureCount: 0
+        };
+        return totalBytes;
       } catch (error) {
         if ((error as { name?: string })?.name === 'AbortError') {
           throw error;
@@ -1043,13 +1135,14 @@ export function createDesktopAppUpdateRuntime(
     if (!rangeCapability) {
       throw createUpdateError('download_failed', 'No range-capable update download source.');
     }
-    const chunks = buildUpdateDownloadChunks(packageInfo.size);
+    const chunks = buildUpdateDownloadChunks(packageInfo.size, sourceProbes.length);
     const cacheDir = path.join(targetDir, `.parts-${buildUpdateDownloadCacheKey(packageInfo, state.channel || DEFAULT_CHANNEL, version)}`);
     const metaPath = path.join(cacheDir, 'download-meta.json');
     const channel = state.channel || DEFAULT_CHANNEL;
     await prepareRangeDownloadCache(cacheDir, metaPath, packageInfo, version, channel, chunks, rangeCapability);
 
     const chunkBytes = new Map<number, number>();
+    const chunkSourceUrls = new Map<number, string>();
     const pendingChunks: UpdateDownloadChunk[] = [];
     for (const chunk of chunks) {
       const expectedBytes = chunk.end - chunk.start + 1;
@@ -1068,19 +1161,193 @@ export function createDesktopAppUpdateRuntime(
       pendingChunks.push(chunk);
     }
     reportMultipartDownloadProgress(packageInfo.size, chunkBytes);
+    if (pendingChunks.length === 0) {
+      await assembleRangeParts(cacheDir, chunks, targetFilePath, packageInfo.size);
+      lastDownloadDiagnostics = buildRangeDownloadDiagnostics({
+        sourceStates: sourceProbes.map((probe) => createDownloadSourceRuntime(probe)),
+        primarySource: null,
+        actualSourceHosts: new Set(),
+        chunkCount: chunks.length,
+        switchCount: 0,
+        challengeCount: 0,
+        failureCount: 0
+      });
+      return packageInfo.size;
+    }
 
-    let cursor = 0;
+    const sourceStates = sourceProbes.map((probe) => createDownloadSourceRuntime(probe));
+    const actualSourceHosts = new Set<string>();
+    const chunkAttempts = new Map<number, number>();
+    let primarySource: UpdateDownloadSourceRuntime | null = null;
+    let challengeInFlight = false;
+    let challengeRequested = false;
+    let switchCount = 0;
+    let challengeCount = 0;
+    let failureCount = 0;
+
+    const takePendingChunk = (predicate?: (chunk: UpdateDownloadChunk) => boolean) => {
+      const index = predicate ? pendingChunks.findIndex(predicate) : 0;
+      if (index < 0) {
+        return null;
+      }
+      const [chunk] = pendingChunks.splice(index, 1);
+      return chunk ?? null;
+    };
+    const requeuePendingChunk = (chunk: UpdateDownloadChunk) => {
+      if (!pendingChunks.some((item) => item.index === chunk.index)) {
+        pendingChunks.unshift(chunk);
+      }
+    };
+    const recordSuccessfulChunk = (
+      source: UpdateDownloadSourceRuntime,
+      result: UpdateRangeChunkResult
+    ) => {
+      const previousAverage = source.averageBytesPerSecond;
+      source.completedChunks += 1;
+      source.downloadedBytes += result.bytesDownloaded;
+      source.durationMs += result.durationMs;
+      source.lastBytesPerSecond = result.bytesPerSecond;
+      source.averageBytesPerSecond = source.durationMs > 0
+        ? (source.downloadedBytes / source.durationMs) * 1000
+        : result.bytesPerSecond;
+      source.cooldownFailures = 0;
+      actualSourceHosts.add(result.sourceHost);
+      return previousAverage > 0 && result.bytesPerSecond < previousAverage * UPDATE_DOWNLOAD_SOURCE_DEGRADE_RATIO;
+    };
+    const recordFailedChunk = (source: UpdateDownloadSourceRuntime) => {
+      source.failedChunks += 1;
+      source.cooldownFailures += 1;
+      failureCount += 1;
+    };
+    const pickBestSource = (exclude?: UpdateDownloadSourceRuntime | null) => {
+      return [...sourceStates]
+        .filter((source) => source !== exclude)
+        .sort((left, right) => getDownloadSourceScore(right) - getDownloadSourceScore(left))[0] ?? null;
+    };
+    const selectPrimarySource = () => {
+      primarySource = pickBestSource(null);
+      return primarySource;
+    };
+    const maybeSwitchPrimary = (candidate: UpdateDownloadSourceRuntime) => {
+      if (!primarySource || candidate === primarySource) {
+        primarySource = candidate;
+        return;
+      }
+      const currentScore = getDownloadSourceScore(primarySource);
+      const candidateScore = getDownloadSourceScore(candidate);
+      if (candidateScore > 0 && (currentScore <= 0 || candidateScore >= currentScore * UPDATE_DOWNLOAD_SOURCE_SWITCH_ADVANTAGE_RATIO)) {
+        primarySource = candidate;
+        switchCount += 1;
+      }
+    };
+
+    const initialSampleTasks = sourceStates.map(async (source) => {
+      const chunk = takePendingChunk((item) => isSampleSizedDownloadChunk(item)) ?? takePendingChunk();
+      if (!chunk) {
+        return;
+      }
+      try {
+        const result = await downloadRangeChunk(packageInfo, cacheDir, chunk, chunkBytes, source.probe.source.url, signal);
+        chunkSourceUrls.set(chunk.index, source.probe.source.url);
+        recordSuccessfulChunk(source, result);
+      } catch (error) {
+        if ((error as { name?: string })?.name === 'AbortError') {
+          throw error;
+        }
+        if (isRefreshableDownloadUrlError(error) && sourceStates.length <= 1) {
+          throw error;
+        }
+        recordFailedChunk(source);
+        requeuePendingChunk(chunk);
+      }
+    });
+    await Promise.all(initialSampleTasks);
+    if (!sourceStates.some((source) => source.completedChunks > 0)) {
+      throw createUpdateError('download_failed', 'No update download source passed the initial range speed probe.');
+    }
+    selectPrimarySource();
+
     const workerCount = Math.min(UPDATE_DOWNLOAD_CHUNK_CONCURRENCY, Math.max(1, pendingChunks.length));
     await Promise.all(Array.from({ length: workerCount }, async () => {
-      while (cursor < pendingChunks.length) {
-        const nextChunk = pendingChunks[cursor];
-        cursor += 1;
-        await downloadRangeChunkWithRetry(packageInfo, cacheDir, nextChunk, chunkBytes, sourceProbes, signal);
+      while (pendingChunks.length > 0) {
+        let assignedChallenge = false;
+        let source = primarySource ?? selectPrimarySource();
+        let nextChunk: UpdateDownloadChunk | null = null;
+        if (challengeRequested && !challengeInFlight) {
+          const challenger = pickBestSource(primarySource);
+          const challengeChunk = challenger ? takePendingChunk((item) => isSampleSizedDownloadChunk(item)) : null;
+          if (challenger && challengeChunk) {
+            source = challenger;
+            nextChunk = challengeChunk;
+            assignedChallenge = true;
+            challengeInFlight = true;
+            challengeRequested = false;
+            challengeCount += 1;
+          }
+        }
+        if (!source) {
+          throw createUpdateError('download_failed', 'No update download source is available.');
+        }
+        if (!nextChunk) {
+          nextChunk = takePendingChunk();
+        }
+        if (!nextChunk) {
+          if (assignedChallenge) {
+            challengeInFlight = false;
+          }
+          break;
+        }
+
+        try {
+          const result = await downloadRangeChunk(packageInfo, cacheDir, nextChunk, chunkBytes, source.probe.source.url, signal);
+          chunkSourceUrls.set(nextChunk.index, source.probe.source.url);
+          const degraded = recordSuccessfulChunk(source, result);
+          if (assignedChallenge) {
+            maybeSwitchPrimary(source);
+          } else if (source === primarySource && degraded) {
+            challengeRequested = true;
+          }
+        } catch (error) {
+          if ((error as { name?: string })?.name === 'AbortError') {
+            throw error;
+          }
+          if (isRefreshableDownloadUrlError(error) && sourceStates.length <= 1) {
+            throw error;
+          }
+          recordFailedChunk(source);
+          const attempts = (chunkAttempts.get(nextChunk.index) ?? 0) + 1;
+          chunkAttempts.set(nextChunk.index, attempts);
+          if (attempts > Math.max(UPDATE_DOWNLOAD_CHUNK_RETRY_LIMIT, sourceStates.length) * 2) {
+            throw error;
+          }
+          requeuePendingChunk(nextChunk);
+          if (source === primarySource) {
+            const replacement = pickBestSource(primarySource);
+            if (replacement) {
+              primarySource = replacement;
+              switchCount += 1;
+            }
+            challengeRequested = true;
+          }
+        } finally {
+          if (assignedChallenge) {
+            challengeInFlight = false;
+          }
+        }
       }
     }));
 
-    await writeDownloadCacheMeta(metaPath, buildDownloadCacheMeta(packageInfo, version, channel, chunks, rangeCapability));
+    await writeDownloadCacheMeta(metaPath, buildDownloadCacheMeta(packageInfo, version, channel, chunks, rangeCapability, chunkBytes, chunkSourceUrls));
     await assembleRangeParts(cacheDir, chunks, targetFilePath, packageInfo.size);
+    lastDownloadDiagnostics = buildRangeDownloadDiagnostics({
+      sourceStates,
+      primarySource,
+      actualSourceHosts,
+      chunkCount: chunks.length,
+      switchCount,
+      challengeCount,
+      failureCount
+    });
     return packageInfo.size;
   }
 
@@ -1144,14 +1411,16 @@ export function createDesktopAppUpdateRuntime(
     sources: DesktopAppUpdateDownloadSourceV1[],
     signal: AbortSignal
   ): Promise<UpdateDownloadSourceProbe[]> {
-    const results = await Promise.all(sources.map(async (source) => {
+    const results: Array<UpdateDownloadSourceProbe | null> = await Promise.all(sources.map(async (source): Promise<UpdateDownloadSourceProbe | null> => {
       try {
+        const startedAt = Date.now();
         const rangeCapability = await probeRangeCapability(source.url, signal);
+        const probeDurationMs = Math.max(1, Date.now() - startedAt);
         const rangeSize = rangeCapability.size ?? packageInfo.size;
         if (rangeSize !== packageInfo.size) {
           return null;
         }
-        return { source, rangeCapability };
+        return { source, rangeCapability, probeDurationMs };
       } catch (error) {
         if ((error as { name?: string })?.name === 'AbortError') {
           throw error;
@@ -1165,37 +1434,6 @@ export function createDesktopAppUpdateRuntime(
     return results.filter((item): item is UpdateDownloadSourceProbe => Boolean(item));
   }
 
-  async function downloadRangeChunkWithRetry(
-    packageInfo: DesktopAppUpdatePackageV1,
-    cacheDir: string,
-    chunk: UpdateDownloadChunk,
-    chunkBytes: Map<number, number>,
-    sourceProbes: UpdateDownloadSourceProbe[],
-    signal: AbortSignal
-  ) {
-    let lastError: unknown = null;
-    const attempts = Math.max(UPDATE_DOWNLOAD_CHUNK_RETRY_LIMIT, sourceProbes.length);
-    for (let attempt = 1; attempt <= attempts; attempt += 1) {
-      try {
-        const source = sourceProbes[(chunk.index + attempt - 1) % sourceProbes.length]?.source;
-        if (!source?.url) {
-          throw createUpdateError('download_failed', 'No range download source for chunk.');
-        }
-        await downloadRangeChunk(packageInfo, cacheDir, chunk, chunkBytes, source.url, signal);
-        return;
-      } catch (error) {
-        if ((error as { name?: string })?.name === 'AbortError') {
-          throw error;
-        }
-        if (isRefreshableDownloadUrlError(error) && sourceProbes.length <= 1) {
-          throw error;
-        }
-        lastError = error;
-      }
-    }
-    throw lastError ?? createUpdateError('download_failed', 'range download failed');
-  }
-
   async function downloadRangeChunk(
     packageInfo: DesktopAppUpdatePackageV1,
     cacheDir: string,
@@ -1203,14 +1441,20 @@ export function createDesktopAppUpdateRuntime(
     chunkBytes: Map<number, number>,
     downloadUrl: string,
     signal: AbortSignal
-  ) {
+  ): Promise<UpdateRangeChunkResult> {
     const partPath = resolveChunkPartPath(cacheDir, chunk.index);
     const expectedBytes = chunk.end - chunk.start + 1;
     let existingBytes = await stat(partPath).then((item) => item.size).catch(() => 0);
     if (existingBytes === expectedBytes) {
       chunkBytes.set(chunk.index, expectedBytes);
       reportMultipartDownloadProgress(packageInfo.size, chunkBytes);
-      return;
+      return {
+        sourceUrl: downloadUrl,
+        sourceHost: getDownloadSourceHost(downloadUrl),
+        bytesDownloaded: 0,
+        durationMs: 1,
+        bytesPerSecond: 0
+      };
     }
     if (existingBytes > expectedBytes) {
       await rm(partPath, { force: true }).catch(() => undefined);
@@ -1218,6 +1462,7 @@ export function createDesktopAppUpdateRuntime(
       chunkBytes.set(chunk.index, 0);
     }
     const rangeStart = chunk.start + existingBytes;
+    const startedAt = Date.now();
     const response = await fetchImpl(downloadUrl, {
       method: 'GET',
       headers: buildUpdateDownloadHeaders({ Range: `bytes=${rangeStart}-${chunk.end}` }),
@@ -1250,6 +1495,15 @@ export function createDesktopAppUpdateRuntime(
     await assertFileSize(partPath, expectedBytes);
     chunkBytes.set(chunk.index, expectedBytes);
     reportMultipartDownloadProgress(packageInfo.size, chunkBytes);
+    const durationMs = Math.max(1, Date.now() - startedAt);
+    const downloadedBytes = Math.max(0, expectedBytes - existingBytes);
+    return {
+      sourceUrl: downloadUrl,
+      sourceHost: getDownloadSourceHost(downloadUrl),
+      bytesDownloaded: downloadedBytes,
+      durationMs,
+      bytesPerSecond: downloadedBytes > 0 ? (downloadedBytes / durationMs) * 1000 : 0
+    };
   }
 
   function reportMultipartDownloadProgress(totalBytes: number, chunkBytes: Map<number, number>) {
@@ -1296,6 +1550,7 @@ export function createDesktopAppUpdateRuntime(
       bytesDownloaded: number;
       durationMs: number;
       errorCode?: string | null;
+      diagnostics?: UpdateDownloadDiagnostics | null;
     }
   ) {
     const eventUrl = resolveDesktopReleaseDownloadEventsUrl(event.channel);
@@ -1325,7 +1580,15 @@ export function createDesktopAppUpdateRuntime(
           bytesDownloaded: event.bytesDownloaded,
           durationMs: event.durationMs,
           isResume: false,
-          chunkCount: event.packageInfo.size >= UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES ? UPDATE_DOWNLOAD_CHUNK_CONCURRENCY : 1,
+          chunkCount: event.diagnostics?.chunkCount ?? (event.packageInfo.size >= UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES ? UPDATE_DOWNLOAD_CHUNK_CONCURRENCY : 1),
+          downloadStrategy: event.diagnostics?.strategy ?? '',
+          rangeEnabled: event.diagnostics?.rangeEnabled ?? false,
+          primarySourceHost: event.diagnostics?.primarySourceHost ?? '',
+          actualSourceHosts: event.diagnostics?.actualSourceHosts ?? [],
+          sourceMetrics: event.diagnostics?.sourceMetrics ?? [],
+          switchCount: event.diagnostics?.switchCount ?? 0,
+          challengeCount: event.diagnostics?.challengeCount ?? 0,
+          sourceFailureCount: event.diagnostics?.failureCount ?? 0,
           errorCode: event.errorCode ?? ''
         })
       });
@@ -1670,20 +1933,115 @@ function parseContentRange(value: string | null) {
   return { start, end, total };
 }
 
-function buildUpdateDownloadChunks(totalBytes: number): UpdateDownloadChunk[] {
-  const chunkCount = totalBytes >= UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES
-    ? UPDATE_DOWNLOAD_CHUNK_CONCURRENCY
-    : 1;
-  const chunkSize = Math.ceil(totalBytes / chunkCount);
+function buildUpdateDownloadChunks(totalBytes: number, sourceCount = 1): UpdateDownloadChunk[] {
+  if (totalBytes < UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES) {
+    return [{ index: 0, start: 0, end: totalBytes - 1, purpose: 'regular' }];
+  }
   const chunks: UpdateDownloadChunk[] = [];
-  for (let index = 0; index < chunkCount; index += 1) {
-    const start = index * chunkSize;
-    const end = Math.min(totalBytes - 1, start + chunkSize - 1);
-    if (start <= end) {
-      chunks.push({ index, start, end });
+  let index = 0;
+  let offset = 0;
+  const sampleChunkCount = Math.max(1, Math.min(
+    UPDATE_DOWNLOAD_CHUNK_CONCURRENCY,
+    Math.max(1, Math.floor(sourceCount)),
+    Math.ceil(totalBytes / UPDATE_DOWNLOAD_SAMPLE_CHUNK_BYTES)
+  ));
+  for (let sampleIndex = 0; sampleIndex < sampleChunkCount && offset < totalBytes; sampleIndex += 1) {
+    const end = Math.min(totalBytes - 1, offset + UPDATE_DOWNLOAD_SAMPLE_CHUNK_BYTES - 1);
+    chunks.push({ index, start: offset, end, purpose: 'sample' });
+    index += 1;
+    offset = end + 1;
+  }
+
+  let regularSinceChallenge = 0;
+  while (offset < totalBytes) {
+    const remainingBytes = totalBytes - offset;
+    const shouldCreateChallengeChunk =
+      regularSinceChallenge >= UPDATE_DOWNLOAD_CHALLENGE_AFTER_REGULAR_CHUNKS &&
+      remainingBytes > UPDATE_DOWNLOAD_REGULAR_CHUNK_BYTES + UPDATE_DOWNLOAD_SAMPLE_CHUNK_BYTES;
+    const size = shouldCreateChallengeChunk
+      ? UPDATE_DOWNLOAD_SAMPLE_CHUNK_BYTES
+      : Math.min(UPDATE_DOWNLOAD_REGULAR_CHUNK_BYTES, remainingBytes);
+    const end = Math.min(totalBytes - 1, offset + size - 1);
+    chunks.push({
+      index,
+      start: offset,
+      end,
+      purpose: shouldCreateChallengeChunk ? 'challenge' : 'regular'
+    });
+    index += 1;
+    offset = end + 1;
+    if (shouldCreateChallengeChunk) {
+      regularSinceChallenge = 0;
+    } else {
+      regularSinceChallenge += 1;
     }
   }
   return chunks;
+}
+
+function isSampleSizedDownloadChunk(chunk: UpdateDownloadChunk) {
+  return chunk.purpose === 'sample' ||
+    chunk.purpose === 'challenge' ||
+    chunk.end - chunk.start + 1 <= UPDATE_DOWNLOAD_SAMPLE_CHUNK_BYTES;
+}
+
+function createDownloadSourceRuntime(probe: UpdateDownloadSourceProbe): UpdateDownloadSourceRuntime {
+  return {
+    probe,
+    host: getDownloadSourceHost(probe.source.url),
+    completedChunks: 0,
+    failedChunks: 0,
+    downloadedBytes: 0,
+    durationMs: 0,
+    lastBytesPerSecond: 0,
+    averageBytesPerSecond: 0,
+    cooldownFailures: 0
+  };
+}
+
+function getDownloadSourceScore(source: UpdateDownloadSourceRuntime) {
+  const speedScore = source.averageBytesPerSecond || source.lastBytesPerSecond || 0;
+  const failurePenalty = Math.max(1, source.failedChunks + 1);
+  return speedScore / failurePenalty;
+}
+
+function getDownloadSourceHost(value: string) {
+  try {
+    return new URL(value).host.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function buildRangeDownloadDiagnostics(args: {
+  sourceStates: UpdateDownloadSourceRuntime[];
+  primarySource: UpdateDownloadSourceRuntime | null;
+  actualSourceHosts: Set<string>;
+  chunkCount: number;
+  switchCount: number;
+  challengeCount: number;
+  failureCount: number;
+}): UpdateDownloadDiagnostics {
+  return {
+    strategy: 'adaptive_range',
+    rangeEnabled: true,
+    chunkCount: args.chunkCount,
+    primarySourceHost: args.primarySource?.host ?? null,
+    actualSourceHosts: Array.from(args.actualSourceHosts).filter(Boolean),
+    sourceMetrics: args.sourceStates.map((source) => ({
+      host: source.host,
+      type: source.probe.source.type || 'other',
+      role: source.probe.source.role,
+      completedChunks: source.completedChunks,
+      failedChunks: source.failedChunks,
+      downloadedBytes: source.downloadedBytes,
+      averageBytesPerSecond: Math.round(source.averageBytesPerSecond),
+      lastBytesPerSecond: Math.round(source.lastBytesPerSecond)
+    })),
+    switchCount: args.switchCount,
+    challengeCount: args.challengeCount,
+    failureCount: args.failureCount
+  };
 }
 
 function buildUpdateDownloadCacheKey(pkg: DesktopAppUpdatePackageV1, channel: string, version: string) {
@@ -1776,7 +2134,7 @@ async function prepareRangeDownloadCache(
   rangeCapability: UpdateRangeCapability
 ) {
   const meta = await readDownloadCacheMeta(metaPath);
-  if (meta && isSameDownloadCacheIdentity(meta, packageInfo, version, channel)) {
+  if (meta && isSameDownloadCacheIdentity(meta, packageInfo, version, channel) && isSameDownloadCacheChunkLayout(meta, chunks)) {
     await writeDownloadCacheMeta(metaPath, {
       ...meta,
       downloadUrl: packageInfo.downloadUrl,
@@ -1816,12 +2174,27 @@ function isSameDownloadCacheIdentity(
     meta.size === packageInfo.size;
 }
 
+function isSameDownloadCacheChunkLayout(meta: UpdateDownloadCacheMeta, chunks: UpdateDownloadChunk[]) {
+  if (!Array.isArray(meta.chunks) || meta.chunks.length !== chunks.length) {
+    return false;
+  }
+  return chunks.every((chunk, index) => {
+    const cached = meta.chunks[index];
+    return cached?.index === chunk.index &&
+      cached.start === chunk.start &&
+      cached.end === chunk.end &&
+      (cached.purpose ?? 'regular') === (chunk.purpose ?? 'regular');
+  });
+}
+
 function buildDownloadCacheMeta(
   packageInfo: DesktopAppUpdatePackageV1,
   version: string,
   channel: string,
   chunks: UpdateDownloadChunk[],
-  rangeCapability: UpdateRangeCapability
+  rangeCapability: UpdateRangeCapability,
+  chunkBytes?: Map<number, number>,
+  chunkSourceUrls?: Map<number, string>
 ): UpdateDownloadCacheMeta {
   return {
     schemaVersion: 1,
@@ -1835,7 +2208,16 @@ function buildDownloadCacheMeta(
     downloadUrl: packageInfo.downloadUrl,
     etag: rangeCapability.etag ?? null,
     lastModified: rangeCapability.lastModified ?? null,
-    chunks: chunks.map((chunk) => ({ ...chunk })),
+    chunks: chunks.map((chunk) => {
+      const expectedBytes = chunk.end - chunk.start + 1;
+      const bytes = chunkBytes?.get(chunk.index);
+      return {
+        ...chunk,
+        bytes,
+        completed: bytes === expectedBytes,
+        sourceUrl: chunkSourceUrls?.get(chunk.index) ?? null
+      };
+    }),
     updatedAt: new Date().toISOString()
   };
 }

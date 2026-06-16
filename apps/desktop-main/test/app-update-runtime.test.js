@@ -13,6 +13,7 @@ const {
   deriveDesktopAppUpdateManifestUrlForChannel,
   normalizeDesktopAppUpdateHistoryManifest,
   normalizeDesktopAppUpdateManifest,
+  resolvePreferredDesktopAppUpdatePackageDownloadUrl,
   selectDesktopAppUpdatePackage
 } = require('../dist/app-update-runtime.js');
 
@@ -163,6 +164,34 @@ test('normalizeDesktopAppUpdateManifest keeps compatible multi-source download m
   assert.equal(manifest.packages[0].downloadSources.length, 3);
   assert.equal(manifest.packages[0].downloadSources[0].role, 'accelerated');
   assert.equal(manifest.packages[0].downloadSources[2].role, 'fallback');
+});
+
+test('resolvePreferredDesktopAppUpdatePackageDownloadUrl prefers GitHub source over default CDN', () => {
+  const manifest = normalizeDesktopAppUpdateManifest({
+    schemaVersion: 1,
+    latestVersion: '4.7.0',
+    publishedAt: '2026-06-10T00:00:00.000Z',
+    releaseNotes: [],
+    packages: [
+      {
+        platform: 'darwin',
+        arch: 'arm64',
+        fileName: 'app-4.7.0.pkg',
+        downloadUrl: 'https://download.entai.im/app-4.7.0.pkg',
+        downloadSources: [
+          { role: 'accelerated', type: 'github', label: 'GitHub', url: 'https://github.com/SupenBysz/bjch/releases/download/v4.7.0/app-4.7.0.pkg' },
+          { role: 'accelerated', type: 'cdn', label: '国外下载', url: 'https://download.entai.im/app-4.7.0.pkg' }
+        ],
+        sha256: 'a'.repeat(64),
+        size: 123
+      }
+    ]
+  });
+
+  assert.equal(
+    resolvePreferredDesktopAppUpdatePackageDownloadUrl(manifest.packages[0]),
+    'https://github.com/SupenBysz/bjch/releases/download/v4.7.0/app-4.7.0.pkg'
+  );
 });
 
 test('normalizeDesktopAppUpdateManifest rejects insecure package URLs', () => {
@@ -394,20 +423,20 @@ test('app update downloads package with resumable range chunks when server suppo
   assert.ok(rangeRequests.length > 1, 'download should be split into multiple range requests');
 });
 
-test('app update distributes range chunks across accelerated download sources', async () => {
-  const packageBuffer = Buffer.alloc(2 * 1024 * 1024 + 101);
+test('app update uses real range probes then sends ordinary chunks through the fastest accelerated source', async () => {
+  const packageBuffer = Buffer.alloc(12 * 1024 * 1024 + 101);
   for (let index = 0; index < packageBuffer.length; index += 1) {
     packageBuffer[index] = (index * 11) % 251;
   }
   const manifest = createManifestForPackage('4.2.0', packageBuffer, {
     downloadUrl: 'https://download.entai.im/app-4.2.0.pkg',
     downloadSources: [
+      { role: 'accelerated', type: 'github', label: 'GitHub', url: 'https://github.com/SupenBysz/bjch/releases/download/v4.2.0/app-4.2.0.pkg' },
       { role: 'accelerated', type: 'cdn', label: '国外下载', url: 'https://download.entai.im/app-4.2.0.pkg' },
-      { role: 'accelerated', type: 'cdn', label: '国内加速', url: 'https://download.kysion.net/app-4.2.0.pkg' },
       { role: 'fallback', type: 'asset', label: '兜底下载', url: 'https://asset.entai.im/app-4.2.0.pkg' }
     ]
   });
-  const rangeHosts = [];
+  const rangeRequests = [];
   const runtime = createRuntime({
     fetchImpl: async (url, init) => {
       const method = init?.method ?? 'GET';
@@ -426,11 +455,15 @@ test('app update distributes range chunks across accelerated download sources', 
       }
       const range = readRequestHeader(init, 'Range');
       assert.ok(range, 'multi-source range download should request byte ranges');
-      rangeHosts.push(new URL(String(url)).host);
+      const host = new URL(String(url)).host;
+      if (host === 'download.entai.im') {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
       const match = /^bytes=(\d+)-(\d+)$/.exec(range);
       assert.ok(match, `unexpected range header ${range}`);
       const start = Number.parseInt(match[1], 10);
       const end = Number.parseInt(match[2], 10);
+      rangeRequests.push({ host, start, end, size: end - start + 1 });
       return new Response(packageBuffer.subarray(start, end + 1), {
         status: 206,
         headers: {
@@ -446,9 +479,12 @@ test('app update distributes range chunks across accelerated download sources', 
 
   assert.equal(state.status, 'ready_to_install');
   assert.equal(state.progress.percent, 100);
-  assert.ok(rangeHosts.includes('download.entai.im'));
-  assert.ok(rangeHosts.includes('download.kysion.net'));
-  assert.equal(rangeHosts.includes('asset.entai.im'), false);
+  assert.ok(rangeRequests.some((item) => item.host === 'github.com'), 'GitHub should receive an initial real probe chunk');
+  assert.ok(rangeRequests.some((item) => item.host === 'download.entai.im'), 'secondary accelerated source should receive a small real probe chunk');
+  assert.equal(rangeRequests.some((item) => item.host === 'asset.entai.im'), false);
+  const ordinaryChunks = rangeRequests.filter((item) => item.size > 1024 * 1024);
+  assert.ok(ordinaryChunks.length > 0, 'test package should contain ordinary chunks after probe chunks');
+  assert.deepEqual([...new Set(ordinaryChunks.map((item) => item.host))], ['github.com']);
 });
 
 test('app update uses fallback download source only after accelerated sources fail', async () => {
