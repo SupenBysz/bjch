@@ -40,8 +40,7 @@ function normalizeApiLanguageCode(input?: string | null) {
 function normalizeApiText(input: unknown) {
   return `${input ?? ''}`
     .replace(/^\uFEFF/, '')
-    .replace(/\r\n?/g, '\n')
-    .trim();
+    .replace(/\r\n?/g, '\n');
 }
 
 function createAbortError(code: string) {
@@ -77,9 +76,8 @@ function parseGoogleWebApiObjectResponse(payload: unknown) {
 
   const translatedText = sentences
     .map((sentence) => (typeof sentence?.trans === 'string' ? sentence.trans : ''))
-    .join('')
-    .trim();
-  if (!translatedText) {
+    .join('');
+  if (!translatedText.trim()) {
     return null;
   }
 
@@ -106,9 +104,8 @@ function parseGoogleWebApiArrayResponse(payload: unknown) {
       }
       return typeof segment[0] === 'string' ? segment[0] : '';
     })
-    .join('')
-    .trim();
-  if (!translatedText) {
+    .join('');
+  if (!translatedText.trim()) {
     return null;
   }
 
@@ -210,7 +207,7 @@ export function createGoogleLocalTranslationWebApiClient(
   return {
     async translate(input) {
       const text = normalizeApiText(input.text);
-      if (!text) {
+      if (!text.trim()) {
         throw new Error('google_local_web_api_empty_text');
       }
 
@@ -218,42 +215,6 @@ export function createGoogleLocalTranslationWebApiClient(
       const targetLanguage = normalizeApiLanguageCode(input.targetLanguage);
       if (!targetLanguage || targetLanguage === 'auto') {
         throw new Error('google_local_web_api_target_language_required');
-      }
-
-      const lines = text.split('\n');
-      const nonEmptyLines = lines
-        .map((line, index) => ({ index, text: line }))
-        .filter((line) => line.text.trim().length > 0);
-
-      if (lines.length > 1 && nonEmptyLines.length > 1) {
-        const startedAt = now();
-        try {
-          const translatedLines = [...lines];
-          const lineResults: GoogleLocalTranslationWebApiResult[] = [];
-          for (const line of nonEmptyLines) {
-            const result = await translateSingleText({
-              requestId: `${input.requestId}:line:${line.index}`,
-              text: line.text,
-              sourceLanguage,
-              targetLanguage,
-              startedAt
-            });
-            lineResults.push(result);
-            translatedLines[line.index] = result.translatedText;
-          }
-          const translatedText = translatedLines.join('\n').trim();
-          const firstResult = lineResults[0];
-          if (translatedText && firstResult) {
-            return {
-              ...firstResult,
-              requestId: input.requestId,
-              translatedText,
-              latencyMs: Math.max(0, now() - startedAt)
-            };
-          }
-        } catch (_error) {
-          // Fall back to a whole-text request if line-preserving translation fails.
-        }
       }
 
       return translateSingleText({

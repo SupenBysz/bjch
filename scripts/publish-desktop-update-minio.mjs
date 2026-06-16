@@ -11,10 +11,13 @@ const require = createRequire(import.meta.url);
 const rootPackage = require(path.join(rootDir, 'package.json'));
 const releaseDir = path.join(rootDir, 'release');
 const MULTIPART_UPLOAD_THRESHOLD_BYTES = 80 * 1024 * 1024;
+const S3_UPLOAD_MAX_ATTEMPTS = 5;
+const S3_UPLOAD_RETRY_BASE_DELAY_MS = 1000;
 
 loadEnvFiles();
 
 const MULTIPART_PART_SIZE_BYTES = resolveMultipartPartSizeBytes();
+const MULTIPART_UPLOAD_CONCURRENCY = resolveMultipartUploadConcurrency();
 const version = String(rootPackage.version ?? '').trim();
 const productName = String(rootPackage.productName ?? rootPackage.name ?? '').trim();
 const channel = getArgValue('--channel') || getEnv('KT4_DESKTOP_UPDATE_CHANNEL') || 'stable';
@@ -89,6 +92,11 @@ const aliOssBaseUrl = normalizePublicPrefixUrl(
   getArgValue('--ali-oss-base-url') ||
     getEnv('KT4_DESKTOP_UPDATE_ALI_OSS_BASE_URL') ||
     'https://bjch-sz.oss-cn-shenzhen.aliyuncs.com/bjch/public/desktop-updates/' + channel
+);
+const includeAliOssDownloadSource = parseBoolean(
+  getArgValue('--include-ali-oss-source') ??
+    getEnv('KT4_DESKTOP_UPDATE_INCLUDE_ALI_OSS_SOURCE') ??
+    'true'
 );
 const fallbackBaseUrl = normalizePublicPrefixUrl(
   getArgValue('--fallback-base-url') ||
@@ -490,7 +498,7 @@ function buildDownloadSources(fileName) {
   const encodedVersion = encodePathSegment(version);
   const encodedFileName = encodePathSegment(fileName);
   const encodedGitHubAssetName = encodePathSegment(buildGitHubReleaseAssetName(fileName));
-  return [
+  const sources = [
     {
       role: 'accelerated',
       type: 'github',
@@ -510,21 +518,24 @@ function buildDownloadSources(fileName) {
       region: 'china',
       label: '国内加速',
       url: `${kysionCdnBaseUrl}/${encodedVersion}/${encodedFileName}`
-    },
-    {
+    }
+  ];
+  if (includeAliOssDownloadSource && aliOssBaseUrl) {
+    sources.push({
       role: 'accelerated',
       type: 'oss',
       region: 'china',
       label: '国内 OSS',
       url: `${aliOssBaseUrl}/${encodedVersion}/${encodedFileName}`
-    },
-    {
+    });
+  }
+  sources.push({
       role: 'fallback',
       type: 'asset',
       label: '兜底下载',
       url: `${fallbackBaseUrl}/${encodedVersion}/${encodedFileName}`
-    }
-  ];
+  });
+  return sources;
 }
 
 function buildGitHubReleaseAssetName(fileName) {
@@ -683,28 +694,46 @@ async function putS3ObjectMultipart(upload) {
   const targetUrl = buildS3ObjectUrl(upload.objectKey);
   const uploadId = await createMultipartUpload(targetUrl, upload.contentType);
   const completedParts = [];
+  const totalParts = Math.ceil(upload.body.length / MULTIPART_PART_SIZE_BYTES);
+  const workerCount = Math.min(MULTIPART_UPLOAD_CONCURRENCY, totalParts);
+  let nextPartNumber = 1;
 
   try {
-    for (let offset = 0, partNumber = 1; offset < upload.body.length; offset += MULTIPART_PART_SIZE_BYTES, partNumber += 1) {
-      const partBody = upload.body.subarray(offset, Math.min(offset + MULTIPART_PART_SIZE_BYTES, upload.body.length));
-      const partUrl = new URL(targetUrl);
-      partUrl.searchParams.set('partNumber', String(partNumber));
-      partUrl.searchParams.set('uploadId', uploadId);
-      const response = await signedS3Fetch(partUrl.toString(), {
-        method: 'PUT',
-        body: partBody,
-        contentType: 'application/octet-stream'
-      });
-      if (!response.ok) {
-        throw new Error(`multipart part ${partNumber} failed: ${response.status} ${response.statusText} ${await limitedResponseText(response)}`);
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const partNumber = nextPartNumber;
+        nextPartNumber += 1;
+        if (partNumber > totalParts) {
+          return;
+        }
+        const offset = (partNumber - 1) * MULTIPART_PART_SIZE_BYTES;
+        const partBody = upload.body.subarray(offset, Math.min(offset + MULTIPART_PART_SIZE_BYTES, upload.body.length));
+        const partUrl = new URL(targetUrl);
+        partUrl.searchParams.set('partNumber', String(partNumber));
+        partUrl.searchParams.set('uploadId', uploadId);
+        const response = await signedS3FetchWithRetry(
+          partUrl.toString(),
+          {
+            method: 'PUT',
+            body: partBody,
+            contentType: 'application/octet-stream'
+          },
+          {
+            label: upload.label,
+            operation: `multipart part ${partNumber}`
+          }
+        );
+        if (!response.ok) {
+          throw new Error(`multipart part ${partNumber} failed: ${response.status} ${response.statusText} ${await limitedResponseText(response)}`);
+        }
+        const etag = response.headers.get('etag');
+        if (!etag) {
+          throw new Error(`multipart part ${partNumber} did not return ETag`);
+        }
+        completedParts[partNumber - 1] = { partNumber, etag };
+        console.log(`Uploaded multipart ${upload.label} part ${partNumber}/${totalParts}`);
       }
-      const etag = response.headers.get('etag');
-      if (!etag) {
-        throw new Error(`multipart part ${partNumber} did not return ETag`);
-      }
-      completedParts.push({ partNumber, etag });
-      console.log(`Uploaded multipart ${upload.label} part ${partNumber}/${Math.ceil(upload.body.length / MULTIPART_PART_SIZE_BYTES)}`);
-    }
+    }));
 
     await completeMultipartUpload(targetUrl, uploadId, completedParts);
   } catch (error) {
@@ -716,11 +745,17 @@ async function putS3ObjectMultipart(upload) {
 async function createMultipartUpload(targetUrl, contentType) {
   const url = new URL(targetUrl);
   url.searchParams.set('uploads', '');
-  const response = await signedS3Fetch(url.toString(), {
-    method: 'POST',
-    body: Buffer.alloc(0),
-    contentType
-  });
+  const response = await signedS3FetchWithRetry(
+    url.toString(),
+    {
+      method: 'POST',
+      body: Buffer.alloc(0),
+      contentType
+    },
+    {
+      operation: 'create multipart upload'
+    }
+  );
   const responseText = await response.text().catch(() => '');
   if (!response.ok) {
     throw new Error(`Create multipart upload failed: ${response.status} ${response.statusText} ${responseText.slice(0, 500)}`);
@@ -740,11 +775,17 @@ async function completeMultipartUpload(targetUrl, uploadId, completedParts) {
     ...completedParts.map((part) => `<Part><PartNumber>${part.partNumber}</PartNumber><ETag>${escapeXml(part.etag)}</ETag></Part>`),
     '</CompleteMultipartUpload>'
   ].join(''), 'utf8');
-  const response = await signedS3Fetch(url.toString(), {
-    method: 'POST',
-    body,
-    contentType: 'application/xml; charset=utf-8'
-  });
+  const response = await signedS3FetchWithRetry(
+    url.toString(),
+    {
+      method: 'POST',
+      body,
+      contentType: 'application/xml; charset=utf-8'
+    },
+    {
+      operation: 'complete multipart upload'
+    }
+  );
   if (!response.ok) {
     throw new Error(`Complete multipart upload failed: ${response.status} ${response.statusText} ${await limitedResponseText(response)}`);
   }
@@ -753,11 +794,17 @@ async function completeMultipartUpload(targetUrl, uploadId, completedParts) {
 async function abortMultipartUpload(targetUrl, uploadId) {
   const url = new URL(targetUrl);
   url.searchParams.set('uploadId', uploadId);
-  await signedS3Fetch(url.toString(), {
-    method: 'DELETE',
-    body: Buffer.alloc(0),
-    contentType: 'application/octet-stream'
-  });
+  await signedS3FetchWithRetry(
+    url.toString(),
+    {
+      method: 'DELETE',
+      body: Buffer.alloc(0),
+      contentType: 'application/octet-stream'
+    },
+    {
+      operation: 'abort multipart upload'
+    }
+  );
 }
 
 async function signedS3Fetch(targetUrl, { method, body, contentType }) {
@@ -811,6 +858,45 @@ async function signedS3Fetch(targetUrl, { method, body, contentType }) {
     },
     body: method === 'GET' || method === 'HEAD' ? undefined : body
   });
+}
+
+async function signedS3FetchWithRetry(targetUrl, options, context = {}) {
+  for (let attempt = 1; attempt <= S3_UPLOAD_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await signedS3Fetch(targetUrl, options);
+      if (!isRetryableS3Status(response.status) || attempt === S3_UPLOAD_MAX_ATTEMPTS) {
+        return response;
+      }
+      await response.arrayBuffer().catch(() => undefined);
+      await waitBeforeS3Retry({ attempt, context, reason: `${response.status} ${response.statusText}` });
+    } catch (error) {
+      if (attempt === S3_UPLOAD_MAX_ATTEMPTS || !isRetryableS3Error(error)) {
+        throw error;
+      }
+      await waitBeforeS3Retry({ attempt, context, reason: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  throw new Error('S3 retry loop exhausted unexpectedly');
+}
+
+function isRetryableS3Status(status) {
+  return status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+function isRetryableS3Error(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /fetch failed|socket|ECONNRESET|ETIMEDOUT|EPIPE|UND_ERR_SOCKET/i.test(message);
+}
+
+async function waitBeforeS3Retry({ attempt, context, reason }) {
+  const delayMs = Math.min(15000, S3_UPLOAD_RETRY_BASE_DELAY_MS * (2 ** (attempt - 1)));
+  const target = [context.label, context.operation].filter(Boolean).join(' ');
+  console.warn(`Retry S3 upload ${target || 'request'} after attempt ${attempt}: ${reason}`);
+  await sleep(delayMs);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function canonicalQueryString(target) {
@@ -949,20 +1035,41 @@ function resolveMultipartPartSizeBytes() {
   return value * 1024 * 1024;
 }
 
+function resolveMultipartUploadConcurrency() {
+  const raw =
+    getArgValue('--multipart-concurrency') ||
+    getEnv('KT4_DESKTOP_UPDATE_MULTIPART_CONCURRENCY') ||
+    '1';
+  const value = Number.parseInt(String(raw), 10);
+  if (!Number.isFinite(value) || value < 1 || value > 8) {
+    throw new Error('KT4_DESKTOP_UPDATE_MULTIPART_CONCURRENCY must be an integer between 1 and 8');
+  }
+  return value;
+}
+
 function parsePackageUploadFilter(value) {
   const raw = String(value ?? '').trim();
   if (!raw) {
     return null;
   }
-  const [platformRaw, archRaw] = raw.split(/[:/]/).map((part) => part.trim()).filter(Boolean);
-  if (!platformRaw || !archRaw) {
-    throw new Error('--only-package must be formatted as platform:arch, for example win32:x64');
+  const filters = raw.split(/[,;]/)
+    .map((entry) => {
+      const [platformRaw, archRaw] = entry.split(/[:/]/).map((part) => part.trim()).filter(Boolean);
+      if (!platformRaw || !archRaw) {
+        throw new Error('--only-package must be formatted as platform:arch, for example win32:x64 or win32:x64,win32:arm64');
+      }
+      const platform = platformRaw === 'win' ? 'win32' : platformRaw;
+      return {
+        platform,
+        arch: archRaw
+      };
+    });
+  if (!filters.length) {
+    throw new Error('--only-package must include at least one platform:arch pair');
   }
-  const platform = platformRaw === 'win' ? 'win32' : platformRaw;
-  const arch = archRaw;
   return {
     raw,
-    matches: (item) => item.platform === platform && item.arch === arch
+    matches: (item) => filters.some((filter) => item.platform === filter.platform && item.arch === filter.arch)
   };
 }
 

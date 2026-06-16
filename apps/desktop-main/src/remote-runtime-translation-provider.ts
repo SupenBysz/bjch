@@ -252,6 +252,10 @@ function asErrorMessage(value: unknown, fallback: string) {
   return normalized || fallback;
 }
 
+function normalizeRemoteRuntimeContentText(input: unknown) {
+  return `${input ?? ''}`.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+}
+
 function isRetryableGatewayAuthFailure(status: number, envelope?: { code?: string; message?: string } | null) {
   if (status !== 401) {
     return false;
@@ -359,7 +363,7 @@ function assertSuccessfulDispatch(
   }
 
   const translatedText = providerHint === 'ai-context' && isAiContextClarificationText(request, result.translatedText)
-    ? `${request.text ?? ''}`.trim()
+    ? normalizeRemoteRuntimeContentText(request.text)
     : result.translatedText;
 
   if (request.mode !== 'reply_suggest' && `${translatedText ?? ''}`.trim().length === 0) {

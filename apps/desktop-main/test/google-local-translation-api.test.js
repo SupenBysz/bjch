@@ -32,6 +32,30 @@ test('parseGoogleLocalTranslationWebApiResponse keeps old gtx object payload com
   });
 });
 
+test('parseGoogleLocalTranslationWebApiResponse preserves response whitespace for content text', () => {
+  const parsed = parseGoogleLocalTranslationWebApiResponse(
+    '[[["\\nHello","你好",null,null,3],[" world\\n","世界",null,null,3]],null,"zh-CN"]'
+  );
+
+  assert.deepEqual(parsed, {
+    translatedText: '\nHello world\n',
+    detectedSourceLang: 'zh-CN',
+    responseKind: 'array'
+  });
+});
+
+test('parseGoogleLocalTranslationWebApiResponse preserves old object payload whitespace', () => {
+  const parsed = parseGoogleLocalTranslationWebApiResponse(
+    '{"sentences":[{"trans":"\\nhello"},{"trans":" world\\n"}],"src":"zh-CN"}'
+  );
+
+  assert.deepEqual(parsed, {
+    translatedText: '\nhello world\n',
+    detectedSourceLang: 'zh-CN',
+    responseKind: 'object'
+  });
+});
+
 test('google local web api client calls translate.googleapis.com dict-chrome-ex endpoint', async () => {
   const calls = [];
   const client = createGoogleLocalTranslationWebApiClient({
@@ -78,7 +102,7 @@ test('google local web api client calls translate.googleapis.com dict-chrome-ex 
 });
 
 
-test('google local web api client preserves multiline paragraph structure', async () => {
+test('google local web api client sends multiline content as one intact request', async () => {
   const calls = [];
   const client = createGoogleLocalTranslationWebApiClient({
     now: (() => {
@@ -95,11 +119,8 @@ test('google local web api client preserves multiline paragraph structure', asyn
         ok: true,
         status: 200,
         async text() {
-          if (text === '你好') {
-            return '[[["Hello","你好",null,null,3]],null,"zh-CN"]';
-          }
-          if (text === '欢迎使用') {
-            return '[[["Welcome","欢迎使用",null,null,3]],null,"zh-CN"]';
+          if (text === '1. 你好\n\n2. 欢迎使用 😊') {
+            return '[[["1. Hello\\n\\n2. Welcome 😊","1. 你好\\n\\n2. 欢迎使用 😊",null,null,3]],null,"zh-CN"]';
           }
           return '[[["Fallback","fallback",null,null,3]],null,"zh-CN"]';
         }
@@ -109,15 +130,41 @@ test('google local web api client preserves multiline paragraph structure', asyn
 
   const result = await client.translate({
     requestId: 'req-multiline',
-    text: '你好\n\n欢迎使用',
+    text: '1. 你好\n\n2. 欢迎使用 😊',
     sourceLanguage: 'auto',
     targetLanguage: 'en-US'
   });
 
-  assert.equal(result.translatedText, 'Hello\n\nWelcome');
-  assert.equal(calls.length, 2);
-  assert.equal(new URL(calls[0].url).searchParams.get('q'), '你好');
-  assert.equal(new URL(calls[1].url).searchParams.get('q'), '欢迎使用');
+  assert.equal(result.translatedText, '1. Hello\n\n2. Welcome 😊');
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0].url).searchParams.get('q'), '1. 你好\n\n2. 欢迎使用 😊');
+});
+
+test('google local web api client sends surrounding blank lines in the intact request', async () => {
+  const calls = [];
+  const client = createGoogleLocalTranslationWebApiClient({
+    fetchImpl: async (url, init) => {
+      calls.push({ url: String(url), init });
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return '[[["\\nHello\\n","\\n你好\\n",null,null,3]],null,"zh-CN"]';
+        }
+      };
+    }
+  });
+
+  const result = await client.translate({
+    requestId: 'req-surrounding-newlines',
+    text: '\r\n你好\r\n',
+    sourceLanguage: 'auto',
+    targetLanguage: 'en-US'
+  });
+
+  assert.equal(result.translatedText, '\nHello\n');
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0].url).searchParams.get('q'), '\n你好\n');
 });
 
 test('google local web api client rejects non-json responses', async () => {

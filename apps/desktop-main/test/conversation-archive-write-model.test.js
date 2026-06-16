@@ -215,6 +215,30 @@ test('materializeConversationMessage treats outgoing sourceText as original when
   assert.equal(sent?.deliveryStatusLatest, 'sent');
 });
 
+test('materializeConversationMessage preserves multiline outgoing sent metadata', () => {
+  const sent = materializeConversationMessage(createOutgoingSentEvent({
+    clientMessageId: undefined,
+    payload: {
+      text: 'Hello Second line',
+      sourceText: '你好\n第二行',
+      translatedText: 'Hello\nSecond line',
+      deliveredText: 'Hello\nSecond line',
+      deliveredLang: 'en',
+      senderId: 'account-1',
+      sentAt: '2026-04-08T08:01:05.000Z',
+      translationStatus: 'completed',
+      deliveryStatus: 'sent'
+    }
+  }));
+
+  assert.equal(sent?.sourceText, '你好\n第二行');
+  assert.equal(sent?.translatedTextLatest, 'Hello\nSecond line');
+  assert.equal(sent?.deliveredText, 'Hello\nSecond line');
+  assert.equal(sent?.deliveredLang, 'en');
+  assert.equal(sent?.translationStatusLatest, 'completed');
+  assert.equal(sent?.deliveryStatusLatest, 'sent');
+});
+
 test('materializeConversationMessage rejects invalid observed message timestamps', () => {
   const message = materializeConversationMessage(
     createIncomingEvent({

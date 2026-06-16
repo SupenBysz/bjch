@@ -762,9 +762,9 @@ function createArchiveReusableTranslationFromOpenConversationItem(
     return null;
   }
 
-  const sourceText = `${item.message.sourceText ?? ''}`.trim();
-  const translatedText = `${item.resolvedTranslatedText ?? ''}`.trim();
-  if (!sourceText || !translatedText) {
+  const sourceText = normalizeRuntimeContentText(item.message.sourceText);
+  const translatedText = normalizeRuntimeContentText(item.resolvedTranslatedText);
+  if (!sourceText.trim() || !translatedText.trim()) {
     return null;
   }
 
@@ -2294,7 +2294,7 @@ async function failLocalTranslationExecution(
 }
 
 function countTranslationChars(input: unknown) {
-  return Array.from(`${input ?? ''}`.trim()).length;
+  return Array.from(normalizeRuntimeContentText(input)).length;
 }
 
 function normalizeTranslationLanguageForComparison(input?: string | null) {
@@ -4754,7 +4754,7 @@ function buildLocalTranslationPreviewResultCacheKey(
     ? request.contextMessages.map((message) => `${message ?? ''}`.trim()).filter(Boolean)
     : [];
   const provider = `${request.provider ?? selectedProvider}`.trim();
-  const sourceText = `${request.sourceText ?? ''}`.trim();
+  const sourceText = normalizeRuntimeContentText(request.sourceText);
 
   if (shouldUseContextFreeLocalTranslationPreviewCache(request, selectedProvider, contextMessages)) {
     return JSON.stringify({
@@ -4918,8 +4918,8 @@ async function executeFastLocalComposerTranslationPreview(
     targetLanguage: request.targetLang
   });
   const providerMs = Math.max(1, Date.now() - providerStartedAt);
-  const translatedText = `${execution.translatedText ?? ''}`.trim();
-  const notRequired = translatedText === `${request.text ?? ''}`.trim();
+  const translatedText = normalizeRuntimeContentText(execution.translatedText);
+  const notRequired = translatedText.trim() === normalizeRuntimeContentText(request.text).trim();
   const result: TranslationResultV1 = {
     requestId: request.requestId,
     translatedText,
@@ -9542,6 +9542,10 @@ function normalizeRuntimeText(input: unknown) {
   return `${input ?? ''}`.trim();
 }
 
+function normalizeRuntimeContentText(input: unknown) {
+  return `${input ?? ''}`.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+}
+
 function normalizeAIMessageDisplayRetranslateMode(_input?: string | null) {
   return 'translate_with_context' as const;
 }
@@ -9754,6 +9758,8 @@ function buildAIMessageDisplayFailureResult(
   reasonCode: string,
   sourceText?: string
 ): RuntimeAIMessageDisplayRetranslateResultV1 {
+  const normalizedSourceText = normalizeRuntimeContentText(sourceText);
+  const observedText = normalizeRuntimeContentText(request.item.observedText);
   return {
     platform: request.platform,
     viewId: request.viewId,
@@ -9767,7 +9773,11 @@ function buildAIMessageDisplayFailureResult(
         messageId: normalizeRuntimeText(request.item.messageId) || undefined,
         clientMessageId: normalizeRuntimeText(request.item.clientMessageId) || undefined,
         status: 'failed',
-        sourceText: normalizeRuntimeText(sourceText) || normalizeRuntimeText(request.item.observedText) || undefined,
+        sourceText: normalizedSourceText.trim()
+          ? normalizedSourceText
+          : observedText.trim()
+            ? observedText
+            : undefined,
         targetLang,
         provider: 'ai-context',
         reasonCode
@@ -9819,23 +9829,31 @@ function resolveAIMessageDisplayTargetSourceText(input: {
   requestItem: RuntimeAIMessageDisplayRetranslateRequestV1['item'];
 }) {
   const direction = input.archivedMessage?.direction ?? input.requestItem.direction ?? 'incoming';
-  const observedText = normalizeRuntimeText(input.requestItem.observedText);
-  const archivedSourceText = normalizeRuntimeText(input.archivedMessage?.sourceText);
-  const archivedDeliveredText = normalizeRuntimeText(input.archivedMessage?.deliveredText);
+  const observedText = normalizeRuntimeContentText(input.requestItem.observedText);
+  const archivedSourceText = normalizeRuntimeContentText(input.archivedMessage?.sourceText);
+  const archivedDeliveredText = normalizeRuntimeContentText(input.archivedMessage?.deliveredText);
 
   if (direction === 'outgoing') {
-    return archivedDeliveredText || observedText || archivedSourceText;
+    return archivedDeliveredText.trim()
+      ? archivedDeliveredText
+      : observedText.trim()
+        ? observedText
+        : archivedSourceText;
   }
-  return archivedSourceText || observedText || archivedDeliveredText;
+  return archivedSourceText.trim()
+    ? archivedSourceText
+    : observedText.trim()
+      ? observedText
+      : archivedDeliveredText;
 }
 
 function resolveAIMessageDisplayContextText(message: ConversationArchiveQueryConversationMessageRowV1) {
-  const sourceText = normalizeRuntimeText(message.sourceText);
-  const deliveredText = normalizeRuntimeText(message.deliveredText);
+  const sourceText = normalizeRuntimeContentText(message.sourceText);
+  const deliveredText = normalizeRuntimeContentText(message.deliveredText);
   if (message.direction === 'outgoing') {
-    return deliveredText || sourceText;
+    return deliveredText.trim() ? deliveredText : sourceText;
   }
-  return sourceText || deliveredText;
+  return sourceText.trim() ? sourceText : deliveredText;
 }
 
 function buildAIMessageDisplayContextMessages(input: {
@@ -9926,9 +9944,9 @@ async function buildAITranslationPreviewContextMessages(
     return existing.slice(-8);
   }
 
-  const sourceText = normalizeRuntimeText(request.sourceText);
+  const sourceText = normalizeRuntimeContentText(request.sourceText);
   const conversationId = normalizeRuntimeText(request.conversationId);
-  if (!sourceText) {
+  if (!sourceText.trim()) {
     return [];
   }
   if (!conversationId) {
@@ -10026,7 +10044,7 @@ async function requestAIMessageDisplayRetranslate(
     archivedMessage: currentMessage,
     requestItem: item
   });
-  if (!sourceText) {
+  if (!sourceText.trim()) {
     return buildAIMessageDisplayFailureResult(request, targetLang, mode, 'missing_source_text');
   }
 
@@ -10120,8 +10138,8 @@ async function requestAIMessageDisplayRetranslate(
         viewId: request.viewId
       }
     );
-    const translatedText = normalizeRuntimeText(response.translatedText);
-    if (!translatedText) {
+    const translatedText = normalizeRuntimeContentText(response.translatedText);
+    if (!translatedText.trim()) {
       return buildAIMessageDisplayFailureResult(request, targetLang, mode, 'empty_translation_result', sourceText);
     }
     if (isAIContextPlaceholderText(sourceText, translatedText)) {
@@ -10285,7 +10303,10 @@ function buildAIComposerAssistFailureResult(input: {
     resolvedAt: new Date().toISOString(),
     targetLang: input.targetLang,
     workingLang: input.workingLang,
-    sourceText: normalizeRuntimeText(input.sourceText ?? input.request.sourceText) || undefined,
+    sourceText: (() => {
+      const sourceText = normalizeRuntimeContentText(input.sourceText ?? input.request.sourceText);
+      return sourceText.trim() ? sourceText : undefined;
+    })(),
     requestFingerprint: normalizeRuntimeText(input.request.requestFingerprint) || undefined,
     reasonCode: input.reasonCode,
     message: input.message,
@@ -10362,7 +10383,7 @@ async function buildAIComposerAssistContextMessages(input: {
   workingLang: string;
 }) {
   const limit = Math.max(4, Math.min(16, Number(input.request.contextMessageLimit) || 8));
-  const sourceText = normalizeRuntimeText(input.sourceText);
+  const sourceText = normalizeRuntimeContentText(input.sourceText);
   const contextResult = await conversationArchiveRuntime.queryConversationContext({
     platform: input.request.platform,
     accountId: input.request.accountId,
@@ -10392,7 +10413,7 @@ async function buildAIComposerAssistContextMessages(input: {
           }
           return normalizeRuntimeText(left.messageId).localeCompare(normalizeRuntimeText(right.messageId));
         })
-        .slice(-Math.max(1, limit - (sourceText ? 1 : 0)))
+        .slice(-Math.max(1, limit - (sourceText.trim() ? 1 : 0)))
         .map((message) => {
           const direction = message.direction === 'outgoing' ? 'outgoing' : 'incoming';
           return direction + ': ' + resolveAIComposerAssistContextText(message);
@@ -10400,7 +10421,7 @@ async function buildAIComposerAssistContextMessages(input: {
         .filter(Boolean)
     : [];
 
-  if (input.mode === 'refine_translate' && sourceText) {
+  if (input.mode === 'refine_translate' && sourceText.trim()) {
     contextMessages.push('outgoing: ' + sourceText);
   }
 
@@ -10427,7 +10448,7 @@ async function requestAIComposerAssist(
   const mode = normalizeAIComposerAssistMode(request.mode);
   const targetLang = normalizeAIComposerAssistLanguage(request.targetLang);
   const workingLang = normalizeAIComposerAssistLanguage(request.workingLang, 'zh-Hans-CN');
-  const sourceText = normalizeRuntimeText(request.sourceText);
+  const sourceText = normalizeRuntimeContentText(request.sourceText);
   const controller = resolveRuntimeInjectionController(request);
   if (!controller) {
     return buildAIComposerAssistFailureResult({
@@ -10448,7 +10469,7 @@ async function requestAIComposerAssist(
       reasonCode: 'target_language_missing'
     });
   }
-  if (mode === 'refine_translate' && !sourceText) {
+  if (mode === 'refine_translate' && !sourceText.trim()) {
     return buildAIComposerAssistFailureResult({
       request,
       mode,
@@ -10509,9 +10530,9 @@ async function requestAIComposerAssist(
 
     if (mode === 'reply_suggest') {
       const draftText = (Array.isArray(response.replySuggestions) ? response.replySuggestions : [])
-        .map((item) => normalizeRuntimeText(item))
-        .find(Boolean) || '';
-      if (!draftText) {
+        .map((item) => normalizeRuntimeContentText(item))
+        .find((item) => item.trim()) || '';
+      if (!draftText.trim()) {
         return buildAIComposerAssistFailureResult({
           request,
           mode,
@@ -10546,8 +10567,8 @@ async function requestAIComposerAssist(
       };
     }
 
-    const translatedText = normalizeRuntimeText(response.translatedText);
-    if (!translatedText) {
+    const translatedText = normalizeRuntimeContentText(response.translatedText);
+    if (!translatedText.trim()) {
       return buildAIComposerAssistFailureResult({
         request,
         mode,
@@ -11699,13 +11720,23 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         messageId: item.message.messageId,
         clientMessageId: item.message.clientMessageId ?? undefined,
         direction: 'outgoing' as const,
-        observedText:
-          `${item.message.deliveredText ?? ''}`.trim() ||
-          `${item.message.translatedTextLatest ?? ''}`.trim() ||
-          `${item.message.sourceText ?? ''}`.trim(),
-        sourceText: `${item.message.sourceText ?? ''}`.trim() || undefined,
-        translatedText: `${item.message.translatedTextLatest ?? ''}`.trim() || undefined,
-        deliveredText: `${item.message.deliveredText ?? ''}`.trim() || undefined,
+        observedText: [
+          normalizeRuntimeContentText(item.message.deliveredText),
+          normalizeRuntimeContentText(item.message.translatedTextLatest),
+          normalizeRuntimeContentText(item.message.sourceText)
+        ].find((value) => value.trim()) ?? '',
+        sourceText: (() => {
+          const value = normalizeRuntimeContentText(item.message.sourceText);
+          return value.trim() ? value : undefined;
+        })(),
+        translatedText: (() => {
+          const value = normalizeRuntimeContentText(item.message.translatedTextLatest);
+          return value.trim() ? value : undefined;
+        })(),
+        deliveredText: (() => {
+          const value = normalizeRuntimeContentText(item.message.deliveredText);
+          return value.trim() ? value : undefined;
+        })(),
         sourceLang: `${item.message.sourceLangDetected ?? ''}`.trim() || undefined,
         detectedSourceLang: `${item.message.sourceLangDetected ?? ''}`.trim() || undefined,
         targetLang: `${item.message.translatedTargetLangLatest ?? ''}`.trim() || undefined,

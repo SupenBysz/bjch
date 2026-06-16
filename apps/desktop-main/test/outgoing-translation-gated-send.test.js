@@ -335,6 +335,41 @@ test('prepareOutgoingMessageWithTranslation reuses prepared preview translation 
   assert.equal(result.sendText, 'hello from preview');
 });
 
+test('prepareOutgoingMessageWithTranslation preserves multiline prepared preview text through send preflight', async () => {
+  let translateCallCount = 0;
+  const sourceText = '\n你好\n第二行\n';
+  const translatedText = '\nHello\nSecond line\n';
+  const harness = createHarness({
+    async translate() {
+      translateCallCount += 1;
+      throw new Error('translate should not run when multiline preview hint matches');
+    }
+  });
+
+  const result = await prepareOutgoingMessageWithTranslation({
+    request: createRequest({
+      sourceText,
+      preparedTranslation: {
+        sourceText,
+        translatedText,
+        detectedSourceLang: 'zh-CN',
+        targetLang: 'en',
+        provider: 'google-local'
+      }
+    }),
+    ...harness.options
+  });
+
+  assert.equal(translateCallCount, 0);
+  assert.equal(harness.events[0].payload.text, sourceText);
+  assert.equal(harness.events[1].payload.translatedText, translatedText);
+  assert.equal(harness.events[2].payload.sendText, translatedText);
+  assert.equal(result.allowed, true);
+  assert.equal(result.sourceText, sourceText);
+  assert.equal(result.translatedText, translatedText);
+  assert.equal(result.sendText, translatedText);
+});
+
 test('prepareOutgoingMessageWithTranslation blocks AI prepared preview without execution credential', async () => {
   let translateCallCount = 0;
   const harness = createHarness({

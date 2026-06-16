@@ -9359,7 +9359,7 @@ ${contactProfileInjectedPanelRuntime}
         attachmentCount = Array.isArray(first.attachments) ? first.attachments.length : 0;
       }
       return JSON.stringify({
-        textHash: hashString(normalizeText(sourceText)),
+        textHash: hashString(normalizeContentText(sourceText)),
         conversationId:
           normalizeText(target && target.conversationId) ||
           buildTelegramInternalConversationId(messageList),
@@ -14546,7 +14546,7 @@ ${contactProfileInjectedPanelRuntime}
       const prepareResult = input && input.prepareResult;
       const deliveredText = normalizeContentText(input && input.sendText ? input.sendText : '');
       if (!prepareRequest || !prepareResult || !prepareRequest.conversationId || !prepareRequest.clientMessageId || !hasContentText(deliveredText)) {
-        return;
+        return null;
       }
 
       const nowMs = Date.now();
@@ -27139,7 +27139,6 @@ KT4Runtime.define({
     const WHATSAPP_CONVERSATION_LIST_INTERACTION_IDLE_MS = 420;
     const WHATSAPP_CONVERSATION_LIST_BACKGROUND_DEFER_MAX_MS = 1200;
     const WHATSAPP_CONVERSATION_LIST_BACKGROUND_DEFER_RETRY_MS = 160;
-    const WHATSAPP_TRANSLATION_PREVIEW_INLINE_INSET = 32;
     const WHATSAPP_VISIBLE_ROWS_CACHE_TTL_MS = 900;
     const WHATSAPP_DOWNLOAD_PROMO_SCAN_MIN_INTERVAL_MS = 1200;
     const WHATSAPP_DOWNLOAD_PROMO_STABLE_SCAN_MIN_INTERVAL_MS = 8000;
@@ -27778,6 +27777,56 @@ KT4Runtime.define({
         hash = (hash * 31 + text.charCodeAt(index)) >>> 0;
       }
       return hash.toString(16);
+    }
+
+    function buildWhatsAppOutgoingSourceEnvelope(sourceText, input) {
+      const text = normalizeContentText(sourceText);
+      if (!hasContentText(text)) {
+        return null;
+      }
+      return {
+        sourceText: text,
+        sourceTextHash: hashString(text),
+        lineCount: text.split('\n').length,
+        charCount: text.length,
+        conversationId: normalizeText(input && input.conversationId),
+        trigger: normalizeText(input && input.trigger),
+        createdAt: input && input.createdAt || now()
+      };
+    }
+
+    function resolveWhatsAppOutgoingSourceEnvelope(input, fallbackText) {
+      const existing = input && input.sourceEnvelope;
+      const existingText = normalizeContentText(existing && existing.sourceText);
+      if (hasContentText(existingText)) {
+        return {
+          ...existing,
+          sourceText: existingText,
+          sourceTextHash: normalizeText(existing && existing.sourceTextHash) || hashString(existingText),
+          lineCount: typeof existing.lineCount === 'number' && Number.isFinite(existing.lineCount)
+            ? existing.lineCount
+            : existingText.split('\n').length,
+          charCount: typeof existing.charCount === 'number' && Number.isFinite(existing.charCount)
+            ? existing.charCount
+            : existingText.length
+        };
+      }
+      return buildWhatsAppOutgoingSourceEnvelope(
+        normalizeContentText(input && input.sourceText) || normalizeContentText(fallbackText),
+        input
+      );
+    }
+
+    function buildWhatsAppOutgoingSourceDiagnostics(sourceEnvelope, prefix) {
+      if (!sourceEnvelope || !hasContentText(sourceEnvelope.sourceText)) {
+        return {};
+      }
+      const keyPrefix = normalizeText(prefix) || 'last';
+      return {
+        [keyPrefix + 'SourceTextHash']: sourceEnvelope.sourceTextHash,
+        [keyPrefix + 'SourceTextLineCount']: sourceEnvelope.lineCount,
+        [keyPrefix + 'SourceTextCharCount']: sourceEnvelope.charCount
+      };
     }
 
     const WHATSAPP_AI_NO_MEANINGFUL_CONTENT_MARKER = 'KT4_AI_NO_MEANINGFUL_CONTENT';
@@ -28636,7 +28685,16 @@ KT4Runtime.define({
         return null;
       }
       clone.querySelectorAll(
-        '[data-kt4-owned="true"], [data-kt4-owned="true"], [data-kt4-message-display-translation="true"], [data-kt4-message-display-translation="true"]'
+        [
+          '[data-kt4-owned="true"]',
+          '[data-kt4-message-display-translation="true"]',
+          '[data-kt4-message-display-host="true"]',
+          '[data-kt4-message-display-text="true"]',
+          '[class*="kt4-"]',
+          '[data-kt4-display-fingerprint]',
+          '[data-kt4-state]',
+          '[data-kt4-provider]'
+        ].join(',')
       ).forEach((node) => {
         if (node instanceof HTMLElement) {
           node.remove();
@@ -34474,6 +34532,7 @@ ${contactProfileInjectedPanelRuntime}
         }
       });
       clearWhatsAppComposerQuotePanelAlignment(document);
+      clearWhatsAppComposerOverlayMessageListAvoidance(document);
     }
 
     function findWhatsAppTranslationPreviewFooterHost() {
@@ -35043,6 +35102,7 @@ ${contactProfileInjectedPanelRuntime}
       const isTransparent = (value) => !value || value === 'rgba(0, 0, 0, 0)' || value === 'transparent';
       const candidates = [];
       const inputCenterY = inputRect.top + inputRect.height / 2;
+      const maxVisualHeight = Math.max(88, Math.min(260, inputRect.height + 56));
       const parseRadius = (value) => {
         const match = String(value || '').match(/([0-9.]+)px/);
         return match ? Number.parseFloat(match[1]) || 0 : 0;
@@ -35068,7 +35128,7 @@ ${contactProfileInjectedPanelRuntime}
             hasSurfacePaint &&
             rect.width >= Math.max(220, inputRect.width + 80) &&
             rect.height >= Math.max(40, inputRect.height) &&
-            rect.height <= 88 &&
+            rect.height <= maxVisualHeight &&
             rect.left >= footerRect.left - 4 &&
             rect.right <= footerRect.right + 4 &&
             rect.bottom <= footerRect.bottom + 4 &&
@@ -35097,6 +35157,161 @@ ${contactProfileInjectedPanelRuntime}
     function findWhatsAppComposerInputVisualPanel(inputNode, footer) {
       const anchor = resolveWhatsAppComposerInputVisualAnchor(inputNode, footer);
       return anchor && anchor.kind === 'visual-panel' ? anchor.node : null;
+    }
+
+    function getWhatsAppComposerLayoutPanelOffset(shell, panel) {
+      if (!(shell instanceof HTMLElement) || !(panel instanceof HTMLElement)) {
+        return -15;
+      }
+      const shellRect = shell.getBoundingClientRect();
+      const panelRect = panel.getBoundingClientRect();
+      if (!Number.isFinite(shellRect.top) || !Number.isFinite(panelRect.top)) {
+        return -15;
+      }
+      return Math.round(panelRect.top - shellRect.top);
+    }
+
+    function inferWhatsAppComposerAuxiliaryPanelKind(node, quote) {
+      if (!(node instanceof HTMLElement)) {
+        return 'none';
+      }
+      if (quote instanceof HTMLElement && (node === quote || node.contains(quote) || quote.contains(node))) {
+        return 'quote';
+      }
+      const signature = [
+        node.getAttribute('data-testid') || '',
+        node.getAttribute('aria-label') || '',
+        node.getAttribute('role') || '',
+        node.className || '',
+        node.textContent || ''
+      ].join(' ');
+      if (/quoted|quote|引用|reply context/i.test(signature)) {
+        return 'quote';
+      }
+      if (/https?:\/\/|www\.|链接|link|url|preview|预览/i.test(signature)) {
+        return 'link-preview';
+      }
+      if (/attach|media|document|file|附件|图片|视频/i.test(signature)) {
+        return 'attachment-preview';
+      }
+      return 'auxiliary';
+    }
+
+    function resolveWhatsAppComposerAuxiliaryPanelLayoutAnchor(node, footer) {
+      if (!(node instanceof HTMLElement) || !(footer instanceof HTMLElement)) {
+        return node instanceof HTMLElement ? node : null;
+      }
+      const linkPreviewShell = node.closest('[data-testid="compose-box-link-preview"]');
+      if (linkPreviewShell instanceof HTMLElement && footer.contains(linkPreviewShell) && isElementVisible(linkPreviewShell)) {
+        return linkPreviewShell;
+      }
+      return node;
+    }
+
+    function findWhatsAppComposerAuxiliaryPanelAnchor(footer, inputNode, quote) {
+      if (!(footer instanceof HTMLElement)) {
+        return null;
+      }
+      if (quote instanceof HTMLElement) {
+        const quoteAnchor = findWhatsAppComposerQuoteLayoutAnchor(quote, footer);
+        if (quoteAnchor instanceof HTMLElement && isElementVisible(quoteAnchor)) {
+          return quoteAnchor;
+        }
+      }
+      const footerRect = footer.getBoundingClientRect();
+      const inputRect = inputNode instanceof HTMLElement ? inputNode.getBoundingClientRect() : null;
+      const selectors = [
+        '[data-testid="popup_panel"]',
+        '[data-testid*="preview" i]',
+        '[data-testid*="link" i]',
+        '[data-testid*="url" i]',
+        '[data-testid*="attach" i]',
+        '[aria-label*="预览"]',
+        '[aria-label*="preview" i]',
+        '[aria-label*="link" i]',
+        '[aria-label*="url" i]',
+        '[aria-label*="attachment" i]'
+      ];
+      const candidates = [];
+      const isAuxiliaryRect = (rect) => {
+        if (
+          !rect ||
+          rect.width < 180 ||
+          rect.height < 24 ||
+          rect.height > 260 ||
+          rect.right < footerRect.left + 80 ||
+          rect.left > footerRect.right - 80 ||
+          rect.bottom < footerRect.top - 280 ||
+          rect.top > footerRect.bottom + 8
+        ) {
+          return false;
+        }
+        if (inputRect) {
+          const aboveInput = rect.top < inputRect.top - 2 && rect.bottom <= inputRect.top + 14;
+          const overlapsInputLane = rect.right > inputRect.left + 80 && rect.left < inputRect.right - 80;
+          return aboveInput && overlapsInputLane;
+        }
+        return rect.bottom <= footerRect.top + 14 || rect.top < footerRect.top;
+      };
+      for (const selector of selectors) {
+        let nodes = [];
+        try {
+          nodes = Array.from(footer.querySelectorAll(selector));
+        } catch (_error) {
+          nodes = [];
+        }
+        for (const node of nodes) {
+          if (
+            !(node instanceof HTMLElement) ||
+            !isElementVisible(node) ||
+            isKt4ComposerAnchorCandidateNode(node) ||
+            node.closest('.kt4-whatsapp-translation-preview-shell, .kt4-whatsapp-managed-composer-shell')
+          ) {
+            continue;
+          }
+          const rect = node.getBoundingClientRect();
+          if (!isAuxiliaryRect(rect)) {
+            continue;
+          }
+          const inputWidth = inputRect && inputRect.width > 0 ? inputRect.width : rect.width;
+          candidates.push({
+            node,
+            rect,
+            widthDelta: Math.abs(rect.width - inputWidth),
+            bottomDistance: inputRect ? Math.abs(rect.bottom - inputRect.top) : Math.abs(rect.bottom - footerRect.top),
+            area: rect.width * rect.height
+          });
+        }
+      }
+      candidates.sort((left, right) => (
+        left.widthDelta - right.widthDelta ||
+        left.bottomDistance - right.bottomDistance ||
+        right.area - left.area
+      ));
+      return candidates.length
+        ? resolveWhatsAppComposerAuxiliaryPanelLayoutAnchor(candidates[0].node, footer)
+        : null;
+    }
+
+    function chooseWhatsAppComposerLaneRect(inputAnchorRect, auxPanelRect, footerRect) {
+      const isUsable = (rect) => (
+        rect &&
+        Number.isFinite(rect.left) &&
+        Number.isFinite(rect.top) &&
+        rect.width >= 180 &&
+        rect.height >= 16 &&
+        (!footerRect || (
+          rect.right >= footerRect.left + 80 &&
+          rect.left <= footerRect.right - 80
+        ))
+      );
+      if (isUsable(inputAnchorRect)) {
+        return inputAnchorRect;
+      }
+      if (isUsable(auxPanelRect)) {
+        return auxPanelRect;
+      }
+      return null;
     }
 
     function clearWhatsAppComposerQuotePanelAlignment(scope) {
@@ -35137,25 +35352,183 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const quote = findWhatsAppComposerQuotedMessage(footer);
+      const inputNode = findWhatsAppTranslationPreviewInputNode(footer);
+      const auxPanelAnchor = findWhatsAppComposerAuxiliaryPanelAnchor(footer, inputNode, quote);
       const quoteAnchor = findWhatsAppComposerQuoteLayoutAnchor(quote, footer) || quote;
-      if (!(quoteAnchor instanceof HTMLElement)) {
+      const alignAnchor = quoteAnchor instanceof HTMLElement
+        ? quoteAnchor
+        : (auxPanelAnchor instanceof HTMLElement ? auxPanelAnchor : null);
+      if (!(alignAnchor instanceof HTMLElement)) {
         clearWhatsAppComposerQuotePanelAlignment(footer);
         return;
       }
       document.querySelectorAll('[data-kt4-whatsapp-native-quote-align="true"]').forEach((node) => {
-        if (node instanceof HTMLElement && node !== quoteAnchor) {
+        if (node instanceof HTMLElement && node !== alignAnchor) {
           node.removeAttribute('data-kt4-whatsapp-native-quote-align');
           node.style.removeProperty('--kt4-whatsapp-quote-align-offset-left');
           node.style.removeProperty('--kt4-whatsapp-quote-align-width');
           node.style.removeProperty('--kt4-whatsapp-quote-close-reserve');
         }
       });
-      if (quoteAnchor.getAttribute('data-kt4-whatsapp-native-quote-align') !== 'true') {
-        quoteAnchor.setAttribute('data-kt4-whatsapp-native-quote-align', 'true');
+      if (alignAnchor.getAttribute('data-kt4-whatsapp-native-quote-align') !== 'true') {
+        alignAnchor.setAttribute('data-kt4-whatsapp-native-quote-align', 'true');
       }
-      setWhatsAppComposerQuotePanelStyle(quoteAnchor, '--kt4-whatsapp-quote-align-offset-left', (state.quotePanelAlign.offsetLeft || 0) + 'px');
-      setWhatsAppComposerQuotePanelStyle(quoteAnchor, '--kt4-whatsapp-quote-align-width', (state.quotePanelAlign.width || state.width || 0) + 'px');
-      setWhatsAppComposerQuotePanelStyle(quoteAnchor, '--kt4-whatsapp-quote-close-reserve', (state.quotePanelAlign.closeReserve || 64) + 'px');
+      setWhatsAppComposerQuotePanelStyle(alignAnchor, '--kt4-whatsapp-quote-align-offset-left', (state.quotePanelAlign.offsetLeft || 0) + 'px');
+      setWhatsAppComposerQuotePanelStyle(alignAnchor, '--kt4-whatsapp-quote-align-width', (state.quotePanelAlign.width || state.width || 0) + 'px');
+      setWhatsAppComposerQuotePanelStyle(alignAnchor, '--kt4-whatsapp-quote-close-reserve', (state.quotePanelAlign.closeReserve || 64) + 'px');
+    }
+
+    function clearWhatsAppComposerOverlayMessageListAvoidance(scope) {
+      const root = scope && typeof scope.querySelectorAll === 'function' ? scope : document;
+      root.querySelectorAll('[data-kt4-whatsapp-composer-overlay-avoidance="true"]').forEach((node) => {
+        if (!(node instanceof HTMLElement)) {
+          return;
+        }
+        const previousPaddingBottom = node.dataset.kt4WhatsappComposerOverlayPrevPaddingBottom;
+        const previousScrollPaddingBottom = node.dataset.kt4WhatsappComposerOverlayPrevScrollPaddingBottom;
+        if (typeof previousPaddingBottom === 'string' && previousPaddingBottom) {
+          node.style.setProperty('padding-bottom', previousPaddingBottom);
+        } else {
+          node.style.removeProperty('padding-bottom');
+        }
+        if (typeof previousScrollPaddingBottom === 'string' && previousScrollPaddingBottom) {
+          node.style.setProperty('scroll-padding-bottom', previousScrollPaddingBottom);
+        } else {
+          node.style.removeProperty('scroll-padding-bottom');
+        }
+        node.removeAttribute('data-kt4-whatsapp-composer-overlay-avoidance');
+        node.style.removeProperty('--kt4-whatsapp-message-list-overlay-reserve');
+        delete node.dataset.kt4WhatsappComposerOverlayPrevPaddingBottom;
+        delete node.dataset.kt4WhatsappComposerOverlayPrevScrollPaddingBottom;
+        delete node.dataset.kt4WhatsappComposerOverlayBasePaddingBottom;
+        delete node.dataset.kt4WhatsappComposerOverlayReserve;
+      });
+    }
+
+    function findWhatsAppComposerOverlayMessageScroller() {
+      const main = document.querySelector('#main');
+      if (!(main instanceof HTMLElement)) {
+        return null;
+      }
+      const preferred = main.querySelector('[data-testid="conversation-panel-messages"]');
+      const fallback = typeof findWhatsAppConversationScrollContainer === 'function'
+        ? findWhatsAppConversationScrollContainer()
+        : null;
+      const candidates = [];
+      [preferred, fallback].forEach((node) => {
+        if (!(node instanceof HTMLElement) || candidates.includes(node) || !isElementVisible(node)) {
+          return;
+        }
+        const rect = node.getBoundingClientRect();
+        if (rect.width < 180 || rect.height < 120 || node.scrollHeight <= node.clientHeight + 24) {
+          return;
+        }
+        candidates.push(node);
+      });
+      candidates.sort((left, right) => {
+        const leftPreferred = left.getAttribute('data-testid') === 'conversation-panel-messages' ? 1 : 0;
+        const rightPreferred = right.getAttribute('data-testid') === 'conversation-panel-messages' ? 1 : 0;
+        if (leftPreferred !== rightPreferred) {
+          return rightPreferred - leftPreferred;
+        }
+        return (right.scrollHeight - right.clientHeight) - (left.scrollHeight - left.clientHeight);
+      });
+      return candidates.length ? candidates[0] : null;
+    }
+
+    function syncWhatsAppComposerOverlayMessageListAvoidance(shell, state, mode) {
+      if (!(shell instanceof HTMLElement) || (mode !== 'quote-active' && mode !== 'input-active')) {
+        clearWhatsAppComposerOverlayMessageListAvoidance(document);
+        return { active: false, reason: 'inactive' };
+      }
+      const scroller = findWhatsAppComposerOverlayMessageScroller();
+      if (!(scroller instanceof HTMLElement)) {
+        clearWhatsAppComposerOverlayMessageListAvoidance(document);
+        return { active: false, reason: 'message_scroller_missing' };
+      }
+      document.querySelectorAll('[data-kt4-whatsapp-composer-overlay-avoidance="true"]').forEach((node) => {
+        if (node instanceof HTMLElement && node !== scroller) {
+          clearWhatsAppComposerOverlayMessageListAvoidance(node.parentElement || document);
+        }
+      });
+      const panel = shell.querySelector('.kt4-whatsapp-translation-preview-panel');
+      const shellRect = shell.getBoundingClientRect();
+      const panelRect = panel instanceof HTMLElement && isElementVisible(panel) ? panel.getBoundingClientRect() : shellRect;
+      const overlayRects = [panelRect].filter((rect) => (
+        rect &&
+        Number.isFinite(rect.top) &&
+        Number.isFinite(rect.bottom) &&
+        rect.width > 0 &&
+        rect.height > 0
+      ));
+      if (state && state.auxPanelRect && Number.isFinite(state.auxPanelRect.top) && Number.isFinite(state.auxPanelRect.bottom)) {
+        overlayRects.push(state.auxPanelRect);
+      }
+      const scrollerRect = scroller.getBoundingClientRect();
+      const overlayTop = overlayRects.reduce((minTop, rect) => Math.min(minTop, rect.top), Number.POSITIVE_INFINITY);
+      const overlayBottom = overlayRects.reduce((maxBottom, rect) => Math.max(maxBottom, rect.bottom), Number.NEGATIVE_INFINITY);
+      const overlapsMessageList =
+        Number.isFinite(overlayTop) &&
+        Number.isFinite(overlayBottom) &&
+        overlayTop < scrollerRect.bottom &&
+        overlayBottom > scrollerRect.top;
+      if (!overlapsMessageList) {
+        clearWhatsAppComposerOverlayMessageListAvoidance(scroller.parentElement || document);
+        return {
+          active: false,
+          reason: 'no_overlap',
+          scrollerRect: snapshotWhatsAppLayoutRect(scrollerRect),
+          overlayTop: Math.round(Number.isFinite(overlayTop) ? overlayTop : 0),
+          overlayBottom: Math.round(Number.isFinite(overlayBottom) ? overlayBottom : 0)
+        };
+      }
+      const reserve = Math.max(0, Math.min(
+        Math.ceil(scrollerRect.height + 24),
+        Math.ceil(scrollerRect.bottom - overlayTop + 12)
+      ));
+      if (reserve <= 0) {
+        clearWhatsAppComposerOverlayMessageListAvoidance(scroller.parentElement || document);
+        return { active: false, reason: 'empty_reserve' };
+      }
+      const previousReserve = Number.parseFloat(scroller.dataset.kt4WhatsappComposerOverlayReserve || '0') || 0;
+      const distanceToBottom = Math.max(0, scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop);
+      const keepPinnedToBottom = distanceToBottom <= Math.max(80, previousReserve + 48);
+      if (typeof scroller.dataset.kt4WhatsappComposerOverlayPrevPaddingBottom !== 'string') {
+        scroller.dataset.kt4WhatsappComposerOverlayPrevPaddingBottom = scroller.style.getPropertyValue('padding-bottom') || '';
+      }
+      if (typeof scroller.dataset.kt4WhatsappComposerOverlayPrevScrollPaddingBottom !== 'string') {
+        scroller.dataset.kt4WhatsappComposerOverlayPrevScrollPaddingBottom = scroller.style.getPropertyValue('scroll-padding-bottom') || '';
+      }
+      let basePaddingBottom = Number.parseFloat(scroller.dataset.kt4WhatsappComposerOverlayBasePaddingBottom || '');
+      if (!Number.isFinite(basePaddingBottom)) {
+        basePaddingBottom = Number.parseFloat(getComputedStyle(scroller).paddingBottom || '0') || 0;
+        scroller.dataset.kt4WhatsappComposerOverlayBasePaddingBottom = String(basePaddingBottom);
+      }
+      scroller.setAttribute('data-kt4-whatsapp-composer-overlay-avoidance', 'true');
+      scroller.dataset.kt4WhatsappComposerOverlayReserve = String(reserve);
+      scroller.style.setProperty('--kt4-whatsapp-message-list-overlay-reserve', reserve + 'px');
+      scroller.style.setProperty('padding-bottom', Math.max(0, Math.round(basePaddingBottom + reserve)) + 'px', 'important');
+      scroller.style.setProperty('scroll-padding-bottom', reserve + 'px', 'important');
+      if (keepPinnedToBottom) {
+        const keepPinned = () => {
+          if (scroller.isConnected && scroller.getAttribute('data-kt4-whatsapp-composer-overlay-avoidance') === 'true') {
+            scroller.scrollTop = scroller.scrollHeight;
+          }
+        };
+        if (typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(keepPinned);
+        } else {
+          window.setTimeout(keepPinned, 0);
+        }
+      }
+      return {
+        active: true,
+        reserve,
+        keepPinnedToBottom,
+        scrollerRect: snapshotWhatsAppLayoutRect(scrollerRect),
+        overlayTop: Math.round(overlayTop),
+        overlayBottom: Math.round(overlayBottom)
+      };
     }
 
     function resolveWhatsAppComposerOverlayAvoidanceState(shell, footer) {
@@ -35170,21 +35543,29 @@ ${contactProfileInjectedPanelRuntime}
       const inputAnchorKind = visualAnchor.node instanceof HTMLElement ? visualAnchor.kind : (fallbackInputAnchor instanceof HTMLElement ? 'fallback' : 'missing');
       const footerRect = footer.getBoundingClientRect();
       const inputAnchorRect = inputAnchor instanceof HTMLElement ? inputAnchor.getBoundingClientRect() : null;
+      const auxPanelAnchor = findWhatsAppComposerAuxiliaryPanelAnchor(footer, inputNode, quote);
+      const auxPanelRect = auxPanelAnchor instanceof HTMLElement ? auxPanelAnchor.getBoundingClientRect() : null;
+      const auxPanelKind = inferWhatsAppComposerAuxiliaryPanelKind(auxPanelAnchor, quote);
+      const laneRect = chooseWhatsAppComposerLaneRect(inputAnchorRect, auxPanelRect, footerRect);
       const panel = shell.querySelector('.kt4-whatsapp-translation-preview-panel');
       const shellRect = shell.getBoundingClientRect();
       const panelRect = panel instanceof HTMLElement ? panel.getBoundingClientRect() : null;
       const footerWidth = Math.max(0, footerRect.width || 0);
-      const previewPanelInlineInset = WHATSAPP_TRANSLATION_PREVIEW_INLINE_INSET;
+      const desiredPreviewHeight = Number.parseFloat(shell.dataset.kt4PreviewComposerHeight || '');
       const shellHeight = Math.max(
         48,
         Math.round(
+          (Number.isFinite(desiredPreviewHeight) && desiredPreviewHeight > 0 ? desiredPreviewHeight : 0) ||
           (panelRect && panelRect.height) ||
           shellRect.height ||
           48
         )
       );
+      const panelOffsetTop = getWhatsAppComposerLayoutPanelOffset(shell, panel);
       const inputAnchorSnapshot = snapshotWhatsAppLayoutRect(inputAnchorRect);
       const nativeInputSnapshot = snapshotWhatsAppLayoutRect(visualAnchor.nativeInputRect);
+      const auxPanelSnapshot = snapshotWhatsAppLayoutRect(auxPanelRect);
+      const composeLaneSnapshot = snapshotWhatsAppLayoutRect(laneRect);
       const footerSnapshot = {
         left: Math.round(footerRect.left),
         top: Math.round(footerRect.top),
@@ -35193,81 +35574,77 @@ ${contactProfileInjectedPanelRuntime}
         width: Math.round(footerRect.width),
         height: Math.round(footerRect.height)
       };
-      if (!(quote instanceof HTMLElement)) {
-        if (!inputAnchorRect || footerWidth < 240 || inputAnchorRect.width < 180) {
-          return { state: 'normal', inputAnchorKind, inputAnchorRect: inputAnchorSnapshot, nativeInputRect: nativeInputSnapshot, footerRect: footerSnapshot };
+      if (!(quote instanceof HTMLElement) && !(auxPanelAnchor instanceof HTMLElement)) {
+        if (!laneRect || footerWidth < 240 || laneRect.width < 180) {
+          return { state: 'normal', inputAnchorKind, inputAnchorRect: inputAnchorSnapshot, nativeInputRect: nativeInputSnapshot, auxPanelKind, auxPanelRect: auxPanelSnapshot, composeLaneRect: composeLaneSnapshot, footerRect: footerSnapshot };
         }
-        const layoutLeft = Math.round(inputAnchorRect.left - footerRect.left);
-        const layoutWidth = Math.round(inputAnchorRect.width);
-        const panelInset = layoutWidth >= 244 ? previewPanelInlineInset : 0;
-        const panelLayoutLeft = layoutLeft + panelInset;
-        const panelLayoutWidth = Math.max(180, layoutWidth - panelInset * 2);
-        const safeLeft = Math.max(0, Math.min(panelLayoutLeft, Math.max(0, footerWidth - 180)));
-        const safeWidth = Math.max(180, Math.min(panelLayoutWidth, Math.max(180, footerWidth - safeLeft)));
-        const safeTop = -shellHeight;
+        const layoutLeft = Math.round(laneRect.left - footerRect.left);
+        const layoutTop = Math.round(laneRect.top - footerRect.top);
+        const layoutWidth = Math.round(laneRect.width);
+        const safeLeft = Math.max(0, Math.min(layoutLeft, Math.max(0, footerWidth - 180)));
+        const safeWidth = Math.max(180, Math.min(layoutWidth, Math.max(180, footerWidth - safeLeft)));
+        const safeTop = layoutTop - shellHeight - panelOffsetTop;
         return {
           state: 'input-active',
           left: safeLeft,
           top: safeTop,
           width: safeWidth,
+          height: shellHeight,
           inputAnchorKind,
           inputAnchorRect: inputAnchorSnapshot,
           nativeInputRect: nativeInputSnapshot,
-          previewInset: panelInset,
+          auxPanelKind,
+          auxPanelRect: auxPanelSnapshot,
+          composeLaneRect: composeLaneSnapshot,
+          panelOffsetTop,
+          previewInset: 0,
           footerRect: footerSnapshot
         };
       }
-      const quoteAnchor = findWhatsAppComposerQuoteLayoutAnchor(quote, footer) || quote;
-      const quoteRect = quote.getBoundingClientRect();
-      const anchorRect = quoteAnchor.getBoundingClientRect();
-      const appliedQuotePanelAlignment = readWhatsAppComposerQuotePanelAlignment(quoteAnchor);
-      const quoteCloseReserve = measureWhatsAppComposerQuoteCloseReserve(footer, quote);
-      const layoutRect = inputAnchorRect || anchorRect;
-      const layoutLeft = Math.round(layoutRect.left - footerRect.left);
-      const anchorLeft = Math.round(anchorRect.left - footerRect.left - appliedQuotePanelAlignment.offsetLeft);
-      const quoteTop = Math.round(anchorRect.top - footerRect.top);
-      const layoutWidth = Math.round(layoutRect.width);
-      const panelInset = layoutWidth >= 244 ? previewPanelInlineInset : 0;
-      const panelLayoutLeft = layoutLeft + panelInset;
-      const panelLayoutWidth = Math.max(180, layoutWidth - panelInset * 2);
-      const quoteSnapshot = {
-        left: Math.round(quoteRect.left),
-        top: Math.round(quoteRect.top),
-        right: Math.round(quoteRect.right),
-        bottom: Math.round(quoteRect.bottom),
-        width: Math.round(quoteRect.width),
-        height: Math.round(quoteRect.height)
-      };
-      const anchorSnapshot = {
-        left: Math.round(anchorRect.left),
-        top: Math.round(anchorRect.top),
-        right: Math.round(anchorRect.right),
-        bottom: Math.round(anchorRect.bottom),
-        width: Math.round(anchorRect.width),
-        height: Math.round(anchorRect.height)
-      };
-      if (footerWidth < 240 || layoutWidth < 180) {
-        return { state: 'quote-active-compact', quoteRect: quoteSnapshot, anchorRect: anchorSnapshot, inputAnchorKind, inputAnchorRect: inputAnchorSnapshot, nativeInputRect: nativeInputSnapshot, footerRect: footerSnapshot };
+      const quoteAnchor = quote instanceof HTMLElement ? (findWhatsAppComposerQuoteLayoutAnchor(quote, footer) || quote) : null;
+      const quoteRect = quote instanceof HTMLElement ? quote.getBoundingClientRect() : null;
+      const alignAnchor = quoteAnchor instanceof HTMLElement
+        ? quoteAnchor
+        : (auxPanelAnchor instanceof HTMLElement ? auxPanelAnchor : null);
+      const anchorRect = alignAnchor instanceof HTMLElement
+        ? alignAnchor.getBoundingClientRect()
+        : (auxPanelRect || laneRect);
+      const appliedQuotePanelAlignment = alignAnchor instanceof HTMLElement ? readWhatsAppComposerQuotePanelAlignment(alignAnchor) : { offsetLeft: 0, width: 0, closeReserve: 0 };
+      const quoteCloseReserve = quote instanceof HTMLElement ? measureWhatsAppComposerQuoteCloseReserve(footer, quote) : 64;
+      const layoutRect = laneRect || inputAnchorRect || auxPanelRect || anchorRect;
+      if (!layoutRect || footerWidth < 240 || layoutRect.width < 180) {
+        return { state: 'quote-active-compact', quoteRect: snapshotWhatsAppLayoutRect(quoteRect), anchorRect: snapshotWhatsAppLayoutRect(anchorRect), inputAnchorKind, inputAnchorRect: inputAnchorSnapshot, nativeInputRect: nativeInputSnapshot, auxPanelKind, auxPanelRect: auxPanelSnapshot, composeLaneRect: composeLaneSnapshot, footerRect: footerSnapshot };
       }
-      const safeLeft = Math.max(0, Math.min(panelLayoutLeft, Math.max(0, footerWidth - 180)));
-      const safeWidth = Math.max(180, Math.min(panelLayoutWidth, Math.max(180, footerWidth - safeLeft)));
+      const layoutLeft = Math.round(layoutRect.left - footerRect.left);
+      const anchorLeft = anchorRect ? Math.round(anchorRect.left - footerRect.left - appliedQuotePanelAlignment.offsetLeft) : layoutLeft;
+      const auxTopSource = auxPanelRect || anchorRect || layoutRect;
+      const auxTop = Math.round(auxTopSource.top - footerRect.top);
+      const layoutWidth = Math.round(layoutRect.width);
+      const quoteSnapshot = snapshotWhatsAppLayoutRect(quoteRect);
+      const anchorSnapshot = snapshotWhatsAppLayoutRect(anchorRect);
+      if (layoutWidth < 180) {
+        return { state: 'quote-active-compact', quoteRect: quoteSnapshot, anchorRect: anchorSnapshot, inputAnchorKind, inputAnchorRect: inputAnchorSnapshot, nativeInputRect: nativeInputSnapshot, auxPanelKind, auxPanelRect: auxPanelSnapshot, composeLaneRect: composeLaneSnapshot, footerRect: footerSnapshot };
+      }
+      const safeLeft = Math.max(0, Math.min(layoutLeft, Math.max(0, footerWidth - 180)));
+      const safeWidth = Math.max(180, Math.min(layoutWidth, Math.max(180, footerWidth - safeLeft)));
       const quoteAlignLeft = Math.max(0, Math.min(layoutLeft, Math.max(0, footerWidth - 180)));
       const quoteAlignWidth = Math.max(180, Math.min(layoutWidth, Math.max(180, footerWidth - quoteAlignLeft)));
       const quotePanelOffsetLeft = quoteAlignLeft - anchorLeft;
-      const safeTop = quoteTop - shellHeight;
+      const safeTop = auxTop - 10 - shellHeight - panelOffsetTop;
       if (safeTop < -260) {
-        return { state: 'quote-active-compact', quoteRect: quoteSnapshot, anchorRect: anchorSnapshot, inputAnchorKind, inputAnchorRect: inputAnchorSnapshot, nativeInputRect: nativeInputSnapshot };
+        return { state: 'quote-active-compact', quoteRect: quoteSnapshot, anchorRect: anchorSnapshot, inputAnchorKind, inputAnchorRect: inputAnchorSnapshot, nativeInputRect: nativeInputSnapshot, auxPanelKind, auxPanelRect: auxPanelSnapshot, composeLaneRect: composeLaneSnapshot, footerRect: footerSnapshot };
       }
       return {
         state: 'quote-active',
         left: safeLeft,
         top: safeTop,
         width: safeWidth,
-        quotePanelAlign: {
+        height: shellHeight,
+        quotePanelAlign: alignAnchor instanceof HTMLElement ? {
           offsetLeft: quotePanelOffsetLeft,
           width: quoteAlignWidth,
           closeReserve: quoteCloseReserve
-        },
+        } : null,
         quoteRect: quoteSnapshot,
         anchorRect: anchorSnapshot,
         appliedQuotePanelAlignment,
@@ -35275,7 +35652,11 @@ ${contactProfileInjectedPanelRuntime}
         inputAnchorKind,
         inputAnchorRect: inputAnchorSnapshot,
         nativeInputRect: nativeInputSnapshot,
-        previewInset: panelInset,
+        auxPanelKind,
+        auxPanelRect: auxPanelSnapshot,
+        composeLaneRect: composeLaneSnapshot,
+        panelOffsetTop,
+        previewInset: 0,
         footerRect: footerSnapshot
       };
     }
@@ -35317,23 +35698,10 @@ ${contactProfileInjectedPanelRuntime}
       let portalWidth = Math.max(180, Math.round(footerRect.width - 88));
       let portalHeight = Math.max(48, Math.round(shell.getBoundingClientRect().height || 48));
       if (mode === 'quote-active' || mode === 'input-active') {
-        const inputRect = state && state.inputAnchorRect && Number(state.inputAnchorRect.left) >= 0 && Number(state.inputAnchorRect.width) >= 180
-          ? state.inputAnchorRect
-          : null;
-        if (inputRect) {
-          portalHeight = Math.max(48, Math.round(Number(inputRect.height) || portalHeight));
-          const inputWidth = Math.round(Number(inputRect.width) || portalWidth);
-          const inlineInset = inputWidth >= WHATSAPP_TRANSLATION_PREVIEW_INLINE_INSET * 2 + 180
-            ? WHATSAPP_TRANSLATION_PREVIEW_INLINE_INSET
-            : 0;
-          portalLeft = Math.round((Number(inputRect.left) || 0) + inlineInset);
-          portalTop = Math.round((Number(inputRect.top) || footerRect.top) - portalHeight + 15);
-          portalWidth = Math.max(180, Math.round(inputWidth - inlineInset * 2));
-        } else {
-          portalLeft = Math.round(footerRect.left + (state.left || 0));
-          portalTop = Math.round(footerRect.top + (state.top || 0));
-          portalWidth = Math.max(180, Math.round(state.width || portalWidth));
-        }
+        portalHeight = Math.max(48, Math.round(Number(state.height) || portalHeight));
+        portalLeft = Math.round(footerRect.left + (Number(state.left) || 0));
+        portalTop = Math.round(footerRect.top + (Number(state.top) || 0));
+        portalWidth = Math.max(180, Math.round(Number(state.width) || portalWidth));
         shell.style.setProperty('--kt4-whatsapp-composer-avoidance-left', (state.left || 0) + 'px');
         shell.style.setProperty('--kt4-whatsapp-composer-avoidance-top', (state.top || 0) + 'px');
         shell.style.setProperty('--kt4-whatsapp-composer-avoidance-width', (state.width || 0) + 'px');
@@ -35369,6 +35737,7 @@ ${contactProfileInjectedPanelRuntime}
       shell.style.setProperty('--kt4-whatsapp-translation-preview-height', safeHeight + 'px');
       shell.style.setProperty('--kt4-preview-composer-height', safeHeight + 'px');
       shell.style.setProperty('--kt4-preview-content-height', Math.max(30, safeHeight - 18) + 'px');
+      const messageListAvoidance = syncWhatsAppComposerOverlayMessageListAvoidance(shell, state, mode);
       try {
         window.__kt4WhatsAppComposerOverlayAvoidance = {
           ...state,
@@ -35377,6 +35746,7 @@ ${contactProfileInjectedPanelRuntime}
           portalTop: safeTop,
           portalWidth: safeWidth,
           portalHeight: safeHeight,
+          messageListAvoidance,
           reason: reason || 'sync',
           updatedAt: new Date().toISOString()
         };
@@ -37597,8 +37967,8 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const currentText = readWhatsAppOutgoingSourceText(inputNode);
-      const sourceText = String(translationPreviewOutgoingStatus.sourceText || '').trim();
-      const sendText = String(translationPreviewOutgoingStatus.sendText || '').trim();
+      const sourceText = normalizeContentText(translationPreviewOutgoingStatus.sourceText || '');
+      const sendText = normalizeContentText(translationPreviewOutgoingStatus.sendText || '');
       if (
         currentText &&
         (
@@ -37629,7 +37999,7 @@ ${contactProfileInjectedPanelRuntime}
         sourceText,
         sendText:
           details && typeof details.sendText === 'string'
-            ? details.sendText.trim()
+            ? normalizeContentText(details.sendText)
             : '',
         conversationId:
           details && typeof details.conversationId === 'string'
@@ -38850,8 +39220,8 @@ ${contactProfileInjectedPanelRuntime}
         outgoingStatus &&
         currentInputText &&
         (
-          currentInputText === String(outgoingStatus.sourceText || '').trim() ||
-          currentInputText === String(outgoingStatus.sendText || '').trim()
+          currentInputText === normalizeContentText(outgoingStatus.sourceText || '') ||
+          currentInputText === normalizeContentText(outgoingStatus.sendText || '')
         ) &&
         (
           !outgoingStatus.conversationId ||
@@ -38862,7 +39232,7 @@ ${contactProfileInjectedPanelRuntime}
           kind: 'send-status',
           conversationId: outgoingStatus.conversationId || '',
           sourceText: currentInputText,
-          sendText: String(outgoingStatus.sendText || '').trim(),
+          sendText: normalizeContentText(outgoingStatus.sendText || ''),
           reasonCode: outgoingStatus.reasonCode || '',
           message: outgoingStatus.message || '',
           state: outgoingStatus.state || 'idle'
@@ -44068,6 +44438,29 @@ ${contactProfileInjectedPanelRuntime}
       return node.nodeName === 'P' || node.nodeName === 'DIV' || node.nodeName === 'LI';
     }
 
+    function readWhatsAppPrePlainTextListPrefix(node) {
+      if (!(node instanceof HTMLElement)) {
+        return '';
+      }
+      const value = normalizeContentText(node.getAttribute('data-pre-plain-text') || '');
+      if (!value || value.includes('\n')) {
+        return '';
+      }
+      const marker = value.trim();
+      if (!marker || marker.length > 16) {
+        return '';
+      }
+      if (
+        /^(?:\d{1,4}|[A-Za-z]|[ivxlcdmIVXLCDM]{1,8})[.)、:：]$/.test(marker) ||
+        /^[一二三四五六七八九十百千]+[、.)．]$/.test(marker) ||
+        /^[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳]$/.test(marker) ||
+        /^[•\-*◦▪▫·]$/.test(marker)
+      ) {
+        return value;
+      }
+      return '';
+    }
+
     function readWhatsAppComposerInlineDomText(node) {
       if (!node || isWhatsAppComposerPlaceholderNode(node)) {
         return '';
@@ -44081,9 +44474,11 @@ ${contactProfileInjectedPanelRuntime}
       if (node.nodeName === 'BR') {
         return '\n';
       }
-      return Array.from(node.childNodes)
+      const text = Array.from(node.childNodes)
         .map((child) => readWhatsAppComposerInlineDomText(child))
         .join('');
+      const prefix = readWhatsAppPrePlainTextListPrefix(node);
+      return prefix && hasContentText(text) && !text.startsWith(prefix) ? prefix + text : text;
     }
 
     function readWhatsAppComposerLineBlockDomText(node) {
@@ -44691,7 +45086,7 @@ ${contactProfileInjectedPanelRuntime}
       const prepareResult = input && input.prepareResult;
       const deliveredText = normalizeContentText(input && input.sendText ? input.sendText : '');
       if (!prepareRequest || !prepareResult || !prepareRequest.conversationId || !prepareRequest.clientMessageId || !hasContentText(deliveredText)) {
-        return;
+        return null;
       }
 
       const nowMs = Date.now();
@@ -44727,6 +45122,40 @@ ${contactProfileInjectedPanelRuntime}
         lastConversationId: prepareRequest.conversationId,
         lastTranslationId: prepareResult.translationId
       });
+      return pendingEcho;
+    }
+
+    function removePendingOutgoingSentEcho(pendingEcho, reason) {
+      if (!pendingEcho) {
+        return false;
+      }
+      let removed = false;
+      for (let index = outgoingSendPendingEchoes.length - 1; index >= 0; index -= 1) {
+        const item = outgoingSendPendingEchoes[index];
+        if (
+          item === pendingEcho ||
+          (
+            item &&
+            item.conversationId === pendingEcho.conversationId &&
+            item.clientMessageId === pendingEcho.clientMessageId &&
+            item.createdAt === pendingEcho.createdAt
+          )
+        ) {
+          outgoingSendPendingEchoes.splice(index, 1);
+          removed = true;
+        }
+      }
+      for (const key of buildOutgoingSentEchoCacheKeys(pendingEcho)) {
+        outgoingSentEchoCache.delete(key);
+      }
+      if (removed) {
+        updateOutgoingSendDiagnostics('pending_echo_removed', {
+          lastPendingEchoRemoveReason: reason || 'removed',
+          lastPendingEchoClientMessageId: pendingEcho.clientMessageId,
+          lastConversationId: pendingEcho.conversationId
+        });
+      }
+      return removed;
     }
 
     function resolvePendingOutgoingSentEcho(payload, options) {
@@ -46572,8 +47001,8 @@ ${contactProfileInjectedPanelRuntime}
         }
       }
       for (const candidate of candidates) {
-        const caption = normalizeText(typeof candidate === 'string' ? candidate : '');
-        if (caption) {
+        const caption = normalizeContentText(typeof candidate === 'string' ? candidate : '');
+        if (hasContentText(caption)) {
           return caption;
         }
       }
@@ -46698,7 +47127,7 @@ ${contactProfileInjectedPanelRuntime}
         }
       }
       return JSON.stringify({
-        textHash: hashString(normalizeText(sourceText)),
+        textHash: hashString(normalizeContentText(sourceText)),
         conversationId: normalizeText(sessionSnapshot && sessionSnapshot.conversationId),
         chatId: normalizeText(sessionSnapshot && sessionSnapshot.chatId),
         mediaKey
@@ -46733,13 +47162,14 @@ ${contactProfileInjectedPanelRuntime}
         value.mediaKey ||
         value.size
       );
-      const hasCaption = !!normalizeText(
+      const captionText = normalizeContentText(
         typeof value.caption === 'string'
           ? value.caption
           : typeof value.body === 'string'
             ? value.body
             : ''
       );
+      const hasCaption = hasContentText(captionText);
       return hasCaption && (hasMediaType || hasMediaFields);
     }
 
@@ -46766,7 +47196,7 @@ ${contactProfileInjectedPanelRuntime}
       if (!message) {
         return '';
       }
-      return normalizeText(
+      return normalizeContentText(
         typeof message.caption === 'string'
           ? message.caption
           : typeof message.body === 'string'
@@ -46859,7 +47289,7 @@ ${contactProfileInjectedPanelRuntime}
         ? normalizeText(message.id.id || message.id._serialized || message.id.serialized || '')
         : normalizeText(message && message.id);
       return JSON.stringify({
-        textHash: hashString(normalizeText(sourceText)),
+        textHash: hashString(normalizeContentText(sourceText)),
         conversationId: normalizeText(sessionSnapshot && sessionSnapshot.conversationId),
         chatId: normalizeText(sessionSnapshot && sessionSnapshot.chatId),
         messageId,
@@ -46870,8 +47300,8 @@ ${contactProfileInjectedPanelRuntime}
     function resolveWhatsAppInternalTextSendTextFromArgs(argsLike) {
       const args = buildWhatsAppInternalMediaSendInvocationArgs(argsLike);
       for (let index = 1; index < Math.min(args.length, 6); index += 1) {
-        if (typeof args[index] === 'string' && normalizeText(args[index])) {
-          return normalizeText(args[index]);
+        if (typeof args[index] === 'string' && hasContentText(args[index])) {
+          return normalizeContentText(args[index]);
         }
       }
       for (let index = 0; index < Math.min(args.length, 6); index += 1) {
@@ -46885,7 +47315,7 @@ ${contactProfileInjectedPanelRuntime}
         if (looksMedia) {
           continue;
         }
-        const body = normalizeText(
+        const body = normalizeContentText(
           typeof candidate.body === 'string'
             ? candidate.body
             : typeof candidate.text === 'string'
@@ -46894,18 +47324,18 @@ ${contactProfileInjectedPanelRuntime}
                 ? candidate.caption
                 : ''
         );
-        if (body) {
+        if (hasContentText(body)) {
           return body;
         }
         if (isWhatsAppObjectLike(candidate.message)) {
-          const nestedBody = normalizeText(
+          const nestedBody = normalizeContentText(
             typeof candidate.message.body === 'string'
               ? candidate.message.body
               : typeof candidate.message.text === 'string'
                 ? candidate.message.text
                 : ''
           );
-          if (nestedBody) {
+          if (hasContentText(nestedBody)) {
             return nestedBody;
           }
         }
@@ -47195,7 +47625,7 @@ ${contactProfileInjectedPanelRuntime}
     function buildWhatsAppInternalTextSendIntentFingerprint(argsLike, sourceText, sessionSnapshot) {
       const quoted = resolveWhatsAppQuotedMessageFromTextSendArgs(argsLike);
       return JSON.stringify({
-        textHash: hashString(normalizeText(sourceText)),
+        textHash: hashString(normalizeContentText(sourceText)),
         conversationId: normalizeText(sessionSnapshot && sessionSnapshot.conversationId),
         chatId: normalizeText(sessionSnapshot && sessionSnapshot.chatId),
         quotedMessageId: resolveWhatsAppQuotedMessageId(quoted),
@@ -48053,13 +48483,17 @@ ${contactProfileInjectedPanelRuntime}
       const nativeSourceText = input && input.inputNode instanceof HTMLElement
         ? readWhatsAppNativeOutgoingSourceText(input.inputNode)
         : '';
-      const queuedSourceText = nativeSourceText ||
+      const sourceEnvelope = resolveWhatsAppOutgoingSourceEnvelope(input, sourceText || nativeSourceText);
+      const queuedSourceText =
+        normalizeContentText(sourceEnvelope && sourceEnvelope.sourceText) ||
         normalizeContentText(sourceText) ||
         normalizeContentText(input && input.sourceText) ||
+        nativeSourceText ||
         (input && input.inputNode instanceof HTMLElement ? readWhatsAppOutgoingSourceText(input.inputNode) : '');
       if (!hasContentText(queuedSourceText)) {
         return null;
       }
+      const resolvedSourceEnvelope = sourceEnvelope || buildWhatsAppOutgoingSourceEnvelope(queuedSourceText, input);
       const quoteContext = normalizeWhatsAppOutgoingQuoteContext(input);
       const sessionSnapshot = input && input.sessionSnapshot ? input.sessionSnapshot : readConversationSnapshot();
       return {
@@ -48069,6 +48503,7 @@ ${contactProfileInjectedPanelRuntime}
         queuedAt: Date.now(),
         status: 'queued',
         sourceText: queuedSourceText,
+        sourceEnvelope: resolvedSourceEnvelope,
         conversationId: normalizeText(sessionSnapshot && sessionSnapshot.conversationId),
         sendAttemptId: '',
         sessionSnapshot,
@@ -48182,10 +48617,16 @@ ${contactProfileInjectedPanelRuntime}
       const nativeSourceText = input && input.inputNode instanceof HTMLElement
         ? readWhatsAppNativeOutgoingSourceText(input.inputNode)
         : '';
-      const sourceText = nativeSourceText ||
+      const sourceEnvelope = resolveWhatsAppOutgoingSourceEnvelope(input, nativeSourceText);
+      const sourceText =
+        normalizeContentText(sourceEnvelope && sourceEnvelope.sourceText) ||
         normalizeContentText(input && input.sourceText) ||
+        nativeSourceText ||
         (input && input.inputNode instanceof HTMLElement ? readWhatsAppOutgoingSourceText(input.inputNode) : '');
-      const queuedInput = buildWhatsAppQueuedOutgoingSend(input, sourceText);
+      const queuedInput = buildWhatsAppQueuedOutgoingSend({
+        ...(input && typeof input === 'object' ? input : {}),
+        sourceEnvelope
+      }, sourceText);
       if (!queuedInput) {
         setWhatsAppManagedComposerState('idle', 'queued_send_empty_source');
         return;
@@ -48209,6 +48650,7 @@ ${contactProfileInjectedPanelRuntime}
         lastQueuedSendId: queuedInput.queueId,
         lastQueuedSendSourceTextCharCount: queuedInput.sourceText.length,
         lastTrigger: queuedInput.trigger,
+        ...buildWhatsAppOutgoingSourceDiagnostics(queuedInput.sourceEnvelope, 'lastQueued'),
         ...buildWhatsAppQuoteDiagnosticsFields(queuedInput.quoteContext)
       });
       updateWhatsAppOutgoingSendQueueControls('queued_send_enqueued');
@@ -48572,6 +49014,15 @@ ${contactProfileInjectedPanelRuntime}
           : prepareRequest.provider === 'ai-context' || composerChannel === 'gpt-input-refine-translate'
         ? 'ai-context'
         : 'local';
+      const requestSourceEnvelope = buildWhatsAppOutgoingSourceEnvelope(prepareRequest.sourceText, {
+        conversationId: prepareRequest.conversationId,
+        trigger: 'translation_request'
+      });
+      updateOutgoingSendDiagnostics('queued_translation_request_ready', {
+        lastProvider: activeProvider === 'ai-context' ? 'ai-context' : 'google-local',
+        lastConversationId: prepareRequest.conversationId,
+        ...buildWhatsAppOutgoingSourceDiagnostics(requestSourceEnvelope, 'lastTranslationRequest')
+      });
       const forward = await bridge.requestLocalTranslationPreview({
         conversationId: prepareRequest.conversationId || undefined,
         sourceText: prepareRequest.sourceText,
@@ -48726,7 +49177,13 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
 
-      const sourceText = normalizeContentText(input && input.sourceText) || readWhatsAppOutgoingSourceText(input.inputNode);
+      const sourceEnvelope = resolveWhatsAppOutgoingSourceEnvelope(
+        input,
+        input && input.inputNode instanceof HTMLElement ? readWhatsAppOutgoingSourceText(input.inputNode) : ''
+      );
+      const sourceText = normalizeContentText(sourceEnvelope && sourceEnvelope.sourceText) ||
+        normalizeContentText(input && input.sourceText) ||
+        readWhatsAppOutgoingSourceText(input.inputNode);
       if (!hasContentText(sourceText)) {
         releaseWhatsAppOutgoingSendDedupeLock(input, 'empty_source_prepare');
         setWhatsAppManagedComposerState('idle', 'managed_composer_empty_prepare', {
@@ -48748,6 +49205,7 @@ ${contactProfileInjectedPanelRuntime}
         lastClientMessageId: clientMessageId,
         lastTrigger: input.trigger,
         lastSourceTextCharCount: sourceText.length,
+        ...buildWhatsAppOutgoingSourceDiagnostics(sourceEnvelope, 'lastPrepared'),
         lastPrepareAllowed: undefined,
         lastPrepareMode: undefined,
         lastPrepareReasonCode: undefined,
@@ -48948,7 +49406,15 @@ ${contactProfileInjectedPanelRuntime}
         updateWhatsAppOutgoingSendQueueControls('queued_send_sending');
         installWhatsAppInternalTextSendInterceptor('queued_send_before_internal_send');
         installWhatsAppInternalMediaSendInterceptor('queued_send_before_internal_send');
+        const pendingEcho = rememberPendingOutgoingSentEcho({
+          prepareRequest,
+          prepareResult,
+          sendText
+        });
         const sent = await triggerWhatsAppInternalOutgoingSend(input, prepareRequest, prepareResult);
+        if (!sent) {
+          removePendingOutgoingSentEcho(pendingEcho, 'internal_send_failed');
+        }
         updateOutgoingSendDiagnostics(sent ? 'whatsapp_internal_sent' : 'whatsapp_internal_send_unavailable', {
           replayCount: sent ? (outgoingSendDiagnostics.replayCount || 0) + 1 : outgoingSendDiagnostics.replayCount || 0,
           lastInternalSendAt: new Date().toISOString(),
@@ -48956,11 +49422,6 @@ ${contactProfileInjectedPanelRuntime}
           lastErrorMessage: sent ? undefined : 'native_send_invocation_unavailable'
         });
         if (sent) {
-          rememberPendingOutgoingSentEcho({
-            prepareRequest,
-            prepareResult,
-            sendText
-          });
           input.status = 'sent';
           releaseWhatsAppOutgoingSendDedupeLock(input, 'whatsapp_internal_sent');
           if (input && input.quoteContext && (input.quoteContext.active || input.quoteContext.detected)) {
@@ -49789,6 +50250,19 @@ ${contactProfileInjectedPanelRuntime}
       }
       const clone = node.cloneNode(true);
       if (clone instanceof HTMLElement) {
+        clone.querySelectorAll(
+          [
+            '[data-kt4-owned="true"]',
+            '[data-kt4-message-display-translation="true"]',
+            '[data-kt4-message-display-host="true"]',
+            '[data-kt4-message-display-text="true"]',
+            '[class*="kt4-"]'
+          ].join(',')
+        ).forEach((child) => {
+          if (child instanceof HTMLElement) {
+            child.remove();
+          }
+        });
         Array.from(clone.querySelectorAll('img[alt]')).forEach((imageNode) => {
           const alt = imageNode instanceof HTMLElement ? imageNode.getAttribute('alt') || '' : '';
           if (alt) {
@@ -49807,20 +50281,51 @@ ${contactProfileInjectedPanelRuntime}
             labelNode.textContent = label;
           }
         });
-        return clone.innerText || clone.textContent || '';
+        const prefixedText = readWhatsAppMessageDisplayElementTextWithListPrefixes(clone);
+        return hasContentText(prefixedText) ? prefixedText : clone.innerText || clone.textContent || '';
       }
       return node.innerText || node.textContent || '';
+    }
+
+    function readWhatsAppMessageDisplayElementTextWithListPrefixes(node) {
+      if (!node) {
+        return '';
+      }
+      if (node.nodeType === Node.TEXT_NODE) {
+        return node.nodeValue || '';
+      }
+      if (!(node instanceof HTMLElement)) {
+        return '';
+      }
+      if (node.nodeName === 'BR') {
+        return '\n';
+      }
+      const text = Array.from(node.childNodes)
+        .map((child) => readWhatsAppMessageDisplayElementTextWithListPrefixes(child))
+        .join('');
+      const prefix = readWhatsAppPrePlainTextListPrefix(node);
+      return prefix && hasContentText(text) && !text.startsWith(prefix) ? prefix + text : text;
     }
 
     function collectWhatsAppMessageDisplayReadableTextNodes(root) {
       if (!(root instanceof HTMLElement)) {
         return [];
       }
-      return Array.from(
+      const candidates = Array.from(
         root.querySelectorAll(
           'span[data-testid="selectable-text"], span.selectable-text.copyable-text, span.copyable-text[dir], [data-testid="msg-text"]'
         )
       ).filter((node) => isWhatsAppMessageDisplayReadableTextNode(node, root));
+      return candidates.filter((node) => {
+        if (!(node instanceof HTMLElement)) {
+          return false;
+        }
+        return !candidates.some((other) => (
+          other instanceof HTMLElement &&
+          other !== node &&
+          node.contains(other)
+        ));
+      });
     }
 
     function resolveWhatsAppMessageDisplayTextBlockFromNode(node, root) {

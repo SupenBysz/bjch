@@ -427,11 +427,11 @@ test('ai-context provider preserves source text when model returns a clarificati
     createRequest({
       requestId: 'req-ai-context-clarification',
       mode: 'refine_translate',
-      text: '了'
+      text: '\n了\n'
     })
   );
 
-  assert.equal(result.translatedText, '了');
+  assert.equal(result.translatedText, '\n了\n');
   assert.equal(result.usage.provider, 'ai-context');
   assert.equal(result.usage.mode, 'refine_translate');
 });
@@ -474,11 +474,11 @@ test('ai-context provider preserves source text when dispatch returns the no-mea
     createRequest({
       requestId: 'req-ai-context-marker',
       mode: 'refine_translate',
-      text: '了'
+      text: '\n了\n'
     })
   );
 
-  assert.equal(result.translatedText, '了');
+  assert.equal(result.translatedText, '\n了\n');
   assert.equal(result.usage.provider, 'ai-context');
   assert.equal(result.usage.mode, 'refine_translate');
 });

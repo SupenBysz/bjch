@@ -649,6 +649,49 @@ test('requestLocalTranslationPreview bypasses translation for link and email onl
   assert.equal(result.usage.billableCharCount, 0);
 });
 
+test('requestLocalTranslationPreview sends mixed protected tokens as one intact source text', async () => {
+  const calls = [];
+  const sourceText = '1. 请看 https://example.com/a?x=1 😊\n2. @john please check';
+  const result = await requestLocalTranslationPreview(
+    {
+      platform: 'whatsapp',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText,
+      sourceLang: 'auto',
+      targetLang: 'en-US',
+      mode: 'forward',
+      provider: 'google-local'
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        return {
+          requestId: request.requestId,
+          translatedText: '1. Please see https://example.com/a?x=1 😊\n2. @john please check',
+          detectedSourceLang: 'zh-CN',
+          contextUsed: false,
+          usage: {
+            sourceCharCount: request.text.length,
+            resultCharCount: 68,
+            billableCharCount: 0,
+            provider: 'google-local',
+            mode: request.mode,
+            latencyMs: 10,
+            success: true
+          }
+        };
+      }
+    }
+  );
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].text, sourceText);
+  assert.equal(result.sourceText, sourceText);
+  assert.equal(result.translatedText, '1. Please see https://example.com/a?x=1 😊\n2. @john please check');
+});
+
 test('requestLocalTranslationPreview can route input preview through AI context provider', async () => {
   const calls = [];
   const result = await requestLocalTranslationPreview(

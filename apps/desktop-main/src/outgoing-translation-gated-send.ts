@@ -93,11 +93,11 @@ function resolvePreparedTranslationHint(input: {
     return null;
   }
 
-  const hintSourceText = normalizeText(hint.sourceText);
-  const hintTranslatedText = normalizeText(hint.translatedText);
+  const hintSourceText = normalizeTranslationContentText(hint.sourceText);
+  const hintTranslatedText = normalizeTranslationContentText(hint.translatedText);
   const hintTargetLang = normalizeOutgoingLanguageCode(hint.targetLang) ?? input.targetLang ?? null;
   const hintProvider = hint.provider ?? input.provider;
-  if (!hintSourceText || !hintTranslatedText) {
+  if (!hasMeaningfulTranslationContent(hintSourceText) || !hasMeaningfulTranslationContent(hintTranslatedText)) {
     return null;
   }
   if (hintSourceText !== input.sourceText) {

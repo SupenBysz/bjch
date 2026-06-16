@@ -241,6 +241,10 @@ function buildForwardedPublishArgs() {
   if (preserveExistingPackages) {
     args.push(`--preserve-existing-packages=${preserveExistingPackages}`);
   }
+  const onlyPackage = getArgValue('--only-package');
+  if (onlyPackage) {
+    args.push(`--only-package=${onlyPackage}`);
+  }
   if (hasArg('--packages-only')) {
     args.push('--packages-only');
   }

@@ -17,6 +17,7 @@ const baseUrl = normalizeBaseUrl(getArgValue('--base-url') || process.env.KT4_DE
 const githubReleaseBaseUrl = normalizeBaseUrl(getArgValue('--github-release-base-url') || process.env.KT4_DESKTOP_UPDATE_GITHUB_RELEASE_BASE_URL || `https://github.com/SupenBysz/bjch/releases/download/v${version}`);
 const kysionBaseUrl = normalizeBaseUrl(getArgValue('--kysion-base-url') || process.env.KT4_DESKTOP_UPDATE_KYSION_BASE_URL || replaceBaseUrlHost(baseUrl, 'download.kysion.net'));
 const aliOssBaseUrl = normalizeBaseUrl(getArgValue('--ali-oss-base-url') || process.env.KT4_DESKTOP_UPDATE_ALI_OSS_BASE_URL || `https://bjch-sz.oss-cn-shenzhen.aliyuncs.com/bjch/public/desktop-updates/${channel}/${version}`);
+const includeAliOssDownloadSource = parseBoolean(getArgValue('--include-ali-oss-source') ?? getEnv('KT4_DESKTOP_UPDATE_INCLUDE_ALI_OSS_SOURCE') ?? 'true');
 const fallbackBaseUrl = normalizeBaseUrl(getArgValue('--fallback-base-url') || process.env.KT4_DESKTOP_UPDATE_FALLBACK_BASE_URL || replaceBaseUrlHost(baseUrl, 'asset.entai.im'));
 const releaseDir = path.join(rootDir, 'release');
 const outputPath = path.join(releaseDir, `desktop-update-manifest-${version}.json`);
@@ -100,13 +101,16 @@ function collectPackages() {
 function buildDownloadSources(fileName) {
   const encodedFileName = encodeURIComponent(fileName);
   const encodedGitHubAssetName = encodeURIComponent(buildGitHubReleaseAssetName(fileName));
-  return [
+  const sources = [
     { role: 'accelerated', type: 'github', label: 'GitHub', url: `${githubReleaseBaseUrl}/${encodedGitHubAssetName}` },
     { role: 'accelerated', type: 'cdn', region: 'overseas', label: '国外下载', url: `${baseUrl}/${encodedFileName}` },
-    { role: 'accelerated', type: 'cdn', region: 'china', label: '国内加速', url: `${kysionBaseUrl}/${encodedFileName}` },
-    { role: 'accelerated', type: 'oss', region: 'china', label: '国内 OSS', url: `${aliOssBaseUrl}/${encodedFileName}` },
-    { role: 'fallback', type: 'asset', label: '兜底下载', url: `${fallbackBaseUrl}/${encodedFileName}` }
+    { role: 'accelerated', type: 'cdn', region: 'china', label: '国内加速', url: `${kysionBaseUrl}/${encodedFileName}` }
   ];
+  if (includeAliOssDownloadSource && aliOssBaseUrl) {
+    sources.push({ role: 'accelerated', type: 'oss', region: 'china', label: '国内 OSS', url: `${aliOssBaseUrl}/${encodedFileName}` });
+  }
+  sources.push({ role: 'fallback', type: 'asset', label: '兜底下载', url: `${fallbackBaseUrl}/${encodedFileName}` });
+  return sources;
 }
 
 function buildGitHubReleaseAssetName(fileName) {
@@ -165,4 +169,8 @@ function escapeRegExp(value) {
 
 function isTruthy(value) {
   return /^(1|true|yes|on)$/i.test(String(value ?? '').trim());
+}
+
+function parseBoolean(value) {
+  return isTruthy(value);
 }
