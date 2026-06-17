@@ -2949,6 +2949,20 @@ test('message display translation skips pure media placeholder messages', () => 
   assert.match(source, /if \(isLikelyWhatsAppPureMediaMessage\(root, text\) && !isVoiceMessageRoot\) \{\n\s*removeWhatsAppMessageDisplayTranslationSlot\(root\);\n\s*continue;/);
 });
 
+test('whatsapp voice display translation bypasses generic non-linguistic suppression', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+
+  assert.match(source, /function forgetWhatsAppMessageDisplayTranslationSuppressed\(fingerprint\)/);
+  assert.match(
+    source,
+    /const isVoiceMessageRoot = isLikelyWhatsAppVoiceMessageRoot\(root\);\n\s*const text = isVoiceMessageRoot\n\s*\? \(readWhatsAppMediaMessageFallbackText\(root\) \|\| readMessageText\(root\)\)\n\s*: \(readMessageText\(root\) \|\| readWhatsAppMediaMessageFallbackText\(root\)\);/
+  );
+  assert.match(source, /if \(isVoiceMessageRoot\) \{\n\s*payload\.mediaKind = 'audio';\n\s*\}/);
+  assert.match(source, /if \(isVoiceMessageRoot\) \{\n\s*forgetWhatsAppMessageDisplayTranslationSuppressed\(fingerprint\);\n\s*\}/);
+  assert.match(source, /mediaKind === 'audio' &&\n\s*\(\n\s*reasonCode === 'same_language_or_same_text' \|\|\n\s*reasonCode === 'pure_media_message' \|\|\n\s*reasonCode === 'non_linguistic_content'\n\s*\)/);
+  assert.match(source, /if \(!hasQuotedVoiceMessage && !isVoiceMessageRoot && shouldSkipWhatsAppMessageDisplayTranslationForText\(text, targetLang, payload\.detectedSourceLang \|\| payload\.sourceLang\)\)/);
+});
+
 test('message display translation delays pending UI so cache hits render without flicker', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
 

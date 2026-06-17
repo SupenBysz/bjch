@@ -28244,6 +28244,13 @@ KT4Runtime.define({
       return whatsAppMessageDisplayTranslationSuppressedFingerprints.has(fingerprint);
     }
 
+    function forgetWhatsAppMessageDisplayTranslationSuppressed(fingerprint) {
+      if (!fingerprint) {
+        return;
+      }
+      whatsAppMessageDisplayTranslationSuppressedFingerprints.delete(fingerprint);
+    }
+
     function updateWhatsAppMessageDisplayTranslationDiagnostics() {
       let visibleCount = 0;
       let hiddenCount = 0;
@@ -29249,6 +29256,17 @@ KT4Runtime.define({
 
     function shouldBypassWhatsAppSkippedMessageDisplayCache(cached, payload, targetLang) {
       const reasonCode = normalizeText(cached && cached.reasonCode);
+      const mediaKind = normalizeText(payload && payload.mediaKind).toLowerCase();
+      if (
+        mediaKind === 'audio' &&
+        (
+          reasonCode === 'same_language_or_same_text' ||
+          reasonCode === 'pure_media_message' ||
+          reasonCode === 'non_linguistic_content'
+        )
+      ) {
+        return true;
+      }
       if (
         reasonCode !== 'outgoing_source_same_as_visible' &&
         reasonCode !== 'outgoing_source_metadata_missing' &&
@@ -53012,12 +53030,14 @@ ${contactProfileInjectedPanelRuntime}
           restoreViewportSkippedCount += 1;
           continue;
         }
-        const text = readMessageText(root) || readWhatsAppMediaMessageFallbackText(root);
+        const isVoiceMessageRoot = isLikelyWhatsAppVoiceMessageRoot(root);
+        const text = isVoiceMessageRoot
+          ? (readWhatsAppMediaMessageFallbackText(root) || readMessageText(root))
+          : (readMessageText(root) || readWhatsAppMediaMessageFallbackText(root));
         if (!text) {
           removeWhatsAppMessageDisplayTranslationSlot(root);
           continue;
         }
-        const isVoiceMessageRoot = isLikelyWhatsAppVoiceMessageRoot(root);
         if (isLikelyWhatsAppPureMediaMessage(root, text) && !isVoiceMessageRoot) {
           removeWhatsAppMessageDisplayTranslationSlot(root);
           continue;
@@ -53057,6 +53077,9 @@ ${contactProfileInjectedPanelRuntime}
           quotedVoiceMessageId: quotedMetadata && quotedMetadata.quotedVoiceMessageId || undefined,
           sentAt: readWhatsAppMessageSentAt(root) || now()
         };
+        if (isVoiceMessageRoot) {
+          payload.mediaKind = 'audio';
+        }
         applyPersistedOutgoingSentEchoDatasetToPayload(payload, root);
         const existingSlot = findWhatsAppMessageDisplaySlot(root);
         const pendingEcho = direction === 'outgoing' ? resolvePendingOutgoingSentEcho(payload, {
@@ -53087,6 +53110,9 @@ ${contactProfileInjectedPanelRuntime}
           continue;
         }
         const fingerprint = buildWhatsAppMessageDisplayFingerprint(payload, targetLang);
+        if (isVoiceMessageRoot) {
+          forgetWhatsAppMessageDisplayTranslationSuppressed(fingerprint);
+        }
         if (isWhatsAppMessageDisplayTranslationSuppressed(fingerprint, nowMs)) {
           continue;
         }
@@ -53131,7 +53157,7 @@ ${contactProfileInjectedPanelRuntime}
             continue;
           }
         }
-        if (!hasQuotedVoiceMessage && shouldSkipWhatsAppMessageDisplayTranslationForText(text, targetLang, payload.detectedSourceLang || payload.sourceLang)) {
+        if (!hasQuotedVoiceMessage && !isVoiceMessageRoot && shouldSkipWhatsAppMessageDisplayTranslationForText(text, targetLang, payload.detectedSourceLang || payload.sourceLang)) {
           renderWhatsAppMessageDisplayTranslationSlot(root, 'skipped', '', {
             fingerprint,
             requestedAt: nowMs,
