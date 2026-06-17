@@ -26702,6 +26702,8 @@ KT4Runtime.define({
     window.__kt4WhatsAppConversationPreviewTranslationState = whatsAppConversationPreviewTranslationState;
     const WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT = '翻译中…';
     const WHATSAPP_COMPOSER_PREVIEW_AUX_STACK_GAP_PX = 0;
+    const WHATSAPP_PREVIEW_CONNECTED_COMPOSER_ATTR = 'data-kt4-whatsapp-preview-connected-composer';
+    const WHATSAPP_PREVIEW_CONNECTED_COMPOSER_KIND_ATTR = 'data-kt4-whatsapp-preview-connected-composer-kind';
     let whatsAppConversationPreviewTranslationInFlight = false;
     let whatsAppConversationPreviewTranslationRerunRequested = false;
     let whatsAppConversationDecorationReactVersion = 0;
@@ -34532,6 +34534,7 @@ ${contactProfileInjectedPanelRuntime}
           node.removeAttribute('data-kt4-whatsapp-composer-avoidance');
         }
       });
+      clearWhatsAppComposerConnectedInputSurface(document);
       clearWhatsAppComposerQuotePanelAlignment(document);
       clearWhatsAppComposerOverlayMessageListAvoidance(document);
     }
@@ -35320,15 +35323,25 @@ ${contactProfileInjectedPanelRuntime}
       if (!(node instanceof HTMLElement)) {
         return false;
       }
+      const isConnectedComposerAttribute = (name) => (
+        name === WHATSAPP_PREVIEW_CONNECTED_COMPOSER_ATTR ||
+        name === WHATSAPP_PREVIEW_CONNECTED_COMPOSER_KIND_ATTR
+      );
       return (
         node.dataset.kt4Owned === 'true' ||
         node.dataset.kt4MessageDisplayTranslation === 'true' ||
         node.dataset.kt4MessageDisplayHost === 'true' ||
         String(node.className || '').includes('kt4-') ||
-        Array.from(node.attributes || []).some((attr) => (
-          String(attr.name || '').includes('kt4') ||
-          String(attr.value || '').includes('kt4-')
-        ))
+        Array.from(node.attributes || []).some((attr) => {
+          const name = String(attr.name || '');
+          if (isConnectedComposerAttribute(name)) {
+            return false;
+          }
+          return (
+            name.includes('kt4') ||
+            String(attr.value || '').includes('kt4-')
+          );
+        })
       );
     }
 
@@ -35774,6 +35787,85 @@ ${contactProfileInjectedPanelRuntime}
       setWhatsAppComposerQuotePanelStyle(alignAnchor, '--kt4-whatsapp-quote-align-width', (state.quotePanelAlign.width || state.width || 0) + 'px');
       setWhatsAppComposerQuotePanelStyle(alignAnchor, '--kt4-whatsapp-quote-close-reserve', (state.quotePanelAlign.closeReserve || 64) + 'px');
       markWhatsAppQuotedMessageAccentNode(quote);
+    }
+
+    function clearWhatsAppComposerConnectedInputSurface(scope, exceptNode) {
+      const root = scope && typeof scope.querySelectorAll === 'function' ? scope : document;
+      root.querySelectorAll('[' + WHATSAPP_PREVIEW_CONNECTED_COMPOSER_ATTR + '="true"]').forEach((node) => {
+        if (!(node instanceof HTMLElement) || node === exceptNode) {
+          return;
+        }
+        node.removeAttribute(WHATSAPP_PREVIEW_CONNECTED_COMPOSER_ATTR);
+        node.removeAttribute(WHATSAPP_PREVIEW_CONNECTED_COMPOSER_KIND_ATTR);
+      });
+    }
+
+    function rectsShareComposerLane(upperRect, lowerRect, tolerancePx) {
+      if (!upperRect || !lowerRect) {
+        return false;
+      }
+      const tolerance = Number.isFinite(tolerancePx) ? Math.max(0, tolerancePx) : 3;
+      return (
+        Math.abs(upperRect.left - lowerRect.left) <= tolerance &&
+        Math.abs(upperRect.width - lowerRect.width) <= tolerance * 2 &&
+        Math.abs(upperRect.bottom - lowerRect.top) <= tolerance
+      );
+    }
+
+    function syncWhatsAppComposerConnectedInputSurface(shell, footer, mode) {
+      if (!(shell instanceof HTMLElement) || !(footer instanceof HTMLElement) || (mode !== 'input-active' && mode !== 'quote-active')) {
+        clearWhatsAppComposerConnectedInputSurface(document);
+        return { active: false, reason: 'inactive' };
+      }
+      const inputNode = findWhatsAppTranslationPreviewInputNode(footer);
+      const visualAnchor = resolveWhatsAppComposerInputVisualAnchor(inputNode, footer);
+      const inputSurface = visualAnchor && visualAnchor.node instanceof HTMLElement ? visualAnchor.node : null;
+      if (!(inputSurface instanceof HTMLElement) || !footer.contains(inputSurface) || !isElementVisible(inputSurface)) {
+        clearWhatsAppComposerConnectedInputSurface(document);
+        return { active: false, reason: 'input_surface_missing' };
+      }
+      const panel = shell.querySelector('.kt4-whatsapp-translation-preview-panel');
+      const panelRect = panel instanceof HTMLElement && isElementVisible(panel) ? panel.getBoundingClientRect() : null;
+      const inputSurfaceRect = inputSurface.getBoundingClientRect();
+      const panelTouchesInput = mode === 'input-active' && rectsShareComposerLane(panelRect, inputSurfaceRect, 3);
+      let auxPanelRect = null;
+      let auxPanelKind = 'none';
+      let auxTouchesInput = false;
+      if (mode === 'quote-active') {
+        const quote = findWhatsAppComposerQuotedMessage(footer);
+        const auxPanel = findWhatsAppComposerAuxiliaryPanelAnchor(footer, inputNode, quote);
+        auxPanelRect = auxPanel instanceof HTMLElement && isElementVisible(auxPanel)
+          ? auxPanel.getBoundingClientRect()
+          : null;
+        auxPanelKind = inferWhatsAppComposerAuxiliaryPanelKind(auxPanel, quote);
+        auxTouchesInput = rectsShareComposerLane(auxPanelRect, inputSurfaceRect, 4);
+      }
+      if (!panelTouchesInput && !auxTouchesInput) {
+        clearWhatsAppComposerConnectedInputSurface(document);
+        return {
+          active: false,
+          reason: mode === 'quote-active' ? 'surface_not_adjacent_to_auxiliary' : 'surface_not_adjacent_to_preview',
+          inputSurfaceRect: snapshotWhatsAppLayoutRect(inputSurfaceRect),
+          panelRect: snapshotWhatsAppLayoutRect(panelRect),
+          auxPanelRect: snapshotWhatsAppLayoutRect(auxPanelRect),
+          auxPanelKind
+        };
+      }
+      clearWhatsAppComposerConnectedInputSurface(document, inputSurface);
+      if (inputSurface.getAttribute(WHATSAPP_PREVIEW_CONNECTED_COMPOSER_ATTR) !== 'true') {
+        inputSurface.setAttribute(WHATSAPP_PREVIEW_CONNECTED_COMPOSER_ATTR, 'true');
+      }
+      const nextKind = panelTouchesInput ? 'preview' : auxPanelKind || 'auxiliary';
+      if (inputSurface.getAttribute(WHATSAPP_PREVIEW_CONNECTED_COMPOSER_KIND_ATTR) !== nextKind) {
+        inputSurface.setAttribute(WHATSAPP_PREVIEW_CONNECTED_COMPOSER_KIND_ATTR, nextKind);
+      }
+      return {
+        active: true,
+        kind: nextKind,
+        inputSurfaceRect: snapshotWhatsAppLayoutRect(inputSurfaceRect),
+        panelRect: snapshotWhatsAppLayoutRect(panelRect),
+        auxPanelRect: snapshotWhatsAppLayoutRect(auxPanelRect)
+      };
     }
 
     function clearWhatsAppComposerOverlayMessageListAvoidance(scope) {
@@ -36244,6 +36336,7 @@ ${contactProfileInjectedPanelRuntime}
       shell.style.setProperty('--kt4-whatsapp-translation-preview-height', safeHeight + 'px');
       shell.style.setProperty('--kt4-preview-composer-height', safeHeight + 'px');
       shell.style.setProperty('--kt4-preview-content-height', Math.max(30, safeHeight - 18) + 'px');
+      const connectedComposerSurface = syncWhatsAppComposerConnectedInputSurface(shell, footer, mode);
       const messageListAvoidance = syncWhatsAppComposerOverlayMessageListAvoidance(shell, state, mode);
       let diagnosticState = state;
       if (mode === 'quote-active' && footer instanceof HTMLElement) {
@@ -36264,6 +36357,7 @@ ${contactProfileInjectedPanelRuntime}
           portalTop: safeTop,
           portalWidth: safeWidth,
           portalHeight: safeHeight,
+          connectedComposerSurface,
           messageListAvoidance,
           reason: reason || 'sync',
           updatedAt: new Date().toISOString()
@@ -38834,6 +38928,7 @@ ${contactProfileInjectedPanelRuntime}
         if (node instanceof HTMLElement && node !== footer) {
           node.classList.remove('kt4-whatsapp-translation-preview-footer');
           node.removeAttribute('data-kt4-whatsapp-composer-avoidance');
+          clearWhatsAppComposerConnectedInputSurface(node);
         }
       });
       syncWhatsAppTranslationPreviewTabState(shell);
@@ -56289,6 +56384,11 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
 
 .kt4-whatsapp-translation-preview-shell[data-kt4-whatsapp-composer-avoidance="quote-active"] .kt4-whatsapp-translation-preview-panel {
   border-radius: 14px 14px 0 0 !important;
+}
+
+#main footer.kt4-whatsapp-translation-preview-footer [data-kt4-whatsapp-preview-connected-composer="true"] {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
 }
 
 [data-kt4-whatsapp-native-quote-align="true"] {

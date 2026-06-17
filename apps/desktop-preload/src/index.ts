@@ -873,6 +873,7 @@ export interface DesktopBridgeApi {
     announcementId: string;
     locale: AnnouncementLocaleV1;
     theme?: DesktopWindowTheme;
+    source?: AnnouncementOpenSourceV1;
   }): Promise<void>;
   openAnnouncementFirstModal(args: {
     locale: AnnouncementLocaleV1;
@@ -902,6 +903,7 @@ export interface DesktopBridgeApi {
     locale: AnnouncementLocaleV1;
     source: AnnouncementOpenSourceV1;
   }): Promise<ClientAnnouncementSnapshotV1>;
+  requestOpenWorkbenchTool(args: { tool: 'quick-phrase' }): Promise<void>;
   createSupportTicket(args: DesktopSupportCreateFeedbackInputV1): Promise<DesktopSupportTicketDetailV1>;
   selectSupportAttachments(): Promise<DesktopSupportLocalAttachmentInputV1[]>;
   listMySupportTickets(): Promise<DesktopSupportTicketListResultV1>;
@@ -986,6 +988,9 @@ export interface DesktopBridgeApi {
   }): Promise<void>;
   onAnnouncementSnapshotChanged(
     listener: (snapshot: ClientAnnouncementSnapshotV1) => void
+  ): () => void;
+  onOpenWorkbenchToolRequested(
+    listener: (args: { tool: 'quick-phrase' }) => void
   ): () => void;
   openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1 & { theme?: DesktopWindowTheme }): Promise<DesktopPlatformPortDialogResultV1 | null>;
   getPlatformPortDialogPayload(): Promise<DesktopPlatformPortDialogPayloadV1>;
@@ -1778,6 +1783,9 @@ const bridgeApi: DesktopBridgeApi = {
   async setWorkspaceSection(section) {
     return invokeDesktopChannel('set-workspace-section', section);
   },
+  async requestOpenWorkbenchTool(args) {
+    await invokeDesktopChannel('request-open-workbench-tool', args);
+  },
   async openLanguagePicker(args) {
     return invokeDesktopChannel('open-language-picker', args);
   },
@@ -2253,6 +2261,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(snapshot);
     };
     return onDesktopChannel('announcement-snapshot-changed', handler);
+  },
+  onOpenWorkbenchToolRequested(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      args: { tool: 'quick-phrase' }
+    ) => {
+      listener(args);
+    };
+    return onDesktopChannel('open-workbench-tool-requested', handler);
   },
   onQuickPhraseCapabilityChanged(listener) {
     const handler = (

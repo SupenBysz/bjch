@@ -1768,6 +1768,12 @@ test('local whatsapp runtime mounts translation preview overlay as portal kt4-ac
   assert.match(runtimeSnippet, /function isKt4ComposerAnchorCandidateNode\(node\)/);
   assert.match(runtimeSnippet, /function resolveWhatsAppComposerInputVisualAnchor\(inputNode, footer\)/);
   assert.match(runtimeSnippet, /function findWhatsAppComposerInputVisualPanel\(inputNode, footer\)/);
+  assert.match(runtimeSnippet, /const WHATSAPP_PREVIEW_CONNECTED_COMPOSER_ATTR = 'data-kt4-whatsapp-preview-connected-composer'/);
+  assert.match(runtimeSnippet, /const WHATSAPP_PREVIEW_CONNECTED_COMPOSER_KIND_ATTR = 'data-kt4-whatsapp-preview-connected-composer-kind'/);
+  assert.match(runtimeSnippet, /function clearWhatsAppComposerConnectedInputSurface\(scope, exceptNode\)/);
+  assert.match(runtimeSnippet, /function rectsShareComposerLane\(upperRect, lowerRect, tolerancePx\)/);
+  assert.match(runtimeSnippet, /function syncWhatsAppComposerConnectedInputSurface\(shell, footer, mode\)/);
+  assert.match(runtimeSnippet, /function isKt4ComposerAnchorCandidateNode\(node\) \{[\s\S]*isConnectedComposerAttribute\(name\)[\s\S]*return false;[\s\S]*name\.includes\('kt4'\)/);
   assert.match(runtimeSnippet, /function getWhatsAppComposerLayoutPanelOffset\(shell, panel\)/);
   assert.match(runtimeSnippet, /function inferWhatsAppComposerAuxiliaryPanelKind\(node, quote\)/);
   assert.match(runtimeSnippet, /function resolveWhatsAppComposerAuxiliaryPanelLayoutAnchor\(node, footer\)/);
@@ -1838,13 +1844,16 @@ test('local whatsapp runtime mounts translation preview overlay as portal kt4-ac
   assert.match(runtimeSnippet, /const effectiveMessageBottom = Math\.max/);
   assert.match(runtimeSnippet, /overlayTop < effectiveMessageBottom/);
   assert.match(runtimeSnippet, /Math\.ceil\(effectiveMessageBottom - overlayTop \+ 12\)/);
+  assert.match(runtimeSnippet, /const connectedComposerSurface = syncWhatsAppComposerConnectedInputSurface\(shell, footer, mode\)/);
   assert.match(runtimeSnippet, /const messageListAvoidance = syncWhatsAppComposerOverlayMessageListAvoidance\(shell, state, mode\)/);
   assert.match(runtimeSnippet, /let diagnosticState = state/);
   assert.match(runtimeSnippet, /const alignedNode = footer\.querySelector\('\[data-kt4-whatsapp-native-quote-align="true"\]'\)/);
   assert.match(runtimeSnippet, /appliedQuotePanelAlignment: readWhatsAppComposerQuotePanelAlignment\(alignedNode\)/);
   assert.match(runtimeSnippet, /appliedQuotePanelRect: snapshotWhatsAppLayoutRect\(alignedNode\.getBoundingClientRect\(\)\)/);
   assert.match(runtimeSnippet, /\.\.\.diagnosticState/);
+  assert.match(runtimeSnippet, /connectedComposerSurface/);
   assert.match(runtimeSnippet, /messageListAvoidance/);
+  assert.match(runtimeSnippet, /inputSurface\.getAttribute\(WHATSAPP_PREVIEW_CONNECTED_COMPOSER_KIND_ATTR\) !== nextKind/);
   assert.match(runtimeSnippet, /function findWhatsAppComposerInputLayoutAnchor\(footer\)/);
   const composerInputAnchorSnippet = runtimeSnippet.slice(
     runtimeSnippet.indexOf('function findWhatsAppComposerInputLayoutAnchor'),
@@ -2083,6 +2092,7 @@ test('local whatsapp runtime mounts translation preview overlay as portal kt4-ac
   assert.match(source, /\.kt4-whatsapp-translation-preview-toolbar \{\n  position: absolute;\n  top: -42px;/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-panel \{[\s\S]*top: -15px;/);
   assert.match(source, /border-radius: 14px 14px 0 0 !important;/);
+  assert.match(source, /#main footer\.kt4-whatsapp-translation-preview-footer \[data-kt4-whatsapp-preview-connected-composer="true"\] \{[\s\S]*border-top-left-radius: 0 !important;[\s\S]*border-top-right-radius: 0 !important;/);
   assert.match(source, /\[data-kt4-whatsapp-native-quote-align="true"\],[\s\S]*border-top-left-radius: 0 !important;[\s\S]*border-top-right-radius: 0 !important;/);
   assert.match(source, /\[data-kt4-whatsapp-native-quote-align="true"\] \[data-testid="popup_panel"\]/);
   assert.match(source, /\[data-kt4-whatsapp-native-quote-align="true"\] \[data-testid="compose-box-link-preview"\]/);

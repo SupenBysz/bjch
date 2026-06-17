@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IconExternalLink, IconLoader2, IconX } from '@tabler/icons-react';
 import type {
   AnnouncementLocaleV1,
+  AnnouncementOpenSourceV1,
   ClientAnnouncementV1
 } from '@kt4/contracts';
 import { ThemedWindowShell, resolveWindowThemeFromLocation, type DesktopWindowTheme } from './components/shared/window-appearance';
@@ -27,7 +28,7 @@ interface AnnouncementDetailBridgeApi {
     source: 'detail' | 'home_card' | 'panel' | 'modal' | 'list';
   }): Promise<unknown>;
   resizeAnnouncementDetail(args: { height: number }): Promise<void>;
-  setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<unknown>;
+  requestOpenWorkbenchTool?(args: { tool: 'quick-phrase' }): Promise<void>;
   openAppUpdateWindow?(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
   openAppUpdateWindowAndCheck?(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<unknown>;
   checkForAppUpdate?(args?: { manual?: boolean }): Promise<unknown>;
@@ -83,6 +84,14 @@ function isSafeHttpsUrl(value: string | undefined) {
   }
 }
 
+const ANNOUNCEMENT_OPEN_SOURCES = new Set<AnnouncementOpenSourceV1>(['home_card', 'panel', 'modal', 'list', 'detail']);
+
+function resolveOpenSource(value: string | null): AnnouncementOpenSourceV1 {
+  return value && ANNOUNCEMENT_OPEN_SOURCES.has(value as AnnouncementOpenSourceV1)
+    ? (value as AnnouncementOpenSourceV1)
+    : 'detail';
+}
+
 export function AnnouncementDetailApp() {
   const bridge = (window as Window & { kt4Desktop?: AnnouncementDetailBridgeApi }).kt4Desktop;
   const shellRef = useRef<HTMLDivElement | null>(null);
@@ -93,6 +102,7 @@ export function AnnouncementDetailApp() {
   const locale = resolveAnnouncementLocale(uiLocale);
   const theme = resolveWindowThemeFromLocation();
   const announcementId = params.get('announcementId')?.trim() ?? '';
+  const openSource = resolveOpenSource(params.get('source'));
   const [item, setItem] = useState<ClientAnnouncementV1 | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -128,9 +138,9 @@ export function AnnouncementDetailApp() {
       announcementId: item.id,
       version: item.version,
       locale,
-      source: 'detail'
+      source: openSource
     });
-  }, [bridge, item, locale]);
+  }, [bridge, item, locale, openSource]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -174,8 +184,12 @@ export function AnnouncementDetailApp() {
       return;
     }
     if (item.action.type === 'internal_route' && item.action.route === 'quick-phrases') {
-      void bridge?.setWorkspaceSection('home');
-      window.close();
+      const request = bridge?.requestOpenWorkbenchTool?.({ tool: 'quick-phrase' });
+      if (request) {
+        void request.finally(() => window.close());
+      } else {
+        window.close();
+      }
       return;
     }
     if (item.action.type === 'internal_route' && item.action.route === 'app-update') {
@@ -268,7 +282,7 @@ export function AnnouncementDetailApp() {
               type="button"
               className="announcement-detail-window__dismiss"
               onClick={() => {
-                void bridge?.dismissAnnouncement({ announcementId: item.id, version: item.version, locale, source: 'detail' });
+                void bridge?.dismissAnnouncement({ announcementId: item.id, version: item.version, locale, source: openSource });
                 window.close();
               }}
             >

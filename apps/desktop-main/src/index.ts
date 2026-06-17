@@ -55,6 +55,7 @@ import { createConversationPipelineSkeleton } from '@kt4/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt4/debug-agent';
 import type {
   AnnouncementLocaleV1,
+  AnnouncementOpenSourceV1,
   ConversationArchiveQueryAssetUploadQueueInputV1,
   DesktopUiLocale,
   ConversationArchiveQueryAssetUploadQueueResultV1,
@@ -363,6 +364,14 @@ const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ko-K
 
 function toAnnouncementLocale(locale: DesktopBrandLocale): AnnouncementLocaleV1 {
   return locale === 'en-US' ? 'en-US' : 'zh-CN';
+}
+
+const ANNOUNCEMENT_OPEN_SOURCES = new Set<AnnouncementOpenSourceV1>(['home_card', 'panel', 'modal', 'list', 'detail']);
+
+function normalizeAnnouncementOpenSource(value: unknown): AnnouncementOpenSourceV1 {
+  return typeof value === 'string' && ANNOUNCEMENT_OPEN_SOURCES.has(value as AnnouncementOpenSourceV1)
+    ? (value as AnnouncementOpenSourceV1)
+    : 'detail';
 }
 
 const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
@@ -1024,6 +1033,7 @@ interface AnnouncementDetailWindowHandle {
   window: BrowserWindow;
   locale: DesktopBrandLocale;
   announcementId: string;
+  source: AnnouncementOpenSourceV1;
 }
 
 interface RegisterAccountWindowHandle {
@@ -24065,18 +24075,20 @@ async function openAnnouncementsPanelWindow(
 }
 
 async function openAnnouncementDetailWindow(
-  args: { announcementId: string; locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
+  args: { announcementId: string; locale: DesktopBrandLocale; theme?: DesktopWindowTheme; source?: AnnouncementOpenSourceV1 },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
   if (!resolvedParent || resolvedParent.isDestroyed()) {
     throw new Error('main_window_unavailable');
   }
+  const source = normalizeAnnouncementOpenSource(args.source);
 
   if (announcementDetailWindowHandle) {
     const sameAnnouncement =
       announcementDetailWindowHandle.announcementId === args.announcementId &&
-      announcementDetailWindowHandle.locale === args.locale;
+      announcementDetailWindowHandle.locale === args.locale &&
+      announcementDetailWindowHandle.source === source;
     if (sameAnnouncement && !announcementDetailWindowHandle.window.isDestroyed()) {
       announcementDetailWindowHandle.window.show();
       announcementDetailWindowHandle.window.focus();
@@ -24126,7 +24138,8 @@ async function openAnnouncementDetailWindow(
   const handle: AnnouncementDetailWindowHandle = {
     window: detailWindow,
     locale: args.locale,
-    announcementId: args.announcementId
+    announcementId: args.announcementId,
+    source
   };
   announcementDetailWindowHandle = handle;
 
@@ -24147,6 +24160,7 @@ async function openAnnouncementDetailWindow(
     modal: 'announcement-detail',
     locale: args.locale,
     announcementId: args.announcementId,
+    source,
     ...resolveDesktopBrandLogoRendererQuery()
   }, theme)).catch((error) => {
     if (!detailWindow.isDestroyed()) {
@@ -24168,7 +24182,7 @@ async function openFirstModalAnnouncementWindow(
     return false;
   }
   await openAnnouncementDetailWindow(
-    { announcementId: item.id, locale: args.locale, theme: args.theme },
+    { announcementId: item.id, locale: args.locale, theme: args.theme, source: 'modal' },
     parentWindow
   );
   return true;
@@ -27507,6 +27521,24 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:request-open-workbench-tool',
+  async (_event, args?: { tool?: string }) => {
+    if (args?.tool !== 'quick-phrase') {
+      throw new Error('unsupported_workbench_tool');
+    }
+    if (!primaryWindow || primaryWindow.isDestroyed()) {
+      throw new Error('main_window_unavailable');
+    }
+    if (primaryWindow.isMinimized()) {
+      primaryWindow.restore();
+    }
+    primaryWindow.show();
+    primaryWindow.focus();
+    sendDesktopChannel(primaryWindow.webContents, 'kt4-desktop:open-workbench-tool-requested', { tool: 'quick-phrase' });
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:open-language-picker',
   async (
     event,
@@ -27893,6 +27925,7 @@ ipcMain.handle(
       announcementId: string;
       locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
+      source?: AnnouncementOpenSourceV1;
     }
   ) => {
     await openAnnouncementDetailWindow(args, BrowserWindow.fromWebContents(event.sender));

@@ -21,7 +21,7 @@ interface AnnouncementListBridgeApi {
   refreshAnnouncements(args: { locale: AnnouncementLocaleV1 }): Promise<ClientAnnouncementSnapshotV1>;
   markAnnouncementRead(args: AnnouncementMutationArgs): Promise<ClientAnnouncementSnapshotV1>;
   dismissAnnouncement(args: AnnouncementMutationArgs): Promise<ClientAnnouncementSnapshotV1>;
-  setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<unknown>;
+  requestOpenWorkbenchTool?(args: { tool: 'quick-phrase' }): Promise<void>;
   openAppUpdateWindow?(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
   openAppUpdateWindowAndCheck?(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<unknown>;
   checkForAppUpdate?(args?: { manual?: boolean }): Promise<unknown>;
@@ -169,8 +169,12 @@ export function AnnouncementListApp() {
       return;
     }
     if (item.action.type === 'internal_route' && item.action.route === 'quick-phrases') {
-      void bridge?.setWorkspaceSection('home');
-      window.close();
+      const request = bridge?.requestOpenWorkbenchTool?.({ tool: 'quick-phrase' });
+      if (request) {
+        void request.finally(() => window.close());
+      } else {
+        window.close();
+      }
       return;
     }
     if (item.action.type === 'internal_route' && item.action.route === 'app-update') {

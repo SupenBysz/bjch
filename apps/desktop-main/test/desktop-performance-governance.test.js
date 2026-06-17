@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 
 const {
@@ -127,4 +129,34 @@ test('desktop runtime performance snapshot records process counts without sensit
   assert.equal(first.workspaceBrowser.activeCount, 1);
   assert.equal(first.activeHandleCount, 7);
   assert.equal(second.delta.mainRssFromFirstBytes, 100);
+});
+
+test('top bar unread indicators remain static to avoid idle GPU animation', () => {
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+  const controlsStart = rendererSource.indexOf('<Box className="workspace-utility-controls window-no-drag">');
+  const controlsEnd = rendererSource.indexOf('<ActionIcon', rendererSource.indexOf('aria-label={colorMode', controlsStart));
+  assert.notEqual(controlsStart, -1);
+  assert.notEqual(controlsEnd, -1);
+
+  const controlsSnippet = rendererSource.slice(controlsStart, controlsEnd);
+  assert.ok(controlsSnippet.includes('disabled={supportUnreadCount <= 0}'));
+  assert.ok(controlsSnippet.includes('disabled={announcementUnreadCount <= 0}'));
+  assert.doesNotMatch(controlsSnippet, /\bprocessing=/);
+});
+
+test('announcement detail surfaces use desktop windows instead of main-page modals', () => {
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const detailSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/AnnouncementDetailApp.tsx'), 'utf8');
+
+  assert.ok(rendererSource.includes('bridge.openAnnouncementFirstModal({ locale, theme: colorMode })'));
+  assert.ok(rendererSource.includes("source: 'home_card'"));
+  assert.doesNotMatch(rendererSource, /openAnnouncementContentModal|announcementModalItem|<AnnouncementContent[\s\S]*variant="modal"/);
+  assert.doesNotMatch(rendererSource, /consumeFirstModalAnnouncement\(\{ locale \}\)/);
+
+  assert.ok(mainSource.includes("source: 'modal'"));
+  assert.ok(mainSource.includes("modal: 'announcement-detail'"));
+  assert.ok(mainSource.includes('sendDesktopChannel(primaryWindow.webContents, \'kt4-desktop:open-workbench-tool-requested\''));
+  assert.ok(detailSource.includes('source: openSource'));
+  assert.ok(detailSource.includes("requestOpenWorkbenchTool?.({ tool: 'quick-phrase' })"));
 });

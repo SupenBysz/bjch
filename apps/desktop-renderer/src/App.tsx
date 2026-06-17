@@ -118,7 +118,6 @@ import type {
   ContactTagOptionV1,
   ContactTagSchemaV1,
   AnnouncementLocaleV1,
-  AnnouncementOpenSourceV1,
   ClientAnnouncementSnapshotV1,
   ClientAnnouncementV1,
   DefaultTranslationChannelV1,
@@ -254,7 +253,6 @@ import homeToolIconSettings from './assets/home/tool-icons/settings.svg';
 import homeToolIconTagCenter from './assets/home/tool-icons/tag-center.svg';
 import loginWindowClose from './assets/login/login-window-close.svg';
 import loginWindowToggle from './assets/login/login-window-toggle.svg';
-import { AnnouncementContent, isSafeAnnouncementUrl } from './components/shared/AnnouncementContent';
 import { ThemedModal, themedFieldClassNames } from './components/shared/themed-mantine';
 import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 import { NetworkSignalIcon, type NetworkSignalTone } from './components/shared/NetworkSignalIcon';
@@ -1061,9 +1059,11 @@ type DesktopBridgeApi = {
   openRegisterAccountWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsPanel(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsList(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
-  openAnnouncementDetail(args: { announcementId: string; locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openAnnouncementDetail(args: { announcementId: string; locale: Locale; theme?: DesktopWindowTheme; source?: 'home_card' | 'panel' | 'modal' | 'list' | 'detail' }): Promise<void>;
   openPluginDiagnosticsWindow?(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementFirstModal(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<boolean>;
+  requestOpenWorkbenchTool?(args: { tool: 'quick-phrase' }): Promise<void>;
+  onOpenWorkbenchToolRequested?(listener: (args: { tool: 'quick-phrase' }) => void): () => void;
   consumeFirstModalAnnouncement(args: { locale: Locale }): Promise<ClientAnnouncementV1 | null>;
   getAnnouncementsSnapshot(args: { locale: Locale; forceRefresh?: boolean }): Promise<ClientAnnouncementSnapshotV1>;
   refreshAnnouncements(args: { locale: Locale }): Promise<ClientAnnouncementSnapshotV1>;
@@ -11624,6 +11624,7 @@ export function App() {
   const [activeHomeWorkspaceTabId, setActiveHomeWorkspaceTabId] = useState<HomeWorkspaceTabID>(
     HOME_WORKSPACE_DEFAULT_TAB_ID
   );
+  const openWorkbenchToolRef = useRef<((tool: WorkbenchTool) => void) | null>(null);
   const homeWorkspaceTabsListRef = useRef<HTMLDivElement | null>(null);
   const homeWorkspaceTabShellRefs = useRef<Partial<Record<HomeWorkspaceTabID, HTMLDivElement | null>>>({});
   const homeProxyPanelRef = useRef<HTMLDivElement | null>(null);
@@ -11834,10 +11835,7 @@ export function App() {
     [locale, socialQuickPhraseCategories, socialQuickPhraseCategoryFilter, socialQuickPhraseItems]
   );
   const [announcementSnapshot, setAnnouncementSnapshot] = useState<ClientAnnouncementSnapshotV1 | null>(null);
-  const [announcementModalItem, setAnnouncementModalItem] = useState<ClientAnnouncementV1 | null>(null);
-  const [announcementModalSource, setAnnouncementModalSource] = useState<AnnouncementOpenSourceV1>('home_card');
   const announcementFirstModalKeyRef = useRef<string | null>(null);
-  const announcementModalReadKeyRef = useRef<string | null>(null);
   const [supportModalOpen, setSupportModalOpen] = useState(false);
   const [supportActiveTab, setSupportActiveTab] = useState<'create' | 'tickets'>('create');
   const supportInitialDraftRef = useRef<SupportFeedbackDraftStorage | null>(readSupportFeedbackDraft());
@@ -13256,47 +13254,6 @@ export function App() {
     setLocale(nextLocale);
   }
 
-
-  function openAnnouncementContentModal(item: ClientAnnouncementV1, source: AnnouncementOpenSourceV1) {
-    setAnnouncementModalItem(item);
-    setAnnouncementModalSource(source);
-  }
-
-  function closeAnnouncementContentModal() {
-    setAnnouncementModalItem(null);
-  }
-
-  function handleAnnouncementModalAction(item: ClientAnnouncementV1) {
-    if (!item.action || item.action.type === 'none') {
-      return;
-    }
-    if (item.action.type === 'external_url' && isSafeAnnouncementUrl(item.action.url)) {
-      window.open(item.action.url, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    if (item.action.type === 'internal_route' && item.action.route === 'quick-phrases') {
-      openWorkbenchTool('quick-phrase');
-      closeAnnouncementContentModal();
-      return;
-    }
-    if (item.action.type === 'internal_route' && item.action.route === 'app-update') {
-      closeAnnouncementContentModal();
-      void openAppUpdateEntry({ checkForUpdates: true });
-    }
-  }
-
-  function handleAnnouncementModalDismiss(item: ClientAnnouncementV1) {
-    void bridge?.dismissAnnouncement({
-      announcementId: item.id,
-      version: item.version,
-      locale,
-      source: announcementModalSource
-    }).then((nextSnapshot) => {
-      setAnnouncementSnapshot(nextSnapshot);
-      closeAnnouncementContentModal();
-    });
-  }
-
   async function inspectConversationArchiveReadback(request: ConversationArchiveDebugReadbackRequest) {
     if (!bridge) {
       return;
@@ -13549,7 +13506,7 @@ export function App() {
   }, [auth?.userId, bridge, isAuthenticated, locale]);
 
   useEffect(() => {
-    if (!bridge?.consumeFirstModalAnnouncement || !isAuthenticated || !auth?.userId) {
+    if (!bridge?.openAnnouncementFirstModal || !isAuthenticated || !auth?.userId) {
       return;
     }
 
@@ -13558,31 +13515,11 @@ export function App() {
       return;
     }
     announcementFirstModalKeyRef.current = modalKey;
-    void bridge.consumeFirstModalAnnouncement({ locale }).then((item) => {
-      if (item) {
-        openAnnouncementContentModal(item, 'modal');
-      }
+    void bridge.openAnnouncementFirstModal({ locale, theme: colorMode }).catch((error) => {
+      announcementFirstModalKeyRef.current = null;
+      console.warn('[announcement] failed to open first modal window', error);
     });
-  }, [auth?.userId, bridge, isAuthenticated, locale]);
-
-  useEffect(() => {
-    if (!bridge || !announcementModalItem || announcementModalItem.readAt) {
-      return;
-    }
-    const readKey = `${announcementModalItem.id}:${announcementModalItem.version}`;
-    if (announcementModalReadKeyRef.current === readKey) {
-      return;
-    }
-    announcementModalReadKeyRef.current = readKey;
-    void bridge.markAnnouncementRead({
-      announcementId: announcementModalItem.id,
-      version: announcementModalItem.version,
-      locale,
-      source: announcementModalSource
-    }).then((nextSnapshot) => {
-      setAnnouncementSnapshot(nextSnapshot);
-    });
-  }, [announcementModalItem, announcementModalSource, bridge, locale]);
+  }, [auth?.userId, bridge, colorMode, isAuthenticated, locale]);
 
   useEffect(() => {
     if (!windowBridge) {
@@ -14639,6 +14576,19 @@ export function App() {
       });
     }
   }
+
+  openWorkbenchToolRef.current = openWorkbenchTool;
+
+  useEffect(() => {
+    if (typeof bridge?.onOpenWorkbenchToolRequested !== 'function') {
+      return undefined;
+    }
+    return bridge.onOpenWorkbenchToolRequested((args) => {
+      if (args.tool === 'quick-phrase') {
+        openWorkbenchToolRef.current?.('quick-phrase');
+      }
+    });
+  }, [bridge]);
 
   function openHomeWorkspace() {
     openHomeWorkspaceTab(HOME_WORKSPACE_DEFAULT_TAB_ID);
@@ -22775,7 +22725,7 @@ export function App() {
                 </>
               ) : null}
 
-              <Indicator inline processing={supportUnreadCount > 0} disabled={supportUnreadCount <= 0} size={8} offset={5} color="red">
+              <Indicator inline disabled={supportUnreadCount <= 0} size={8} offset={5} color="red">
                 <ActionIcon
                   size={42}
                   variant="subtle"
@@ -22825,7 +22775,7 @@ export function App() {
                 <IconLanguage size={26} stroke={1.35} />
               </ActionIcon>
 
-              <Indicator inline processing={announcementUnreadCount > 0} disabled={announcementUnreadCount <= 0} size={8} offset={5} color="blue">
+              <Indicator inline disabled={announcementUnreadCount <= 0} size={8} offset={5} color="blue">
                 <ActionIcon
                   size={42}
                   variant="subtle"
@@ -25606,7 +25556,12 @@ export function App() {
                               tabIndex={0}
                               onClick={() => {
                                 if (homeAnnouncementItem) {
-                                  openAnnouncementContentModal(homeAnnouncementItem, 'home_card');
+                                  void bridge?.openAnnouncementDetail({
+                                    announcementId: homeAnnouncementItem.id,
+                                    locale,
+                                    theme: colorMode,
+                                    source: 'home_card'
+                                  });
                                 } else {
                                   void bridge?.openAnnouncementsList({ locale, theme: colorMode });
                                 }
@@ -25615,7 +25570,12 @@ export function App() {
                                 if (event.key === 'Enter' || event.key === ' ') {
                                   event.preventDefault();
                                   if (homeAnnouncementItem) {
-                                    openAnnouncementContentModal(homeAnnouncementItem, 'home_card');
+                                    void bridge?.openAnnouncementDetail({
+                                      announcementId: homeAnnouncementItem.id,
+                                      locale,
+                                      theme: colorMode,
+                                      source: 'home_card'
+                                    });
                                   } else {
                                     void bridge?.openAnnouncementsList({ locale, theme: colorMode });
                                   }
@@ -28450,24 +28410,6 @@ export function App() {
             </Group>
           </Stack>
         </form>
-      </ThemedModal>
-      <ThemedModal
-        theme={colorMode}
-        opened={Boolean(announcementModalItem)}
-        onClose={closeAnnouncementContentModal}
-        title={resolveDesktopUiBinaryValue(locale, '公告详情', 'Announcement detail')}
-        size="lg"
-        centered
-      >
-        <AnnouncementContent
-          item={announcementModalItem}
-          locale={copyLocale}
-          variant="modal"
-          emptyTitle={resolveDesktopUiBinaryValue(locale, '公告不存在或已过期', 'Announcement unavailable')}
-          emptyDescription={resolveDesktopUiBinaryValue(locale, '可以从顶部公告中心查看其它公告。', 'Open the announcement center for other announcements.')}
-          onDismiss={handleAnnouncementModalDismiss}
-          onAction={handleAnnouncementModalAction}
-        />
       </ThemedModal>
       {renderPlatformInstanceNavDragVisuals()}
       <Modal
