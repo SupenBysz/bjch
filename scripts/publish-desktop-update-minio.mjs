@@ -13,6 +13,7 @@ const releaseDir = path.join(rootDir, 'release');
 const MULTIPART_UPLOAD_THRESHOLD_BYTES = resolveMultipartUploadThresholdBytes();
 const S3_UPLOAD_MAX_ATTEMPTS = 5;
 const S3_UPLOAD_RETRY_BASE_DELAY_MS = 1000;
+const RELEASE_NOTES_MARKDOWN_MAX_LENGTH = 40_000;
 
 loadEnvFiles();
 
@@ -21,7 +22,8 @@ const MULTIPART_UPLOAD_CONCURRENCY = resolveMultipartUploadConcurrency();
 const version = String(rootPackage.version ?? '').trim();
 const productName = String(rootPackage.productName ?? rootPackage.name ?? '').trim();
 const channel = getArgValue('--channel') || getEnv('KT4_DESKTOP_UPDATE_CHANNEL') || 'stable';
-const releaseNotes = resolveReleaseNotes();
+const releaseNotesPayload = resolveReleaseNotes();
+const releaseNotes = releaseNotesPayload.releaseNotes;
 const dryRun = hasArg('--dry-run');
 const manifestOnly = hasArg('--manifest-only');
 const packagesOnly = hasArg('--packages-only');
@@ -141,13 +143,16 @@ if (!dryRun && (!accessKeyId || !secretAccessKey)) {
   throw new Error('Missing MinIO credentials. Set KT4_DESKTOP_UPDATE_S3_ACCESS_KEY_ID and KT4_DESKTOP_UPDATE_S3_SECRET_ACCESS_KEY.');
 }
 
-const packageUploads = collectInstallerUploads();
+const incrementalUploads = collectIncrementalUploads();
+const packageUploads = attachIncrementalUploads(collectInstallerUploads(), incrementalUploads);
 if (packageUploads.length === 0) {
   throw new Error(`No desktop installer artifacts found in ${releaseDir}`);
 }
 const selectedPackageUploads = packageUploadFilter
   ? packageUploads.filter((item) => packageUploadFilter.matches(item.manifestPackage))
   : packageUploads;
+const selectedPackageKeys = new Set(selectedPackageUploads.map((item) => buildManifestPackageKey(item.manifestPackage)));
+const selectedIncrementalUploads = incrementalUploads.filter((item) => selectedPackageKeys.has(buildIncrementalUploadKey(item)));
 if (!manifestOnly && packageUploadFilter && selectedPackageUploads.length === 0) {
   throw new Error(`No installer artifact matched --only-package=${packageUploadFilter.raw}`);
 }
@@ -168,6 +173,8 @@ const manifest = {
   latestVersion: version,
   publishedAt,
   releaseNotes,
+  releaseNotesMarkdown: releaseNotesPayload.releaseNotesMarkdown,
+  releaseNotesFormat: releaseNotesPayload.releaseNotesFormat,
   minSupportedVersion: null,
   historyUrl,
   packages: manifestPackages
@@ -177,6 +184,8 @@ const historyManifest = await buildUpdateHistoryManifest({
     version,
     publishedAt,
     releaseNotes,
+    releaseNotesMarkdown: releaseNotesPayload.releaseNotesMarkdown,
+    releaseNotesFormat: releaseNotesPayload.releaseNotesFormat,
     minSupportedVersion: null
   },
   historyUrl
@@ -214,12 +223,20 @@ const manifestUploads = [
     body: manifestBuffer
   }
 ];
-const packageArtifactUploads = selectedPackageUploads.map((item) => ({
-  label: item.fileName,
-  objectKey: item.objectKey,
-  contentType: item.contentType,
-  body: fs.readFileSync(item.filePath)
-}));
+const packageArtifactUploads = [
+  ...selectedPackageUploads.map((item) => ({
+    label: item.fileName,
+    objectKey: item.objectKey,
+    contentType: item.contentType,
+    body: fs.readFileSync(item.filePath)
+  })),
+  ...selectedIncrementalUploads.map((item) => ({
+    label: item.fileName,
+    objectKey: item.objectKey,
+    contentType: item.contentType,
+    body: fs.readFileSync(item.filePath)
+  }))
+];
 const uploads = packagesOnly ? packageArtifactUploads : manifestOnly ? manifestUploads : [...packageArtifactUploads, ...manifestUploads];
 
 printPlan({ uploads, manifestUrl: `${publicPrefixUrl}/${currentManifestFileName}` });
@@ -372,21 +389,27 @@ function normalizeUpdateHistoryEntry(value) {
   if (!entryVersion || !entryPublishedAt) {
     return null;
   }
+  const releaseNotesMarkdown = normalizeReleaseNotesMarkdown(value.releaseNotesMarkdown, entryVersion);
   return {
     version: entryVersion,
     publishedAt: entryPublishedAt,
-    releaseNotes: normalizeReleaseNoteList(value.releaseNotes),
+    releaseNotes: normalizeReleaseNoteList(value.releaseNotes, entryVersion),
+    releaseNotesMarkdown,
+    releaseNotesFormat: normalizeReleaseNotesFormat(value.releaseNotesFormat, releaseNotesMarkdown),
     minSupportedVersion: typeof value.minSupportedVersion === 'string' && value.minSupportedVersion.trim()
       ? value.minSupportedVersion.trim()
       : null
   };
 }
 
-function normalizeReleaseNoteList(value) {
+function normalizeReleaseNoteList(value, entryVersion = version) {
   if (!Array.isArray(value)) {
     return [];
   }
-  return Array.from(new Set(value.map((item) => String(item ?? '').trim()).filter(Boolean)));
+  return Array.from(new Set(value
+    .map((item) => String(item ?? '').trim())
+    .filter(Boolean)
+    .filter((item) => !isReleaseNotesStructuralHeading(item, entryVersion))));
 }
 
 function compareReleaseVersions(left, right) {
@@ -416,18 +439,131 @@ function parseReleaseVersionParts(value) {
 function resolveReleaseNotes() {
   const releaseNotesFile = getArgValue('--release-notes-file') || getEnv('KT4_DESKTOP_UPDATE_RELEASE_NOTES_FILE');
   const inlineReleaseNotes = getArgValue('--release-notes') || getEnv('KT4_DESKTOP_UPDATE_RELEASE_NOTES');
+  const requestedFormat = normalizeReleaseNotesFormat(
+    getArgValue('--release-notes-format') || getEnv('KT4_DESKTOP_UPDATE_RELEASE_NOTES_FORMAT')
+  );
   const raw = releaseNotesFile
     ? fs.readFileSync(path.resolve(releaseNotesFile), 'utf8')
     : inlineReleaseNotes || '';
-  const notes = raw
-    .split(/\r?\n|[;；]/)
-    .map((item) => item.replace(/^[-*]\s+/, '').trim())
-    .filter(Boolean);
-  const uniqueNotes = Array.from(new Set(notes));
-  if (uniqueNotes.length === 0 && isTruthy(getEnv('KT4_DESKTOP_PACKAGE_RELEASE'))) {
+  const shouldUseMarkdown = requestedFormat === 'markdown' ||
+    (!requestedFormat && releaseNotesFile && /\.(md|markdown)$/i.test(releaseNotesFile));
+  const releaseNotesMarkdown = shouldUseMarkdown ? normalizeReleaseNotesMarkdown(raw) : null;
+  const uniqueNotes = shouldUseMarkdown
+    ? extractPlainReleaseNotesFromMarkdown(raw)
+    : extractPlainReleaseNotes(raw);
+  if (uniqueNotes.length === 0 && !releaseNotesMarkdown && isTruthy(getEnv('KT4_DESKTOP_PACKAGE_RELEASE'))) {
     throw new Error('Release notes are required for release packaging. Set KT4_DESKTOP_UPDATE_RELEASE_NOTES or pass --release-notes-file.');
   }
-  return uniqueNotes;
+  return {
+    releaseNotes: uniqueNotes,
+    releaseNotesMarkdown,
+    releaseNotesFormat: releaseNotesMarkdown ? 'markdown' : 'plain-list'
+  };
+}
+
+function extractPlainReleaseNotes(raw) {
+  return Array.from(new Set(String(raw ?? '')
+    .split(/\r?\n|[;；]/)
+    .map((item) => item.replace(/^[-*]\s+/, '').trim())
+    .filter(Boolean)
+    .filter((item) => !isReleaseNotesStructuralHeading(item))));
+}
+
+function extractPlainReleaseNotesFromMarkdown(raw) {
+  const withoutCodeBlocks = String(raw ?? '').replace(/```[\s\S]*?```/g, '\n');
+  const notes = withoutCodeBlocks
+    .split(/\r?\n/)
+    .map((line) => {
+      const cleaned = cleanMarkdownPlainText(line);
+      return isMarkdownHeadingLine(line) && isReleaseNotesStructuralHeading(cleaned) ? '' : cleaned;
+    })
+    .filter(Boolean);
+  return Array.from(new Set(notes));
+}
+
+function normalizeReleaseNotesMarkdown(raw, entryVersion = version) {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const normalized = raw
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .filter((line) => !isMarkdownHeadingLine(line) || !isReleaseNotesStructuralHeading(cleanMarkdownPlainText(line), entryVersion))
+    .join('\n')
+    .trim();
+  if (!normalized) {
+    return null;
+  }
+  return normalized.length > RELEASE_NOTES_MARKDOWN_MAX_LENGTH
+    ? normalized.slice(0, RELEASE_NOTES_MARKDOWN_MAX_LENGTH)
+    : normalized;
+}
+
+function normalizeReleaseNotesFormat(value, markdown = null) {
+  const normalized = String(value ?? '').trim().toLowerCase();
+  if (!normalized) {
+    return arguments.length >= 2 && markdown ? 'markdown' : null;
+  }
+  if (normalized !== 'markdown' && normalized !== 'plain-list') {
+    if (arguments.length >= 2) {
+      return markdown ? 'markdown' : 'plain-list';
+    }
+    throw new Error('Release notes format must be markdown or plain-list.');
+  }
+  if (arguments.length < 2) {
+    return normalized;
+  }
+  return normalized === 'markdown' && markdown ? 'markdown' : 'plain-list';
+}
+
+function isMarkdownHeadingLine(value) {
+  return /^\s{0,3}#{1,6}\s+\S/.test(value);
+}
+
+function cleanMarkdownPlainText(value) {
+  return String(value ?? '')
+    .replace(/^\s{0,3}#{1,6}\s+/, '')
+    .replace(/^\s*[-*+]\s+/, '')
+    .replace(/^\s*\d+[.)]\s+/, '')
+    .replace(/^\s*>\s?/, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`~]/g, '')
+    .trim();
+}
+
+function isReleaseNotesStructuralHeading(value, entryVersion = version) {
+  const normalized = cleanMarkdownPlainText(value)
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) {
+    return false;
+  }
+
+  const lower = normalized.toLowerCase();
+  const structuralHeadings = new Set([
+    '主要更新',
+    '更新内容',
+    '更新日志',
+    '版本更新',
+    'release notes',
+    'what’s new',
+    "what's new",
+    'whats new',
+    'main updates',
+    'updates',
+    'changes'
+  ]);
+  if (structuralHeadings.has(lower)) {
+    return true;
+  }
+
+  const normalizedVersion = String(entryVersion ?? '').trim();
+  if (!normalizedVersion) {
+    return false;
+  }
+  const escapedVersion = normalizedVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedProductName = productName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^(?:(?:${escapedProductName}|bjch|kt4|kt4 desktop|kt4-desktop|kt4 desktop client|kt4-desktop-client)\\s+)?v?${escapedVersion}$`, 'i').test(normalized);
 }
 
 function collectInstallerUploads() {
@@ -471,6 +607,70 @@ function collectInstallerUploads() {
     .sort((left, right) => `${left.manifestPackage.platform}:${left.manifestPackage.arch}`.localeCompare(`${right.manifestPackage.platform}:${right.manifestPackage.arch}`));
 }
 
+function collectIncrementalUploads() {
+  const files = fs.existsSync(releaseDir) ? fs.readdirSync(releaseDir) : [];
+  return files
+    .map((fileName) => {
+      const match = fileName.match(new RegExp(`^bjch-(.+)-to-${escapeRegExp(version)}-(darwin|win)-(x64|arm64)\\.kt4patch$`));
+      if (!match) {
+        return null;
+      }
+      const fromVersion = match[1];
+      const platform = match[2] === 'darwin' ? 'darwin' : 'win32';
+      const arch = match[3];
+      const filePath = path.join(releaseDir, fileName);
+      const stat = fs.statSync(filePath);
+      if (!stat.isFile()) {
+        return null;
+      }
+      const metadata = readIncrementalPackageMetadata(filePath);
+      const manifestIncrementalPackage = {
+        fromVersion,
+        toVersion: version,
+        format: 'kt4-file-delta-v1',
+        fileName,
+        downloadUrl: `${publicPrefixUrl}/${encodePathSegment(version)}/${encodePathSegment(fileName)}`,
+        downloadSources: buildDownloadSources(fileName),
+        sha256: sha256File(filePath),
+        size: stat.size,
+        ...pickIncrementalPackageMetadata(metadata)
+      };
+      return {
+        platform,
+        arch,
+        fileName,
+        filePath,
+        objectKey: joinObjectKey(prefix, version, fileName),
+        contentType: 'application/octet-stream',
+        manifestIncrementalPackage
+      };
+    })
+    .filter(Boolean)
+    .sort((left, right) => `${left.platform}:${left.arch}:${left.manifestIncrementalPackage.fromVersion}`.localeCompare(`${right.platform}:${right.arch}:${right.manifestIncrementalPackage.fromVersion}`));
+}
+
+function attachIncrementalUploads(packageUploads, incrementalUploads) {
+  if (!incrementalUploads.length) {
+    return packageUploads;
+  }
+  const byKey = new Map(packageUploads.map((item) => [buildManifestPackageKey(item.manifestPackage), item]));
+  for (const item of incrementalUploads) {
+    const parent = byKey.get(buildIncrementalUploadKey(item));
+    if (!parent) {
+      continue;
+    }
+    parent.manifestPackage.incrementalPackages = [
+      ...(parent.manifestPackage.incrementalPackages ?? []),
+      item.manifestIncrementalPackage
+    ].sort((left, right) => `${left.fromVersion}:${left.fileName}`.localeCompare(`${right.fromVersion}:${right.fileName}`));
+  }
+  return packageUploads;
+}
+
+function buildIncrementalUploadKey(item) {
+  return `${item.platform}:${item.arch}`;
+}
+
 function buildInstallerUpload({ filePath, fileName, platform, arch, extension }) {
   const stat = fs.statSync(filePath);
   if (!stat.isFile()) {
@@ -492,6 +692,33 @@ function buildInstallerUpload({ filePath, fileName, platform, arch, extension })
       size: stat.size
     }
   };
+}
+
+function readIncrementalPackageMetadata(filePath) {
+  const metadataPath = `${filePath}.json`;
+  if (!fs.existsSync(metadataPath)) {
+    return null;
+  }
+  const stat = fs.statSync(metadataPath);
+  if (!stat.isFile()) {
+    return null;
+  }
+  const contents = fs.readFileSync(metadataPath, 'utf8');
+  return JSON.parse(contents);
+}
+
+function pickIncrementalPackageMetadata(metadata) {
+  if (!metadata || typeof metadata !== 'object') {
+    return {};
+  }
+  const picked = {};
+  for (const fieldName of ['basePayloadSha256', 'targetPayloadSha256', 'minClientVersion']) {
+    const value = metadata[fieldName];
+    if (typeof value === 'string' && value.trim()) {
+      picked[fieldName] = value.trim();
+    }
+  }
+  return picked;
 }
 
 function buildDownloadSources(fileName) {
@@ -569,9 +796,10 @@ async function publishReleaseAnnouncement() {
     return;
   }
   const createURL = `${releaseAnnouncementServiceUrl}/api/v1/announcements/admin/manage/items`;
-  const notesText = releaseNotes.length
+  const notesText = releaseNotesPayload.releaseNotesMarkdown ||
+    (releaseNotes.length
     ? releaseNotes.map((note) => `- ${note}`).join('\n')
-    : '新版本已发布，可前往版本更新重新检测并安装。';
+    : '新版本已发布，可前往版本更新重新检测并安装。');
   const body = {
     severity: 'success',
     placements: ['home_card', 'panel', 'modal'],

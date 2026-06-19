@@ -3,7 +3,7 @@ import {
   headersToRecord,
   markNetworkLogSkipHostFetch
 } from './network-log';
-import { businessDnsFetch } from './business-dns';
+import { businessDnsFetch, type BusinessDnsBaseFetch } from './business-dns';
 
 export interface RequestContext {
   correlationId: string;
@@ -34,6 +34,7 @@ export interface CommunicationGatewayOptions {
   baseUrl: string;
   defaultHeaders?: Record<string, string>;
   serviceName?: string;
+  fetchImpl?: BusinessDnsBaseFetch;
 }
 
 interface StandardResponseEnvelope<TData = unknown> {
@@ -115,12 +116,16 @@ export function createCommunicationGatewaySkeleton(options?: CommunicationGatewa
       const startedAt = Date.now();
 
       try {
-        const response = await businessDnsFetch(url, markNetworkLogSkipHostFetch({
-          method,
-          headers,
-          body,
-          signal: controller.signal
-        }));
+        const response = await businessDnsFetch(
+          url,
+          markNetworkLogSkipHostFetch({
+            method,
+            headers,
+            body,
+            signal: controller.signal
+          }),
+          { baseFetch: options.fetchImpl }
+        );
 
         const text = await response.text();
         emitCommunicationNetworkLog({

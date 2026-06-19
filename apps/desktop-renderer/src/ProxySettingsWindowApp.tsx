@@ -47,6 +47,8 @@ type SocialProxyDraft = {
 
 export type ProxySettingsBridgeApi = {
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
+  getLoginProxyConfig?(): Promise<LoginProxyConfig>;
+  setLoginProxyConfig?(args: LoginProxyConfig): Promise<LoginProxyConfig>;
   setDefaultProxyAssignmentMode(
     mode: "direct" | "auto",
   ): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -354,6 +356,30 @@ function loadProxyConfig(): LoginProxyConfig {
   }
 }
 
+function hasLoginProxyConfigContent(config: LoginProxyConfig) {
+  return Boolean(
+    config.enabled ||
+    config.host.trim() ||
+    config.port.trim() ||
+    config.username.trim() ||
+    config.password,
+  );
+}
+
+function normalizeLoginProxyDraft(config: LoginProxyConfig): LoginProxyConfig {
+  return {
+    enabled: Boolean(config.enabled),
+    protocol:
+      config.protocol === "https" || config.protocol === "socks5"
+        ? config.protocol
+        : "http",
+    host: config.host.trim(),
+    port: config.port.trim(),
+    username: config.username.trim(),
+    password: config.password,
+  };
+}
+
 function mapSocialProxyToDraft(
   proxy: DesktopSocialProxyConfigV1,
 ): SocialProxyDraft {
@@ -466,7 +492,9 @@ export function ProxyManagementPanel({
   const [defaultStrategyDraft, setDefaultStrategyDraft] = useState<
     "direct" | "auto"
   >("direct");
+  const [loginProxyError, setLoginProxyError] = useState<string | null>(null);
   const [socialError, setSocialError] = useState<string | null>(null);
+  const [savingLoginProxy, setSavingLoginProxy] = useState(false);
   const [savingSocial, setSavingSocial] = useState(false);
   const [savingDefaultStrategy, setSavingDefaultStrategy] = useState(false);
   const [testingProxyId, setTestingProxyId] = useState<string | null>(null);
@@ -490,7 +518,7 @@ export function ProxyManagementPanel({
   useEffect(() => {
     let active = true;
     async function load() {
-      if (!bridge?.getLocalPersistenceSnapshot) {
+      if ((!showSocialProxies && !showBusinessDns) || !bridge?.getLocalPersistenceSnapshot) {
         return;
       }
       const snapshot = await bridge.getLocalPersistenceSnapshot();
@@ -503,7 +531,65 @@ export function ProxyManagementPanel({
     return () => {
       active = false;
     };
-  }, [bridge]);
+  }, [bridge, showBusinessDns, showSocialProxies]);
+
+  useEffect(() => {
+    const readLoginProxyConfig =
+      typeof bridge?.getLoginProxyConfig === "function"
+        ? () => bridge.getLoginProxyConfig!()
+        : null;
+    const saveLoginProxyConfig =
+      typeof bridge?.setLoginProxyConfig === "function"
+        ? (config: LoginProxyConfig) => bridge.setLoginProxyConfig!(config)
+        : null;
+    if (!showLoginProxy || !readLoginProxyConfig) {
+      return;
+    }
+    let active = true;
+    async function loadLoginProxyConfig(
+      readConfig: () => Promise<LoginProxyConfig>,
+      saveConfig: ((config: LoginProxyConfig) => Promise<LoginProxyConfig>) | null,
+    ) {
+      const localConfig = loadProxyConfig();
+      try {
+        const remoteConfig = await readConfig();
+        if (!active || !remoteConfig) {
+          return;
+        }
+        if (
+          !hasLoginProxyConfigContent(remoteConfig) &&
+          hasLoginProxyConfigContent(localConfig) &&
+          saveConfig
+        ) {
+          const migrated = await saveConfig(normalizeLoginProxyDraft(localConfig));
+          if (!active) {
+            return;
+          }
+          setDraft(migrated);
+          writeLocalStorageWithLegacyMirror(
+            LOGIN_PROXY_STORAGE_KEY,
+            JSON.stringify(migrated),
+            LEGACY_LOGIN_PROXY_STORAGE_KEY,
+          );
+          return;
+        }
+        setDraft(remoteConfig);
+        writeLocalStorageWithLegacyMirror(
+          LOGIN_PROXY_STORAGE_KEY,
+          JSON.stringify(remoteConfig),
+          LEGACY_LOGIN_PROXY_STORAGE_KEY,
+        );
+      } catch {
+        if (active) {
+          setDraft(localConfig);
+        }
+      }
+    }
+    void loadLoginProxyConfig(readLoginProxyConfig, saveLoginProxyConfig);
+    return () => {
+      active = false;
+    };
+  }, [bridge, showLoginProxy]);
 
   useEffect(() => {
     if (openAddProxySignal > 0) {
@@ -517,13 +603,30 @@ export function ProxyManagementPanel({
     }
   }, [openDefaultStrategySignal]);
 
-  function handleSaveLoginProxy() {
-    writeLocalStorageWithLegacyMirror(
-      LOGIN_PROXY_STORAGE_KEY,
-      JSON.stringify(draft),
-      LEGACY_LOGIN_PROXY_STORAGE_KEY,
-    );
-    onClose?.();
+  async function handleSaveLoginProxy() {
+    const nextDraft = normalizeLoginProxyDraft(draft);
+    if (nextDraft.enabled && (!nextDraft.host || !nextDraft.port)) {
+      setLoginProxyError(copy.invalidProxy);
+      return;
+    }
+    setSavingLoginProxy(true);
+    setLoginProxyError(null);
+    try {
+      const saved = bridge?.setLoginProxyConfig
+        ? await bridge.setLoginProxyConfig(nextDraft)
+        : nextDraft;
+      writeLocalStorageWithLegacyMirror(
+        LOGIN_PROXY_STORAGE_KEY,
+        JSON.stringify(saved),
+        LEGACY_LOGIN_PROXY_STORAGE_KEY,
+      );
+      setDraft(saved);
+      onClose?.();
+    } catch (error) {
+      setLoginProxyError(error instanceof Error ? error.message : copy.saveFailed);
+    } finally {
+      setSavingLoginProxy(false);
+    }
   }
 
   function openNewSocialProxyEditor() {
@@ -822,6 +925,9 @@ export function ProxyManagementPanel({
                 />
               </label>
             </div>
+            {loginProxyError ? (
+              <p className="login-proxy-modal__error">{loginProxyError}</p>
+            ) : null}
           </article>
         </>
       ) : null}
@@ -1263,6 +1369,7 @@ export function ProxyManagementPanel({
           <button
             className="login-proxy-modal__dismiss"
             type="button"
+            disabled={savingLoginProxy}
             onClick={onClose}
           >
             {copy.cancel}
@@ -1270,7 +1377,8 @@ export function ProxyManagementPanel({
           <button
             className="login-proxy-modal__action"
             type="button"
-            onClick={handleSaveLoginProxy}
+            disabled={savingLoginProxy}
+            onClick={() => void handleSaveLoginProxy()}
           >
             {copy.save}
           </button>
@@ -1289,7 +1397,25 @@ export function ProxySettingsWindowApp() {
   const panel = resolveProxySettingsWindowPanel(params.get("panel"));
   const copy = resolveProxyWindowCopy(locale);
   const panelTitle =
-    panel === "business-dns" ? copy.businessDnsTitle : copy.title;
+    panel === "business-dns"
+      ? copy.businessDnsTitle
+      : panel === "login-proxy"
+        ? resolveDesktopUiLocalizedText(
+            locale,
+            proxyText(
+              "登录网络代理",
+              "Login Network Proxy",
+              "登入網路代理",
+              "ログインネットワークプロキシ",
+              "로그인 네트워크 프록시",
+              "พร็อกซีเครือข่ายสำหรับเข้าสู่ระบบ",
+              "Proxy mạng đăng nhập",
+              "Proxy jaringan login",
+              "Proxy de red de inicio de sesión",
+              "Proxy de rede de login",
+            ),
+          )
+        : copy.title;
   const panelSubtitle =
     panel === "business-dns"
       ? copy.businessDnsDescription
@@ -1309,7 +1435,21 @@ export function ProxySettingsWindowApp() {
               "Configure proxies sociais e verificação de conexão.",
             ),
           )
-        : copy.subtitle;
+        : resolveDesktopUiLocalizedText(
+            locale,
+            proxyText(
+              "仅用于连接登录服务，不影响登录后的社交端口代理配置。",
+              "Used only for login service connectivity. Social port proxies after login are not affected.",
+              "僅用於連接登入服務，不影響登入後的社交端口代理設定。",
+              "ログインサービス接続のみに使用します。ログイン後のソーシャルポートプロキシには影響しません。",
+              "로그인 서비스 연결에만 사용되며 로그인 후 소셜 포트 프록시에는 영향을 주지 않습니다.",
+              "ใช้เฉพาะเชื่อมต่อบริการเข้าสู่ระบบ ไม่กระทบพร็อกซีพอร์ตโซเชียลหลังเข้าสู่ระบบ",
+              "Chỉ dùng để kết nối dịch vụ đăng nhập, không ảnh hưởng proxy cổng mạng xã hội sau đăng nhập.",
+              "Hanya untuk koneksi layanan login, tidak memengaruhi proksi port sosial setelah login.",
+              "Solo se usa para conectar el servicio de inicio de sesión; no afecta los proxies sociales después de iniciar sesión.",
+              "Usado apenas para conectar o serviço de login; não afeta proxies sociais após o login.",
+            ),
+          );
 
   useEffect(() => {
     document.title = panelTitle;
@@ -1362,7 +1502,7 @@ export function ProxySettingsWindowApp() {
             onClose={() => window.close()}
             showLoginProxy={panel === "login-proxy"}
             showBusinessDns={panel === "business-dns"}
-            showSocialProxies={panel !== "business-dns"}
+            showSocialProxies={panel === "proxy"}
           />
         </main>
       </section>

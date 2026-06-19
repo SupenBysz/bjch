@@ -12,7 +12,7 @@ import type {
   Kt4LoginResultV1,
   Kt4SessionRecordV1,
 } from '@kt4/contracts';
-import { createAuthClient, type Kt4ContractMode } from '@kt4/communication';
+import { createAuthClient, type BusinessDnsBaseFetch, type Kt4ContractMode } from '@kt4/communication';
 
 interface PersistedAuthState {
   deviceId: string;
@@ -39,6 +39,7 @@ interface LoginArgs {
 interface ChangePasswordArgs {
   currentPassword: string;
   newPassword: string;
+  confirmPassword: string;
 }
 
 interface SwitchActiveContextArgs {
@@ -55,6 +56,7 @@ interface AuthRuntimeOptions {
   clientVersion?: string;
   publicBrandScopeType?: string;
   publicBrandInstitutionId?: string;
+  fetchImpl?: BusinessDnsBaseFetch;
 }
 
 export interface AuthRuntime {
@@ -135,7 +137,8 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     clientBranch: options.clientBranch,
     contractMode: options.contractMode,
     clientType: options.clientType,
-    clientVersion: options.clientVersion
+    clientVersion: options.clientVersion,
+    fetchImpl: options.fetchImpl
   });
 
   const persistFile = path.join(app.getPath('userData'), 'state', 'auth-session.json');
@@ -586,11 +589,15 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     async changePassword(args) {
       const currentPassword = args.currentPassword.trim();
       const newPassword = args.newPassword.trim();
+      const confirmPassword = args.confirmPassword.trim();
       if (!state.accessToken) {
         throw new Error('authentication required');
       }
-      if (!currentPassword || !newPassword) {
-        throw new Error('current_password_and_new_password_required');
+      if (!currentPassword || !newPassword || !confirmPassword) {
+        throw new Error('current_password_new_password_and_confirm_password_required');
+      }
+      if (newPassword !== confirmPassword) {
+        throw new Error('new_password_confirmation_mismatch');
       }
       if (currentPassword === newPassword) {
         throw new Error('new_password_must_be_different');
@@ -600,7 +607,8 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
         state.accessToken,
         {
           currentPassword,
-          newPassword
+          newPassword,
+          confirmPassword
         },
         'desktop-auth-change-password'
       );

@@ -9,6 +9,7 @@ import type {
   DesktopAppUpdateErrorCodeV1,
   DesktopAppUpdateHistoryEntryV1,
   DesktopAppUpdateHistoryManifestV1,
+  DesktopAppUpdateIncrementalPackageV1,
   DesktopAppUpdateManifestV1,
   DesktopAppUpdateDownloadSourceV1,
   DesktopAppUpdatePackageV1,
@@ -23,6 +24,7 @@ const DEFAULT_CHANNEL = 'stable';
 const BETA_CHANNEL = 'beta';
 const DEFAULT_AUTO_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const UPDATE_HISTORY_PAGE_SIZE = 10;
+const RELEASE_NOTES_MARKDOWN_MAX_LENGTH = 40_000;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 const UPDATE_DOWNLOAD_CHUNK_CONCURRENCY = 8;
 const UPDATE_DOWNLOAD_MULTIPART_MIN_BYTES = 1024 * 1024;
@@ -152,19 +154,13 @@ export interface DesktopAppUpdateRuntime {
 }
 
 export function compareDesktopAppVersions(left: string, right: string) {
-  const leftParts = parseVersionParts(left);
-  const rightParts = parseVersionParts(right);
-  for (let index = 0; index < Math.max(leftParts.length, rightParts.length); index += 1) {
-    const leftValue = leftParts[index] ?? 0;
-    const rightValue = rightParts[index] ?? 0;
-    if (leftValue > rightValue) {
-      return 1;
-    }
-    if (leftValue < rightValue) {
-      return -1;
-    }
+  const leftVersion = parseDesktopAppVersion(left);
+  const rightVersion = parseDesktopAppVersion(right);
+  const releaseComparison = compareNumericVersionParts(leftVersion.releaseParts, rightVersion.releaseParts);
+  if (releaseComparison !== 0) {
+    return releaseComparison;
   }
-  return 0;
+  return comparePrereleaseParts(leftVersion.prereleaseParts, rightVersion.prereleaseParts);
 }
 
 export function selectDesktopAppUpdatePackage(
@@ -176,6 +172,32 @@ export function selectDesktopAppUpdatePackage(
     return null;
   }
   return manifest.packages.find((item) => item.platform === platform && item.arch === arch) ?? null;
+}
+
+export function selectDesktopAppIncrementalUpdatePackage(
+  pkg: DesktopAppUpdatePackageV1,
+  currentVersion: string,
+  targetVersion: string
+): DesktopAppUpdateIncrementalPackageV1 | null {
+  const normalizedCurrentVersion = normalizeVersionIdentity(currentVersion);
+  const normalizedTargetVersion = normalizeVersionIdentity(targetVersion);
+  if (!normalizedCurrentVersion || !normalizedTargetVersion) {
+    return null;
+  }
+  return (pkg.incrementalPackages ?? [])
+    .filter((item) => {
+      if (normalizeVersionIdentity(item.fromVersion) !== normalizedCurrentVersion) {
+        return false;
+      }
+      if (normalizeVersionIdentity(item.toVersion) !== normalizedTargetVersion) {
+        return false;
+      }
+      if (item.minClientVersion && compareDesktopAppVersions(item.minClientVersion, currentVersion) > 0) {
+        return false;
+      }
+      return item.size > 0 && item.size < pkg.size;
+    })
+    .sort((left, right) => left.size - right.size)[0] ?? null;
 }
 
 export function resolvePreferredDesktopAppUpdatePackageDownloadUrl(pkg: DesktopAppUpdatePackageV1) {
@@ -205,7 +227,9 @@ export function normalizeDesktopAppUpdateManifest(input: unknown): DesktopAppUpd
   const latestVersion = normalizeRequiredString(source.latestVersion, 'latestVersion');
   const channel = normalizeOptionalString(source.channel) || DEFAULT_CHANNEL;
   const publishedAt = normalizeRequiredString(source.publishedAt, 'publishedAt');
-  const releaseNotes = normalizeReleaseNotes(source.releaseNotes);
+  const releaseNotes = normalizeReleaseNotes(source.releaseNotes, latestVersion);
+  const releaseNotesMarkdown = normalizeReleaseNotesMarkdown(source.releaseNotesMarkdown, latestVersion);
+  const releaseNotesFormat = normalizeReleaseNotesFormat(source.releaseNotesFormat, releaseNotesMarkdown);
   const packages = normalizePackages(source.packages);
   const minSupportedVersion = normalizeOptionalString(source.minSupportedVersion);
   const historyUrl = normalizeOptionalString(source.historyUrl);
@@ -219,6 +243,8 @@ export function normalizeDesktopAppUpdateManifest(input: unknown): DesktopAppUpd
     latestVersion,
     publishedAt,
     releaseNotes,
+    releaseNotesMarkdown,
+    releaseNotesFormat,
     minSupportedVersion,
     historyUrl,
     packages
@@ -303,6 +329,9 @@ export function createDesktopAppUpdateRuntime(
       betaUpdatesEnabled: Boolean(persisted.betaUpdatesEnabled),
       manifestUrlConfigured: Boolean(resolveManifestUrlForChannel(channel)),
       updatedAt: now().toISOString(),
+      releaseNotes: [],
+      releaseNotesMarkdown: null,
+      releaseNotesFormat: 'plain-list',
       updateHistory: [],
       updateHistoryLoadedAt: null,
       updateHistoryErrorMessage: null,
@@ -310,6 +339,9 @@ export function createDesktopAppUpdateRuntime(
       updateHistoryLimit: UPDATE_HISTORY_PAGE_SIZE,
       updateHistoryOffset: 0,
       updateHistoryHasMore: false,
+      package: null,
+      incrementalPackage: null,
+      updateMode: 'full',
       ignoredVersion: resolveIgnoredVersionForChannel(channel)
     };
   }
@@ -555,9 +587,13 @@ export function createDesktopAppUpdateRuntime(
         latestVersion: manifest.latestVersion,
         publishedAt: manifest.publishedAt,
         releaseNotes: manifest.releaseNotes,
+        releaseNotesMarkdown: manifest.releaseNotesMarkdown ?? null,
+        releaseNotesFormat: manifest.releaseNotesFormat ?? 'plain-list',
         ...historyState,
         minSupportedVersion: manifest.minSupportedVersion ?? null,
         package: null,
+        incrementalPackage: null,
+        updateMode: 'full',
         progress: null,
         errorCode: null,
         errorMessage: null
@@ -578,9 +614,13 @@ export function createDesktopAppUpdateRuntime(
         latestVersion: manifest.latestVersion,
         publishedAt: manifest.publishedAt,
         releaseNotes: manifest.releaseNotes,
+        releaseNotesMarkdown: manifest.releaseNotesMarkdown ?? null,
+        releaseNotesFormat: manifest.releaseNotesFormat ?? 'plain-list',
         ...historyState,
         minSupportedVersion: manifest.minSupportedVersion ?? null,
         package: null,
+        incrementalPackage: null,
+        updateMode: 'full',
         progress: null,
         errorCode: null,
         errorMessage: null
@@ -588,6 +628,11 @@ export function createDesktopAppUpdateRuntime(
     }
 
     validatePackage(matchedPackage);
+    const matchedIncrementalPackage = selectDesktopAppIncrementalUpdatePackage(
+      matchedPackage,
+      options.currentVersion,
+      manifest.latestVersion
+    );
     selectedPackage = matchedPackage;
     downloadedFilePath = null;
     return updateState({
@@ -600,9 +645,15 @@ export function createDesktopAppUpdateRuntime(
       latestVersion: manifest.latestVersion,
       publishedAt: manifest.publishedAt,
       releaseNotes: manifest.releaseNotes,
+      releaseNotesMarkdown: manifest.releaseNotesMarkdown ?? null,
+      releaseNotesFormat: manifest.releaseNotesFormat ?? 'plain-list',
       ...historyState,
       minSupportedVersion: manifest.minSupportedVersion ?? null,
       package: matchedPackage,
+      incrementalPackage: matchedIncrementalPackage,
+      // The current installer path still applies full pkg/msi installers. Keep
+      // updateMode as the actually executable mode until the patch applier lands.
+      updateMode: 'full',
       progress: null,
       errorCode: null,
       errorMessage: null
@@ -808,6 +859,8 @@ export function createDesktopAppUpdateRuntime(
       latestVersion: null,
       publishedAt: null,
       releaseNotes: [],
+      releaseNotesMarkdown: null,
+      releaseNotesFormat: 'plain-list',
       updateHistory: [],
       updateHistoryLoadedAt: null,
       updateHistoryErrorMessage: null,
@@ -817,6 +870,8 @@ export function createDesktopAppUpdateRuntime(
       updateHistoryHasMore: false,
       minSupportedVersion: null,
       package: null,
+      incrementalPackage: null,
+      updateMode: 'full',
       progress: null,
       errorCode: null,
       errorMessage: null
@@ -1634,12 +1689,93 @@ export function createDesktopAppUpdateRuntime(
   };
 }
 
+function parseDesktopAppVersion(value: string) {
+  const normalized = `${value}`.trim().replace(/^v(?=\d)/i, '');
+  const withoutBuildMetadata = normalized.split('+')[0] ?? '';
+  const prereleaseSeparatorIndex = withoutBuildMetadata.indexOf('-');
+  const releasePart = prereleaseSeparatorIndex >= 0
+    ? withoutBuildMetadata.slice(0, prereleaseSeparatorIndex)
+    : withoutBuildMetadata;
+  const prereleasePart = prereleaseSeparatorIndex >= 0
+    ? withoutBuildMetadata.slice(prereleaseSeparatorIndex + 1)
+    : '';
+  const releaseParts = releasePart
+    .split('.')
+    .map((part) => Number.parseInt(part.replace(/\D+/g, '') || '0', 10))
+    .filter((part) => Number.isFinite(part));
+  return {
+    releaseParts: releaseParts.length ? releaseParts : parseVersionParts(value),
+    prereleaseParts: prereleasePart
+      ? prereleasePart.split('.').map((part) => part.trim()).filter(Boolean)
+      : []
+  };
+}
+
+function compareNumericVersionParts(leftParts: number[], rightParts: number[]) {
+  for (let index = 0; index < Math.max(leftParts.length, rightParts.length); index += 1) {
+    const leftValue = leftParts[index] ?? 0;
+    const rightValue = rightParts[index] ?? 0;
+    if (leftValue > rightValue) {
+      return 1;
+    }
+    if (leftValue < rightValue) {
+      return -1;
+    }
+  }
+  return 0;
+}
+
+function comparePrereleaseParts(leftParts: string[], rightParts: string[]) {
+  if (leftParts.length === 0 && rightParts.length === 0) {
+    return 0;
+  }
+  if (leftParts.length === 0) {
+    return 1;
+  }
+  if (rightParts.length === 0) {
+    return -1;
+  }
+  for (let index = 0; index < Math.max(leftParts.length, rightParts.length); index += 1) {
+    const leftValue = leftParts[index];
+    const rightValue = rightParts[index];
+    if (leftValue == null) {
+      return -1;
+    }
+    if (rightValue == null) {
+      return 1;
+    }
+    const leftNumeric = /^\d+$/.test(leftValue);
+    const rightNumeric = /^\d+$/.test(rightValue);
+    if (leftNumeric && rightNumeric) {
+      const numericComparison = Number.parseInt(leftValue, 10) - Number.parseInt(rightValue, 10);
+      if (numericComparison !== 0) {
+        return numericComparison > 0 ? 1 : -1;
+      }
+      continue;
+    }
+    if (leftNumeric !== rightNumeric) {
+      return leftNumeric ? -1 : 1;
+    }
+    if (leftValue > rightValue) {
+      return 1;
+    }
+    if (leftValue < rightValue) {
+      return -1;
+    }
+  }
+  return 0;
+}
+
 function parseVersionParts(value: string) {
   return `${value}`
     .trim()
     .split(/[.-]/)
     .map((part) => Number.parseInt(part.replace(/\D+/g, '') || '0', 10))
     .filter((part) => Number.isFinite(part));
+}
+
+function normalizeVersionIdentity(value: unknown) {
+  return normalizeOptionalString(value)?.toLowerCase() ?? '';
 }
 
 function normalizeRequiredString(value: unknown, fieldName: string) {
@@ -1740,13 +1876,91 @@ function mergeUpdateHistoryEntries(
     .sort((left, right) => compareDesktopAppVersions(right.version, left.version));
 }
 
-function normalizeReleaseNotes(value: unknown) {
+function normalizeReleaseNotes(value: unknown, version?: string) {
   if (!Array.isArray(value)) {
     return [];
   }
   return value
     .map((item) => normalizeOptionalString(item))
-    .filter((item): item is string => Boolean(item));
+    .filter((item): item is string => Boolean(item))
+    .filter((item) => !isReleaseNotesStructuralHeading(item, version));
+}
+
+function normalizeReleaseNotesMarkdown(value: unknown, version?: string) {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const normalized = value
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .filter((line) => !isMarkdownHeadingLine(line) || !isReleaseNotesStructuralHeading(cleanMarkdownPlainText(line), version))
+    .join('\n')
+    .trim();
+  if (!normalized) {
+    return null;
+  }
+  return normalized.length > RELEASE_NOTES_MARKDOWN_MAX_LENGTH
+    ? normalized.slice(0, RELEASE_NOTES_MARKDOWN_MAX_LENGTH)
+    : normalized;
+}
+
+function isMarkdownHeadingLine(value: string) {
+  return /^\s{0,3}#{1,6}\s+\S/.test(value);
+}
+
+function cleanMarkdownPlainText(value: string) {
+  return value
+    .replace(/^\s{0,3}#{1,6}\s+/, '')
+    .replace(/^\s*[-*+]\s+/, '')
+    .replace(/^\s*\d+[.)]\s+/, '')
+    .replace(/^\s*>\s?/, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`~]/g, '')
+    .trim();
+}
+
+function isReleaseNotesStructuralHeading(value: string, version?: string) {
+  const normalized = cleanMarkdownPlainText(value)
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) {
+    return false;
+  }
+
+  const lower = normalized.toLowerCase();
+  const structuralHeadings = new Set([
+    '主要更新',
+    '更新内容',
+    '更新日志',
+    '版本更新',
+    'release notes',
+    'what’s new',
+    "what's new",
+    'whats new',
+    'main updates',
+    'updates',
+    'changes'
+  ]);
+  if (structuralHeadings.has(lower)) {
+    return true;
+  }
+
+  const normalizedVersion = `${version ?? ''}`.trim();
+  if (!normalizedVersion) {
+    return false;
+  }
+  const escapedVersion = normalizedVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(
+    `^(?:(?:宝金出海|bjch|kt4|kt4 desktop|kt4-desktop|kt4 desktop client|kt4-desktop-client)\\s+)?v?${escapedVersion}$`,
+    'i'
+  ).test(normalized);
+}
+
+function normalizeReleaseNotesFormat(value: unknown, markdown: string | null): 'plain-list' | 'markdown' {
+  if (value === 'plain-list') {
+    return 'plain-list';
+  }
+  return (value === 'markdown' || value == null) && markdown ? 'markdown' : 'plain-list';
 }
 
 function normalizeUpdateHistoryEntry(value: unknown): DesktopAppUpdateHistoryEntryV1 {
@@ -1754,13 +1968,17 @@ function normalizeUpdateHistoryEntry(value: unknown): DesktopAppUpdateHistoryEnt
     throw createUpdateError('invalid_manifest', 'history entry must be an object');
   }
   const source = value as Record<string, unknown>;
+  const entryVersion = normalizeRequiredString(source.version, 'history.version');
+  const releaseNotesMarkdown = normalizeReleaseNotesMarkdown(source.releaseNotesMarkdown, entryVersion);
   const packages = Array.isArray(source.packages)
     ? source.packages.map((item) => normalizePackage(item))
     : undefined;
   return {
-    version: normalizeRequiredString(source.version, 'history.version'),
+    version: entryVersion,
     publishedAt: normalizeRequiredString(source.publishedAt, 'history.publishedAt'),
-    releaseNotes: normalizeReleaseNotes(source.releaseNotes),
+    releaseNotes: normalizeReleaseNotes(source.releaseNotes, entryVersion),
+    releaseNotesMarkdown,
+    releaseNotesFormat: normalizeReleaseNotesFormat(source.releaseNotesFormat, releaseNotesMarkdown),
     minSupportedVersion: normalizeOptionalString(source.minSupportedVersion),
     ...(packages ? { packages } : {})
   };
@@ -1783,7 +2001,8 @@ function normalizePackage(value: unknown): DesktopAppUpdatePackageV1 {
   if (!platform || !arch) {
     throw createUpdateError('invalid_manifest', 'package platform or arch is invalid');
   }
-  const normalized = {
+  const incrementalPackages = normalizeIncrementalPackages(source.incrementalPackages);
+  const normalized: DesktopAppUpdatePackageV1 = {
     platform: platform as DesktopAppUpdatePlatformV1,
     arch: arch as DesktopAppUpdateArchV1,
     fileName: normalizeRequiredString(source.fileName, 'package.fileName'),
@@ -1791,9 +2010,44 @@ function normalizePackage(value: unknown): DesktopAppUpdatePackageV1 {
     smartDownloadUrl: normalizeOptionalString(source.smartDownloadUrl) ?? undefined,
     downloadSources: normalizePackageDownloadSources(source.downloadSources),
     sha256: normalizeRequiredString(source.sha256, 'package.sha256').toLowerCase(),
-    size: Number(source.size)
+    size: Number(source.size),
+    ...(incrementalPackages.length ? { incrementalPackages } : {})
   };
   validatePackage(normalized);
+  return normalized;
+}
+
+function normalizeIncrementalPackages(value: unknown): DesktopAppUpdateIncrementalPackageV1[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map((item) => normalizeIncrementalPackage(item));
+}
+
+function normalizeIncrementalPackage(value: unknown): DesktopAppUpdateIncrementalPackageV1 {
+  if (!value || typeof value !== 'object') {
+    throw createUpdateError('invalid_manifest', 'incremental package must be an object');
+  }
+  const source = value as Record<string, unknown>;
+  const format = normalizeOptionalString(source.format) ?? 'kt4-file-delta-v1';
+  if (format !== 'kt4-file-delta-v1') {
+    throw createUpdateError('unsupported_manifest', 'incremental package format is not supported');
+  }
+  const normalized: DesktopAppUpdateIncrementalPackageV1 = {
+    fromVersion: normalizeRequiredString(source.fromVersion, 'incrementalPackage.fromVersion'),
+    toVersion: normalizeRequiredString(source.toVersion, 'incrementalPackage.toVersion'),
+    format,
+    fileName: normalizeRequiredString(source.fileName, 'incrementalPackage.fileName'),
+    downloadUrl: normalizeRequiredString(source.downloadUrl, 'incrementalPackage.downloadUrl'),
+    smartDownloadUrl: normalizeOptionalString(source.smartDownloadUrl) ?? undefined,
+    downloadSources: normalizePackageDownloadSources(source.downloadSources),
+    sha256: normalizeRequiredString(source.sha256, 'incrementalPackage.sha256').toLowerCase(),
+    size: Number(source.size),
+    basePayloadSha256: normalizeOptionalString(source.basePayloadSha256),
+    targetPayloadSha256: normalizeOptionalString(source.targetPayloadSha256),
+    minClientVersion: normalizeOptionalString(source.minClientVersion)
+  };
+  validateIncrementalPackage(normalized);
   return normalized;
 }
 
@@ -1811,6 +2065,34 @@ function validatePackage(pkg: DesktopAppUpdatePackageV1) {
   }
   if (!Number.isFinite(pkg.size) || pkg.size <= 0) {
     throw createUpdateError('invalid_manifest', 'package size is invalid');
+  }
+}
+
+function validateIncrementalPackage(pkg: DesktopAppUpdateIncrementalPackageV1) {
+  if (pkg.format !== 'kt4-file-delta-v1') {
+    throw createUpdateError('unsupported_manifest', 'incremental package format is not supported');
+  }
+  if (!isHttpsUrl(pkg.downloadUrl)) {
+    throw createUpdateError('insecure_download_url', 'incremental package downloadUrl must use HTTPS');
+  }
+  for (const source of pkg.downloadSources ?? []) {
+    if (!isHttpsUrl(source.url)) {
+      throw createUpdateError('insecure_download_url', 'incremental package download source url must use HTTPS');
+    }
+  }
+  if (!SHA256_PATTERN.test(pkg.sha256)) {
+    throw createUpdateError('invalid_manifest', 'incremental package sha256 is invalid');
+  }
+  if (!Number.isFinite(pkg.size) || pkg.size <= 0) {
+    throw createUpdateError('invalid_manifest', 'incremental package size is invalid');
+  }
+  for (const [fieldName, value] of [
+    ['basePayloadSha256', pkg.basePayloadSha256],
+    ['targetPayloadSha256', pkg.targetPayloadSha256]
+  ] as const) {
+    if (value && !SHA256_PATTERN.test(value)) {
+      throw createUpdateError('invalid_manifest', `incremental package ${fieldName} is invalid`);
+    }
   }
 }
 

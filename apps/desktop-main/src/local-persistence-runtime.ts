@@ -194,6 +194,11 @@ interface ArchivePlatformInstanceArgs {
   instanceId: string;
 }
 
+interface DeletePlatformInstanceArgs {
+  userId: string;
+  instanceId: string;
+}
+
 interface SetPlatformInstanceNavVisibilityArgs {
   userId: string;
   instanceId: string;
@@ -326,6 +331,7 @@ export interface LocalPersistenceRuntime {
   setPlatformInstanceNavOrder(args: SetPlatformInstanceNavOrderArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   releasePlatformInstance(args: ReleasePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: ArchivePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
+  deletePlatformInstance(args: DeletePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
 }
 
 function normalizeSegment(value: string): string {
@@ -2506,6 +2512,71 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             omitPlatformInstanceFromNavOrder(
               loadWorkspacePreference(db, args.userId).platformInstanceNavOrder,
               currentRow.platform,
+              args.instanceId
+            ),
+            now
+          );
+        }
+
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+
+      return refreshSnapshot(args.userId);
+    },
+    async deletePlatformInstance(args) {
+      await ensureStorageRoot();
+      const db = getDatabase();
+      ensureSchema(db);
+
+      const now = new Date().toISOString();
+      const currentRow = db
+        .prepare(`
+          SELECT platform
+          FROM platform_instance
+          WHERE instance_id = ? AND user_id = ?
+        `)
+        .get(args.instanceId, args.userId) as { platform?: string | null } | undefined;
+      const platform = currentRow?.platform ? normalizeSegment(currentRow.platform) : '';
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(`
+          DELETE FROM quick_phrase_customer_send_state
+          WHERE user_id = ?
+            AND instance_id = ?
+        `).run(args.userId, args.instanceId);
+
+        if (platform) {
+          db.prepare(`
+            DELETE FROM conversation_translation_preference
+            WHERE user_id = ?
+              AND platform = ?
+              AND account_id = ?
+          `).run(args.userId, platform, args.instanceId);
+        }
+
+        db.prepare(`
+          DELETE FROM platform_instance
+          WHERE instance_id = ? AND user_id = ?
+        `).run(args.instanceId, args.userId);
+
+        db.prepare(`
+          UPDATE workspace_preference
+          SET last_instance_id = NULL,
+              updated_at = ?
+          WHERE user_id = ? AND last_instance_id = ?
+        `).run(now, args.userId, args.instanceId);
+
+        if (platform) {
+          writePlatformInstanceNavOrder(
+            db,
+            args.userId,
+            omitPlatformInstanceFromNavOrder(
+              loadWorkspacePreference(db, args.userId).platformInstanceNavOrder,
+              platform,
               args.instanceId
             ),
             now

@@ -20,6 +20,7 @@ import type {
 } from '@kt4/contracts';
 import { createCommunicationGatewaySkeleton, createGetRequest, createPostRequest, createRequestContext, type ServiceClient } from './client';
 import { createKt4Gateway, type Kt4ContractMode } from './kt4-client';
+import type { BusinessDnsBaseFetch } from './business-dns';
 
 export interface AuthClientOptions {
   authBaseUrl: string;
@@ -30,6 +31,7 @@ export interface AuthClientOptions {
   clientType?: string;
   clientVersion?: string;
   defaultHeaders?: Record<string, string>;
+  fetchImpl?: BusinessDnsBaseFetch;
 }
 
 export interface PublicBrandProfileRequest {
@@ -55,6 +57,7 @@ export interface AuthClient extends ServiceClient {
     request: {
       currentPassword: string;
       newPassword: string;
+      confirmPassword: string;
     },
     correlationId: string
   ): Promise<void>;
@@ -353,12 +356,14 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
   const authGateway = createCommunicationGatewaySkeleton({
     baseUrl: options.authBaseUrl,
     serviceName: 'kt4-auth-service',
-    defaultHeaders: options.defaultHeaders
+    defaultHeaders: options.defaultHeaders,
+    fetchImpl: options.fetchImpl
   });
   const kt4Gateway = createKt4Gateway({
     baseUrl: options.authBaseUrl,
     serviceName: 'kt4-auth-service',
-    defaultHeaders: options.defaultHeaders
+    defaultHeaders: options.defaultHeaders,
+    fetchImpl: options.fetchImpl
   });
   const contractMode = options.contractMode ?? 'kt4';
 
@@ -716,7 +721,7 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       }
 
       const response = await kt4Gateway.send<
-        { current_password: string; new_password: string },
+        { current_password: string; new_password: string; confirm_password: string },
         unknown
       >({
         method: 'POST',
@@ -724,7 +729,8 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         correlationId,
         payload: {
           current_password: request.currentPassword,
-          new_password: request.newPassword
+          new_password: request.newPassword,
+          confirm_password: request.confirmPassword
         },
         headers: {
           Authorization: `Bearer ${accessToken}`

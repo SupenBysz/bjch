@@ -168,7 +168,15 @@ type DesktopConsumptionModeSwitchResult = {
 
 type DesktopWindowTheme = 'light' | 'dark';
 type DesktopProxySettingsWindowPanel = 'login-proxy' | 'proxy' | 'business-dns';
-type DesktopConfirmWindowKind = 'logout-and-quit' | 'quit-client';
+type DesktopLoginProxyConfig = {
+  enabled: boolean;
+  protocol: 'http' | 'https' | 'socks5';
+  host: string;
+  port: string;
+  username: string;
+  password: string;
+};
+type DesktopConfirmWindowKind = 'logout-and-quit' | 'quit-client' | 'delete-platform-instance';
 type DesktopConfirmWindowTone = 'danger' | 'default';
 
 export interface DesktopConfirmWindowPayload {
@@ -765,7 +773,7 @@ export interface DesktopBridgeApi {
   switchActiveContext(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   verifyRegisterInvitation(args: Kt4InvitationVerifyRequestV1): Promise<Kt4InvitationVerifyResultV1>;
   registerAccount(args: Kt4InvitationAcceptRequestV1): Promise<Kt4InvitationAcceptResultV1>;
-  changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
+  changePassword(args: { currentPassword: string; newPassword: string; confirmPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   requestLogoutAndQuit(args?: { locale?: DesktopUiLocale; theme?: DesktopWindowTheme }): Promise<void>;
   forceLogout(args?: { reason?: string }): Promise<DesktopAuthSnapshotV1>;
@@ -786,6 +794,8 @@ export interface DesktopBridgeApi {
   setMyTeamMemberRole(args: { teamId: string; userId: string; role: DesktopTeamRoleV1 }): Promise<DesktopTeamMemberV1>;
   removeMyTeamMember(args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
+  getLoginProxyConfig(): Promise<DesktopLoginProxyConfig>;
+  setLoginProxyConfig(args: DesktopLoginProxyConfig): Promise<DesktopLoginProxyConfig>;
   setDefaultProxyAssignmentMode(mode: 'direct' | 'auto'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setBusinessDnsMode(mode: DesktopBusinessDnsModeV1): Promise<DesktopLocalPersistenceSnapshotV1>;
   setBusinessDnsProvider(providerId: DesktopBusinessDnsProviderIdV1): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -858,6 +868,10 @@ export interface DesktopBridgeApi {
     panel?: DesktopProxySettingsWindowPanel;
   }): Promise<void>;
   openRegisterAccountWindow(args: {
+    locale: DesktopUiLocale;
+    theme?: DesktopWindowTheme;
+  }): Promise<void>;
+  openChangePasswordWindow(args: {
     locale: DesktopUiLocale;
     theme?: DesktopWindowTheme;
   }): Promise<void>;
@@ -1037,6 +1051,7 @@ export interface DesktopBridgeApi {
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
   releasePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  deletePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   refreshPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   warmPlatformInstance(args: {
@@ -1253,6 +1268,10 @@ export interface DesktopBridgeApi {
   getDesktopConfirmWindowPayload(): Promise<DesktopConfirmWindowPayload | null>;
   submitDesktopConfirmWindow(args: DesktopConfirmWindowResult): Promise<void>;
   closeDesktopConfirmWindow(): Promise<void>;
+  closeChangePasswordWindow(): Promise<void>;
+  onChangePasswordSucceeded(
+    listener: (payload: { changed: boolean; occurredAt?: string }) => void
+  ): () => void;
   onQuickPhraseCapabilityChanged(
     listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void
   ): () => void;
@@ -1269,6 +1288,9 @@ export interface DesktopBridgeApi {
     listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
   onDesktopConfirmWindowThemeChanged(
+    listener: (payload: { theme: DesktopWindowTheme }) => void
+  ): () => void;
+  onChangePasswordWindowThemeChanged(
     listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
   onSupportFeedbackThemeChanged(
@@ -1690,6 +1712,12 @@ const bridgeApi: DesktopBridgeApi = {
   async getLocalPersistenceSnapshot() {
     return invokeDesktopChannel('get-local-persistence-snapshot');
   },
+  async getLoginProxyConfig() {
+    return invokeDesktopChannel('get-login-proxy-config');
+  },
+  async setLoginProxyConfig(args) {
+    return invokeDesktopChannel('set-login-proxy-config', args);
+  },
   async setDefaultProxyAssignmentMode(mode) {
     return invokeDesktopChannel('set-default-proxy-assignment-mode', mode);
   },
@@ -1794,6 +1822,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async openRegisterAccountWindow(args) {
     await invokeDesktopChannel('open-register-account-window', args);
+  },
+  async openChangePasswordWindow(args) {
+    await invokeDesktopChannel('open-change-password-window', args);
   },
   async openAnnouncementsPanel(args) {
     await invokeDesktopChannel('open-announcements-panel', args);
@@ -1956,6 +1987,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async archivePlatformInstance(args) {
     return invokeDesktopChannel('archive-platform-instance', args);
+  },
+  async deletePlatformInstance(args) {
+    return invokeDesktopChannel('delete-platform-instance', args);
   },
   async activatePlatformInstance(args) {
     return invokeDesktopChannel('activate-platform-instance', args);
@@ -2253,6 +2287,9 @@ const bridgeApi: DesktopBridgeApi = {
   async closeDesktopConfirmWindow() {
     await invokeDesktopChannel('close-desktop-confirm-window');
   },
+  async closeChangePasswordWindow() {
+    await invokeDesktopChannel('close-change-password-window');
+  },
   onAnnouncementSnapshotChanged(listener) {
     const handler = (
       _event: Electron.IpcRendererEvent,
@@ -2270,6 +2307,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(args);
     };
     return onDesktopChannel('open-workbench-tool-requested', handler);
+  },
+  onChangePasswordSucceeded(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { changed: boolean; occurredAt?: string }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('change-password-succeeded', handler);
   },
   onQuickPhraseCapabilityChanged(listener) {
     const handler = (
@@ -2324,6 +2370,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(payload);
     };
     return onDesktopChannel('desktop-confirm-window-theme-changed', handler);
+  },
+  onChangePasswordWindowThemeChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { theme: DesktopWindowTheme }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('change-password-window-theme-changed', handler);
   },
   onSupportFeedbackThemeChanged(listener) {
     const handler = (

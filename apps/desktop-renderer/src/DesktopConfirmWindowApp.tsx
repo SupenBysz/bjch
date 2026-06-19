@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Box, Button, Group, Stack, Text, ThemeIcon, Title } from '@mantine/core';
-import { IconAlertTriangle, IconLogout, IconX } from '@tabler/icons-react';
+import { IconAlertTriangle, IconLogout, IconTrash, IconX } from '@tabler/icons-react';
 import { normalizeDesktopUiLocale, type DesktopUiLocale } from './i18n/locales';
 import {
   ThemedWindowShell,
@@ -10,7 +10,7 @@ import {
 import { useRemoteDesktopLanguageMessages } from './i18n/remote-messages';
 import { t } from './i18n/t';
 
-type DesktopConfirmWindowKind = 'logout-and-quit' | 'quit-client';
+type DesktopConfirmWindowKind = 'logout-and-quit' | 'quit-client' | 'delete-platform-instance';
 type DesktopConfirmWindowTone = 'danger' | 'default';
 
 interface DesktopConfirmWindowPayload {
@@ -48,6 +48,37 @@ function normalizeDesktopBridgeError(error: unknown) {
     .replace(/^Error:\s*/i, '')
     .replace(/^TypeError:\s*/i, '')
     .trim() || 'request_failed';
+}
+
+function normalizeDesktopConfirmWindowKind(value: unknown): DesktopConfirmWindowKind {
+  if (value === 'quit-client' || value === 'delete-platform-instance') {
+    return value;
+  }
+  return 'logout-and-quit';
+}
+
+function resolveDesktopConfirmTextKeys(kind: DesktopConfirmWindowKind) {
+  switch (kind) {
+    case 'quit-client':
+      return {
+        title: 'desktopConfirm.quitClient.title',
+        message: 'desktopConfirm.quitClient.message',
+        confirm: 'desktopConfirm.quitClient.confirm'
+      } as const;
+    case 'delete-platform-instance':
+      return {
+        title: 'desktopConfirm.deletePlatformInstance.title',
+        message: 'desktopConfirm.deletePlatformInstance.message',
+        confirm: 'desktopConfirm.deletePlatformInstance.confirm'
+      } as const;
+    case 'logout-and-quit':
+    default:
+      return {
+        title: 'desktopConfirm.logoutAndQuit.title',
+        message: 'desktopConfirm.logoutAndQuit.message',
+        confirm: 'desktopConfirm.logoutAndQuit.confirm'
+      } as const;
+  }
 }
 
 export function DesktopConfirmWindowApp() {
@@ -97,15 +128,18 @@ export function DesktopConfirmWindowApp() {
     };
   }, [bridge]);
 
-  const kind = payload?.kind === 'quit-client' ? 'quit-client' : 'logout-and-quit';
-  const title = t(locale, kind === 'logout-and-quit' ? 'desktopConfirm.logoutAndQuit.title' : 'desktopConfirm.quitClient.title');
-  const message = t(locale, kind === 'logout-and-quit' ? 'desktopConfirm.logoutAndQuit.message' : 'desktopConfirm.quitClient.message');
-  const confirmText = t(locale, kind === 'logout-and-quit' ? 'desktopConfirm.logoutAndQuit.confirm' : 'desktopConfirm.quitClient.confirm');
+  const kind = normalizeDesktopConfirmWindowKind(payload?.kind);
+  const textKeys = resolveDesktopConfirmTextKeys(kind);
+  const title = t(locale, textKeys.title);
+  const message = t(locale, textKeys.message);
+  const confirmText = t(locale, textKeys.confirm);
   const tone = payload?.tone === 'default' ? 'default' : 'danger';
   const icon = useMemo(() => (
     kind === 'logout-and-quit'
       ? <IconLogout size={20} stroke={1.9} />
-      : <IconAlertTriangle size={20} stroke={1.9} />
+      : kind === 'delete-platform-instance'
+        ? <IconTrash size={20} stroke={1.9} />
+        : <IconAlertTriangle size={20} stroke={1.9} />
   ), [kind]);
 
   async function submit(confirmed: boolean) {

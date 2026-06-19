@@ -6,6 +6,7 @@ import { Resolver, lookup } from 'node:dns/promises';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, statfs, unlink, writeFile } from 'node:fs/promises';
 import https from 'node:https';
+import { createConnection, createServer, type AddressInfo, type Server as NodeNetServer, type Socket as NodeNetSocket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -49,6 +50,7 @@ import {
   type DeviceRuntimeCommandView,
   type DeviceRuntimeEffectiveKeepAliveConfig,
   type DeviceRuntimeSummary,
+  type BusinessDnsBaseFetch,
   type PrivateServiceClient
 } from '@kt4/communication';
 import { createConversationPipelineSkeleton } from '@kt4/conversation-pipeline';
@@ -387,8 +389,29 @@ const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
 };
 type DesktopWindowTheme = 'light' | 'dark';
 type ProxySettingsWindowPanel = 'login-proxy' | 'proxy' | 'business-dns';
-type DesktopConfirmWindowKind = 'logout-and-quit' | 'quit-client';
+type LoginProxyProtocol = 'http' | 'https' | 'socks5';
+type DesktopLoginProxyConfig = {
+  enabled: boolean;
+  protocol: LoginProxyProtocol;
+  host: string;
+  port: string;
+  username: string;
+  password: string;
+};
+type DesktopConfirmWindowKind = 'logout-and-quit' | 'quit-client' | 'delete-platform-instance';
 type DesktopConfirmWindowTone = 'danger' | 'default';
+
+const DESKTOP_CONFIRM_WINDOW_KINDS = new Set<DesktopConfirmWindowKind>([
+  'logout-and-quit',
+  'quit-client',
+  'delete-platform-instance'
+]);
+
+function normalizeDesktopConfirmWindowKind(value: unknown): DesktopConfirmWindowKind {
+  return typeof value === 'string' && DESKTOP_CONFIRM_WINDOW_KINDS.has(value as DesktopConfirmWindowKind)
+    ? (value as DesktopConfirmWindowKind)
+    : 'logout-and-quit';
+}
 
 function normalizeIpcAuthErrorText(error: unknown) {
   const candidate = error as {
@@ -1041,6 +1064,12 @@ interface RegisterAccountWindowHandle {
   locale: DesktopBrandLocale;
 }
 
+interface ChangePasswordWindowHandle {
+  window: BrowserWindow;
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+}
+
 interface NetworkLogWindowHandle {
   window: BrowserWindow;
   locale: DesktopBrandLocale;
@@ -1444,6 +1473,214 @@ const PLATFORM_SOURCE_URLS: Record<string, string> = {
   skype: 'https://web.skype.com'
 };
 
+const desktopBusinessFetch: BusinessDnsBaseFetch = (input, init) =>
+  session.defaultSession.fetch(
+    input as Parameters<Session['fetch']>[0],
+    init as Parameters<Session['fetch']>[1]
+  ) as unknown as Promise<Response>;
+
+const DEFAULT_LOGIN_PROXY_CONFIG: DesktopLoginProxyConfig = {
+  enabled: false,
+  protocol: 'http',
+  host: '',
+  port: '',
+  username: '',
+  password: ''
+};
+const LOGIN_PROXY_CONFIG_FILE_NAME = 'login-proxy-config.json';
+const LOGIN_PROXY_RELAY_KEY = 'login-proxy';
+let loginProxyConfigCache: DesktopLoginProxyConfig | null = null;
+let loginProxyConfigLoadPromise: Promise<DesktopLoginProxyConfig> | null = null;
+let loginProxyAppliedSignature: string | null = null;
+let loginProxyApplyPromise: Promise<DesktopLoginProxyConfig> | null = null;
+
+function resolveLoginProxyConfigPath() {
+  return path.join(app.getPath('userData'), 'state', LOGIN_PROXY_CONFIG_FILE_NAME);
+}
+
+function normalizeLoginProxyProtocol(value: unknown): LoginProxyProtocol {
+  return value === 'https' || value === 'socks5' ? value : 'http';
+}
+
+function normalizeLoginProxyPort(value: unknown) {
+  const parsed = Number.parseInt(`${value ?? ''}`.trim(), 10);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? String(parsed) : '';
+}
+
+function normalizeLoginProxyConfig(value: unknown): DesktopLoginProxyConfig {
+  const source = value && typeof value === 'object'
+    ? value as Partial<DesktopLoginProxyConfig> & { config?: unknown }
+    : {};
+  const candidate = source.config && typeof source.config === 'object'
+    ? source.config as Partial<DesktopLoginProxyConfig>
+    : source;
+  const host = `${candidate.host ?? ''}`.trim();
+  const port = normalizeLoginProxyPort(candidate.port);
+  return {
+    enabled: candidate.enabled === true && Boolean(host && port),
+    protocol: normalizeLoginProxyProtocol(candidate.protocol),
+    host,
+    port,
+    username: `${candidate.username ?? ''}`.trim(),
+    password: `${candidate.password ?? ''}`
+  };
+}
+
+function assertValidLoginProxyConfigForSave(config: DesktopLoginProxyConfig) {
+  if (!config.enabled) {
+    return;
+  }
+  if (!config.host || !config.port) {
+    throw new Error('login_proxy_config_invalid');
+  }
+}
+
+function buildLoginProxyConfigSignature(config: DesktopLoginProxyConfig) {
+  return [
+    config.enabled ? 'enabled' : 'disabled',
+    config.protocol,
+    config.host,
+    config.port,
+    createHash('sha256')
+      .update(config.username)
+      .update('\0')
+      .update(config.password)
+      .digest('hex')
+      .slice(0, 16)
+  ].join('|');
+}
+
+async function readLoginProxyConfig(): Promise<DesktopLoginProxyConfig> {
+  if (loginProxyConfigCache) {
+    return loginProxyConfigCache;
+  }
+  if (loginProxyConfigLoadPromise) {
+    return loginProxyConfigLoadPromise;
+  }
+  loginProxyConfigLoadPromise = (async () => {
+    try {
+      const raw = await readFile(resolveLoginProxyConfigPath(), 'utf8');
+      loginProxyConfigCache = normalizeLoginProxyConfig(JSON.parse(raw));
+    } catch {
+      loginProxyConfigCache = DEFAULT_LOGIN_PROXY_CONFIG;
+    } finally {
+      loginProxyConfigLoadPromise = null;
+    }
+    return loginProxyConfigCache;
+  })();
+  return loginProxyConfigLoadPromise;
+}
+
+async function persistLoginProxyConfig(value: unknown): Promise<DesktopLoginProxyConfig> {
+  const config = normalizeLoginProxyConfig(value);
+  assertValidLoginProxyConfigForSave(config);
+  loginProxyConfigCache = config;
+  const filePath = resolveLoginProxyConfigPath();
+  await mkdir(path.dirname(filePath), { recursive: true });
+  await writeFile(filePath, JSON.stringify({
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    config
+  }, null, 2));
+  loginProxyAppliedSignature = null;
+  return applyLoginProxyConfigToDefaultSession('login_proxy_config_saved');
+}
+
+function toLoginProxyWorkspaceConfig(config: DesktopLoginProxyConfig): WorkspaceSocialProxyBindingConfig {
+  return {
+    id: LOGIN_PROXY_RELAY_KEY,
+    name: 'Login Proxy',
+    protocol: config.protocol,
+    host: config.host,
+    port: Number.parseInt(config.port, 10),
+    username: config.username || null,
+    password: config.password || null
+  };
+}
+
+async function buildLoginProxyRules(config: DesktopLoginProxyConfig) {
+  const proxyConfig = toLoginProxyWorkspaceConfig(config);
+  if (isAuthenticatedSocksProxyConfig(proxyConfig)) {
+    const relay = await ensureAuthenticatedSocksProxyRelay(LOGIN_PROXY_RELAY_KEY, proxyConfig);
+    return `socks5://${relay.localHost}:${relay.localPort}`;
+  }
+  disposeAuthenticatedSocksProxyRelay(LOGIN_PROXY_RELAY_KEY, 'login_proxy_without_socks_auth');
+  const protocol = proxyConfig.protocol === 'socks5' ? 'socks5' : proxyConfig.protocol;
+  return `${protocol}://${proxyConfig.host}:${proxyConfig.port}`;
+}
+
+async function applyLoginProxyConfigToDefaultSession(reason: string): Promise<DesktopLoginProxyConfig> {
+  if (loginProxyApplyPromise) {
+    return loginProxyApplyPromise;
+  }
+  loginProxyApplyPromise = (async () => {
+    const config = await readLoginProxyConfig();
+    const signature = buildLoginProxyConfigSignature(config);
+    if (signature === loginProxyAppliedSignature) {
+      return config;
+    }
+
+    if (!config.enabled) {
+      disposeAuthenticatedSocksProxyRelay(LOGIN_PROXY_RELAY_KEY, `login_proxy_disabled:${reason}`);
+      await session.defaultSession.setProxy({ mode: 'system' });
+      await session.defaultSession.closeAllConnections().catch(() => undefined);
+      loginProxyAppliedSignature = signature;
+      return config;
+    }
+
+    const proxyRules = await buildLoginProxyRules(config);
+    await session.defaultSession.setProxy({
+      mode: 'fixed_servers',
+      proxyRules
+    });
+    await session.defaultSession.closeAllConnections().catch(() => undefined);
+    loginProxyAppliedSignature = signature;
+    console.info('[login-proxy] default session proxy applied', {
+      reason,
+      protocol: config.protocol,
+      host: config.host,
+      port: config.port,
+      authenticated: Boolean(config.username)
+    });
+    return config;
+  })();
+  try {
+    return await loginProxyApplyPromise;
+  } finally {
+    loginProxyApplyPromise = null;
+  }
+}
+
+function isBusinessServiceProxyAuthRequest(request: Electron.AuthenticationResponseDetails) {
+  try {
+    const authHost = new URL(authBaseUrl).hostname;
+    const requestHost = new URL(request.url).hostname;
+    return requestHost === authHost || requestHost.endsWith(`.${authHost}`);
+  } catch {
+    return false;
+  }
+}
+
+function installLoginProxyAuthenticationHandler() {
+  app.on('login', (event, _webContents, request, authInfo, callback) => {
+    const config = loginProxyConfigCache;
+    if (!config?.enabled || !config.username || !authInfo?.isProxy) {
+      return;
+    }
+    if (!isBusinessServiceProxyAuthRequest(request)) {
+      return;
+    }
+    const expectedPort = Number.parseInt(config.port, 10);
+    const authHostMatches = `${authInfo.host ?? ''}`.trim().toLowerCase() === config.host.toLowerCase();
+    const authPortMatches = !Number.isInteger(expectedPort) || Number(authInfo.port) === expectedPort;
+    if (!authHostMatches || !authPortMatches) {
+      return;
+    }
+    event.preventDefault();
+    callback(config.username, config.password);
+  });
+}
+
 const registryClient = createRegistryClient({
   baseUrl: pluginServiceBaseUrl,
   contractMode: 'kt4'
@@ -1456,7 +1693,8 @@ const authClient = createAuthClient({
   clientBranch: 'mainline',
   contractMode: 'kt4',
   clientType: 'desktop-client',
-  clientVersion: APP_VERSION
+  clientVersion: APP_VERSION,
+  fetchImpl: desktopBusinessFetch
 });
 
 const entitlementClient = createEntitlementClient({
@@ -1553,7 +1791,8 @@ const authRuntime = createAuthRuntime({
   clientType: 'desktop-client',
   clientVersion: APP_VERSION,
   publicBrandScopeType,
-  publicBrandInstitutionId
+  publicBrandInstitutionId,
+  fetchImpl: desktopBusinessFetch
 });
 
 const clientLanguageRuntime = createClientLanguageRuntime({
@@ -1564,7 +1803,8 @@ const clientLanguageRuntime = createClientLanguageRuntime({
     clientBranch: 'mainline',
     contractMode: 'kt4',
     clientType: 'desktop-client',
-    clientVersion: APP_VERSION
+    clientVersion: APP_VERSION,
+    fetchImpl: desktopBusinessFetch
   }),
   appVersion: APP_VERSION,
   cacheFilePath: () => path.join(app.getPath('userData'), 'state', 'client-ui-languages.json')
@@ -3849,6 +4089,91 @@ async function measureBusinessDnsFetchLatency(
   }
 }
 
+async function measureLoginProxyBusinessEndpointLatency(
+  label: string,
+  targetUrl: string,
+  transformLatencyMs: (rttMs: number) => number = (rttMs) => rttMs
+): Promise<DesktopLoginNetworkProbeV1> {
+  const activeNetworkInterfaceNames = resolveActiveNetworkInterfaceNames();
+  const vpnDetected = activeNetworkInterfaceNames.some(isVpnNetworkInterfaceName);
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BUSINESS_ENDPOINT_PROBE_TIMEOUT_MS);
+  const detailBase = {
+    kind: 'business-http' as const,
+    target: targetUrl,
+    label,
+    addressFamily: 'system' as const,
+    dnsProviderId: 'login-proxy',
+    dnsProviderName: '登录代理',
+    proxyDetected: true,
+    vpnDetected
+  };
+
+  try {
+    await applyLoginProxyConfigToDefaultSession('login_business_probe');
+    const response = await session.defaultSession.fetch(targetUrl, {
+      method: 'GET',
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: {
+        'Cache-Control': 'no-cache'
+      }
+    } as Parameters<Session['fetch']>[1]);
+    await response.text().catch(() => '');
+    const rawLatencyMs = Date.now() - startedAt;
+    const latencyMs = Math.max(1, transformLatencyMs(rawLatencyMs));
+    const status: DesktopLoginNetworkProbeV1['status'] = response.ok ? 'ok' : 'failed';
+    const errorKind: DesktopLoginNetworkProbeErrorKindV1 | undefined = response.ok ? undefined : 'http_error';
+    const error = response.ok ? undefined : `business_probe_http_${response.status}`;
+    return {
+      probeId: 'business',
+      label,
+      latencyMs,
+      status,
+      error,
+      errorKind,
+      addressFamily: 'system',
+      dnsProviderId: 'login-proxy',
+      dnsProviderName: '登录代理',
+      proxyDetected: true,
+      vpnDetected,
+      details: [{
+        ...detailBase,
+        latencyMs: rawLatencyMs,
+        status,
+        error,
+        errorKind
+      }]
+    };
+  } catch (error) {
+    const errorKind = classifyBusinessProbeErrorKind(error, 'system');
+    const status = errorKind === 'request_timeout' ? 'timeout' : 'failed';
+    return {
+      probeId: 'business',
+      label,
+      latencyMs: Date.now() - startedAt,
+      status,
+      error: error instanceof Error ? error.message : 'network_probe_failed',
+      errorKind,
+      addressFamily: 'system',
+      dnsProviderId: 'login-proxy',
+      dnsProviderName: '登录代理',
+      proxyDetected: true,
+      vpnDetected,
+      details: [{
+        ...detailBase,
+        latencyMs: Date.now() - startedAt,
+        status,
+        error: error instanceof Error ? error.message : 'network_probe_failed',
+        errorKind
+      }]
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function measureBusinessAddressFamilyLatency(args: {
   label: string;
   targetUrl: string;
@@ -4596,9 +4921,13 @@ async function captureSupportFeedbackScreenshot(): Promise<DesktopSupportLocalAt
 }
 
 async function measureLoginDiagnostics() {
+  const loginProxyConfig = await applyLoginProxyConfigToDefaultSession('login_diagnostics');
+  const businessProbePromise = loginProxyConfig.enabled
+    ? measureLoginProxyBusinessEndpointLatency('业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2))
+    : measureBusinessEndpointLatency('业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2));
   const [networkProbe, rawBusinessProbe, system] = await Promise.all([
     measureNetworkLatency('network', '公网出口参考'),
-    measureBusinessEndpointLatency('业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2)),
+    businessProbePromise,
     buildDesktopSystemInfo().catch((error) => {
       console.warn('[login-diagnostics] system probe failed', error);
       return undefined;
@@ -6617,6 +6946,7 @@ let loginProxySettingsWindowHandle: LoginProxySettingsWindowHandle | null = null
 let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null;
 let announcementDetailWindowHandle: AnnouncementDetailWindowHandle | null = null;
 let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
+let changePasswordWindowHandle: ChangePasswordWindowHandle | null = null;
 let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
 let appUpdateWindowHandle: AppUpdateWindowHandle | null = null;
 let pluginDiagnosticsWindowHandle: PluginDiagnosticsWindowHandle | null = null;
@@ -8119,9 +8449,11 @@ function canReuseWorkspaceBrowserViewHandle(
     handle &&
     !handle.view.webContents.isDestroyed() &&
     handle.binding.partitionKey === binding.partitionKey &&
+    handle.binding.sourceUrl === binding.sourceUrl &&
     handle.binding.userAgent === binding.userAgent &&
     handle.binding.proxyBindingSignature === binding.proxyBindingSignature &&
-    Boolean(handle.binding.runtimeBinding) === Boolean(binding.runtimeBinding)
+    Boolean(handle.binding.runtimeBinding) === Boolean(binding.runtimeBinding) &&
+    handle.binding.runtimeSelectionSignature === binding.runtimeSelectionSignature
   );
 }
 
@@ -17307,6 +17639,19 @@ function createWorkspaceRuntimeBinding(instance: DesktopPlatformInstanceV1): Run
   };
 }
 
+function buildRuntimeArtifactContentHash(preparedArtifacts?: PluginPreparedArtifacts | null) {
+  if (!preparedArtifacts) {
+    return 'no-artifact';
+  }
+
+  return createHash('sha256')
+    .update(preparedArtifacts.runtime ?? '', 'utf8')
+    .update('\n/* kt4-runtime-styles */\n', 'utf8')
+    .update(preparedArtifacts.styles ?? '', 'utf8')
+    .digest('hex')
+    .slice(0, 16);
+}
+
 function getRuntimePageSelectionSignature(platform: RuntimePlatform) {
   const selection = runtimePagePluginSelections.get(platform);
   if (!selection) {
@@ -17314,10 +17659,13 @@ function getRuntimePageSelectionSignature(platform: RuntimePlatform) {
   }
 
   return [
+    APP_VERSION,
     selection.plugin.pluginId,
     selection.plugin.version,
     selection.source,
-    selection.preparedArtifacts?.preparedAt ?? ''
+    selection.preparedArtifacts?.runtimeBytes ?? 0,
+    selection.preparedArtifacts?.stylesBytes ?? 0,
+    buildRuntimeArtifactContentHash(selection.preparedArtifacts)
   ].join(':');
 }
 
@@ -17504,19 +17852,10 @@ async function clearPlatformRuntimeCaches(args: {
   platform: string;
   sourceUrl?: string | null;
   instanceId: string;
-  aggressive?: boolean;
 }) {
   const partitionSession = session.fromPartition(args.partitionKey);
   const resolvedSourceUrl = resolvePlatformSourceUrl(args.platform, args.sourceUrl);
-  const origin = (() => {
-    try {
-      return new URL(resolvedSourceUrl).origin;
-    } catch (_error) {
-      return undefined;
-    }
-  })();
 
-  const allowPersistentStorageReset = args.aggressive && args.platform !== 'whatsapp';
   const steps: Array<{ name: string; run: () => Promise<void> }> = [
     {
       name: 'closeAllConnections',
@@ -17529,16 +17868,6 @@ async function clearPlatformRuntimeCaches(args: {
     {
       name: 'clearCodeCaches',
       run: () => partitionSession.clearCodeCaches({ urls: [resolvedSourceUrl] })
-    },
-    {
-      name: 'clearStorageData',
-      run: () =>
-        partitionSession.clearStorageData({
-          origin,
-          storages: allowPersistentStorageReset
-            ? ['serviceworkers', 'cachestorage', 'shadercache', 'filesystem', 'indexdb', 'localstorage', 'websql']
-            : ['serviceworkers', 'cachestorage', 'shadercache']
-        })
     },
     {
       name: 'clearSharedDictionaryCache',
@@ -17561,6 +17890,88 @@ async function clearPlatformRuntimeCaches(args: {
         error: error instanceof Error ? error.message : String(error)
       });
     }
+  }
+}
+
+async function clearPlatformPartitionDataForDeletedInstance(args: {
+  partitionKey: string;
+  platform: string;
+  instanceId: string;
+}) {
+  const partitionSession = session.fromPartition(args.partitionKey);
+  const steps: Array<{ name: string; run: () => Promise<void> }> = [
+    {
+      name: 'closeAllConnections',
+      run: () => partitionSession.closeAllConnections()
+    },
+    {
+      name: 'flushStorageData',
+      run: async () => {
+        partitionSession.flushStorageData();
+      }
+    },
+    {
+      name: 'clearStorageData',
+      run: () =>
+        partitionSession.clearStorageData({
+          storages: [
+            'cookies',
+            'filesystem',
+            'indexdb',
+            'localstorage',
+            'shadercache',
+            'websql',
+            'serviceworkers',
+            'cachestorage'
+          ]
+        })
+    },
+    {
+      name: 'clearCodeCaches',
+      run: () => partitionSession.clearCodeCaches({})
+    },
+    {
+      name: 'clearHostResolverCache',
+      run: () => partitionSession.clearHostResolverCache()
+    },
+    {
+      name: 'clearSharedDictionaryCache',
+      run: () => partitionSession.clearSharedDictionaryCache()
+    },
+    {
+      name: 'clearCache',
+      run: () => partitionSession.clearCache()
+    }
+  ];
+
+  for (const step of steps) {
+    try {
+      await step.run();
+    } catch (error) {
+      console.warn('[workspace-browser] deleted instance partition cleanup step failed', {
+        instanceId: args.instanceId,
+        platform: args.platform,
+        step: step.name,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+}
+
+async function disposePlatformInstanceRuntimeSurfaces(instanceId: string, reason: string, source: string) {
+  const activeHandle = Array.from(runtimeWindowHandles.values()).find(
+    (handle) => handle.binding.instanceId === instanceId
+  );
+  if (activeHandle) {
+    await closeRuntimeWindow(activeHandle.binding.platform);
+  }
+
+  const workspaceHandle = workspaceBrowserViewHandles.get(instanceId);
+  if (workspaceHandle) {
+    destroyWorkspaceBrowserView(workspaceHandle, reason, {
+      source,
+      instanceId
+    });
   }
 }
 
@@ -17596,8 +18007,385 @@ function buildWorkspaceSocialProxyBindingSignature(proxyConfig?: WorkspaceSocial
     proxyConfig.protocol,
     proxyConfig.host,
     proxyConfig.port,
-    proxyConfig.username ? 'auth' : 'anonymous'
+    buildWorkspaceSocialProxyCredentialSignature(proxyConfig)
   ].join('|');
+}
+
+function buildWorkspaceSocialProxyCredentialSignature(proxyConfig: WorkspaceSocialProxyBindingConfig) {
+  if (!proxyConfig.username) {
+    return 'anonymous';
+  }
+  const digest = createHash('sha256')
+    .update(proxyConfig.username)
+    .update('\0')
+    .update(proxyConfig.password ?? '')
+    .digest('hex')
+    .slice(0, 16);
+  return `auth:${digest}`;
+}
+
+interface AuthenticatedSocksProxyRelay {
+  key: string;
+  signature: string;
+  server: NodeNetServer;
+  localHost: string;
+  localPort: number;
+  sockets: Set<NodeNetSocket>;
+}
+
+interface SocksProxyConnectRequest {
+  requestBuffer: Buffer;
+}
+
+const authenticatedSocksProxyRelays = new Map<string, AuthenticatedSocksProxyRelay>();
+
+function isAuthenticatedSocksProxyConfig(proxyConfig?: WorkspaceSocialProxyBindingConfig | null) {
+  return proxyConfig?.protocol === 'socks5' && Boolean(proxyConfig.username);
+}
+
+function buildAuthenticatedSocksProxyRelaySignature(proxyConfig: WorkspaceSocialProxyBindingConfig) {
+  return [
+    proxyConfig.protocol,
+    proxyConfig.host,
+    proxyConfig.port,
+    buildWorkspaceSocialProxyCredentialSignature(proxyConfig)
+  ].join('|');
+}
+
+class BufferedSocketReader {
+  private buffer: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+  private pending: {
+    length: number;
+    resolve: (chunk: Buffer) => void;
+    reject: (error: Error) => void;
+  } | null = null;
+  private closed = false;
+  private readonly onDataBound = (chunk: Buffer) => {
+    this.buffer = this.buffer.length > 0 ? Buffer.concat([this.buffer, chunk]) : chunk;
+    this.flush();
+  };
+  private readonly onErrorBound = (error: Error) => {
+    this.fail(error);
+  };
+  private readonly onCloseBound = () => {
+    this.closed = true;
+    this.fail(new Error('socket_closed'));
+  };
+
+  constructor(private readonly socket: NodeNetSocket) {
+    socket.on('data', this.onDataBound);
+    socket.once('error', this.onErrorBound);
+    socket.once('close', this.onCloseBound);
+  }
+
+  read(length: number): Promise<Buffer> {
+    if (length <= 0) {
+      return Promise.resolve(Buffer.alloc(0));
+    }
+    if (this.buffer.length >= length) {
+      return Promise.resolve(this.take(length));
+    }
+    if (this.closed) {
+      return Promise.reject(new Error('socket_closed'));
+    }
+    return new Promise((resolve, reject) => {
+      this.pending = { length, resolve, reject };
+      this.flush();
+    });
+  }
+
+  consumeRemaining() {
+    const remaining = this.buffer;
+    this.buffer = Buffer.alloc(0);
+    return remaining;
+  }
+
+  detach() {
+    this.socket.off('data', this.onDataBound);
+    this.socket.off('error', this.onErrorBound);
+    this.socket.off('close', this.onCloseBound);
+  }
+
+  private take(length: number) {
+    const chunk = this.buffer.subarray(0, length);
+    this.buffer = this.buffer.subarray(length);
+    return chunk;
+  }
+
+  private flush() {
+    if (!this.pending || this.buffer.length < this.pending.length) {
+      return;
+    }
+    const pending = this.pending;
+    this.pending = null;
+    pending.resolve(this.take(pending.length));
+  }
+
+  private fail(error: Error) {
+    if (!this.pending) {
+      return;
+    }
+    const pending = this.pending;
+    this.pending = null;
+    pending.reject(error);
+  }
+}
+
+async function ensureAuthenticatedSocksProxyRelay(
+  key: string,
+  proxyConfig: WorkspaceSocialProxyBindingConfig
+): Promise<AuthenticatedSocksProxyRelay> {
+  const signature = buildAuthenticatedSocksProxyRelaySignature(proxyConfig);
+  const existing = authenticatedSocksProxyRelays.get(key);
+  if (existing?.signature === signature) {
+    return existing;
+  }
+  disposeAuthenticatedSocksProxyRelay(key, 'relay_signature_changed');
+
+  const sockets = new Set<NodeNetSocket>();
+  const server = createServer((client) => {
+    client.setNoDelay(true);
+    client.on('error', () => undefined);
+    sockets.add(client);
+    client.on('close', () => {
+      sockets.delete(client);
+    });
+    void handleAuthenticatedSocksProxyRelayConnection(client, proxyConfig).catch((error) => {
+      if (!client.destroyed) {
+        writeSocksReply(client, 0x01);
+        client.destroy();
+      }
+      console.warn('[workspace-browser] authenticated socks relay connection failed', {
+        proxyId: proxyConfig.id,
+        proxyHost: proxyConfig.host,
+        proxyPort: proxyConfig.port,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      server.off('error', onError);
+      server.off('listening', onListening);
+    };
+    const onError = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    const onListening = () => {
+      cleanup();
+      resolve();
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(0, '127.0.0.1');
+  });
+
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    server.close();
+    throw new Error('authenticated_socks_relay_listen_failed');
+  }
+
+  const relay: AuthenticatedSocksProxyRelay = {
+    key,
+    signature,
+    server,
+    localHost: '127.0.0.1',
+    localPort: (address as AddressInfo).port,
+    sockets
+  };
+  authenticatedSocksProxyRelays.set(key, relay);
+  console.info('[workspace-browser] authenticated socks relay started', {
+    key,
+    proxyId: proxyConfig.id,
+    proxyHost: proxyConfig.host,
+    proxyPort: proxyConfig.port,
+    localPort: relay.localPort
+  });
+  return relay;
+}
+
+function disposeAuthenticatedSocksProxyRelay(key: string, reason: string) {
+  const relay = authenticatedSocksProxyRelays.get(key);
+  if (!relay) {
+    return;
+  }
+  authenticatedSocksProxyRelays.delete(key);
+  for (const socket of relay.sockets) {
+    socket.destroy();
+  }
+  relay.server.close(() => undefined);
+  console.info('[workspace-browser] authenticated socks relay stopped', {
+    key,
+    reason,
+    localPort: relay.localPort
+  });
+}
+
+function disposeAllAuthenticatedSocksProxyRelays(reason: string) {
+  for (const key of Array.from(authenticatedSocksProxyRelays.keys())) {
+    disposeAuthenticatedSocksProxyRelay(key, reason);
+  }
+}
+
+async function handleAuthenticatedSocksProxyRelayConnection(
+  client: NodeNetSocket,
+  proxyConfig: WorkspaceSocialProxyBindingConfig
+) {
+  const clientReader = new BufferedSocketReader(client);
+  const greetingHeader = await clientReader.read(2);
+  if (greetingHeader[0] !== 0x05) {
+    throw new Error('unsupported_socks_client_version');
+  }
+  await clientReader.read(greetingHeader[1]);
+  client.write(Buffer.from([0x05, 0x00]));
+
+  const connectRequest = await readSocksConnectRequest(clientReader);
+  const upstream = await connectAuthenticatedUpstreamSocksProxy(proxyConfig);
+  upstream.on('error', () => undefined);
+  const upstreamReader = new BufferedSocketReader(upstream);
+  try {
+    await authenticateUpstreamSocksProxy(upstream, upstreamReader, proxyConfig);
+    upstream.write(connectRequest.requestBuffer);
+    const upstreamReply = await readSocksConnectReply(upstreamReader);
+    if (upstreamReply !== 0x00) {
+      writeSocksReply(client, upstreamReply);
+      throw new Error(`upstream_socks_connect_failed_${upstreamReply}`);
+    }
+    writeSocksReply(client, 0x00);
+
+    const pendingClientData = clientReader.consumeRemaining();
+    const pendingUpstreamData = upstreamReader.consumeRemaining();
+    clientReader.detach();
+    upstreamReader.detach();
+    if (pendingClientData.length > 0) {
+      upstream.write(pendingClientData);
+    }
+    if (pendingUpstreamData.length > 0) {
+      client.write(pendingUpstreamData);
+    }
+    client.pipe(upstream);
+    upstream.pipe(client);
+    client.on('close', () => upstream.destroy());
+    upstream.on('close', () => client.destroy());
+  } catch (error) {
+    clientReader.detach();
+    upstreamReader.detach();
+    upstream.destroy();
+    throw error;
+  }
+}
+
+async function readSocksConnectRequest(reader: BufferedSocketReader): Promise<SocksProxyConnectRequest> {
+  const header = await reader.read(4);
+  if (header[0] !== 0x05) {
+    throw new Error('unsupported_socks_request_version');
+  }
+  if (header[1] !== 0x01) {
+    throw new Error('unsupported_socks_command');
+  }
+  const addressType = header[3];
+  let rest: Buffer;
+  if (addressType === 0x01) {
+    rest = await reader.read(6);
+  } else if (addressType === 0x03) {
+    const lengthByte = await reader.read(1);
+    rest = Buffer.concat([lengthByte, await reader.read(lengthByte[0] + 2)]);
+  } else if (addressType === 0x04) {
+    rest = await reader.read(18);
+  } else {
+    throw new Error('unsupported_socks_address_type');
+  }
+  return {
+    requestBuffer: Buffer.concat([header, rest])
+  };
+}
+
+async function connectAuthenticatedUpstreamSocksProxy(proxyConfig: WorkspaceSocialProxyBindingConfig) {
+  const upstream = createConnection({
+    host: proxyConfig.host,
+    port: proxyConfig.port
+  });
+  upstream.setNoDelay(true);
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      upstream.off('connect', onConnect);
+      upstream.off('error', onError);
+    };
+    const onConnect = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    upstream.once('connect', onConnect);
+    upstream.once('error', onError);
+  });
+  return upstream;
+}
+
+async function authenticateUpstreamSocksProxy(
+  upstream: NodeNetSocket,
+  reader: BufferedSocketReader,
+  proxyConfig: WorkspaceSocialProxyBindingConfig
+) {
+  upstream.write(Buffer.from([0x05, 0x02, 0x00, 0x02]));
+  const methodResponse = await reader.read(2);
+  if (methodResponse[0] !== 0x05) {
+    throw new Error('invalid_upstream_socks_version');
+  }
+  if (methodResponse[1] === 0x00) {
+    return;
+  }
+  if (methodResponse[1] !== 0x02) {
+    throw new Error('upstream_socks_auth_method_rejected');
+  }
+
+  const username = Buffer.from(proxyConfig.username ?? '');
+  const password = Buffer.from(proxyConfig.password ?? '');
+  if (username.length > 255 || password.length > 255) {
+    throw new Error('upstream_socks_credentials_too_long');
+  }
+  upstream.write(Buffer.concat([
+    Buffer.from([0x01, username.length]),
+    username,
+    Buffer.from([password.length]),
+    password
+  ]));
+  const authResponse = await reader.read(2);
+  if (authResponse[0] !== 0x01 || authResponse[1] !== 0x00) {
+    throw new Error('upstream_socks_auth_failed');
+  }
+}
+
+async function readSocksConnectReply(reader: BufferedSocketReader) {
+  const header = await reader.read(4);
+  if (header[0] !== 0x05) {
+    throw new Error('invalid_upstream_socks_reply_version');
+  }
+  const addressType = header[3];
+  if (addressType === 0x01) {
+    await reader.read(6);
+  } else if (addressType === 0x03) {
+    const lengthByte = await reader.read(1);
+    await reader.read(lengthByte[0] + 2);
+  } else if (addressType === 0x04) {
+    await reader.read(18);
+  } else {
+    throw new Error('invalid_upstream_socks_reply_address_type');
+  }
+  return header[1];
+}
+
+function writeSocksReply(socket: NodeNetSocket, reply: number) {
+  if (socket.destroyed) {
+    return;
+  }
+  socket.write(Buffer.from([0x05, reply, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]));
 }
 
 function resolveSocialProxyIdForAssignment(
@@ -17678,15 +18466,24 @@ function resolveWorkspaceSocialProxyBindingConfig(
 async function applyWorkspaceSessionProxy(binding: WorkspaceBrowserBinding) {
   const browserSession = session.fromPartition(binding.partitionKey);
   if (!binding.proxyConfig) {
+    disposeAuthenticatedSocksProxyRelay(binding.instanceId, 'workspace_direct_proxy');
     await browserSession.setProxy({ mode: 'system' });
     await browserSession.closeAllConnections().catch(() => undefined);
     await markWorkspaceProxyApplyResult(binding, null);
     return;
   }
-  const protocol = binding.proxyConfig.protocol === 'socks5' ? 'socks5' : binding.proxyConfig.protocol;
+  let proxyRules: string;
+  if (isAuthenticatedSocksProxyConfig(binding.proxyConfig)) {
+    const relay = await ensureAuthenticatedSocksProxyRelay(binding.instanceId, binding.proxyConfig);
+    proxyRules = `socks5://${relay.localHost}:${relay.localPort}`;
+  } else {
+    disposeAuthenticatedSocksProxyRelay(binding.instanceId, 'workspace_proxy_without_socks_auth');
+    const protocol = binding.proxyConfig.protocol === 'socks5' ? 'socks5' : binding.proxyConfig.protocol;
+    proxyRules = `${protocol}://${binding.proxyConfig.host}:${binding.proxyConfig.port}`;
+  }
   await browserSession.setProxy({
     mode: 'fixed_servers',
-    proxyRules: `${protocol}://${binding.proxyConfig.host}:${binding.proxyConfig.port}`
+    proxyRules
   });
   await browserSession.closeAllConnections().catch(() => undefined);
   await markWorkspaceProxyApplyResult(binding, null);
@@ -17957,6 +18754,7 @@ function destroyWorkspaceBrowserView(
   clearWorkspaceTelegramConversationProbe(handle.binding.instanceId);
   resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
   clearWorkspaceBrowserRecoveryState(handle.binding.instanceId);
+  disposeAuthenticatedSocksProxyRelay(handle.binding.instanceId, `workspace_destroy:${reason}`);
   detachWorkspaceBrowserView(handle, `destroy:${reason}`, details);
   if (workspaceBrowserViewHandles.get(handle.binding.instanceId) === handle) {
     workspaceBrowserViewHandles.delete(handle.binding.instanceId);
@@ -22351,6 +23149,7 @@ async function runShutdownCleanup(source: string) {
     } catch {
       // best effort
     }
+    disposeAllAuthenticatedSocksProxyRelays('app_shutdown');
 
     try {
       await closeAllRuntimeWindows();
@@ -22577,6 +23376,21 @@ function closeRegisterAccountWindow() {
 
   if (registerAccountWindowHandle === currentHandle) {
     registerAccountWindowHandle = null;
+  }
+}
+
+function closeChangePasswordWindow() {
+  const currentHandle = changePasswordWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (changePasswordWindowHandle === currentHandle) {
+    changePasswordWindowHandle = null;
   }
 }
 
@@ -22832,6 +23646,17 @@ function syncDesktopConfirmWindowTheme(theme: DesktopWindowTheme) {
   currentHandle.window.webContents.send('kt4-desktop:desktop-confirm-window-theme-changed', { theme });
 }
 
+function syncChangePasswordWindowTheme(theme: DesktopWindowTheme) {
+  const currentHandle = changePasswordWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  currentHandle.theme = theme;
+  currentHandle.window.setBackgroundColor('#00000000');
+  currentHandle.window.webContents.send('kt4-desktop:change-password-window-theme-changed', { theme });
+}
+
 function broadcastQuickPhraseSaved(phrase: QuickPhraseV1) {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
@@ -22900,7 +23725,7 @@ async function openDesktopConfirmWindow(
     return { confirmed: false, action: 'closed' };
   }
 
-  const kind: DesktopConfirmWindowKind = args.kind === 'quit-client' ? 'quit-client' : 'logout-and-quit';
+  const kind = normalizeDesktopConfirmWindowKind(args.kind);
   const locale = normalizeDesktopBrandLocale(args.locale) ?? resolveDesktopBrandLocale();
   const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
   const tone: DesktopConfirmWindowTone = args.tone === 'default' ? 'default' : 'danger';
@@ -24271,6 +25096,88 @@ async function openRegisterAccountWindow(
       registerAccountWindowHandle = null;
     }
     console.error('[register-account] failed to load register window', error);
+  });
+}
+
+async function openChangePasswordWindow(
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+  if (changePasswordWindowHandle && !changePasswordWindowHandle.window.isDestroyed()) {
+    changePasswordWindowHandle.locale = args.locale;
+    if (changePasswordWindowHandle.theme !== theme) {
+      syncChangePasswordWindowTheme(theme);
+    }
+    changePasswordWindowHandle.window.show();
+    changePasswordWindowHandle.window.focus();
+    return;
+  }
+
+  const parentBounds = resolvedParent.getBounds();
+  const width = 500;
+  const height = 430;
+  const x = Math.round(parentBounds.x + (parentBounds.width - width) / 2);
+  const y = Math.round(parentBounds.y + (parentBounds.height - height) / 2);
+
+  const changeWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: false,
+    width,
+    height,
+    minWidth: width,
+    minHeight: height,
+    x: Math.max(parentBounds.x + 12, x),
+    y: Math.max(parentBounds.y + 12, y),
+    resizable: false,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: true,
+    transparent: true,
+    roundedCorners: false,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    title: resolveDesktopAppTitle()
+  });
+
+  const handle: ChangePasswordWindowHandle = {
+    window: changeWindow,
+    locale: args.locale,
+    theme
+  };
+  changePasswordWindowHandle = handle;
+
+  changeWindow.on('closed', () => {
+    if (changePasswordWindowHandle === handle) {
+      changePasswordWindowHandle = null;
+    }
+  });
+
+  changeWindow.once('ready-to-show', () => {
+    changeWindow.show();
+    changeWindow.focus();
+  });
+
+  void loadRendererWindow(
+    changeWindow,
+    buildThemedRendererQuery({
+      modal: 'change-password',
+      locale: args.locale
+    }, theme)
+  ).catch((error) => {
+    if (!changeWindow.isDestroyed()) {
+      changeWindow.destroy();
+    }
+    if (changePasswordWindowHandle === handle) {
+      changePasswordWindowHandle = null;
+    }
+    console.error('[change-password] failed to load change password window', error);
   });
 }
 
@@ -26537,6 +27444,7 @@ ipcMain.handle(
     if (!inviteCode) {
       throw new Error('invite_code_required');
     }
+    await applyLoginProxyConfigToDefaultSession('verify_register_invitation');
     return authClient.verifyInvitation({ inviteCode }, 'desktop-register-invitation-verify');
   }
 );
@@ -26551,6 +27459,7 @@ ipcMain.handle(
     if (!inviteCode || !username || !password) {
       throw new Error('invite_code_username_password_required');
     }
+    await applyLoginProxyConfigToDefaultSession('register_account');
     return authClient.acceptInvitationRegistration(
       {
         inviteCode,
@@ -26889,12 +27798,29 @@ ipcMain.handle('kt4-desktop:test-social-proxy-config', async (_event, args: { id
   const startedAt = Date.now();
   const tempPartition = `persist:kt4.proxy-check.${authSnapshot.userId}.${proxy.id}`;
   const proxySession = session.fromPartition(tempPartition);
-  const protocol = proxy.protocol === 'socks5' ? 'socks5' : proxy.protocol;
-  const proxyRules = `${protocol}://${proxy.host}:${proxy.port}`;
   const secret = localPersistenceRuntime.getSocialProxySecret({
     userId: authSnapshot.userId,
     id: proxy.id
   });
+  const proxyConfig: WorkspaceSocialProxyBindingConfig = {
+    id: proxy.id,
+    name: proxy.name,
+    protocol: proxy.protocol,
+    host: proxy.host,
+    port: proxy.port,
+    username: proxy.username ?? null,
+    password: secret?.password ?? null
+  };
+  const proxyCheckRelayKey = `proxy-check:${authSnapshot.userId}:${proxy.id}`;
+  let proxyRules: string;
+  if (isAuthenticatedSocksProxyConfig(proxyConfig)) {
+    const relay = await ensureAuthenticatedSocksProxyRelay(proxyCheckRelayKey, proxyConfig);
+    proxyRules = `socks5://${relay.localHost}:${relay.localPort}`;
+  } else {
+    disposeAuthenticatedSocksProxyRelay(proxyCheckRelayKey, 'proxy_check_without_socks_auth');
+    const protocol = proxy.protocol === 'socks5' ? 'socks5' : proxy.protocol;
+    proxyRules = `${protocol}://${proxy.host}:${proxy.port}`;
+  }
   const loginHandler = (
     event: Electron.Event,
     _webContents: WebContents,
@@ -26908,9 +27834,7 @@ ipcMain.handle('kt4-desktop:test-social-proxy-config', async (_event, args: { id
   app.on('login', loginHandler);
   try {
     await proxySession.setProxy({ proxyRules });
-    const response = await net.fetch('https://www.cloudflare.com/cdn-cgi/trace', {
-      session: proxySession
-    } as unknown as RequestInit);
+    const response = await proxySession.fetch('https://www.cloudflare.com/cdn-cgi/trace');
     if (!response.ok) {
       throw new Error(`proxy_check_http_${response.status}`);
     }
@@ -26951,6 +27875,7 @@ ipcMain.handle('kt4-desktop:test-social-proxy-config', async (_event, args: { id
     });
   } finally {
     app.off('login', loginHandler);
+    disposeAuthenticatedSocksProxyRelay(proxyCheckRelayKey, 'proxy_check_complete');
   }
 });
 
@@ -27958,6 +28883,23 @@ ipcMain.handle(
   }
 );
 
+ipcMain.handle(
+  'kt4-desktop:open-change-password-window',
+  async (
+    event,
+    args: {
+      locale: DesktopBrandLocale;
+      theme?: DesktopWindowTheme;
+    }
+  ) => {
+    await openChangePasswordWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle('kt4-desktop:close-change-password-window', async (): Promise<void> => {
+  closeChangePasswordWindow();
+});
+
 ipcMain.handle('kt4-desktop:resize-announcements-panel', async (_event, args: { height: number }) => {
   resizeAnnouncementsPanelWindow(args.height);
 });
@@ -28360,6 +29302,56 @@ ipcMain.handle('kt4-desktop:archive-platform-instance', async (_event, args: { i
   return snapshot;
 });
 
+ipcMain.handle('kt4-desktop:delete-platform-instance', async (event, args: { instanceId: string }) => {
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    throw new Error('auth_required');
+  }
+
+  const instance = localPersistenceRuntime.resolvePlatformInstance({
+    userId: authSnapshot.userId,
+    instanceId: args.instanceId
+  });
+  if (!instance) {
+    throw new Error(`platform_instance_not_found:${args.instanceId}`);
+  }
+
+  const confirmation = await openDesktopConfirmWindow({
+    kind: 'delete-platform-instance',
+    locale: resolveDesktopBrandLocale(),
+    theme: workspaceRuntimeTheme,
+    tone: 'danger'
+  }, BrowserWindow.fromWebContents(event.sender));
+  if (!confirmation.confirmed) {
+    return localPersistenceRuntime.snapshot();
+  }
+
+  await disposePlatformInstanceRuntimeSurfaces(
+    args.instanceId,
+    'user_delete_instance',
+    'delete_platform_instance'
+  );
+
+  await conversationArchiveRuntime.ensureReady(authSnapshot.userId);
+  await conversationArchiveRuntime.purgePlatformInstanceData({
+    platform: instance.platform,
+    instanceId: instance.instanceId,
+    accountId: instance.instanceId
+  });
+
+  const snapshot = await localPersistenceRuntime.deletePlatformInstance({
+    userId: authSnapshot.userId,
+    instanceId: args.instanceId
+  });
+  await clearPlatformPartitionDataForDeletedInstance({
+    partitionKey: instance.partitionKey,
+    platform: instance.platform,
+    instanceId: instance.instanceId
+  });
+  void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-delete');
+  return snapshot;
+});
+
 ipcMain.handle(
   'kt4-desktop:activate-platform-instance',
   async (_event, args: { platform: string; instanceId?: string | null }) => {
@@ -28447,6 +29439,7 @@ ipcMain.handle(
     syncQuickPhraseEditWindowTheme(workspaceRuntimeTheme);
     syncPlatformAutoRestorePromptWindowTheme(workspaceRuntimeTheme);
     syncDesktopConfirmWindowTheme(workspaceRuntimeTheme);
+    syncChangePasswordWindowTheme(workspaceRuntimeTheme);
     await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
 );
@@ -28542,6 +29535,14 @@ ipcMain.handle('kt4-desktop:get-login-diagnostics', async () => {
   return measureLoginDiagnostics();
 });
 
+ipcMain.handle('kt4-desktop:get-login-proxy-config', async (): Promise<DesktopLoginProxyConfig> => {
+  return readLoginProxyConfig();
+});
+
+ipcMain.handle('kt4-desktop:set-login-proxy-config', async (_event, args: DesktopLoginProxyConfig): Promise<DesktopLoginProxyConfig> => {
+  return persistLoginProxyConfig(args);
+});
+
 ipcMain.handle('kt4-desktop:get-runtime-performance-snapshot', async (): Promise<DesktopRuntimePerformanceSnapshotV1> => {
   return runtimePerformanceMonitor.collectSnapshot('ipc');
 });
@@ -28555,6 +29556,7 @@ ipcMain.handle(
       password: string;
     }
   ): Promise<DesktopAuthSnapshotV1> => {
+    await applyLoginProxyConfigToDefaultSession('auth_login');
     const snapshot = await authRuntime.login(args);
     syncDesktopBrandPresentation(snapshot);
     if (snapshot.status === 'authenticated' && snapshot.userId) {
@@ -28589,9 +29591,16 @@ ipcMain.handle(
     args: {
       currentPassword: string;
       newPassword: string;
+      confirmPassword: string;
     }
   ): Promise<{ changed: boolean }> => {
     await authRuntime.changePassword(args);
+    const payload = { changed: true, occurredAt: new Date().toISOString() };
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) {
+        sendDesktopChannel(window.webContents, 'kt4-desktop:change-password-succeeded', payload);
+      }
+    }
     return { changed: true };
   }
 );
@@ -28892,6 +29901,7 @@ if (!hasSingleInstanceLock) {
   configureManagedBrowserUserAgentFallback();
   registerInstallerShutdownListenerOnce();
   registerAppActivateHandlerOnce();
+  installLoginProxyAuthenticationHandler();
 
   app.whenReady().then(() => {
     runtimePerformanceMonitor.startFromEnvironment();

@@ -182,3 +182,110 @@ test('release removes nav order entry and re-promote appends it to the end', asy
     });
   });
 });
+
+test('delete platform instance removes only the selected port local data', async () => {
+  await withRuntime(async (runtime) => {
+    const first = await runtime.createPlatformInstance({
+      userId: 'user-1',
+      platform: 'whatsapp',
+      displayName: 'WhatsApp A',
+      navVisible: true
+    });
+    const second = await runtime.createPlatformInstance({
+      userId: 'user-1',
+      platform: 'whatsapp',
+      displayName: 'WhatsApp B',
+      navVisible: true
+    });
+
+    await runtime.setPlatformInstanceNavOrder({
+      userId: 'user-1',
+      platform: 'whatsapp',
+      orderedInstanceIds: [first.instanceId, second.instanceId]
+    });
+    await runtime.activatePlatformInstance({
+      userId: 'user-1',
+      platform: 'whatsapp',
+      instanceId: first.instanceId
+    });
+    runtime.upsertQuickPhraseCustomerSendState({
+      userId: 'user-1',
+      platform: 'whatsapp',
+      instanceId: first.instanceId,
+      conversationKey: 'chat-a',
+      phraseId: 'phrase-a',
+      status: 'sent'
+    });
+    runtime.upsertQuickPhraseCustomerSendState({
+      userId: 'user-1',
+      platform: 'whatsapp',
+      instanceId: second.instanceId,
+      conversationKey: 'chat-b',
+      phraseId: 'phrase-b',
+      status: 'sent'
+    });
+    runtime.setConversationTranslationPreference({
+      userId: 'user-1',
+      platform: 'whatsapp',
+      accountId: first.instanceId,
+      conversationId: 'chat-a',
+      provider: 'google-local',
+      composerTranslationChannel: 'local-provider'
+    });
+    runtime.setConversationTranslationPreference({
+      userId: 'user-1',
+      platform: 'whatsapp',
+      accountId: second.instanceId,
+      conversationId: 'chat-b',
+      provider: 'google-local',
+      composerTranslationChannel: 'local-provider'
+    });
+
+    const deleted = await runtime.deletePlatformInstance({
+      userId: 'user-1',
+      instanceId: first.instanceId
+    });
+
+    assert.equal(deleted.instances.some((instance) => instance.instanceId === first.instanceId), false);
+    assert.equal(deleted.instances.some((instance) => instance.instanceId === second.instanceId), true);
+    assert.deepEqual(deleted.workspacePreference.platformInstanceNavOrder, {
+      whatsapp: [second.instanceId]
+    });
+    assert.equal(deleted.workspacePreference.lastInstanceId, null);
+    assert.deepEqual(
+      runtime.listQuickPhraseCustomerSendStates({
+        userId: 'user-1',
+        platform: 'whatsapp',
+        instanceId: first.instanceId,
+        conversationKey: 'chat-a'
+      }),
+      []
+    );
+    assert.equal(
+      runtime.listQuickPhraseCustomerSendStates({
+        userId: 'user-1',
+        platform: 'whatsapp',
+        instanceId: second.instanceId,
+        conversationKey: 'chat-b'
+      }).length,
+      1
+    );
+    assert.equal(
+      runtime.getConversationTranslationPreference({
+        userId: 'user-1',
+        platform: 'whatsapp',
+        accountId: first.instanceId,
+        conversationId: 'chat-a'
+      }),
+      null
+    );
+    assert.ok(
+      runtime.getConversationTranslationPreference({
+        userId: 'user-1',
+        platform: 'whatsapp',
+        accountId: second.instanceId,
+        conversationId: 'chat-b'
+      })
+    );
+  });
+});

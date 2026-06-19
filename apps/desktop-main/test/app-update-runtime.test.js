@@ -14,6 +14,7 @@ const {
   normalizeDesktopAppUpdateHistoryManifest,
   normalizeDesktopAppUpdateManifest,
   resolvePreferredDesktopAppUpdatePackageDownloadUrl,
+  selectDesktopAppIncrementalUpdatePackage,
   selectDesktopAppUpdatePackage
 } = require('../dist/app-update-runtime.js');
 
@@ -103,11 +104,15 @@ function readRequestHeader(init, name) {
   return headers[name] ?? headers[name.toLowerCase()] ?? null;
 }
 
-test('compareDesktopAppVersions compares numeric release parts', () => {
+test('compareDesktopAppVersions compares SemVer release and prerelease parts', () => {
   assert.equal(compareDesktopAppVersions('4.0.5', '4.0.4'), 1);
   assert.equal(compareDesktopAppVersions('4.0.4', '4.0.4'), 0);
   assert.equal(compareDesktopAppVersions('4.0.3', '4.0.4'), -1);
   assert.equal(compareDesktopAppVersions('4.10.0', '4.2.9'), 1);
+  assert.equal(compareDesktopAppVersions('4.7.4', '4.7.4-beta.4'), 1);
+  assert.equal(compareDesktopAppVersions('4.7.4-beta.4', '4.7.4'), -1);
+  assert.equal(compareDesktopAppVersions('4.7.4-beta.10', '4.7.4-beta.2'), 1);
+  assert.equal(compareDesktopAppVersions('4.7.5-beta.1', '4.7.4'), 1);
 });
 
 test('normalizeDesktopAppUpdateManifest validates schema and packages', () => {
@@ -166,6 +171,51 @@ test('normalizeDesktopAppUpdateManifest keeps compatible multi-source download m
   assert.equal(manifest.packages[0].downloadSources[2].role, 'fallback');
 });
 
+test('normalizeDesktopAppUpdateManifest keeps compatible incremental package metadata', () => {
+  const manifest = normalizeDesktopAppUpdateManifest({
+    schemaVersion: 1,
+    latestVersion: '4.7.4-beta.2',
+    publishedAt: '2026-06-18T00:00:00.000Z',
+    releaseNotes: [],
+    packages: [
+      {
+        platform: 'win32',
+        arch: 'x64',
+        fileName: 'bjch-4.7.4-beta.2-win-x64.msi',
+        downloadUrl: 'https://download.entai.im/bjch-4.7.4-beta.2-win-x64.msi',
+        sha256: 'a'.repeat(64),
+        size: 128000000,
+        incrementalPackages: [
+          {
+            fromVersion: '4.7.4-beta.1',
+            toVersion: '4.7.4-beta.2',
+            format: 'kt4-file-delta-v1',
+            fileName: 'bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64.kt4patch',
+            downloadUrl: 'https://download.entai.im/bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64.kt4patch',
+            downloadSources: [
+              {
+                role: 'accelerated',
+                type: 'github',
+                label: 'GitHub',
+                url: 'https://github.com/SupenBysz/bjch/releases/download/v4.7.4-beta.2/bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64.kt4patch'
+              }
+            ],
+            sha256: 'b'.repeat(64),
+            size: 18000000,
+            basePayloadSha256: 'c'.repeat(64),
+            targetPayloadSha256: 'd'.repeat(64),
+            minClientVersion: '4.7.4-beta.1'
+          }
+        ]
+      }
+    ]
+  });
+
+  assert.equal(manifest.packages[0].incrementalPackages.length, 1);
+  assert.equal(manifest.packages[0].incrementalPackages[0].fromVersion, '4.7.4-beta.1');
+  assert.equal(manifest.packages[0].incrementalPackages[0].downloadSources[0].type, 'github');
+});
+
 test('resolvePreferredDesktopAppUpdatePackageDownloadUrl prefers GitHub source over default CDN', () => {
   const manifest = normalizeDesktopAppUpdateManifest({
     schemaVersion: 1,
@@ -191,6 +241,70 @@ test('resolvePreferredDesktopAppUpdatePackageDownloadUrl prefers GitHub source o
   assert.equal(
     resolvePreferredDesktopAppUpdatePackageDownloadUrl(manifest.packages[0]),
     'https://github.com/SupenBysz/bjch/releases/download/v4.7.0/app-4.7.0.pkg'
+  );
+});
+
+test('normalizeDesktopAppUpdateManifest rejects insecure incremental package URLs', () => {
+  assert.throws(
+    () => normalizeDesktopAppUpdateManifest({
+      schemaVersion: 1,
+      latestVersion: '4.7.4-beta.2',
+      publishedAt: '2026-06-18T00:00:00.000Z',
+      packages: [
+        {
+          platform: 'win32',
+          arch: 'x64',
+          fileName: 'bjch-4.7.4-beta.2-win-x64.msi',
+          downloadUrl: 'https://download.entai.im/bjch-4.7.4-beta.2-win-x64.msi',
+          sha256: 'a'.repeat(64),
+          size: 128000000,
+          incrementalPackages: [
+            {
+              fromVersion: '4.7.4-beta.1',
+              toVersion: '4.7.4-beta.2',
+              format: 'kt4-file-delta-v1',
+              fileName: 'bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64.kt4patch',
+              downloadUrl: 'http://download.entai.im/bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64.kt4patch',
+              sha256: 'b'.repeat(64),
+              size: 18000000
+            }
+          ]
+        }
+      ]
+    }),
+    /HTTPS/
+  );
+});
+
+test('normalizeDesktopAppUpdateManifest rejects invalid incremental package metadata', () => {
+  assert.throws(
+    () => normalizeDesktopAppUpdateManifest({
+      schemaVersion: 1,
+      latestVersion: '4.7.4-beta.2',
+      publishedAt: '2026-06-18T00:00:00.000Z',
+      packages: [
+        {
+          platform: 'win32',
+          arch: 'x64',
+          fileName: 'bjch-4.7.4-beta.2-win-x64.msi',
+          downloadUrl: 'https://download.entai.im/bjch-4.7.4-beta.2-win-x64.msi',
+          sha256: 'a'.repeat(64),
+          size: 128000000,
+          incrementalPackages: [
+            {
+              fromVersion: '4.7.4-beta.1',
+              toVersion: '4.7.4-beta.2',
+              format: 'kt4-dir-delta-v0',
+              fileName: 'bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64.kt4patch',
+              downloadUrl: 'https://download.entai.im/bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64.kt4patch',
+              sha256: 'not-a-sha256',
+              size: 18000000
+            }
+          ]
+        }
+      ]
+    }),
+    /format is not supported/
   );
 });
 
@@ -265,6 +379,110 @@ test('normalizeDesktopAppUpdateHistoryManifest sorts and deduplicates versions',
   assert.deepEqual(history.versions[1].releaseNotes, ['Older']);
 });
 
+test('app update manifests preserve markdown release notes with legacy list fallback', () => {
+  const manifest = normalizeDesktopAppUpdateManifest({
+    schemaVersion: 1,
+    channel: 'stable',
+    latestVersion: '4.8.0',
+    publishedAt: '2026-06-18T00:00:00.000Z',
+    releaseNotes: ['性能优化', '支持 Markdown 更新日志'],
+    releaseNotesMarkdown: '# 4.8.0\n\n- **性能优化**\n- [下载说明](https://example.invalid/release)',
+    releaseNotesFormat: 'markdown',
+    packages: [
+      {
+        platform: 'darwin',
+        arch: 'arm64',
+        fileName: 'app-4.8.0.pkg',
+        downloadUrl: 'https://example.invalid/app-4.8.0.pkg',
+        sha256: 'a'.repeat(64),
+        size: 123
+      }
+    ]
+  });
+
+  assert.equal(manifest.releaseNotesFormat, 'markdown');
+  assert.doesNotMatch(manifest.releaseNotesMarkdown, /# 4\.8\.0/);
+  assert.deepEqual(manifest.releaseNotes, ['性能优化', '支持 Markdown 更新日志']);
+
+  const history = normalizeDesktopAppUpdateHistoryManifest({
+    schemaVersion: 1,
+    channel: 'stable',
+    generatedAt: '2026-06-18T00:00:00.000Z',
+    versions: [
+      {
+        version: '4.8.0',
+        publishedAt: '2026-06-18T00:00:00.000Z',
+        releaseNotes: ['支持 Markdown 更新日志'],
+        releaseNotesMarkdown: '## 更新内容\n\n1. 支持常规 Markdown'
+      }
+    ]
+  });
+
+  assert.equal(history.versions[0].releaseNotesFormat, 'markdown');
+  assert.match(history.versions[0].releaseNotesMarkdown, /支持常规 Markdown/);
+});
+
+test('app update release notes strip product version and section headings from content', () => {
+  const manifest = normalizeDesktopAppUpdateManifest({
+    schemaVersion: 1,
+    channel: 'stable',
+    latestVersion: '4.7.4',
+    publishedAt: '2026-06-19T00:00:00.000Z',
+    releaseNotes: [
+      '宝金出海 4.7.4',
+      '主要更新',
+      '客户端更新日志支持常规 Markdown 格式。',
+      '优化登录服务连接链路，提升特殊网络环境下的登录成功率。'
+    ],
+    releaseNotesMarkdown: [
+      '## 宝金出海 4.7.4',
+      '',
+      '本次版本重点提升登录网络兼容性。',
+      '',
+      '### 主要更新',
+      '',
+      '- 客户端更新日志支持常规 Markdown 格式。',
+      '- 优化登录服务连接链路，提升特殊网络环境下的登录成功率。'
+    ].join('\n'),
+    releaseNotesFormat: 'markdown',
+    packages: [
+      {
+        platform: 'darwin',
+        arch: 'arm64',
+        fileName: 'app-4.7.4.pkg',
+        downloadUrl: 'https://example.invalid/app-4.7.4.pkg',
+        sha256: 'a'.repeat(64),
+        size: 123
+      }
+    ]
+  });
+
+  assert.equal(manifest.releaseNotesFormat, 'markdown');
+  assert.doesNotMatch(manifest.releaseNotesMarkdown, /宝金出海 4\.7\.4/);
+  assert.doesNotMatch(manifest.releaseNotesMarkdown, /主要更新/);
+  assert.match(manifest.releaseNotesMarkdown, /本次版本重点提升登录网络兼容性。/);
+  assert.match(manifest.releaseNotesMarkdown, /客户端更新日志支持常规 Markdown 格式。/);
+  assert.deepEqual(manifest.releaseNotes, [
+    '客户端更新日志支持常规 Markdown 格式。',
+    '优化登录服务连接链路，提升特殊网络环境下的登录成功率。'
+  ]);
+});
+
+test('app update markdown release note implementation keeps a safe renderer and publishing fields', () => {
+  const rootDir = path.resolve(__dirname, '../../..');
+  const rendererSource = fs.readFileSync(path.join(rootDir, 'apps/desktop-renderer/src/AppUpdateWindowApp.tsx'), 'utf8');
+  const generateScript = fs.readFileSync(path.join(rootDir, 'scripts/generate-desktop-update-manifest.mjs'), 'utf8');
+  const publishScript = fs.readFileSync(path.join(rootDir, 'scripts/publish-desktop-update-minio.mjs'), 'utf8');
+  const releaseScript = fs.readFileSync(path.join(rootDir, 'scripts/release-desktop-update.mjs'), 'utf8');
+
+  assert.match(rendererSource, /MarkdownReleaseNotes/);
+  assert.match(rendererSource, /releaseNotesMarkdown/);
+  assert.doesNotMatch(rendererSource, /dangerouslySetInnerHTML/);
+  assert.match(generateScript, /releaseNotesMarkdown/);
+  assert.match(publishScript, /releaseNotesMarkdown/);
+  assert.match(releaseScript, /release-notes-format/);
+});
+
 test('selectDesktopAppUpdatePackage matches platform and arch only', () => {
   const manifest = normalizeDesktopAppUpdateManifest({
     schemaVersion: 1,
@@ -295,6 +513,73 @@ test('selectDesktopAppUpdatePackage matches platform and arch only', () => {
   assert.equal(selectDesktopAppUpdatePackage(manifest, 'win32', 'x64')?.fileName, '<productName>-4.0.5-win-x64.msi');
 });
 
+test('selectDesktopAppIncrementalUpdatePackage matches current and target versions', () => {
+  const manifest = normalizeDesktopAppUpdateManifest({
+    schemaVersion: 1,
+    latestVersion: '4.7.4-beta.2',
+    publishedAt: '2026-06-18T00:00:00.000Z',
+    releaseNotes: [],
+    packages: [
+      {
+        platform: 'win32',
+        arch: 'x64',
+        fileName: 'bjch-4.7.4-beta.2-win-x64.msi',
+        downloadUrl: 'https://download.entai.im/bjch-4.7.4-beta.2-win-x64.msi',
+        sha256: 'a'.repeat(64),
+        size: 128000000,
+        incrementalPackages: [
+          {
+            fromVersion: '4.7.4-beta.0',
+            toVersion: '4.7.4-beta.2',
+            format: 'kt4-file-delta-v1',
+            fileName: 'bjch-4.7.4-beta.0-to-4.7.4-beta.2-win-x64.kt4patch',
+            downloadUrl: 'https://download.entai.im/bjch-4.7.4-beta.0-to-4.7.4-beta.2-win-x64.kt4patch',
+            sha256: 'b'.repeat(64),
+            size: 10000000
+          },
+          {
+            fromVersion: '4.7.4-beta.1',
+            toVersion: '4.7.4-beta.2',
+            format: 'kt4-file-delta-v1',
+            fileName: 'bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64-small.kt4patch',
+            downloadUrl: 'https://download.entai.im/bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64-small.kt4patch',
+            sha256: 'c'.repeat(64),
+            size: 12000000
+          },
+          {
+            fromVersion: '4.7.4-beta.1',
+            toVersion: '4.7.4-beta.2',
+            format: 'kt4-file-delta-v1',
+            fileName: 'bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64-large.kt4patch',
+            downloadUrl: 'https://download.entai.im/bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64-large.kt4patch',
+            sha256: 'd'.repeat(64),
+            size: 15000000
+          },
+          {
+            fromVersion: '4.7.4-beta.1',
+            toVersion: '4.7.4-beta.2',
+            format: 'kt4-file-delta-v1',
+            fileName: 'bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64-too-new.kt4patch',
+            downloadUrl: 'https://download.entai.im/bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64-too-new.kt4patch',
+            sha256: 'e'.repeat(64),
+            size: 9000000,
+            minClientVersion: '4.7.4-beta.2'
+          }
+        ]
+      }
+    ]
+  });
+
+  const selected = selectDesktopAppIncrementalUpdatePackage(
+    manifest.packages[0],
+    '4.7.4-beta.1',
+    '4.7.4-beta.2'
+  );
+
+  assert.equal(selected.fileName, 'bjch-4.7.4-beta.1-to-4.7.4-beta.2-win-x64-small.kt4patch');
+  assert.equal(selectDesktopAppIncrementalUpdatePackage(manifest.packages[0], '4.7.4-beta.9', '4.7.4-beta.2'), null);
+});
+
 test('deriveDesktopAppUpdateManifestUrlForChannel rewrites query channel', () => {
   assert.equal(
     deriveDesktopAppUpdateManifestUrlForChannel(
@@ -304,6 +589,33 @@ test('deriveDesktopAppUpdateManifestUrlForChannel rewrites query channel', () =>
     ),
     'https://example.invalid/api/v1/releases/desktop/manifest?channel=beta'
   );
+});
+
+test('app update state exposes incremental metadata while executable mode remains full installer', async () => {
+  const packageBuffer = Buffer.from('full-installer');
+  const manifest = createManifestForPackage('4.7.4-beta.2', packageBuffer, {
+    incrementalPackages: [
+      {
+        fromVersion: '4.7.4-beta.1',
+        toVersion: '4.7.4-beta.2',
+        format: 'kt4-file-delta-v1',
+        fileName: 'bjch-4.7.4-beta.1-to-4.7.4-beta.2-darwin-arm64.kt4patch',
+        downloadUrl: 'https://download.entai.im/bjch-4.7.4-beta.1-to-4.7.4-beta.2-darwin-arm64.kt4patch',
+        sha256: 'f'.repeat(64),
+        size: 6
+      }
+    ]
+  });
+  const runtime = createRuntime({
+    currentVersion: '4.7.4-beta.1',
+    fetchImpl: async () => Response.json(manifest)
+  });
+
+  const state = await runtime.checkForUpdates({ manual: true });
+
+  assert.equal(state.status, 'available');
+  assert.equal(state.incrementalPackage.fileName, 'bjch-4.7.4-beta.1-to-4.7.4-beta.2-darwin-arm64.kt4patch');
+  assert.equal(state.updateMode, 'full');
 });
 
 test('app update beta preference checks beta channel before stable fallback', async () => {
@@ -330,6 +642,20 @@ test('app update beta preference checks beta channel before stable fallback', as
     'https://example.invalid/api/v1/releases/desktop/manifest?channel=beta',
     'https://example.invalid/api/v1/releases/desktop/manifest?channel=stable'
   ]);
+});
+
+test('app update treats stable release as newer than same-base beta client', async () => {
+  const runtime = createRuntime({
+    currentVersion: '4.7.4-beta.4',
+    fetchImpl: async () => Response.json(createManifest('4.7.4', 'stable'))
+  });
+
+  const state = await runtime.checkForUpdates({ manual: true });
+
+  assert.equal(state.status, 'available');
+  assert.equal(state.channel, 'stable');
+  assert.equal(state.latestVersion, '4.7.4');
+  assert.equal(state.package.fileName, 'app-4.7.4-stable.pkg');
 });
 
 test('app update defaults to stable channel when beta is configured but preference is off', async () => {

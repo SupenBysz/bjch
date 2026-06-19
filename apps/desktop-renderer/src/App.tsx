@@ -68,6 +68,7 @@ import {
   IconCircleCheck,
   IconCloudNetwork,
   IconGripVertical,
+  IconKey,
   IconLanguage,
   IconLifebuoy,
   IconLogout,
@@ -968,6 +969,15 @@ type DesktopAuthSessionExpiredPayload = {
   message?: string;
 };
 
+type DesktopLoginProxyConfig = {
+  enabled: boolean;
+  protocol: 'http' | 'https' | 'socks5';
+  host: string;
+  port: string;
+  username: string;
+  password: string;
+};
+
 type DesktopBridgeApi = {
   version: string;
   ping(): string;
@@ -976,6 +986,8 @@ type DesktopBridgeApi = {
   setUiLocale?(args: { locale: Locale }): Promise<{ locale: Locale; appTitle: string }>;
   getUiLanguageMessages?(args: { locale: Locale }): Promise<{ locale: Locale; messages?: Record<string, string> }>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
+  getLoginProxyConfig?(): Promise<DesktopLoginProxyConfig>;
+  setLoginProxyConfig?(args: DesktopLoginProxyConfig): Promise<DesktopLoginProxyConfig>;
   setContactProfileSummaryVisibilityOverrides?(
     overrides: Record<string, boolean> | null
   ): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -990,7 +1002,7 @@ type DesktopBridgeApi = {
   getRuntimePerformanceSnapshot?(): Promise<DesktopRuntimePerformanceSnapshotV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   switchActiveContext?(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
-  changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
+  changePassword(args: { currentPassword: string; newPassword: string; confirmPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   requestLogoutAndQuit?(args?: { locale?: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   forceLogout?(args?: { reason?: string }): Promise<DesktopAuthSnapshotV1>;
@@ -1057,6 +1069,8 @@ type DesktopBridgeApi = {
     panel?: 'login-proxy' | 'proxy' | 'business-dns';
   }): Promise<void>;
   openRegisterAccountWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openChangePasswordWindow?(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  onChangePasswordSucceeded?(listener: (payload: { changed: boolean; occurredAt?: string }) => void): () => void;
   openAnnouncementsPanel(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsList(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementDetail(args: { announcementId: string; locale: Locale; theme?: DesktopWindowTheme; source?: 'home_card' | 'panel' | 'modal' | 'list' | 'detail' }): Promise<void>;
@@ -1135,6 +1149,7 @@ type DesktopBridgeApi = {
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
   releasePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  deletePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   refreshPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   warmPlatformInstance?(args: { platform: string; instanceId: string }): Promise<DesktopPlatformInstanceWarmResult>;
@@ -1991,6 +2006,10 @@ const COLLAPSED_PLATFORM_ASIDE_WIDTH = 52;
 const DEFAULT_PLATFORM_ASIDE_WIDTH = 356;
 const MIN_PLATFORM_ASIDE_WIDTH = 280;
 const MAX_PLATFORM_ASIDE_WIDTH = 520;
+const DEFAULT_SOCIAL_QUICK_PHRASE_DOCK_WIDTH = 330;
+const MIN_SOCIAL_QUICK_PHRASE_DOCK_WIDTH = 320;
+const MAX_SOCIAL_QUICK_PHRASE_DOCK_WIDTH = 560;
+const SOCIAL_QUICK_PHRASE_DOCK_WIDTH_STORAGE_PREFIX = 'kt4.desktop.socialQuickPhraseDock.width';
 const DEFAULT_WORKSPACE_ZOOM_FACTOR = 1;
 const MIN_WORKSPACE_ZOOM_FACTOR = 0.6;
 const MAX_WORKSPACE_ZOOM_FACTOR = 2;
@@ -3075,8 +3094,8 @@ const WORKBENCH_COPY: Record<
     translationProvider: '翻译',
     proxyMode: '代理',
     pipelineState: '流水线',
-    logout: '退出登录',
-    logoutConfirmTitle: '确认退出登录？',
+    logout: '退出登陆',
+    logoutConfirmTitle: '确认退出登陆？',
     logoutConfirmDetail: '退出后会清理当前登录状态，并返回登录页。',
     logoutConfirmCancel: '取消',
     logoutConfirmConfirm: '确认退出',
@@ -3328,7 +3347,7 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'pt-BR': 'Área de entrada nativa'
   },
   logout: {
-    'zh-CN': '退出登录',
+    'zh-CN': '退出登陆',
     'en-US': 'Log Out',
     'zh-TW': '登出',
     'ja-JP': 'ログアウト',
@@ -3341,7 +3360,7 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'pt-BR': 'Sair'
   },
   logoutConfirmTitle: {
-    'zh-CN': '确认退出登录？',
+    'zh-CN': '确认退出登陆？',
     'en-US': 'Log out?',
     'zh-TW': '確認登出？',
     'ja-JP': 'ログアウトしますか？',
@@ -3837,7 +3856,9 @@ type WorkspaceUiTextKey =
   | 'settings.account.lastSignIn'
   | 'settings.account.loginPassword'
   | 'settings.account.passwordLead'
+  | 'settings.account.menu'
   | 'settings.account.changePassword'
+  | 'settings.account.changePasswordUnavailable'
   | 'settings.account.signOut'
   | 'settings.account.signOutAndQuitTooltip'
   | 'settings.account.logoutAndQuitUnavailable'
@@ -4445,7 +4466,7 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Revise atalhos de entrada, zoom e janela.'
   },
   'settings.desc.account': {
-    'zh-CN': '查看当前登录状态，并执行退出登录等安全操作。',
+    'zh-CN': '查看当前登录状态，并执行退出登陆等安全操作。',
     'en-US': 'View current sign-in status and perform account security actions.',
     'zh-TW': '查看目前登入狀態，並執行登出等安全操作。',
     'ja-JP': '現在のログイン状態を確認し、ログアウトなどの安全操作を実行します。',
@@ -5159,8 +5180,34 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
 'es-ES': 'Cambiar contraseña',
     'pt-BR': 'Alterar senha'
   },
+  'settings.account.changePasswordUnavailable': {
+    'zh-CN': '当前客户端暂不支持修改密码窗口。',
+    'en-US': 'Change password window is not available in this client.',
+    'zh-TW': '目前客戶端暫不支援修改密碼視窗。',
+    'ja-JP': 'このクライアントではパスワード変更ウィンドウを利用できません。',
+    'ko-KR': '현재 클라이언트에서는 비밀번호 변경 창을 사용할 수 없습니다.',
+    'th-TH': 'ไคลเอนต์นี้ยังไม่รองรับหน้าต่างเปลี่ยนรหัสผ่าน',
+    'vi-VN': 'Ứng dụng hiện chưa hỗ trợ cửa sổ đổi mật khẩu.',
+    'id-ID': 'Klien ini belum mendukung jendela ubah sandi.',
+        'my': 'ဤကလိုင်းယင့်တွင် စကားဝှက်ပြောင်းလဲရေး ဝင်းဒိုးကို မထောက်ပံ့သေးပါ။',
+'es-ES': 'Este cliente no admite la ventana para cambiar contraseña.',
+    'pt-BR': 'Este cliente ainda não oferece a janela de alteração de senha.'
+  },
+  'settings.account.menu': {
+    'zh-CN': '账号菜单',
+    'en-US': 'Account menu',
+    'zh-TW': '帳號選單',
+    'ja-JP': 'アカウントメニュー',
+    'ko-KR': '계정 메뉴',
+    'th-TH': 'เมนูบัญชี',
+    'vi-VN': 'Menu tài khoản',
+    'id-ID': 'Menu akun',
+        'my': 'အကောင့်မီနူး',
+'es-ES': 'Menú de cuenta',
+    'pt-BR': 'Menu da conta'
+  },
   'settings.account.signOut': {
-    'zh-CN': '退出登录',
+    'zh-CN': '退出登陆',
     'en-US': 'Sign out',
     'zh-TW': '登出',
     'ja-JP': 'ログアウト',
@@ -5173,7 +5220,7 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Sair'
   },
   'settings.account.signOutAndQuitTooltip': {
-    'zh-CN': '退出登录并关闭客户端',
+    'zh-CN': '退出登陆',
     'en-US': 'Log out and close the client',
     'zh-TW': '登出並關閉客戶端',
     'ja-JP': 'ログアウトしてクライアントを閉じる',
@@ -5186,7 +5233,7 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Sair e fechar o cliente'
   },
   'settings.account.logoutAndQuitUnavailable': {
-    'zh-CN': '当前客户端暂不支持退出登录并关闭。',
+    'zh-CN': '当前客户端暂不支持退出登陆并关闭。',
     'en-US': 'Log out and quit is not available in this client.',
     'zh-TW': '目前客戶端暫不支援登出並關閉。',
     'ja-JP': 'このクライアントではログアウトして終了する操作を利用できません。',
@@ -5199,7 +5246,7 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Este cliente ainda não permite sair da sessão e fechar.'
   },
   'settings.account.signOutLead': {
-    'zh-CN': '确认后会退出登录并关闭客户端，不会清除本机偏好设置。',
+    'zh-CN': '确认后会退出登陆并关闭客户端，不会清除本机偏好设置。',
     'en-US': 'After confirmation, the client logs out, closes, and keeps local preferences.',
     'zh-TW': '確認後會登出並關閉客戶端，不會清除本機偏好設定。',
     'ja-JP': '確認後にログアウトしてクライアントを閉じ、ローカル設定は保持します。',
@@ -5510,18 +5557,6 @@ function buildSocialQuickPhraseCategoryOptions(
       sortOrder: Number.MAX_SAFE_INTEGER
     });
   });
-  if (
-    selectedCategoryFilter &&
-    selectedCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_ALL &&
-    selectedCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED &&
-    !categoryMap.has(selectedCategoryFilter)
-  ) {
-    categoryMap.set(selectedCategoryFilter, {
-      label: resolveDesktopUiBinaryValue(locale, '当前分类', 'Current category'),
-      sortOrder: Number.MAX_SAFE_INTEGER
-    });
-  }
-
   return [
     {
       value: SOCIAL_QUICK_PHRASE_FILTER_ALL,
@@ -9069,6 +9104,55 @@ function writeLocalStorageWithLegacyMirror(primaryKey: string, value: string, le
   }
 }
 
+function resolveSocialQuickPhraseDockWidthStorageKey(userId?: string | null) {
+  const normalizedUserId = `${userId ?? ''}`.trim();
+  return normalizedUserId
+    ? `${SOCIAL_QUICK_PHRASE_DOCK_WIDTH_STORAGE_PREFIX}:${normalizedUserId}`
+    : SOCIAL_QUICK_PHRASE_DOCK_WIDTH_STORAGE_PREFIX;
+}
+
+function clampSocialQuickPhraseDockWidth(value: number, viewportWidth?: number) {
+  const baseMax = Number.isFinite(viewportWidth)
+    ? Math.max(MIN_SOCIAL_QUICK_PHRASE_DOCK_WIDTH, Math.min(MAX_SOCIAL_QUICK_PHRASE_DOCK_WIDTH, Math.round((viewportWidth ?? 0) - 420)))
+    : MAX_SOCIAL_QUICK_PHRASE_DOCK_WIDTH;
+  return Math.max(
+    MIN_SOCIAL_QUICK_PHRASE_DOCK_WIDTH,
+    Math.min(baseMax, Math.round(value))
+  );
+}
+
+function readSocialQuickPhraseDockWidth(userId?: string | null) {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+
+  try {
+    const raw = window.localStorage.getItem(resolveSocialQuickPhraseDockWidthStorageKey(userId));
+    if (!raw) {
+      return null;
+    }
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) ? clampSocialQuickPhraseDockWidth(parsed, window.innerWidth) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSocialQuickPhraseDockWidth(userId: string | null | undefined, width: number) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  try {
+    window.localStorage.setItem(
+      resolveSocialQuickPhraseDockWidthStorageKey(userId),
+      `${clampSocialQuickPhraseDockWidth(width, window.innerWidth)}`
+    );
+  } catch {
+    // Keep quick input usable even if localStorage is unavailable.
+  }
+}
+
 interface SupportFeedbackDraftStorage {
   type: DesktopSupportTicketTypeV1;
   title: string;
@@ -11604,12 +11688,6 @@ export function App() {
   const [isAuthSessionExpiredOpen, setIsAuthSessionExpiredOpen] = useState(false);
   const [isAuthSessionExpiredSubmitting, setIsAuthSessionExpiredSubmitting] = useState(false);
   const [authSessionExpiredPayload, setAuthSessionExpiredPayload] = useState<DesktopAuthSessionExpiredPayload | null>(null);
-  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
-  const [changePasswordCurrent, setChangePasswordCurrent] = useState('');
-  const [changePasswordNext, setChangePasswordNext] = useState('');
-  const [changePasswordConfirm, setChangePasswordConfirm] = useState('');
-  const [changePasswordSubmitting, setChangePasswordSubmitting] = useState(false);
-  const [changePasswordError, setChangePasswordError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [appMessage, setAppMessage] = useState<AppMessageState | null>(null);
   const [isNetworkLogOpen, setIsNetworkLogOpen] = useState(false);
@@ -11711,6 +11789,9 @@ export function App() {
     nonce: number;
   } | null>(null);
   const [socialQuickPhraseDockOpen, setSocialQuickPhraseDockOpen] = useState(false);
+  const [socialQuickPhraseCategoryPanelExpanded, setSocialQuickPhraseCategoryPanelExpanded] = useState(false);
+  const [socialQuickPhraseDockWidth, setSocialQuickPhraseDockWidth] = useState(DEFAULT_SOCIAL_QUICK_PHRASE_DOCK_WIDTH);
+  const [socialQuickPhraseDockResizing, setSocialQuickPhraseDockResizing] = useState(false);
   const [socialCustomerPortraitDockOpen, setSocialCustomerPortraitDockOpen] = useState(false);
   const [socialContactProfileDockOpen, setSocialContactProfileDockOpen] = useState(false);
   const [socialQuickPhraseQuery, setSocialQuickPhraseQuery] = useState('');
@@ -11731,6 +11812,11 @@ export function App() {
   const [socialQuickPhraseFeedback, setSocialQuickPhraseFeedback] = useState('');
   const [socialQuickPhraseReplaceExisting, setSocialQuickPhraseReplaceExisting] = useState(false);
   const socialQuickPhraseClickTimerRef = useRef<number | null>(null);
+  const socialQuickPhraseDockWidthRef = useRef(socialQuickPhraseDockWidth);
+  const socialQuickPhraseDockResizeCleanupRef = useRef<(() => void) | null>(null);
+  const socialQuickPhraseDockResizeRafRef = useRef<number | null>(null);
+  const socialQuickPhraseDockResizePendingWidthRef = useRef<number | null>(null);
+  const isResizingSocialQuickPhraseDockRef = useRef(false);
   const socialQuickPhraseAudioRef = useRef<HTMLAudioElement | null>(null);
   const [socialQuickPhraseVoicePlayback, setSocialQuickPhraseVoicePlayback] = useState<{
     phraseId: string;
@@ -11833,6 +11919,12 @@ export function App() {
       socialQuickPhraseCategoryFilter
     ),
     [locale, socialQuickPhraseCategories, socialQuickPhraseCategoryFilter, socialQuickPhraseItems]
+  );
+  const socialQuickPhraseSelectedCategoryLabel = useMemo(
+    () =>
+      socialQuickPhraseCategoryOptions.find((option) => option.value === socialQuickPhraseCategoryFilter)?.label ??
+      resolveDesktopUiBinaryValue(locale, '全部分类', 'All categories'),
+    [locale, socialQuickPhraseCategoryFilter, socialQuickPhraseCategoryOptions]
   );
   const [announcementSnapshot, setAnnouncementSnapshot] = useState<ClientAnnouncementSnapshotV1 | null>(null);
   const announcementFirstModalKeyRef = useRef<string | null>(null);
@@ -12007,6 +12099,29 @@ export function App() {
   const currentWorkspaceUserId = auth?.userId ?? effectiveLocalPersistence?.currentUserId ?? null;
 
   useEffect(() => {
+    if (isResizingSocialQuickPhraseDockRef.current) {
+      return;
+    }
+    setSocialQuickPhraseDockWidth(
+      readSocialQuickPhraseDockWidth(currentWorkspaceUserId) ?? DEFAULT_SOCIAL_QUICK_PHRASE_DOCK_WIDTH
+    );
+  }, [currentWorkspaceUserId]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (isResizingSocialQuickPhraseDockRef.current) {
+        return;
+      }
+      setSocialQuickPhraseDockWidth((current) => clampSocialQuickPhraseDockWidth(current, window.innerWidth));
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
+
+  useEffect(() => {
     return () => {
       platformInstanceNavDragCleanupRef.current?.();
       platformInstanceNavDragCleanupRef.current = null;
@@ -12014,6 +12129,11 @@ export function App() {
       if (platformInstanceNavDragRafRef.current !== null) {
         window.cancelAnimationFrame(platformInstanceNavDragRafRef.current);
         platformInstanceNavDragRafRef.current = null;
+      }
+      cleanupDragListeners(socialQuickPhraseDockResizeCleanupRef);
+      if (socialQuickPhraseDockResizeRafRef.current !== null) {
+        window.cancelAnimationFrame(socialQuickPhraseDockResizeRafRef.current);
+        socialQuickPhraseDockResizeRafRef.current = null;
       }
     };
   }, []);
@@ -12849,6 +12969,10 @@ export function App() {
   }, [platformAsideWidth]);
 
   useEffect(() => {
+    socialQuickPhraseDockWidthRef.current = socialQuickPhraseDockWidth;
+  }, [socialQuickPhraseDockWidth]);
+
+  useEffect(() => {
     contactProfileDraftDirtyRef.current = contactProfileDraftDirty;
   }, [contactProfileDraftDirty]);
 
@@ -12907,6 +13031,16 @@ export function App() {
       openAuthSessionExpiredPrompt(payload);
     });
   }, [bridge]);
+
+  useEffect(() => {
+    if (!bridge?.onChangePasswordSucceeded) {
+      return undefined;
+    }
+
+    return bridge.onChangePasswordSucceeded(() => {
+      showAppMessage(resolveDesktopUiBinaryValue(locale, '登录密码已修改。', 'Password changed.'), 'success');
+    });
+  }, [bridge, locale]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -13870,6 +14004,22 @@ export function App() {
     void bridge.openRegisterAccountWindow({ locale, theme: colorMode });
   }
 
+  async function openChangePasswordWindow() {
+    if (!bridge?.openChangePasswordWindow) {
+      showAppError(workspaceText(locale, 'settings.account.changePasswordUnavailable'));
+      return;
+    }
+
+    try {
+      await bridge.openChangePasswordWindow({
+        locale,
+        theme: colorMode
+      });
+    } catch (error) {
+      showAppError(normalizeDesktopBridgeError(error));
+    }
+  }
+
   async function requestLogoutAndQuit() {
     if (!bridge?.requestLogoutAndQuit) {
       showAppError(workspaceText(locale, 'settings.account.logoutAndQuitUnavailable'));
@@ -13912,78 +14062,6 @@ export function App() {
       setIsAuthSessionExpiredOpen(false);
     } finally {
       setIsAuthSessionExpiredSubmitting(false);
-    }
-  }
-
-  function resetChangePasswordForm() {
-    setChangePasswordCurrent('');
-    setChangePasswordNext('');
-    setChangePasswordConfirm('');
-    setChangePasswordError(null);
-  }
-
-  function closeChangePasswordModal() {
-    if (changePasswordSubmitting) {
-      return;
-    }
-    setIsChangePasswordOpen(false);
-    resetChangePasswordForm();
-  }
-
-  function formatChangePasswordError(error: unknown) {
-    const message = error instanceof Error ? error.message : String(error ?? '');
-    const normalized = message.toLowerCase();
-    if (normalized.includes('invalid_credentials') || normalized.includes('auth_invalid_credentials')) {
-      return resolveDesktopUiBinaryValue(locale, '当前密码不正确。', 'Current password is incorrect.');
-    }
-    if (normalized.includes('authentication required') || normalized.includes('invalid token')) {
-      return resolveDesktopUiBinaryValue(locale, '登录状态已失效，请重新登录后再修改密码。', 'Session expired. Sign in again before changing password.');
-    }
-    if (normalized.includes('new_password_must_be_different')) {
-      return resolveDesktopUiBinaryValue(locale, '新密码不能与当前密码相同。', 'New password must be different from the current password.');
-    }
-    return message || (resolveDesktopUiBinaryValue(locale, '修改密码失败。', 'Failed to change password.'));
-  }
-
-  async function handleChangePasswordSubmit() {
-    if (!bridge || changePasswordSubmitting) {
-      return;
-    }
-
-    const currentPassword = changePasswordCurrent.trim();
-    const newPassword = changePasswordNext.trim();
-    const confirmPassword = changePasswordConfirm.trim();
-    if (!currentPassword || !newPassword || !confirmPassword) {
-      setChangePasswordError(resolveDesktopUiBinaryValue(locale, '请完整填写当前密码、新密码和确认密码。', 'Enter current password, new password, and confirmation.'));
-      return;
-    }
-    if (newPassword.length < 6) {
-      setChangePasswordError(resolveDesktopUiBinaryValue(locale, '新密码至少需要 6 位。', 'New password must be at least 6 characters.'));
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setChangePasswordError(resolveDesktopUiBinaryValue(locale, '两次输入的新密码不一致。', 'New password confirmation does not match.'));
-      return;
-    }
-    if (newPassword === currentPassword) {
-      setChangePasswordError(resolveDesktopUiBinaryValue(locale, '新密码不能与当前密码相同。', 'New password must be different from the current password.'));
-      return;
-    }
-
-    setChangePasswordSubmitting(true);
-    setChangePasswordError(null);
-    try {
-      await bridge.changePassword({
-        currentPassword,
-        newPassword
-      });
-      setIsChangePasswordOpen(false);
-      resetChangePasswordForm();
-      showAppMessage(resolveDesktopUiBinaryValue(locale, '登录密码已修改。', 'Password changed.'), 'success');
-    } catch (changeError) {
-      setChangePasswordError(formatChangePasswordError(changeError));
-    } finally {
-      setChangePasswordSubmitting(false);
     }
   }
 
@@ -14399,6 +14477,84 @@ export function App() {
     platformAsideResizeCleanupRef.current = () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }
+
+  function persistSocialQuickPhraseDockWidth(width: number) {
+    writeSocialQuickPhraseDockWidth(currentWorkspaceUserId, width);
+  }
+
+  function applySocialQuickPhraseDockWidth(width: number) {
+    const nextWidth = clampSocialQuickPhraseDockWidth(width, window.innerWidth);
+    socialQuickPhraseDockResizePendingWidthRef.current = null;
+    socialQuickPhraseDockWidthRef.current = nextWidth;
+    setSocialQuickPhraseDockWidth(nextWidth);
+  }
+
+  function handleSocialQuickPhraseDockResizePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    cleanupDragListeners(socialQuickPhraseDockResizeCleanupRef);
+
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture may be unavailable in older WebContents; window listeners still cover the drag.
+    }
+
+    isResizingSocialQuickPhraseDockRef.current = true;
+    setSocialQuickPhraseDockResizing(true);
+    const startX = event.clientX;
+    const originWidth = socialQuickPhraseDockWidthRef.current;
+
+    const scheduleWidth = (width: number) => {
+      socialQuickPhraseDockResizePendingWidthRef.current = width;
+      if (socialQuickPhraseDockResizeRafRef.current !== null) {
+        return;
+      }
+      socialQuickPhraseDockResizeRafRef.current = window.requestAnimationFrame(() => {
+        socialQuickPhraseDockResizeRafRef.current = null;
+        const pendingWidth = socialQuickPhraseDockResizePendingWidthRef.current;
+        if (pendingWidth !== null) {
+          applySocialQuickPhraseDockWidth(pendingWidth);
+        }
+      });
+    };
+
+    const flushPendingWidth = () => {
+      if (socialQuickPhraseDockResizeRafRef.current !== null) {
+        window.cancelAnimationFrame(socialQuickPhraseDockResizeRafRef.current);
+        socialQuickPhraseDockResizeRafRef.current = null;
+      }
+      const pendingWidth = socialQuickPhraseDockResizePendingWidthRef.current;
+      if (pendingWidth !== null) {
+        applySocialQuickPhraseDockWidth(pendingWidth);
+      }
+    };
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      scheduleWidth(originWidth - (moveEvent.clientX - startX));
+    };
+
+    const handlePointerUp = () => {
+      flushPendingWidth();
+      isResizingSocialQuickPhraseDockRef.current = false;
+      setSocialQuickPhraseDockResizing(false);
+      cleanupDragListeners(socialQuickPhraseDockResizeCleanupRef);
+      persistSocialQuickPhraseDockWidth(socialQuickPhraseDockWidthRef.current);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    socialQuickPhraseDockResizeCleanupRef.current = () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
     };
   }
 
@@ -15322,12 +15478,12 @@ export function App() {
     closeFloatingNav(true);
   }
 
-  async function archivePlatformInstanceFromHomepage(instance: DesktopPlatformInstanceV1) {
+  async function deletePlatformInstanceFromHomepage(instance: DesktopPlatformInstanceV1) {
     if (!bridge) {
       return;
     }
 
-    const localPersistence = await bridge.archivePlatformInstance({
+    const localPersistence = await bridge.deletePlatformInstance({
       instanceId: instance.instanceId
     });
     applyLocalPersistenceSnapshot(localPersistence);
@@ -15577,6 +15733,7 @@ export function App() {
       return;
     }
     setSocialQuickPhraseDockOpen(false);
+    setSocialQuickPhraseCategoryPanelExpanded(false);
     setSocialQuickPhraseFeedback('');
     setSocialQuickPhraseError(null);
     setSocialQuickPhraseSentStates({});
@@ -15662,6 +15819,16 @@ export function App() {
   ]);
 
   useEffect(() => {
+    if (socialQuickPhraseCategoryFilter === SOCIAL_QUICK_PHRASE_FILTER_ALL) {
+      return;
+    }
+    if (socialQuickPhraseCategoryOptions.some((option) => option.value === socialQuickPhraseCategoryFilter)) {
+      return;
+    }
+    setSocialQuickPhraseCategoryFilter(SOCIAL_QUICK_PHRASE_FILTER_ALL);
+  }, [socialQuickPhraseCategoryFilter, socialQuickPhraseCategoryOptions]);
+
+  useEffect(() => {
     if (
       !bridge ||
       !socialQuickPhraseDockOpen ||
@@ -15717,6 +15884,7 @@ export function App() {
     setSocialQuickPhraseQuery('');
     setSocialQuickPhraseTag('');
     setSocialQuickPhraseCategoryFilter(SOCIAL_QUICK_PHRASE_FILTER_ALL);
+    setSocialQuickPhraseCategoryPanelExpanded(false);
     setSocialQuickPhraseTagOptions([]);
     setSocialQuickPhraseFeedback('');
     setSocialQuickPhraseSentStates({});
@@ -22800,17 +22968,43 @@ export function App() {
               </ActionIcon>
 
               {isAuthenticated ? (
-                <ActionIcon
-                  className="workspace-utility-controls__logout"
-                  size={42}
-                  variant="subtle"
-                  color="red"
-                  aria-label={workspaceText(locale, 'settings.account.signOutAndQuitTooltip')}
-                  title={workspaceText(locale, 'settings.account.signOutAndQuitTooltip')}
-                  onClick={() => void requestLogoutAndQuit()}
+                <Menu
+                  width={188}
+                  position="bottom-end"
+                  offset={8}
+                  shadow="lg"
+                  withinPortal
                 >
-                  <IconLogout size={25} stroke={1.35} />
-                </ActionIcon>
+                  <Menu.Target>
+                    <ActionIcon
+                      className="workspace-utility-controls__account-menu"
+                      size={42}
+                      variant="subtle"
+                      color="gray"
+                      aria-label={workspaceText(locale, 'settings.account.menu')}
+                      title={workspaceText(locale, 'settings.account.menu')}
+                    >
+                      <IconUserCircle size={26} stroke={1.35} />
+                    </ActionIcon>
+                  </Menu.Target>
+                  <Menu.Dropdown className="home-settings-network-menu workspace-account-menu" data-window-theme={colorMode}>
+                    <Menu.Item
+                      className="home-settings-network-menu__item"
+                      leftSection={<IconKey size={16} stroke={1.7} />}
+                      onClick={() => void openChangePasswordWindow()}
+                    >
+                      {workspaceText(locale, 'settings.account.changePassword')}
+                    </Menu.Item>
+                    <Menu.Divider />
+                    <Menu.Item
+                      className="home-settings-network-menu__item workspace-account-menu__danger"
+                      leftSection={<IconLogout size={16} stroke={1.7} />}
+                      onClick={() => void requestLogoutAndQuit()}
+                    >
+                      {workspaceCopy.logout}
+                    </Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
               ) : null}
             </Group>
           </Box>
@@ -23546,7 +23740,7 @@ export function App() {
                                                 aria-label={resolveDesktopUiBinaryValue(locale, '删除端口', 'Delete port')}
                                                 onClick={(event) => {
                                                   event.stopPropagation();
-                                                  void archivePlatformInstanceFromHomepage(instance);
+                                                  void deletePlatformInstanceFromHomepage(instance);
                                                 }}
                                               >
                                                 <IconTrash size={14} stroke={1.7} />
@@ -23575,6 +23769,10 @@ export function App() {
                         <Box
                           className="platform-browser-dock-layout"
                           data-quick-phrase-open={socialQuickPhraseDockOpen && canUseSocialQuickPhraseDock ? 'true' : 'false'}
+                          data-dock-resizing={socialQuickPhraseDockResizing ? 'true' : 'false'}
+                          style={{
+                            '--platform-side-dock-width': `${socialQuickPhraseDockWidth}px`
+                          } as CSSProperties}
                         >
                           <Box ref={platformWebviewHostRef} className="native-stage__viewport native-stage__viewport--dock">
                             <Box className="native-stage__placeholder">
@@ -23590,6 +23788,13 @@ export function App() {
                             aria-label={resolveDesktopUiBinaryValue(locale, '快捷输入', 'Quick input')}
                             aria-hidden={socialQuickPhraseDockOpen && canUseSocialQuickPhraseDock ? 'false' : 'true'}
                           >
+                            <Box
+                              className="platform-quick-phrase-dock__resize-handle"
+                              role="separator"
+                              aria-orientation="vertical"
+                              aria-label={resolveDesktopUiBinaryValue(locale, '调整快捷输入面板宽度', 'Resize quick input panel')}
+                              onPointerDown={handleSocialQuickPhraseDockResizePointerDown}
+                            />
                             <Box className="platform-quick-phrase-dock__header">
                               <Box>
                                 <Text className="platform-quick-phrase-dock__title">
@@ -23646,17 +23851,56 @@ export function App() {
                                     value && value !== SOCIAL_QUICK_PHRASE_FILTER_ALL ? value : ''
                                   )}
                                 />
-                                <Select
-                                  size="xs"
-                                  value={socialQuickPhraseCategoryFilter}
-                                  data={socialQuickPhraseCategoryOptions}
-                                  leftSection={<IconPackage size={14} stroke={1.8} />}
-                                  className="platform-quick-phrase-dock__category-select"
-                                  classNames={themedFieldClassNames}
-                                  allowDeselect={false}
-                                  onChange={(value) => setSocialQuickPhraseCategoryFilter(value || SOCIAL_QUICK_PHRASE_FILTER_ALL)}
-                                />
+                                <UnstyledButton
+                                  type="button"
+                                  className="platform-quick-phrase-dock__category-toggle"
+                                  aria-expanded={socialQuickPhraseCategoryPanelExpanded ? 'true' : 'false'}
+                                  aria-controls="social-quick-phrase-category-panel"
+                                  title={socialQuickPhraseSelectedCategoryLabel}
+                                  onClick={() => setSocialQuickPhraseCategoryPanelExpanded((expanded) => !expanded)}
+                                >
+                                  <IconPackage size={14} stroke={1.8} />
+                                  <span className="platform-quick-phrase-dock__category-toggle-label">
+                                    {socialQuickPhraseSelectedCategoryLabel}
+                                  </span>
+                                  <IconChevronDown
+                                    size={14}
+                                    stroke={1.9}
+                                    className="platform-quick-phrase-dock__category-toggle-icon"
+                                    data-expanded={socialQuickPhraseCategoryPanelExpanded ? 'true' : 'false'}
+                                  />
+                                </UnstyledButton>
                               </Group>
+                              {socialQuickPhraseCategoryPanelExpanded ? (
+                                <Box
+                                  id="social-quick-phrase-category-panel"
+                                  className="platform-quick-phrase-dock__category-grid"
+                                  role="listbox"
+                                  aria-label={resolveDesktopUiBinaryValue(locale, '快捷输入分类', 'Quick input categories')}
+                                >
+                                  {socialQuickPhraseCategoryOptions.map((option) => {
+                                    const selected = option.value === socialQuickPhraseCategoryFilter;
+                                    return (
+                                      <UnstyledButton
+                                        key={option.value}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={selected ? 'true' : 'false'}
+                                        data-selected={selected ? 'true' : 'false'}
+                                        className="platform-quick-phrase-dock__category-chip"
+                                        title={option.label}
+                                        onClick={() => {
+                                          if (!selected) {
+                                            setSocialQuickPhraseCategoryFilter(option.value || SOCIAL_QUICK_PHRASE_FILTER_ALL);
+                                          }
+                                        }}
+                                      >
+                                        <span>{option.label}</span>
+                                      </UnstyledButton>
+                                    );
+                                  })}
+                                </Box>
+                              ) : null}
                               <Group justify="space-between" gap="xs" wrap="nowrap" className="platform-quick-phrase-dock__switch-row">
                                 <Box>
                                   <Text className="platform-quick-phrase-dock__switch-title">
@@ -25299,7 +25543,7 @@ export function App() {
                                             {workspaceText(locale, 'settings.account.passwordLead')}
                                           </Text>
                                         </Box>
-                                        <Button size="compact-sm" variant="light" onClick={() => setIsChangePasswordOpen(true)}>
+                                        <Button size="compact-sm" variant="light" onClick={() => void openChangePasswordWindow()}>
                                           {workspaceText(locale, 'settings.account.changePassword')}
                                         </Button>
                                       </Group>
@@ -26148,7 +26392,7 @@ export function App() {
                                           {workspaceText(locale, 'settings.account.passwordLead')}
                                         </Text>
                                       </Box>
-                                      <Button size="xs" variant="light" onClick={() => setIsChangePasswordOpen(true)}>
+                                      <Button size="xs" variant="light" onClick={() => void openChangePasswordWindow()}>
                                         {workspaceText(locale, 'settings.account.changePassword')}
                                       </Button>
                                     </Group>
@@ -28735,56 +28979,6 @@ export function App() {
             </Paper>
           </Box>
         </Stack> : null}
-      </Modal>
-      <Modal
-        opened={isChangePasswordOpen}
-        onClose={closeChangePasswordModal}
-        title={resolveDesktopUiBinaryValue(locale, '修改登录密码', 'Change login password')}
-        centered
-        withCloseButton={!changePasswordSubmitting}
-      >
-        <Stack gap="md">
-          <Text size="sm" c="dimmed">
-            {resolveDesktopUiBinaryValue(locale, '请输入当前密码并设置新密码。修改成功后当前会话保持登录。', 'Enter your current password and set a new one. The current session stays signed in after success.')}
-          </Text>
-          <TextInput
-            label={resolveDesktopUiBinaryValue(locale, '当前密码', 'Current password')}
-            type="password"
-            autoComplete="current-password"
-            value={changePasswordCurrent}
-            disabled={changePasswordSubmitting}
-            onChange={(event) => setChangePasswordCurrent(event.currentTarget.value)}
-          />
-          <TextInput
-            label={resolveDesktopUiBinaryValue(locale, '新密码', 'New password')}
-            type="password"
-            autoComplete="new-password"
-            value={changePasswordNext}
-            disabled={changePasswordSubmitting}
-            onChange={(event) => setChangePasswordNext(event.currentTarget.value)}
-          />
-          <TextInput
-            label={resolveDesktopUiBinaryValue(locale, '确认新密码', 'Confirm new password')}
-            type="password"
-            autoComplete="new-password"
-            value={changePasswordConfirm}
-            disabled={changePasswordSubmitting}
-            onChange={(event) => setChangePasswordConfirm(event.currentTarget.value)}
-          />
-          {changePasswordError ? (
-            <Text size="sm" c="red">
-              {changePasswordError}
-            </Text>
-          ) : null}
-          <Group justify="flex-end" gap="sm">
-            <Button variant="default" disabled={changePasswordSubmitting} onClick={closeChangePasswordModal}>
-              {resolveDesktopUiBinaryValue(locale, '取消', 'Cancel')}
-            </Button>
-            <Button loading={changePasswordSubmitting} onClick={() => void handleChangePasswordSubmit()}>
-              {resolveDesktopUiBinaryValue(locale, '保存新密码', 'Save password')}
-            </Button>
-          </Group>
-        </Stack>
       </Modal>
       <Modal
         opened={contextSelectionOpen && Boolean(auth?.availableContexts?.length)}

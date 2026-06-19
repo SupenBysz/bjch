@@ -29,6 +29,9 @@ const MODAL_COMPONENTS: Record<string, ComponentType> = {
   'register-account': lazy(() =>
     import('../RegisterAccountWindowApp').then((module) => ({ default: module.RegisterAccountWindowApp }))
   ),
+  'change-password': lazy(() =>
+    import('../ChangePasswordWindowApp').then((module) => ({ default: module.ChangePasswordWindowApp }))
+  ),
   'duplicate-fan-detection': lazy(() =>
     import('../DuplicateFanDetectionWindowApp').then((module) => ({
       default: module.DuplicateFanDetectionWindowApp

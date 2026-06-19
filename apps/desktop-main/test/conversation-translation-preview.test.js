@@ -820,6 +820,45 @@ test('requestLocalTranslationPreview does not use auto as the backward target la
   assert.equal(calls[0].targetLang, 'zh-Hans-CN');
 });
 
+test('requestLocalTranslationPreview uses supplied source language as backward target language', async () => {
+  const calls = [];
+  await requestLocalTranslationPreview(
+    {
+      platform: 'whatsapp',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText: 'Hola',
+      sourceLang: 'en-US',
+      targetLang: 'es-ES',
+      mode: 'backward'
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        return {
+          requestId: request.requestId,
+          translatedText: 'Hello',
+          detectedSourceLang: request.sourceLang,
+          contextUsed: false,
+          usage: {
+            sourceCharCount: request.text.length,
+            resultCharCount: 5,
+            billableCharCount: 0,
+            provider: 'google-local',
+            mode: request.mode,
+            latencyMs: 10,
+            success: true
+          }
+        };
+      }
+    }
+  );
+
+  assert.equal(calls[0].sourceLang, 'es-es');
+  assert.equal(calls[0].targetLang, 'en-us');
+});
+
 test('requestLocalTranslationPreview can route through the selected real provider and reverse the pair for backward mode', async () => {
   const calls = [];
   const forward = await requestLocalTranslationPreview(

@@ -66,11 +66,13 @@ if (!productName) {
 }
 
 const packages = collectReleasePackages();
+const packageKeys = new Set(packages.map((item) => buildReleaseArtifactKey(item)));
+const incrementalPackages = collectIncrementalReleasePackages(packageKeys);
 const manifestFiles = collectManifestFiles();
 
 printHeader();
 printCredentialStatus();
-printPackagePlan(packages);
+printPackagePlan(packages, incrementalPackages);
 printManifestPlan(manifestFiles);
 
 if (packages.length === 0) {
@@ -84,13 +86,17 @@ if (!dryRun && !skipMainUpload) {
 }
 
 if (!skipGitHub) {
-  await publishGitHubRelease(packages);
+  await publishGitHubRelease([...packages, ...incrementalPackages]);
 } else {
   console.log('Skip GitHub Release mirror.');
 }
 
 if (!skipOss) {
-  await publishOssMirror([...packages.map((item) => item.upload), ...manifestFiles]);
+  await publishOssMirror([
+    ...packages.map((item) => item.upload),
+    ...incrementalPackages.map((item) => item.upload),
+    ...manifestFiles
+  ]);
 } else {
   console.log('Skip Alibaba OSS mirror.');
 }
@@ -134,10 +140,16 @@ function printCredentialStatus() {
   }
 }
 
-function printPackagePlan(items) {
+function printPackagePlan(items, incrementalItems = []) {
   console.log('Package artifacts:');
   for (const item of items) {
     console.log(`- ${item.platform}/${item.arch}: ${item.fileName} (${item.size} bytes, sha256 ${item.sha256})`);
+  }
+  if (incrementalItems.length) {
+    console.log('Incremental package artifacts:');
+    for (const item of incrementalItems) {
+      console.log(`- ${item.platform}/${item.arch}: ${item.fileName} (${item.size} bytes, sha256 ${item.sha256})`);
+    }
   }
 }
 
@@ -178,6 +190,30 @@ function collectReleasePackages() {
     .sort((left, right) => `${left.platform}:${left.arch}`.localeCompare(`${right.platform}:${right.arch}`));
 }
 
+function collectIncrementalReleasePackages(packageKeys) {
+  const files = fs.existsSync(releaseDir) ? fs.readdirSync(releaseDir) : [];
+  return files
+    .map((fileName) => {
+      const match = fileName.match(new RegExp(`^bjch-(.+)-to-${escapeRegExp(version)}-(darwin|win)-(x64|arm64)\\.kt4patch$`));
+      if (!match) {
+        return null;
+      }
+      const platform = match[2] === 'darwin' ? 'darwin' : 'win32';
+      const arch = match[3];
+      if (!packageKeys.has(`${platform}:${arch}`)) {
+        return null;
+      }
+      const filePath = path.join(releaseDir, fileName);
+      return buildIncrementalPackageRecord({ platform, arch, fileName, filePath });
+    })
+    .filter(Boolean)
+    .sort((left, right) => `${left.platform}:${left.arch}:${left.fileName}`.localeCompare(`${right.platform}:${right.arch}:${right.fileName}`));
+}
+
+function buildReleaseArtifactKey(item) {
+  return `${item.platform}:${item.arch}`;
+}
+
 function buildPackageRecord({ platform, arch, extension, fileName, filePath }) {
   const stat = fs.statSync(filePath);
   if (!stat.isFile()) {
@@ -199,6 +235,32 @@ function buildPackageRecord({ platform, arch, extension, fileName, filePath }) {
       fileName,
       objectKey,
       contentType: extension === 'pkg' ? 'application/octet-stream' : 'application/x-msi',
+      body
+    }
+  };
+}
+
+function buildIncrementalPackageRecord({ platform, arch, fileName, filePath }) {
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile()) {
+    throw new Error(`Incremental package artifact is not a file: ${filePath}`);
+  }
+  const objectKey = joinObjectKey(oss.prefix, version, fileName);
+  const body = fs.readFileSync(filePath);
+  return {
+    platform,
+    arch,
+    extension: 'kt4patch',
+    fileName,
+    filePath,
+    size: stat.size,
+    sha256: sha256(body, 'hex'),
+    githubAssetName: fileName,
+    upload: {
+      label: fileName,
+      fileName,
+      objectKey,
+      contentType: 'application/octet-stream',
       body
     }
   };
@@ -236,6 +298,10 @@ function buildForwardedPublishArgs() {
   const releaseNotes = getArgValue('--release-notes');
   if (releaseNotes) {
     args.push(`--release-notes=${releaseNotes}`);
+  }
+  const releaseNotesFormat = getArgValue('--release-notes-format');
+  if (releaseNotesFormat) {
+    args.push(`--release-notes-format=${releaseNotesFormat}`);
   }
   const preserveExistingPackages = getArgValue('--preserve-existing-packages');
   if (preserveExistingPackages) {
@@ -388,8 +454,15 @@ async function putOssObject(upload) {
   const target = new URL(url);
   const date = new Date().toUTCString();
   const contentMD5 = crypto.createHash('md5').update(upload.body).digest('base64');
+  const ossHeaders = {
+    'x-oss-object-acl': 'public-read'
+  };
+  const canonicalizedOssHeaders = Object.keys(ossHeaders)
+    .sort()
+    .map((key) => `${key}:${ossHeaders[key]}\n`)
+    .join('');
   const canonicalResource = `/${oss.bucket}/${upload.objectKey}`;
-  const stringToSign = ['PUT', contentMD5, upload.contentType, date, canonicalResource].join('\n');
+  const stringToSign = ['PUT', contentMD5, upload.contentType, date, `${canonicalizedOssHeaders}${canonicalResource}`].join('\n');
   const signature = crypto.createHmac('sha1', oss.accessKeySecret).update(stringToSign).digest('base64');
   const response = await fetch(url, {
     method: 'PUT',
@@ -397,7 +470,8 @@ async function putOssObject(upload) {
       Authorization: `OSS ${oss.accessKeyId}:${signature}`,
       'Content-MD5': contentMD5,
       'Content-Type': upload.contentType,
-      Date: date
+      Date: date,
+      ...ossHeaders
     },
     body: upload.body
   });
@@ -509,12 +583,21 @@ async function verifyPublicManifest() {
         githubSources.push(source.url);
       }
     }
+    for (const incrementalPackage of pkg.incrementalPackages || []) {
+      for (const source of incrementalPackage.downloadSources || []) {
+        if (source.type === 'github') {
+          githubSources.push(source.url);
+        }
+      }
+    }
   }
   if (githubSources.length === 0) {
     throw new Error('Public manifest does not include GitHub download sources.');
   }
   for (const source of githubSources) {
-    if (!/\/bjch-[^/]+-(darwin|win)-(x64|arm64)\.(pkg|msi)$/.test(source)) {
+    const isFullPackageAsset = /\/bjch-[^/]+-(darwin|win)-(x64|arm64)\.(pkg|msi)$/.test(source);
+    const isIncrementalAsset = /\/bjch-[^/]+-to-[^/]+-(darwin|win)-(x64|arm64)\.kt4patch$/.test(source);
+    if (!isFullPackageAsset && !isIncrementalAsset) {
       throw new Error(`Public manifest contains non-stable GitHub asset URL: ${source}`);
     }
   }

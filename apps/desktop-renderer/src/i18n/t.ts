@@ -111,6 +111,21 @@ const zhCN: TranslationDictionary = {
   'register.pending': '请先验证邀请码。',
   'register.submit': '注册',
   'register.close': '关闭注册窗口',
+  'changePassword.title': '修改登录密码',
+  'changePassword.subtitle': '账号安全',
+  'changePassword.lead': '请输入当前密码并设置新密码。修改成功后当前会话保持登录。',
+  'changePassword.currentPassword': '当前密码',
+  'changePassword.newPassword': '新密码',
+  'changePassword.confirmPassword': '确认新密码',
+  'changePassword.missing': '请完整填写当前密码、新密码和确认密码。',
+  'changePassword.passwordMinLength': '新密码至少需要 6 位。',
+  'changePassword.passwordMismatch': '两次输入的新密码不一致。',
+  'changePassword.passwordSame': '新密码不能与当前密码相同。',
+  'changePassword.invalidCurrent': '当前密码不正确。',
+  'changePassword.sessionExpired': '登录状态已失效，请重新登录后再修改密码。',
+  'changePassword.unsupported': '当前客户端暂不支持修改密码。',
+  'changePassword.failure': '修改密码失败。',
+  'changePassword.submit': '保存新密码',
   'whatsappDuplicate.title': '重粉记录',
   'whatsappDuplicate.phoneTitle': (params) => `手机号 ${params?.['phone'] ?? ''}`,
   'whatsappDuplicate.summary': (params) => `命中 ${params?.['count'] ?? 0} 个其他账号`,
@@ -133,12 +148,15 @@ const zhCN: TranslationDictionary = {
   'languagePicker.empty': '没有匹配的语言',
   'desktopConfirm.subtitle': '请确认本次操作',
   'desktopConfirm.loading': '正在读取确认信息...',
-  'desktopConfirm.logoutAndQuit.title': '确认退出登录并关闭客户端？',
-  'desktopConfirm.logoutAndQuit.message': '退出后会清理当前登录状态，并关闭客户端。',
-  'desktopConfirm.logoutAndQuit.confirm': '确认退出',
+  'desktopConfirm.logoutAndQuit.title': '确认退出登陆？',
+  'desktopConfirm.logoutAndQuit.message': '确认后会退出当前账号并关闭客户端。',
+  'desktopConfirm.logoutAndQuit.confirm': '退出登陆',
   'desktopConfirm.quitClient.title': '确认关闭客户端？',
   'desktopConfirm.quitClient.message': '关闭后会退出客户端，下次启动将继续使用当前登录状态。',
-  'desktopConfirm.quitClient.confirm': '退出客户端'
+  'desktopConfirm.quitClient.confirm': '退出客户端',
+  'desktopConfirm.deletePlatformInstance.title': '确认删除该端口？',
+  'desktopConfirm.deletePlatformInstance.message': '删除后会清理该端口的登录态、会话缓存、翻译偏好和本地数据，此操作不可恢复。',
+  'desktopConfirm.deletePlatformInstance.confirm': '删除端口'
 };
 
 const enUS: TranslationDictionary = {
@@ -244,6 +262,21 @@ const enUS: TranslationDictionary = {
   'register.pending': 'Verify the invite code first.',
   'register.submit': 'Register',
   'register.close': 'Close register window',
+  'changePassword.title': 'Change login password',
+  'changePassword.subtitle': 'Account security',
+  'changePassword.lead': 'Enter your current password and set a new one. The current session stays signed in after success.',
+  'changePassword.currentPassword': 'Current password',
+  'changePassword.newPassword': 'New password',
+  'changePassword.confirmPassword': 'Confirm new password',
+  'changePassword.missing': 'Enter current password, new password, and confirmation.',
+  'changePassword.passwordMinLength': 'New password must be at least 6 characters.',
+  'changePassword.passwordMismatch': 'New password confirmation does not match.',
+  'changePassword.passwordSame': 'New password must be different from the current password.',
+  'changePassword.invalidCurrent': 'Current password is incorrect.',
+  'changePassword.sessionExpired': 'Session expired. Sign in again before changing password.',
+  'changePassword.unsupported': 'Change password is not available in this client.',
+  'changePassword.failure': 'Failed to change password.',
+  'changePassword.submit': 'Save password',
   'whatsappDuplicate.title': 'Duplicate fan records',
   'whatsappDuplicate.phoneTitle': (params) => `Phone ${params?.['phone'] ?? ''}`,
   'whatsappDuplicate.summary': (params) => `${params?.['count'] ?? 0} other account${Number(params?.['count'] ?? 0) === 1 ? '' : 's'}`,
@@ -271,7 +304,10 @@ const enUS: TranslationDictionary = {
   'desktopConfirm.logoutAndQuit.confirm': 'Log Out',
   'desktopConfirm.quitClient.title': 'Close the client?',
   'desktopConfirm.quitClient.message': 'The client will close. Your current sign-in state will be used the next time it starts.',
-  'desktopConfirm.quitClient.confirm': 'Exit Client'
+  'desktopConfirm.quitClient.confirm': 'Exit Client',
+  'desktopConfirm.deletePlatformInstance.title': 'Delete this port?',
+  'desktopConfirm.deletePlatformInstance.message': "This will remove this port's sign-in state, conversation cache, translation preferences, and local data. This cannot be undone.",
+  'desktopConfirm.deletePlatformInstance.confirm': 'Delete Port'
 };
 
 const zhTW: TranslationDictionary = {
@@ -369,6 +405,21 @@ const zhTW: TranslationDictionary = {
   'register.pending': '註冊介面尚未接入，目前僅完成註冊表單入口。',
   'register.submit': '註冊',
   'register.close': '關閉註冊視窗',
+  'changePassword.title': '修改登入密碼',
+  'changePassword.subtitle': '帳號安全',
+  'changePassword.lead': '請輸入目前密碼並設定新密碼。修改成功後目前會話保持登入。',
+  'changePassword.currentPassword': '目前密碼',
+  'changePassword.newPassword': '新密碼',
+  'changePassword.confirmPassword': '確認新密碼',
+  'changePassword.missing': '請完整填寫目前密碼、新密碼和確認密碼。',
+  'changePassword.passwordMinLength': '新密碼至少需要 6 位。',
+  'changePassword.passwordMismatch': '兩次輸入的新密碼不一致。',
+  'changePassword.passwordSame': '新密碼不能與目前密碼相同。',
+  'changePassword.invalidCurrent': '目前密碼不正確。',
+  'changePassword.sessionExpired': '登入狀態已失效，請重新登入後再修改密碼。',
+  'changePassword.unsupported': '目前客戶端暫不支援修改密碼。',
+  'changePassword.failure': '修改密碼失敗。',
+  'changePassword.submit': '儲存新密碼',
   'whatsappDuplicate.title': '重粉記錄',
   'whatsappDuplicate.phoneTitle': (params) => `手機號 ${params?.['phone'] ?? ''}`,
   'whatsappDuplicate.summary': (params) => `命中 ${params?.['count'] ?? 0} 個其他帳號`,
@@ -396,7 +447,10 @@ const zhTW: TranslationDictionary = {
   'desktopConfirm.logoutAndQuit.confirm': '確認登出',
   'desktopConfirm.quitClient.title': '確認關閉客戶端？',
   'desktopConfirm.quitClient.message': '關閉後會退出客戶端，下次啟動將繼續使用目前登入狀態。',
-  'desktopConfirm.quitClient.confirm': '退出客戶端'
+  'desktopConfirm.quitClient.confirm': '退出客戶端',
+  'desktopConfirm.deletePlatformInstance.title': '確認刪除該端口？',
+  'desktopConfirm.deletePlatformInstance.message': '刪除後會清理該端口的登入狀態、會話快取、翻譯偏好和本機資料，此操作無法復原。',
+  'desktopConfirm.deletePlatformInstance.confirm': '刪除端口'
 };
 
 const jaJP: TranslationDictionary = {
@@ -502,6 +556,21 @@ const jaJP: TranslationDictionary = {
   'register.pending': '登録 API はまだ接続されていません。フォーム入口のみ利用できます。',
   'register.submit': '登録',
   'register.close': '登録画面を閉じる',
+  'changePassword.title': 'ログインパスワードを変更',
+  'changePassword.subtitle': 'アカウント保護',
+  'changePassword.lead': '現在のパスワードを入力し、新しいパスワードを設定してください。変更後も現在のセッションは維持されます。',
+  'changePassword.currentPassword': '現在のパスワード',
+  'changePassword.newPassword': '新しいパスワード',
+  'changePassword.confirmPassword': '新しいパスワードを確認',
+  'changePassword.missing': '現在のパスワード、新しいパスワード、確認用パスワードを入力してください。',
+  'changePassword.passwordMinLength': '新しいパスワードは 6 文字以上にしてください。',
+  'changePassword.passwordMismatch': '確認用パスワードが一致しません。',
+  'changePassword.passwordSame': '新しいパスワードは現在のパスワードと異なる必要があります。',
+  'changePassword.invalidCurrent': '現在のパスワードが正しくありません。',
+  'changePassword.sessionExpired': 'セッションの有効期限が切れました。再ログインしてから変更してください。',
+  'changePassword.unsupported': 'このクライアントではパスワード変更を利用できません。',
+  'changePassword.failure': 'パスワードの変更に失敗しました。',
+  'changePassword.submit': '保存',
   'whatsappDuplicate.title': '重複ファン記録',
   'whatsappDuplicate.phoneTitle': (params) => `電話番号 ${params?.['phone'] ?? ''}`,
   'whatsappDuplicate.summary': (params) => `他のアカウント ${params?.['count'] ?? 0} 件に一致`,
@@ -529,7 +598,10 @@ const jaJP: TranslationDictionary = {
   'desktopConfirm.logoutAndQuit.confirm': 'ログアウト',
   'desktopConfirm.quitClient.title': 'クライアントを閉じますか？',
   'desktopConfirm.quitClient.message': 'クライアントを終了します。次回起動時は現在のサインイン状態を使用します。',
-  'desktopConfirm.quitClient.confirm': 'クライアントを終了'
+  'desktopConfirm.quitClient.confirm': 'クライアントを終了',
+  'desktopConfirm.deletePlatformInstance.title': 'このポートを削除しますか？',
+  'desktopConfirm.deletePlatformInstance.message': 'このポートのサインイン状態、会話キャッシュ、翻訳設定、ローカルデータを削除します。この操作は元に戻せません。',
+  'desktopConfirm.deletePlatformInstance.confirm': 'ポートを削除'
 };
 
 const koKR: TranslationDictionary = {
@@ -635,6 +707,21 @@ const koKR: TranslationDictionary = {
   'register.pending': '등록 API가 아직 연결되지 않았습니다. 현재 폼 입구만 준비되었습니다.',
   'register.submit': '등록',
   'register.close': '등록 창 닫기',
+  'changePassword.title': '로그인 비밀번호 변경',
+  'changePassword.subtitle': '계정 보안',
+  'changePassword.lead': '현재 비밀번호를 입력하고 새 비밀번호를 설정하세요. 변경 후에도 현재 세션은 유지됩니다.',
+  'changePassword.currentPassword': '현재 비밀번호',
+  'changePassword.newPassword': '새 비밀번호',
+  'changePassword.confirmPassword': '새 비밀번호 확인',
+  'changePassword.missing': '현재 비밀번호, 새 비밀번호, 확인 값을 모두 입력하세요.',
+  'changePassword.passwordMinLength': '새 비밀번호는 최소 6자 이상이어야 합니다.',
+  'changePassword.passwordMismatch': '새 비밀번호 확인이 일치하지 않습니다.',
+  'changePassword.passwordSame': '새 비밀번호는 현재 비밀번호와 달라야 합니다.',
+  'changePassword.invalidCurrent': '현재 비밀번호가 올바르지 않습니다.',
+  'changePassword.sessionExpired': '로그인 상태가 만료되었습니다. 다시 로그인한 뒤 변경하세요.',
+  'changePassword.unsupported': '현재 클라이언트는 비밀번호 변경을 지원하지 않습니다.',
+  'changePassword.failure': '비밀번호 변경에 실패했습니다.',
+  'changePassword.submit': '새 비밀번호 저장',
   'whatsappDuplicate.title': '중복 팬 기록',
   'whatsappDuplicate.phoneTitle': (params) => `전화번호 ${params?.['phone'] ?? ''}`,
   'whatsappDuplicate.summary': (params) => `다른 계정 ${params?.['count'] ?? 0}개와 일치`,
@@ -662,7 +749,10 @@ const koKR: TranslationDictionary = {
   'desktopConfirm.logoutAndQuit.confirm': '로그아웃',
   'desktopConfirm.quitClient.title': '클라이언트를 닫을까요?',
   'desktopConfirm.quitClient.message': '클라이언트가 종료됩니다. 다음 시작 시 현재 로그인 상태를 계속 사용합니다.',
-  'desktopConfirm.quitClient.confirm': '클라이언트 종료'
+  'desktopConfirm.quitClient.confirm': '클라이언트 종료',
+  'desktopConfirm.deletePlatformInstance.title': '이 포트를 삭제할까요?',
+  'desktopConfirm.deletePlatformInstance.message': '이 포트의 로그인 상태, 대화 캐시, 번역 설정, 로컬 데이터를 삭제합니다. 이 작업은 되돌릴 수 없습니다.',
+  'desktopConfirm.deletePlatformInstance.confirm': '포트 삭제'
 };
 
 const thTH: TranslationDictionary = {
@@ -768,6 +858,21 @@ const thTH: TranslationDictionary = {
   'register.pending': 'ยังไม่ได้เชื่อมต่อ API ลงทะเบียน ตอนนี้พร้อมเฉพาะแบบฟอร์ม',
   'register.submit': 'ลงทะเบียน',
   'register.close': 'ปิดหน้าต่างลงทะเบียน',
+  'changePassword.title': 'เปลี่ยนรหัสผ่านเข้าสู่ระบบ',
+  'changePassword.subtitle': 'ความปลอดภัยบัญชี',
+  'changePassword.lead': 'กรอกรหัสผ่านปัจจุบันและตั้งรหัสผ่านใหม่ หลังเปลี่ยนสำเร็จ เซสชันปัจจุบันจะยังคงอยู่',
+  'changePassword.currentPassword': 'รหัสผ่านปัจจุบัน',
+  'changePassword.newPassword': 'รหัสผ่านใหม่',
+  'changePassword.confirmPassword': 'ยืนยันรหัสผ่านใหม่',
+  'changePassword.missing': 'กรอกรหัสผ่านปัจจุบัน รหัสผ่านใหม่ และการยืนยันให้ครบถ้วน',
+  'changePassword.passwordMinLength': 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร',
+  'changePassword.passwordMismatch': 'การยืนยันรหัสผ่านใหม่ไม่ตรงกัน',
+  'changePassword.passwordSame': 'รหัสผ่านใหม่ต้องแตกต่างจากรหัสผ่านปัจจุบัน',
+  'changePassword.invalidCurrent': 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
+  'changePassword.sessionExpired': 'สถานะเข้าสู่ระบบหมดอายุ โปรดเข้าสู่ระบบใหม่ก่อนเปลี่ยนรหัสผ่าน',
+  'changePassword.unsupported': 'ไคลเอนต์นี้ยังไม่รองรับการเปลี่ยนรหัสผ่าน',
+  'changePassword.failure': 'เปลี่ยนรหัสผ่านไม่สำเร็จ',
+  'changePassword.submit': 'บันทึกรหัสผ่านใหม่',
   'whatsappDuplicate.title': 'บันทึกลูกค้าซ้ำ',
   'whatsappDuplicate.phoneTitle': (params) => `โทรศัพท์ ${params?.['phone'] ?? ''}`,
   'whatsappDuplicate.summary': (params) => `ตรงกับบัญชีอื่น ${params?.['count'] ?? 0} รายการ`,
@@ -795,7 +900,10 @@ const thTH: TranslationDictionary = {
   'desktopConfirm.logoutAndQuit.confirm': 'ออกจากระบบ',
   'desktopConfirm.quitClient.title': 'ปิดไคลเอนต์หรือไม่',
   'desktopConfirm.quitClient.message': 'ไคลเอนต์จะปิด และจะใช้สถานะเข้าสู่ระบบปัจจุบันเมื่อเปิดครั้งถัดไป',
-  'desktopConfirm.quitClient.confirm': 'ออกจากไคลเอนต์'
+  'desktopConfirm.quitClient.confirm': 'ออกจากไคลเอนต์',
+  'desktopConfirm.deletePlatformInstance.title': 'ลบพอร์ตนี้หรือไม่',
+  'desktopConfirm.deletePlatformInstance.message': 'ระบบจะลบสถานะเข้าสู่ระบบ แคชการสนทนา การตั้งค่าการแปล และข้อมูลในเครื่องของพอร์ตนี้ การดำเนินการนี้ไม่สามารถย้อนกลับได้',
+  'desktopConfirm.deletePlatformInstance.confirm': 'ลบพอร์ต'
 };
 
 const viVN: TranslationDictionary = {
@@ -901,6 +1009,21 @@ const viVN: TranslationDictionary = {
   'register.pending': 'API đăng ký chưa được kết nối. Hiện chỉ có biểu mẫu.',
   'register.submit': 'Đăng ký',
   'register.close': 'Đóng cửa sổ đăng ký',
+  'changePassword.title': 'Đổi mật khẩu đăng nhập',
+  'changePassword.subtitle': 'Bảo mật tài khoản',
+  'changePassword.lead': 'Nhập mật khẩu hiện tại và đặt mật khẩu mới. Phiên hiện tại vẫn được giữ sau khi đổi thành công.',
+  'changePassword.currentPassword': 'Mật khẩu hiện tại',
+  'changePassword.newPassword': 'Mật khẩu mới',
+  'changePassword.confirmPassword': 'Xác nhận mật khẩu mới',
+  'changePassword.missing': 'Nhập đầy đủ mật khẩu hiện tại, mật khẩu mới và xác nhận.',
+  'changePassword.passwordMinLength': 'Mật khẩu mới phải có ít nhất 6 ký tự.',
+  'changePassword.passwordMismatch': 'Xác nhận mật khẩu mới không khớp.',
+  'changePassword.passwordSame': 'Mật khẩu mới phải khác mật khẩu hiện tại.',
+  'changePassword.invalidCurrent': 'Mật khẩu hiện tại không đúng.',
+  'changePassword.sessionExpired': 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại rồi đổi mật khẩu.',
+  'changePassword.unsupported': 'Ứng dụng hiện chưa hỗ trợ đổi mật khẩu.',
+  'changePassword.failure': 'Đổi mật khẩu thất bại.',
+  'changePassword.submit': 'Lưu mật khẩu mới',
   'whatsappDuplicate.title': 'Bản ghi trùng khách',
   'whatsappDuplicate.phoneTitle': (params) => `Điện thoại ${params?.['phone'] ?? ''}`,
   'whatsappDuplicate.summary': (params) => `Trùng với ${params?.['count'] ?? 0} tài khoản khác`,
@@ -928,7 +1051,10 @@ const viVN: TranslationDictionary = {
   'desktopConfirm.logoutAndQuit.confirm': 'Đăng xuất',
   'desktopConfirm.quitClient.title': 'Đóng ứng dụng?',
   'desktopConfirm.quitClient.message': 'Ứng dụng sẽ đóng. Lần khởi động sau sẽ tiếp tục dùng trạng thái đăng nhập hiện tại.',
-  'desktopConfirm.quitClient.confirm': 'Thoát ứng dụng'
+  'desktopConfirm.quitClient.confirm': 'Thoát ứng dụng',
+  'desktopConfirm.deletePlatformInstance.title': 'Xóa cổng này?',
+  'desktopConfirm.deletePlatformInstance.message': 'Thao tác này sẽ xóa trạng thái đăng nhập, bộ nhớ đệm hội thoại, tùy chọn dịch và dữ liệu cục bộ của cổng này. Không thể hoàn tác.',
+  'desktopConfirm.deletePlatformInstance.confirm': 'Xóa cổng'
 };
 
 const idID: TranslationDictionary = {
@@ -1034,6 +1160,21 @@ const idID: TranslationDictionary = {
   'register.pending': 'API pendaftaran belum terhubung. Formulir sudah siap.',
   'register.submit': 'Daftar',
   'register.close': 'Tutup jendela pendaftaran',
+  'changePassword.title': 'Ubah kata sandi masuk',
+  'changePassword.subtitle': 'Keamanan akun',
+  'changePassword.lead': 'Masukkan kata sandi saat ini dan atur kata sandi baru. Sesi saat ini tetap masuk setelah berhasil.',
+  'changePassword.currentPassword': 'Kata sandi saat ini',
+  'changePassword.newPassword': 'Kata sandi baru',
+  'changePassword.confirmPassword': 'Konfirmasi kata sandi baru',
+  'changePassword.missing': 'Isi kata sandi saat ini, kata sandi baru, dan konfirmasi.',
+  'changePassword.passwordMinLength': 'Kata sandi baru minimal 6 karakter.',
+  'changePassword.passwordMismatch': 'Konfirmasi kata sandi baru tidak cocok.',
+  'changePassword.passwordSame': 'Kata sandi baru harus berbeda dari kata sandi saat ini.',
+  'changePassword.invalidCurrent': 'Kata sandi saat ini salah.',
+  'changePassword.sessionExpired': 'Sesi masuk telah berakhir. Masuk lagi sebelum mengubah kata sandi.',
+  'changePassword.unsupported': 'Klien ini belum mendukung perubahan kata sandi.',
+  'changePassword.failure': 'Gagal mengubah kata sandi.',
+  'changePassword.submit': 'Simpan kata sandi baru',
   'whatsappDuplicate.title': 'Catatan pelanggan ganda',
   'whatsappDuplicate.phoneTitle': (params) => `Telepon ${params?.['phone'] ?? ''}`,
   'whatsappDuplicate.summary': (params) => `Cocok dengan ${params?.['count'] ?? 0} akun lain`,
@@ -1061,7 +1202,10 @@ const idID: TranslationDictionary = {
   'desktopConfirm.logoutAndQuit.confirm': 'Keluar',
   'desktopConfirm.quitClient.title': 'Tutup klien?',
   'desktopConfirm.quitClient.message': 'Klien akan ditutup. Status masuk saat ini akan digunakan saat mulai berikutnya.',
-  'desktopConfirm.quitClient.confirm': 'Tutup Klien'
+  'desktopConfirm.quitClient.confirm': 'Tutup Klien',
+  'desktopConfirm.deletePlatformInstance.title': 'Hapus port ini?',
+  'desktopConfirm.deletePlatformInstance.message': 'Ini akan menghapus status masuk, cache percakapan, preferensi terjemahan, dan data lokal port ini. Tindakan ini tidak dapat dibatalkan.',
+  'desktopConfirm.deletePlatformInstance.confirm': 'Hapus Port'
 };
 
 const esES: TranslationDictionary = {
@@ -1167,6 +1311,21 @@ const esES: TranslationDictionary = {
   'register.pending': 'La API de registro aún no está conectada. El formulario está listo.',
   'register.submit': 'Registrar',
   'register.close': 'Cerrar ventana de registro',
+  'changePassword.title': 'Cambiar contraseña de acceso',
+  'changePassword.subtitle': 'Seguridad de la cuenta',
+  'changePassword.lead': 'Introduce la contraseña actual y define una nueva. La sesión actual se mantiene iniciada tras el cambio.',
+  'changePassword.currentPassword': 'Contraseña actual',
+  'changePassword.newPassword': 'Nueva contraseña',
+  'changePassword.confirmPassword': 'Confirmar nueva contraseña',
+  'changePassword.missing': 'Introduce la contraseña actual, la nueva y la confirmación.',
+  'changePassword.passwordMinLength': 'La nueva contraseña debe tener al menos 6 caracteres.',
+  'changePassword.passwordMismatch': 'La confirmación de la nueva contraseña no coincide.',
+  'changePassword.passwordSame': 'La nueva contraseña debe ser distinta de la actual.',
+  'changePassword.invalidCurrent': 'La contraseña actual no es correcta.',
+  'changePassword.sessionExpired': 'La sesión caducó. Vuelve a iniciar sesión antes de cambiar la contraseña.',
+  'changePassword.unsupported': 'Este cliente no permite cambiar la contraseña.',
+  'changePassword.failure': 'No se pudo cambiar la contraseña.',
+  'changePassword.submit': 'Guardar contraseña',
   'whatsappDuplicate.title': 'Registros duplicados',
   'whatsappDuplicate.phoneTitle': (params) => `Teléfono ${params?.['phone'] ?? ''}`,
   'whatsappDuplicate.summary': (params) => `Coincide con ${params?.['count'] ?? 0} cuentas`,
@@ -1194,7 +1353,10 @@ const esES: TranslationDictionary = {
   'desktopConfirm.logoutAndQuit.confirm': 'Cerrar sesión',
   'desktopConfirm.quitClient.title': '¿Cerrar el cliente?',
   'desktopConfirm.quitClient.message': 'El cliente se cerrará. En el próximo inicio se usará la sesión actual.',
-  'desktopConfirm.quitClient.confirm': 'Salir del cliente'
+  'desktopConfirm.quitClient.confirm': 'Salir del cliente',
+  'desktopConfirm.deletePlatformInstance.title': '¿Eliminar este puerto?',
+  'desktopConfirm.deletePlatformInstance.message': 'Se eliminarán la sesión, la caché de conversaciones, las preferencias de traducción y los datos locales de este puerto. Esta acción no se puede deshacer.',
+  'desktopConfirm.deletePlatformInstance.confirm': 'Eliminar puerto'
 };
 
 const ptBR: TranslationDictionary = {
@@ -1300,6 +1462,21 @@ const ptBR: TranslationDictionary = {
   'register.pending': 'A API de registro ainda não está conectada. O formulário está pronto.',
   'register.submit': 'Registrar',
   'register.close': 'Fechar janela de registro',
+  'changePassword.title': 'Alterar senha de login',
+  'changePassword.subtitle': 'Segurança da conta',
+  'changePassword.lead': 'Informe a senha atual e defina uma nova. A sessão atual permanece conectada após a alteração.',
+  'changePassword.currentPassword': 'Senha atual',
+  'changePassword.newPassword': 'Nova senha',
+  'changePassword.confirmPassword': 'Confirmar nova senha',
+  'changePassword.missing': 'Informe a senha atual, a nova senha e a confirmação.',
+  'changePassword.passwordMinLength': 'A nova senha deve ter pelo menos 6 caracteres.',
+  'changePassword.passwordMismatch': 'A confirmação da nova senha não coincide.',
+  'changePassword.passwordSame': 'A nova senha deve ser diferente da senha atual.',
+  'changePassword.invalidCurrent': 'A senha atual está incorreta.',
+  'changePassword.sessionExpired': 'A sessão expirou. Entre novamente antes de alterar a senha.',
+  'changePassword.unsupported': 'Este cliente ainda não permite alterar a senha.',
+  'changePassword.failure': 'Falha ao alterar a senha.',
+  'changePassword.submit': 'Salvar senha',
   'whatsappDuplicate.title': 'Registros duplicados',
   'whatsappDuplicate.phoneTitle': (params) => `Telefone ${params?.['phone'] ?? ''}`,
   'whatsappDuplicate.summary': (params) => `Coincide com ${params?.['count'] ?? 0} contas`,
@@ -1327,7 +1504,10 @@ const ptBR: TranslationDictionary = {
   'desktopConfirm.logoutAndQuit.confirm': 'Sair',
   'desktopConfirm.quitClient.title': 'Fechar o cliente?',
   'desktopConfirm.quitClient.message': 'O cliente será fechado. Na próxima inicialização, a sessão atual será usada.',
-  'desktopConfirm.quitClient.confirm': 'Sair do cliente'
+  'desktopConfirm.quitClient.confirm': 'Sair do cliente',
+  'desktopConfirm.deletePlatformInstance.title': 'Excluir esta porta?',
+  'desktopConfirm.deletePlatformInstance.message': 'Isso removerá o estado de login, o cache de conversas, as preferências de tradução e os dados locais desta porta. Esta ação não pode ser desfeita.',
+  'desktopConfirm.deletePlatformInstance.confirm': 'Excluir porta'
 };
 
 
@@ -1435,6 +1615,21 @@ const my: TranslationDictionary = {
   'register.pending': 'ဖိတ်ကြားကုဒ်ကို အရင်စစ်ဆေးပါ။',
   'register.submit': 'မှတ်ပုံတင်ရန်',
   'register.close': 'မှတ်ပုံတင်ပြတင်းပေါက် ပိတ်ရန်',
+  'changePassword.title': 'ဝင်ရောက်စကားဝှက် ပြောင်းရန်',
+  'changePassword.subtitle': 'အကောင့်လုံခြုံရေး',
+  'changePassword.lead': 'လက်ရှိစကားဝှက်ကို ရိုက်ထည့်ပြီး စကားဝှက်အသစ် သတ်မှတ်ပါ။ အောင်မြင်ပြီးနောက် လက်ရှိ session ကို ဆက်လက်အသုံးပြုနိုင်သည်။',
+  'changePassword.currentPassword': 'လက်ရှိစကားဝှက်',
+  'changePassword.newPassword': 'စကားဝှက်အသစ်',
+  'changePassword.confirmPassword': 'စကားဝှက်အသစ် အတည်ပြုရန်',
+  'changePassword.missing': 'လက်ရှိစကားဝှက်၊ စကားဝှက်အသစ်နှင့် အတည်ပြုချက်ကို ပြည့်စုံစွာ ဖြည့်ပါ။',
+  'changePassword.passwordMinLength': 'စကားဝှက်အသစ်သည် အနည်းဆုံး ၆ လုံး ရှိရပါမည်။',
+  'changePassword.passwordMismatch': 'စကားဝှက်အသစ် အတည်ပြုချက် မကိုက်ညီပါ။',
+  'changePassword.passwordSame': 'စကားဝှက်အသစ်သည် လက်ရှိစကားဝှက်နှင့် မတူရပါ။',
+  'changePassword.invalidCurrent': 'လက်ရှိစကားဝှက် မမှန်ပါ။',
+  'changePassword.sessionExpired': 'ဝင်ရောက်ထားမှု သက်တမ်းကုန်သွားပါပြီ။ စကားဝှက်မပြောင်းမီ ပြန်လည်ဝင်ရောက်ပါ။',
+  'changePassword.unsupported': 'ဤကလိုင်းယင့်တွင် စကားဝှက်ပြောင်းခြင်းကို မထောက်ပံ့သေးပါ။',
+  'changePassword.failure': 'စကားဝှက်ပြောင်းခြင်း မအောင်မြင်ပါ။',
+  'changePassword.submit': 'စကားဝှက်အသစ် သိမ်းရန်',
   'whatsappDuplicate.title': 'ထပ်နေသော မှတ်တမ်းများ',
   'whatsappDuplicate.phoneTitle': (params) => `ဖုန်း ${params?.['phone'] ?? ''}`,
   'whatsappDuplicate.summary': (params) => `အခြားအကောင့် ${params?.['count'] ?? 0} ခု တွေ့ရှိ`,
@@ -1462,7 +1657,10 @@ const my: TranslationDictionary = {
   'desktopConfirm.logoutAndQuit.confirm': 'အကောင့်ထွက်မည်',
   'desktopConfirm.quitClient.title': 'ကလိုင်းယင့်ကို ပိတ်မလား။',
   'desktopConfirm.quitClient.message': 'ကလိုင်းယင့်ကို ပိတ်ပါမည်။ နောက်တစ်ကြိမ်စတင်ချိန်တွင် လက်ရှိဝင်ရောက်မှုအခြေအနေကို ဆက်အသုံးပြုပါမည်။',
-  'desktopConfirm.quitClient.confirm': 'ကလိုင်းယင့်မှ ထွက်မည်'
+  'desktopConfirm.quitClient.confirm': 'ကလိုင်းယင့်မှ ထွက်မည်',
+  'desktopConfirm.deletePlatformInstance.title': 'ဤပေါ့တ်ကို ဖျက်မလား။',
+  'desktopConfirm.deletePlatformInstance.message': 'ဤပေါ့တ်၏ ဝင်ရောက်မှုအခြေအနေ၊ စကားဝိုင်း cache၊ ဘာသာပြန်သတ်မှတ်ချက်များနှင့် စက်တွင်းဒေတာကို ဖျက်ပါမည်။ ဤလုပ်ဆောင်ချက်ကို ပြန်ပြင်၍မရပါ။',
+  'desktopConfirm.deletePlatformInstance.confirm': 'ပေါ့တ်ဖျက်မည်'
 };
 
 const announcementDictionaries: Record<DesktopUiLocale, TranslationDictionary> = {

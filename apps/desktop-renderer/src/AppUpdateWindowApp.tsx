@@ -1,5 +1,5 @@
 import { normalizeDesktopUiLocale, resolveDateTimeLocale } from './i18n/locales';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ActionIcon, Badge, Button, Group, Progress, Stack, Switch, Text, Tooltip } from '@mantine/core';
 import { IconCheck, IconCopy, IconDownload, IconRefresh, IconShieldCheck, IconX } from '@tabler/icons-react';
 import type { DesktopAppUpdatePackageV1, DesktopAppUpdateStateV1 } from '@kt4/contracts';
@@ -108,6 +108,210 @@ function isDownloadRetryable(errorCode: DesktopAppUpdateStateV1['errorCode']) {
     errorCode === 'checksum_failed';
 }
 
+function isSafeMarkdownUrl(value: string) {
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  const tokenPattern = /(`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\[[^\]]+\]\([^)]+\)|\*[^*]+\*)/g;
+  let cursor = 0;
+  let tokenIndex = 0;
+
+  for (const match of text.matchAll(tokenPattern)) {
+    const token = match[0];
+    const index = match.index ?? 0;
+    if (index > cursor) {
+      nodes.push(text.slice(cursor, index));
+    }
+    const key = `${keyPrefix}:inline:${tokenIndex}`;
+    tokenIndex += 1;
+
+    if (token.startsWith('`')) {
+      nodes.push(<code key={key}>{token.slice(1, -1)}</code>);
+    } else if (token.startsWith('**')) {
+      nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith('~~')) {
+      nodes.push(<del key={key}>{token.slice(2, -2)}</del>);
+    } else if (token.startsWith('*')) {
+      nodes.push(<em key={key}>{token.slice(1, -1)}</em>);
+    } else {
+      const linkMatch = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      const label = linkMatch?.[1] ?? token;
+      const href = linkMatch?.[2]?.trim() ?? '';
+      nodes.push(isSafeMarkdownUrl(href)
+        ? <a key={key} href={href} target="_blank" rel="noreferrer">{label}</a>
+        : label);
+    }
+    cursor = index + token.length;
+  }
+
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor));
+  }
+  return nodes;
+}
+
+function renderInlineMarkdownWithBreaks(text: string, keyPrefix: string): ReactNode[] {
+  return text.split('\n').flatMap((line, index) => {
+    const rendered = renderInlineMarkdown(line, `${keyPrefix}:line:${index}`);
+    return index === 0 ? rendered : [<br key={`${keyPrefix}:br:${index}`} />, ...rendered];
+  });
+}
+
+function renderMarkdownBlocks(markdown: string) {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const blocks: ReactNode[] = [];
+  let paragraph: string[] = [];
+  let quote: string[] = [];
+  let listType: 'ul' | 'ol' | null = null;
+  let listItems: string[] = [];
+  let codeLines: string[] | null = null;
+
+  const flushParagraph = () => {
+    if (!paragraph.length) {
+      return;
+    }
+    const key = `p:${blocks.length}`;
+    blocks.push(<p key={key}>{renderInlineMarkdownWithBreaks(paragraph.join('\n'), key)}</p>);
+    paragraph = [];
+  };
+  const flushQuote = () => {
+    if (!quote.length) {
+      return;
+    }
+    const key = `quote:${blocks.length}`;
+    blocks.push(<blockquote key={key}>{renderInlineMarkdownWithBreaks(quote.join('\n'), key)}</blockquote>);
+    quote = [];
+  };
+  const flushList = () => {
+    if (!listType || !listItems.length) {
+      return;
+    }
+    const key = `list:${blocks.length}`;
+    const children = listItems.map((item, index) => (
+      <li key={`${key}:${index}`}>{renderInlineMarkdown(item, `${key}:${index}`)}</li>
+    ));
+    blocks.push(listType === 'ol' ? <ol key={key}>{children}</ol> : <ul key={key}>{children}</ul>);
+    listType = null;
+    listItems = [];
+  };
+  const flushCode = () => {
+    if (!codeLines) {
+      return;
+    }
+    blocks.push(
+      <pre key={`code:${blocks.length}`}>
+        <code>{codeLines.join('\n')}</code>
+      </pre>
+    );
+    codeLines = null;
+  };
+  const flushAll = () => {
+    flushParagraph();
+    flushQuote();
+    flushList();
+    flushCode();
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (codeLines) {
+      if (trimmed.startsWith('```')) {
+        flushCode();
+      } else {
+        codeLines.push(line);
+      }
+      continue;
+    }
+    if (trimmed.startsWith('```')) {
+      flushParagraph();
+      flushQuote();
+      flushList();
+      codeLines = [];
+      continue;
+    }
+    if (!trimmed) {
+      flushAll();
+      continue;
+    }
+
+    const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+    if (headingMatch) {
+      flushAll();
+      const level = headingMatch[1].length;
+      const key = `h:${blocks.length}`;
+      const content = renderInlineMarkdown(headingMatch[2], key);
+      blocks.push(level === 1 ? <h3 key={key}>{content}</h3> : level === 2 ? <h4 key={key}>{content}</h4> : <h5 key={key}>{content}</h5>);
+      continue;
+    }
+
+    const unorderedMatch = line.match(/^\s*[-*]\s+(.+)$/);
+    const orderedMatch = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (unorderedMatch || orderedMatch) {
+      flushParagraph();
+      flushQuote();
+      const nextListType = orderedMatch ? 'ol' : 'ul';
+      if (listType && listType !== nextListType) {
+        flushList();
+      }
+      listType = nextListType;
+      listItems.push((orderedMatch?.[1] ?? unorderedMatch?.[1] ?? '').trim());
+      continue;
+    }
+
+    const quoteMatch = line.match(/^\s*>\s?(.*)$/);
+    if (quoteMatch) {
+      flushParagraph();
+      flushList();
+      quote.push(quoteMatch[1]);
+      continue;
+    }
+
+    flushQuote();
+    flushList();
+    paragraph.push(line.trimEnd());
+  }
+
+  flushAll();
+  return blocks;
+}
+
+function MarkdownReleaseNotes({
+  markdown,
+  fallbackNotes,
+  fallbackClassName,
+  compact = false
+}: {
+  markdown?: string | null;
+  fallbackNotes: string[];
+  fallbackClassName: string;
+  compact?: boolean;
+}) {
+  const normalizedMarkdown = markdown?.trim() ?? '';
+  if (normalizedMarkdown) {
+    return (
+      <div className={`app-update-window__markdown ${fallbackClassName}`} data-compact={compact ? 'true' : 'false'}>
+        {renderMarkdownBlocks(normalizedMarkdown)}
+      </div>
+    );
+  }
+  if (!fallbackNotes.length) {
+    return null;
+  }
+  return (
+    <ul className={fallbackClassName}>
+      {fallbackNotes.map((note, index) => (
+        <li key={`${index}:${note}`}>{note}</li>
+      ))}
+    </ul>
+  );
+}
+
 export function AppUpdateWindowApp() {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get('locale'));
@@ -126,6 +330,9 @@ export function AppUpdateWindowApp() {
   const packageInfo = state?.package ?? null;
   const progressPercent = clampProgressPercent(state?.progress?.percent);
   const notes = useMemo(() => state?.releaseNotes?.filter((item) => item.trim()) ?? [], [state?.releaseNotes]);
+  const releaseNotesMarkdown = state?.releaseNotesFormat === 'markdown'
+    ? state.releaseNotesMarkdown?.trim() ?? ''
+    : '';
   const historyItems = useMemo(() => {
     const latestVersion = state?.latestVersion?.trim() ?? null;
     const seen = new Set<string>();
@@ -490,12 +697,12 @@ export function AppUpdateWindowApp() {
                     ) : null}
                   </div>
                 </Group>
-                {notes.length ? (
-                  <ul className="app-update-window__notes">
-                    {notes.map((note, index) => (
-                      <li key={`${index}:${note}`}>{note}</li>
-                    ))}
-                  </ul>
+                {releaseNotesMarkdown || notes.length ? (
+                  <MarkdownReleaseNotes
+                    markdown={releaseNotesMarkdown}
+                    fallbackNotes={notes}
+                    fallbackClassName="app-update-window__notes"
+                  />
                 ) : (
                   <Text size="sm" c="dimmed">{t(locale, 'appUpdate.noReleaseNotes')}</Text>
                 )}
@@ -531,6 +738,9 @@ export function AppUpdateWindowApp() {
                   <div className="app-update-window__history-list">
                     {visibleHistoryItems.map((item) => {
                       const itemNotes = item.releaseNotes.filter((note) => note.trim());
+                      const itemMarkdown = item.releaseNotesFormat === 'markdown'
+                        ? item.releaseNotesMarkdown?.trim() ?? ''
+                        : '';
                       const itemPackage = selectMatchingHistoryPackage(item.packages, state);
                       return (
                         <article key={item.version} className="app-update-window__history-item">
@@ -591,12 +801,13 @@ export function AppUpdateWindowApp() {
                               <Text size="xs" c="dimmed" ta="right">{formatTime(item.publishedAt, locale)}</Text>
                             </Group>
                           </Group>
-                          {itemNotes.length ? (
-                            <ul className="app-update-window__history-notes">
-                              {itemNotes.map((note, index) => (
-                                <li key={`${item.version}:${index}:${note}`}>{note}</li>
-                              ))}
-                            </ul>
+                          {itemMarkdown || itemNotes.length ? (
+                            <MarkdownReleaseNotes
+                              markdown={itemMarkdown}
+                              fallbackNotes={itemNotes}
+                              fallbackClassName="app-update-window__history-notes"
+                              compact
+                            />
                           ) : (
                             <Text size="xs" c="dimmed">{t(locale, 'appUpdate.noReleaseNotes')}</Text>
                           )}

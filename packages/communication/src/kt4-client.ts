@@ -4,7 +4,7 @@ import {
   headersToRecord,
   markNetworkLogSkipHostFetch
 } from './network-log';
-import { businessDnsFetch } from './business-dns';
+import { businessDnsFetch, type BusinessDnsBaseFetch } from './business-dns';
 
 export type Kt4ContractMode = 'kt4';
 
@@ -18,6 +18,7 @@ export interface Kt4GatewayOptions {
   baseUrl: string;
   defaultHeaders?: Record<string, string>;
   serviceName?: string;
+  fetchImpl?: BusinessDnsBaseFetch;
 }
 
 export interface Kt4RequestEnvelope<TPayload = unknown> {
@@ -168,12 +169,16 @@ export function createKt4Gateway(options: Kt4GatewayOptions): Kt4Gateway {
       const startedAt = Date.now();
 
       try {
-        const response = await businessDnsFetch(url, markNetworkLogSkipHostFetch({
-          method,
-          headers,
-          body,
-          signal: controller.signal
-        }));
+        const response = await businessDnsFetch(
+          url,
+          markNetworkLogSkipHostFetch({
+            method,
+            headers,
+            body,
+            signal: controller.signal
+          }),
+          { baseFetch: options.fetchImpl }
+        );
 
         const text = await response.text();
         emitCommunicationNetworkLog({

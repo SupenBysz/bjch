@@ -34,6 +34,7 @@ export interface DesktopAppUpdatePackageV1 {
   downloadSources?: DesktopAppUpdateDownloadSourceV1[];
   sha256: string;
   size: number;
+  incrementalPackages?: DesktopAppUpdateIncrementalPackageV1[];
 }
 
 export interface DesktopAppUpdateDownloadSourceV1 {
@@ -44,12 +45,31 @@ export interface DesktopAppUpdateDownloadSourceV1 {
   url: string;
 }
 
+export type DesktopAppUpdateIncrementalPackageFormatV1 = 'kt4-file-delta-v1';
+
+export interface DesktopAppUpdateIncrementalPackageV1 {
+  fromVersion: string;
+  toVersion: string;
+  format: DesktopAppUpdateIncrementalPackageFormatV1;
+  fileName: string;
+  downloadUrl: string;
+  smartDownloadUrl?: string;
+  downloadSources?: DesktopAppUpdateDownloadSourceV1[];
+  sha256: string;
+  size: number;
+  basePayloadSha256?: string | null;
+  targetPayloadSha256?: string | null;
+  minClientVersion?: string | null;
+}
+
 export interface DesktopAppUpdateManifestV1 {
   schemaVersion: 1;
   channel: string;
   latestVersion: string;
   publishedAt: string;
   releaseNotes: string[];
+  releaseNotesMarkdown?: string | null;
+  releaseNotesFormat?: 'plain-list' | 'markdown';
   minSupportedVersion?: string | null;
   historyUrl?: string | null;
   packages: DesktopAppUpdatePackageV1[];
@@ -59,6 +79,8 @@ export interface DesktopAppUpdateHistoryEntryV1 {
   version: string;
   publishedAt: string;
   releaseNotes: string[];
+  releaseNotesMarkdown?: string | null;
+  releaseNotesFormat?: 'plain-list' | 'markdown';
   minSupportedVersion?: string | null;
   packages?: DesktopAppUpdatePackageV1[];
 }
@@ -93,6 +115,8 @@ export interface DesktopAppUpdateStateV1 {
   latestVersion?: string | null;
   publishedAt?: string | null;
   releaseNotes?: string[];
+  releaseNotesMarkdown?: string | null;
+  releaseNotesFormat?: 'plain-list' | 'markdown';
   updateHistory?: DesktopAppUpdateHistoryEntryV1[];
   updateHistoryLoadedAt?: string | null;
   updateHistoryErrorMessage?: string | null;
@@ -102,6 +126,8 @@ export interface DesktopAppUpdateStateV1 {
   updateHistoryHasMore?: boolean;
   minSupportedVersion?: string | null;
   package?: DesktopAppUpdatePackageV1 | null;
+  incrementalPackage?: DesktopAppUpdateIncrementalPackageV1 | null;
+  updateMode?: 'full' | 'incremental';
   progress?: DesktopAppUpdateProgressV1 | null;
   ignoredVersion?: string | null;
   errorCode?: DesktopAppUpdateErrorCodeV1 | null;

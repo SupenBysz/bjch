@@ -15,11 +15,16 @@ interface BusinessDnsProvider {
 }
 
 interface BusinessDnsResolvedAddress {
-  address: string;
+  addresses: string[];
   expiresAt: number;
 }
 
 export type BusinessDnsAddressFamily = 4 | 6;
+export type BusinessDnsBaseFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+export interface BusinessDnsFetchOptions {
+  baseFetch?: BusinessDnsBaseFetch;
+}
 
 interface BusinessDnsAddressFamilyPreference {
   family: BusinessDnsAddressFamily;
@@ -31,12 +36,15 @@ interface BusinessDnsRuntimeState {
   preference: DesktopBusinessDnsPreferenceV1;
   probeHostnames: string[];
   cache: Map<string, BusinessDnsResolvedAddress>;
+  failedAddresses: Map<string, number>;
   addressFamilyPreferences: Map<string, BusinessDnsAddressFamilyPreference>;
 }
 
 const BUSINESS_DNS_CACHE_TTL_MS = 10 * 60_000;
+const BUSINESS_DNS_FAILED_ADDRESS_TTL_MS = 2 * 60_000;
 const BUSINESS_DNS_ADDRESS_FAMILY_PREFERENCE_TTL_MS = 10 * 60_000;
 const BUSINESS_DNS_PROBE_TIMEOUT_MS = 3000;
+const BUSINESS_DNS_REQUEST_TIMEOUT_MS = 8_000;
 const BUSINESS_DNS_REFRESH_THROTTLE_MS = 10_000;
 const BUSINESS_DNS_SLOW_THRESHOLD_MS = 120;
 const BUSINESS_DNS_DEFAULT_HOSTNAME = 'api.bjch.cc';
@@ -63,6 +71,7 @@ let state: BusinessDnsRuntimeState = {
   preference: DEFAULT_BUSINESS_DNS_PREFERENCE,
   probeHostnames: [BUSINESS_DNS_DEFAULT_HOSTNAME],
   cache: new Map(),
+  failedAddresses: new Map(),
   addressFamilyPreferences: new Map()
 };
 
@@ -111,22 +120,38 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, timeoutMessage: 
   });
 }
 
-async function resolveWithProvider(provider: BusinessDnsProvider, hostname: string, family: BusinessDnsAddressFamily = 4) {
+function uniqueAddresses(addresses: string[]) {
+  return Array.from(new Set(addresses.map((address) => address.trim()).filter(Boolean)));
+}
+
+async function resolveWithProviderAddresses(
+  provider: BusinessDnsProvider,
+  hostname: string,
+  family: BusinessDnsAddressFamily = 4
+) {
   if (provider.id === 'system') {
-    const result = await lookup(hostname, { family });
-    return result.address;
+    const result = await lookup(hostname, { family, all: true });
+    const addresses = uniqueAddresses(result.map((item) => item.address));
+    if (addresses.length === 0) {
+      throw new Error('business_dns_empty_result');
+    }
+    return addresses;
   }
 
   const resolver = new Resolver();
   resolver.setServers(provider.servers);
-  const addresses = family === 6
+  const addresses = uniqueAddresses(family === 6
     ? await resolver.resolve6(hostname)
-    : await resolver.resolve4(hostname);
-  const address = addresses[0]?.trim();
-  if (!address) {
+    : await resolver.resolve4(hostname));
+  if (addresses.length === 0) {
     throw new Error('business_dns_empty_result');
   }
-  return address;
+  return addresses;
+}
+
+async function resolveWithProvider(provider: BusinessDnsProvider, hostname: string, family: BusinessDnsAddressFamily = 4) {
+  const addresses = await resolveWithProviderAddresses(provider, hostname, family);
+  return addresses[0];
 }
 
 async function measureProvider(provider: BusinessDnsProvider, hostnames: string[]): Promise<DesktopBusinessDnsProbeResultV1> {
@@ -328,22 +353,67 @@ function resolvePreferredAddressFamily(hostname: string): BusinessDnsAddressFami
   return preference.family;
 }
 
-async function resolveCachedAddress(provider: BusinessDnsProvider, hostname: string, family: BusinessDnsAddressFamily = 4) {
+function failedAddressKey(provider: BusinessDnsProvider, hostname: string, family: BusinessDnsAddressFamily, address: string) {
+  return `${provider.id}:${family}:${hostname}:${address}`;
+}
+
+function isAddressTemporarilyFailed(
+  provider: BusinessDnsProvider,
+  hostname: string,
+  family: BusinessDnsAddressFamily,
+  address: string
+) {
+  const key = failedAddressKey(provider, hostname, family, address);
+  const expiresAt = state.failedAddresses.get(key);
+  if (!expiresAt) {
+    return false;
+  }
+  if (expiresAt <= Date.now()) {
+    state.failedAddresses.delete(key);
+    return false;
+  }
+  return true;
+}
+
+function rememberFailedAddress(
+  provider: BusinessDnsProvider,
+  hostname: string,
+  family: BusinessDnsAddressFamily,
+  address: string
+) {
+  state.failedAddresses.set(
+    failedAddressKey(provider, hostname, family, address),
+    Date.now() + BUSINESS_DNS_FAILED_ADDRESS_TTL_MS
+  );
+}
+
+function forgetFailedAddress(
+  provider: BusinessDnsProvider,
+  hostname: string,
+  family: BusinessDnsAddressFamily,
+  address: string
+) {
+  state.failedAddresses.delete(failedAddressKey(provider, hostname, family, address));
+}
+
+async function resolveCachedAddresses(provider: BusinessDnsProvider, hostname: string, family: BusinessDnsAddressFamily = 4) {
   const key = `${provider.id}:${family}:${hostname}`;
   const cached = state.cache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
-    return cached.address;
+    const available = cached.addresses.filter((address) => !isAddressTemporarilyFailed(provider, hostname, family, address));
+    return available.length > 0 ? available : cached.addresses;
   }
-  const address = await withTimeout(
-    resolveWithProvider(provider, hostname, family),
+  const addresses = await withTimeout(
+    resolveWithProviderAddresses(provider, hostname, family),
     BUSINESS_DNS_PROBE_TIMEOUT_MS,
     'business_dns_resolve_timeout'
   );
   state.cache.set(key, {
-    address,
+    addresses,
     expiresAt: Date.now() + BUSINESS_DNS_CACHE_TTL_MS
   });
-  return address;
+  const available = addresses.filter((address) => !isAddressTemporarilyFailed(provider, hostname, family, address));
+  return available.length > 0 ? available : addresses;
 }
 
 function headersToObject(headers?: HeadersInit) {
@@ -401,15 +471,13 @@ function responseHeadersToRecord(headers: Record<string, string | string[] | und
   return result;
 }
 
-async function businessDnsHttpsFetch(
+function businessDnsHttpsFetchAddress(
   url: URL,
   init: RequestInit,
-  provider: BusinessDnsProvider,
-  family: BusinessDnsAddressFamily = 4
+  address: string
 ): Promise<Response> {
   const body = bodyToRequestPayload(init.body);
   const headers = headersToObject(init.headers);
-  const address = await resolveCachedAddress(provider, url.hostname, family);
   const method = init.method ?? 'GET';
 
   return new Promise<Response>((resolve, reject) => {
@@ -445,6 +513,9 @@ async function businessDnsHttpsFetch(
     const abort = () => {
       request.destroy(new Error('business_dns_request_aborted'));
     };
+    request.setTimeout(BUSINESS_DNS_REQUEST_TIMEOUT_MS, () => {
+      request.destroy(new Error('business_dns_request_timeout'));
+    });
     init.signal?.addEventListener('abort', abort, { once: true });
     request.on('error', (error) => {
       init.signal?.removeEventListener('abort', abort);
@@ -460,15 +531,88 @@ async function businessDnsHttpsFetch(
   });
 }
 
-export async function businessDnsFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+async function businessDnsHttpsFetch(
+  url: URL,
+  init: RequestInit,
+  provider: BusinessDnsProvider,
+  family: BusinessDnsAddressFamily = 4
+): Promise<Response> {
+  const addresses = await resolveCachedAddresses(provider, url.hostname, family);
+  let lastError: unknown;
+
+  for (const address of addresses) {
+    if (init.signal?.aborted) {
+      throw new Error('business_dns_request_aborted');
+    }
+
+    try {
+      const response = await businessDnsHttpsFetchAddress(url, init, address);
+      forgetFailedAddress(provider, url.hostname, family, address);
+      return response;
+    } catch (error) {
+      lastError = error;
+      rememberFailedAddress(provider, url.hostname, family, address);
+    }
+  }
+
+  const details = addresses.join(',');
+  const message = lastError instanceof Error ? lastError.message : 'business_dns_request_failed';
+  throw new Error(`business_dns_all_addresses_failed:${provider.id}:ipv${family}:${details}:${message}`);
+}
+
+function uniqueProviders(providers: Array<BusinessDnsProvider | null | undefined>) {
+  const seen = new Set<string>();
+  return providers.filter((provider): provider is BusinessDnsProvider => {
+    if (!provider || seen.has(provider.id)) {
+      return false;
+    }
+    seen.add(provider.id);
+    return true;
+  });
+}
+
+async function tryBusinessDnsHttpsFallbacks(
+  url: URL,
+  init: RequestInit,
+  providers: Array<BusinessDnsProvider | null | undefined>
+) {
+  let lastError: unknown;
+  for (const provider of uniqueProviders(providers)) {
+    try {
+      return await businessDnsHttpsFetch(url, init, provider, 4);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (lastError) {
+    throw lastError;
+  }
+  throw new Error('business_dns_no_fallback_provider');
+}
+
+export async function businessDnsFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  options?: BusinessDnsFetchOptions
+): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : input.toString());
   const requestInit = init ?? {};
+  const baseFetch = options?.baseFetch ?? fetch;
   if (
     state.preference.mode === 'off' ||
     !isBusinessDnsEligibleUrl(url) ||
     !isReusableBody(requestInit.body)
   ) {
-    return fetch(input, init);
+    return baseFetch(input, init);
+  }
+
+  if (options?.baseFetch) {
+    try {
+      return await baseFetch(input, init);
+    } catch {
+      // Desktop injects Electron session fetch here. It mirrors Chromium/browser networking
+      // and must be tried before direct-IP Node HTTPS fallbacks.
+    }
   }
 
   const providerId = resolveEffectiveProviderId();
@@ -486,16 +630,22 @@ export async function businessDnsFetch(input: RequestInfo | URL, init?: RequestI
   }
   if (!provider || provider.id === 'system') {
     try {
-      return await fetch(input, init);
+      return await baseFetch(input, init);
     } catch (error) {
+      const fallbackProviders: Array<BusinessDnsProvider | null | undefined> = [providerById('system')];
       if (state.preference.mode === 'auto') {
         const refreshed = await probeBusinessDnsProviders({ force: true });
         const recommended = providerById(refreshed.recommendedProviderId);
-        if (recommended && recommended.id !== 'system') {
-          return businessDnsHttpsFetch(url, requestInit, recommended);
-        }
+        fallbackProviders.push(recommended);
       }
-      throw error;
+      fallbackProviders.push(providerById('cloudflare'), providerById('ali'), providerById('tencent'), providerById('google'));
+      try {
+        return await tryBusinessDnsHttpsFallbacks(url, requestInit, fallbackProviders);
+      } catch (fallbackError) {
+        const originalMessage = error instanceof Error ? error.message : 'fetch_failed';
+        const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : 'business_dns_fallback_failed';
+        throw new Error(`business_dns_fallback_failed:${originalMessage}:${fallbackMessage}`);
+      }
     }
   }
 
@@ -523,6 +673,16 @@ export async function businessDnsFetch(input: RequestInfo | URL, init?: RequestI
         }
       }
     }
-    return fetch(input, init);
+    try {
+      return await tryBusinessDnsHttpsFallbacks(url, requestInit, [
+        providerById('system'),
+        providerById('cloudflare'),
+        providerById('ali'),
+        providerById('tencent'),
+        providerById('google')
+      ]);
+    } catch {
+      return baseFetch(input, init);
+    }
   }
 }

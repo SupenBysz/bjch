@@ -7,6 +7,12 @@ export interface Kt4LoginRequestV1 {
   clientBranch: string;
 }
 
+export interface Kt4ChangePasswordRequestV1 {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
 export interface Kt4SessionRecordV1 {
   sessionId: string;
   userId: string;

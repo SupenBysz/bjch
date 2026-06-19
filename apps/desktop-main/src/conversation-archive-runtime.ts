@@ -1,5 +1,6 @@
-import { mkdir } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
+import { mkdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type {
   ConversationArchiveQueryAssetUploadQueueInputV1,
   ConversationArchiveQueryAssetUploadQueueResultV1,
@@ -288,6 +289,14 @@ export interface ConversationArchiveRuntime {
   open(userId: string): Promise<ConversationArchiveRuntimeSnapshot>;
   ensureReady(userId?: string): Promise<ConversationArchiveRuntimeSnapshot>;
   close(): ConversationArchiveRuntimeSnapshot;
+  purgePlatformInstanceData(input: {
+    platform: string;
+    instanceId: string;
+    accountId?: string | null;
+  }): Promise<{
+    deletedRows: Record<string, number>;
+    deletedAssetFileCount: number;
+  }>;
   append(event: ConversationEventV1): Promise<ConversationArchiveAppendResult>;
   updateAssetUploadRecord(input: {
     assetLocalId: string;
@@ -1352,6 +1361,46 @@ function withImmediateTransaction<T>(db: ConversationArchiveWriteConnection, fn:
     }
     throw error;
   }
+}
+
+function normalizeArchivePurgeText(value?: string | null) {
+  return `${value ?? ''}`.trim();
+}
+
+function isPathInsideDirectory(candidatePath: string, directoryPath: string) {
+  const normalizedDirectory = path.resolve(directoryPath);
+  const normalizedCandidate = path.resolve(candidatePath);
+  return normalizedCandidate === normalizedDirectory || normalizedCandidate.startsWith(`${normalizedDirectory}${path.sep}`);
+}
+
+async function removeConversationArchiveAssetFiles(paths: string[], baseDirectory?: string | null) {
+  const normalizedBaseDirectory = baseDirectory ? path.resolve(baseDirectory) : '';
+  let deletedAssetFileCount = 0;
+  for (const rawPath of paths) {
+    const candidate = normalizeArchivePurgeText(rawPath);
+    if (!candidate || !normalizedBaseDirectory || !isPathInsideDirectory(candidate, normalizedBaseDirectory)) {
+      continue;
+    }
+    try {
+      await rm(candidate, { recursive: true, force: true });
+      deletedAssetFileCount += 1;
+    } catch (error) {
+      console.warn('[conversation-archive] purge asset file failed', {
+        path: candidate,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+  return deletedAssetFileCount;
+}
+
+function deleteRowsByPreparedStatement(
+  db: ConversationArchiveWriteConnection,
+  statement: string,
+  args: SQLInputValue[]
+) {
+  const result = db.prepare(statement).run(...args);
+  return Number(result.changes ?? 0);
 }
 
 function readConversationTitle(event: ConversationEventV1): string | null {
@@ -3841,6 +3890,146 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
       }
 
       throw new Error('conversation_archive_user_required');
+    },
+    async purgePlatformInstanceData(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      const platform = normalizeArchivePurgeText(input.platform);
+      const instanceId = normalizeArchivePurgeText(input.instanceId);
+      const accountId = normalizeArchivePurgeText(input.accountId) || instanceId;
+      if (!platform || !instanceId || !accountId) {
+        throw new Error('conversation_archive_platform_instance_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+      const readyDatabase = database;
+      const assetRows = readyDatabase
+        .prepare(`
+          SELECT asset_local_id, local_staging_path
+          FROM conversation_asset
+          WHERE user_id = ?
+            AND platform = ?
+            AND instance_id = ?
+            AND account_id = ?
+        `)
+        .all(activeUserId, platform, instanceId, accountId) as Array<{
+        asset_local_id?: string | null;
+        local_staging_path?: string | null;
+      }>;
+      const assetLocalPaths = assetRows
+        .map((row) => normalizeArchivePurgeText(row.local_staging_path))
+        .filter(Boolean);
+
+      const deletedRows = withImmediateTransaction(readyDatabase, () => {
+        const result: Record<string, number> = {};
+        const scopedArgs = [activeUserId, platform, instanceId, accountId];
+        result.conversationMessageAsset = deleteRowsByPreparedStatement(
+          readyDatabase,
+          `
+            DELETE FROM conversation_message_asset
+            WHERE EXISTS (
+              SELECT 1
+              FROM conversation_asset AS scoped_asset
+              WHERE scoped_asset.asset_local_id = conversation_message_asset.asset_local_id
+                AND scoped_asset.user_id = ?
+                AND scoped_asset.platform = ?
+                AND scoped_asset.instance_id = ?
+                AND scoped_asset.account_id = ?
+            )
+          `,
+          scopedArgs
+        );
+        result.conversationTranslation = deleteRowsByPreparedStatement(
+          readyDatabase,
+          `
+            DELETE FROM conversation_translation
+            WHERE user_id = ?
+              AND platform = ?
+              AND instance_id = ?
+              AND account_id = ?
+          `,
+          scopedArgs
+        );
+        result.conversationMessageEvent = deleteRowsByPreparedStatement(
+          readyDatabase,
+          `
+            DELETE FROM conversation_message_event
+            WHERE user_id = ?
+              AND platform = ?
+              AND instance_id = ?
+              AND account_id = ?
+          `,
+          scopedArgs
+        );
+        result.conversationMessage = deleteRowsByPreparedStatement(
+          readyDatabase,
+          `
+            DELETE FROM conversation_message
+            WHERE user_id = ?
+              AND platform = ?
+              AND instance_id = ?
+              AND account_id = ?
+          `,
+          scopedArgs
+        );
+        result.conversationAsset = deleteRowsByPreparedStatement(
+          readyDatabase,
+          `
+            DELETE FROM conversation_asset
+            WHERE user_id = ?
+              AND platform = ?
+              AND instance_id = ?
+              AND account_id = ?
+          `,
+          scopedArgs
+        );
+        result.conversationThread = deleteRowsByPreparedStatement(
+          readyDatabase,
+          `
+            DELETE FROM conversation_thread
+            WHERE user_id = ?
+              AND platform = ?
+              AND instance_id = ?
+              AND account_id = ?
+          `,
+          scopedArgs
+        );
+        result.conversationPrivateSyncOutbox = deleteRowsByPreparedStatement(
+          readyDatabase,
+          `
+            DELETE FROM conversation_private_sync_outbox
+            WHERE user_id = ?
+              AND platform = ?
+              AND account_id = ?
+          `,
+          [activeUserId, platform, accountId]
+        );
+        result.conversationRiskMirrorOutbox = deleteRowsByPreparedStatement(
+          readyDatabase,
+          `
+            DELETE FROM conversation_risk_mirror_outbox
+            WHERE user_id = ?
+              AND platform = ?
+              AND account_id = ?
+          `,
+          [activeUserId, platform, accountId]
+        );
+        return result;
+      });
+
+      counts = readArchiveTableCounts(readyDatabase);
+      assetUploadSummary = readArchiveAssetUploadSummary(readyDatabase, activeUserId);
+      const deletedAssetFileCount = await removeConversationArchiveAssetFiles(assetLocalPaths, assetStagingPath);
+      return {
+        deletedRows,
+        deletedAssetFileCount
+      };
     },
     async append(_event) {
       const activeUserId = currentUserId;

@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+const repoRoot = path.join(__dirname, '../../..');
+
 function readMainSource() {
   return fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
 }
@@ -203,6 +205,88 @@ test('workspace page runtime injection is single-flight per target URL and runti
   assert.match(source, /function resetWorkspaceRuntimeInjectedState\(handle: WorkspaceBrowserViewHandle\)/);
 });
 
+test('workspace runtime content fingerprint invalidates stale BrowserView reuse without preparedAt churn', () => {
+  const source = readMainSource();
+  const reuseSection = sourceSection(
+    source,
+    'function canReuseWorkspaceBrowserViewHandle',
+    'function shouldRebuildWorkspaceBrowserForBindingChange'
+  );
+  const signatureSection = sourceSection(
+    source,
+    'function getRuntimePageSelectionSignature',
+    'function shouldUseWorkspacePageRuntime'
+  );
+
+  assert.match(source, /function buildRuntimeArtifactContentHash/);
+  assert.match(reuseSection, /handle\.binding\.sourceUrl === binding\.sourceUrl/);
+  assert.match(reuseSection, /handle\.binding\.runtimeSelectionSignature === binding\.runtimeSelectionSignature/);
+  assert.match(signatureSection, /APP_VERSION/);
+  assert.match(signatureSection, /selection\.preparedArtifacts\?\.runtimeBytes \?\? 0/);
+  assert.match(signatureSection, /selection\.preparedArtifacts\?\.stylesBytes \?\? 0/);
+  assert.match(signatureSection, /buildRuntimeArtifactContentHash\(selection\.preparedArtifacts\)/);
+  assert.doesNotMatch(signatureSection, /preparedAt/);
+});
+
+test('platform refresh preserves social login storage and delete owns destructive storage clearing', () => {
+  const source = readMainSource();
+  const refreshCacheSection = sourceSection(
+    source,
+    'async function clearPlatformRuntimeCaches',
+    'async function clearPlatformPartitionDataForDeletedInstance'
+  );
+  const deletePartitionSection = sourceSection(
+    source,
+    'async function clearPlatformPartitionDataForDeletedInstance',
+    'async function disposePlatformInstanceRuntimeSurfaces'
+  );
+  const deleteIpcSection = sourceSection(
+    source,
+    "ipcMain.handle('kt4-desktop:delete-platform-instance'",
+    "ipcMain.handle(\n  'kt4-desktop:activate-platform-instance'"
+  );
+
+  assert.doesNotMatch(refreshCacheSection, /clearStorageData/);
+  assert.doesNotMatch(refreshCacheSection, /serviceworkers|cachestorage|localstorage|indexdb|cookies|websql/);
+  assert.match(deletePartitionSection, /clearStorageData/);
+  assert.match(deletePartitionSection, /'cookies'/);
+  assert.match(deletePartitionSection, /'localstorage'/);
+  assert.match(deletePartitionSection, /'indexdb'/);
+  assert.match(deletePartitionSection, /'serviceworkers'/);
+  assert.match(deletePartitionSection, /'cachestorage'/);
+  assert.match(deleteIpcSection, /openDesktopConfirmWindow/);
+  assert.match(deleteIpcSection, /kind:\s*'delete-platform-instance'/);
+  assert.match(deleteIpcSection, /if \(!confirmation\.confirmed\) \{\n\s+return localPersistenceRuntime\.snapshot\(\);/);
+  assert.match(deleteIpcSection, /clearPlatformPartitionDataForDeletedInstance/);
+  assert.match(deleteIpcSection, /conversationArchiveRuntime\.purgePlatformInstanceData/);
+  assert.match(deleteIpcSection, /localPersistenceRuntime\.deletePlatformInstance/);
+});
+
+test('desktop confirm window supports destructive platform port deletion copy', () => {
+  const mainSource = readMainSource();
+  const preloadSource = fs.readFileSync(
+    path.join(repoRoot, 'apps/desktop-preload/src/index.ts'),
+    'utf8'
+  );
+  const confirmAppSource = fs.readFileSync(
+    path.join(repoRoot, 'apps/desktop-renderer/src/DesktopConfirmWindowApp.tsx'),
+    'utf8'
+  );
+  const translationSource = fs.readFileSync(
+    path.join(repoRoot, 'apps/desktop-renderer/src/i18n/t.ts'),
+    'utf8'
+  );
+
+  assert.match(mainSource, /type DesktopConfirmWindowKind = 'logout-and-quit' \| 'quit-client' \| 'delete-platform-instance'/);
+  assert.match(preloadSource, /type DesktopConfirmWindowKind = 'logout-and-quit' \| 'quit-client' \| 'delete-platform-instance'/);
+  assert.match(confirmAppSource, /value === 'quit-client' \|\| value === 'delete-platform-instance'/);
+  assert.match(confirmAppSource, /desktopConfirm\.deletePlatformInstance\.title/);
+  assert.match(confirmAppSource, /IconTrash/);
+  assert.match(translationSource, /desktopConfirm\.deletePlatformInstance\.title/);
+  assert.match(translationSource, /desktopConfirm\.deletePlatformInstance\.message/);
+  assert.match(translationSource, /desktopConfirm\.deletePlatformInstance\.confirm/);
+});
+
 test('workspace browser activation skips duplicate bounds and probe work', () => {
   const source = readMainSource();
   const syncSection = sourceSection(
@@ -220,6 +304,55 @@ test('workspace browser activation skips duplicate bounds and probe work', () =>
   assert.match(syncSection, /if \(boundsChanged\) \{\n\s+nextHandle\.view\.setBounds\(bounds\);/);
   assert.match(syncSection, /const shouldRunActivationProbes = shouldNavigate \|\| !wasActive \|\| !actuallyAttached/);
   assert.match(syncSection, /if \(shouldRunActivationProbes\) \{\n\s+scheduleWorkspacePageRuntimeValidation/);
+});
+
+test('workspace authenticated socks proxies use a local relay for browser sessions', () => {
+  const source = readMainSource();
+  const proxySignatureSection = sourceSection(
+    source,
+    'function buildWorkspaceSocialProxyBindingSignature',
+    'function resolveSocialProxyIdForAssignment'
+  );
+  const applyProxySection = sourceSection(
+    source,
+    'async function applyWorkspaceSessionProxy',
+    'async function markWorkspaceProxyApplyResult'
+  );
+  const destroySection = sourceSection(
+    source,
+    'function destroyWorkspaceBrowserView',
+    'async function disposeWorkspaceBrowserViews'
+  );
+
+  assert.match(source, /createServer, type AddressInfo, type Server as NodeNetServer, type Socket as NodeNetSocket/);
+  assert.match(proxySignatureSection, /function buildWorkspaceSocialProxyCredentialSignature/);
+  assert.match(proxySignatureSection, /digest\('hex'\)\n\s+\.slice\(0, 16\)/);
+  assert.match(proxySignatureSection, /function ensureAuthenticatedSocksProxyRelay/);
+  assert.match(proxySignatureSection, /function authenticateUpstreamSocksProxy/);
+  assert.match(proxySignatureSection, /Buffer\.from\(\[0x05, 0x02, 0x00, 0x02\]\)/);
+  assert.match(proxySignatureSection, /function readSocksConnectRequest/);
+  assert.match(applyProxySection, /isAuthenticatedSocksProxyConfig\(binding\.proxyConfig\)/);
+  assert.match(applyProxySection, /ensureAuthenticatedSocksProxyRelay\(binding\.instanceId, binding\.proxyConfig\)/);
+  assert.match(applyProxySection, /proxyRules = `socks5:\/\/\$\{relay\.localHost\}:\$\{relay\.localPort\}`/);
+  assert.match(destroySection, /disposeAuthenticatedSocksProxyRelay\(handle\.binding\.instanceId, `workspace_destroy:\$\{reason\}`\)/);
+  assert.match(source, /disposeAllAuthenticatedSocksProxyRelays\('app_shutdown'\)/);
+});
+
+test('social proxy check uses the checked session and the authenticated socks relay', () => {
+  const source = readMainSource();
+  const proxyCheckSection = sourceSection(
+    source,
+    "ipcMain.handle('kt4-desktop:test-social-proxy-config'",
+    "ipcMain.handle(\n  'kt4-desktop:open-login-proxy-settings-window'"
+  );
+
+  assert.match(proxyCheckSection, /const proxyConfig: WorkspaceSocialProxyBindingConfig =/);
+  assert.match(proxyCheckSection, /const proxyCheckRelayKey = `proxy-check:\$\{authSnapshot\.userId\}:\$\{proxy\.id\}`/);
+  assert.match(proxyCheckSection, /ensureAuthenticatedSocksProxyRelay\(proxyCheckRelayKey, proxyConfig\)/);
+  assert.match(proxyCheckSection, /await proxySession\.setProxy\(\{ proxyRules \}\)/);
+  assert.match(proxyCheckSection, /const response = await proxySession\.fetch\('https:\/\/www\.cloudflare\.com\/cdn-cgi\/trace'\)/);
+  assert.doesNotMatch(proxyCheckSection, /net\.fetch\('https:\/\/www\.cloudflare\.com\/cdn-cgi\/trace'/);
+  assert.match(proxyCheckSection, /disposeAuthenticatedSocksProxyRelay\(proxyCheckRelayKey, 'proxy_check_complete'\)/);
 });
 
 test('workspace autofix uses bounded delayed probes instead of DOM-wide polling', () => {
