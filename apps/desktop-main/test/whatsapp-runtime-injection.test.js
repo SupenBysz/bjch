@@ -1055,7 +1055,7 @@ test('whatsapp runtime injection persists account identity from auth state', asy
   assert.equal(recorder.sessionUpdates.at(-1).unreadCount, 7);
 });
 
-test('local whatsapp runtime injects right-side contact edit buttons for supported list rows', () => {
+test('local whatsapp runtime syncs a singleton selected-row contact edit button for supported list rows', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
@@ -1070,6 +1070,11 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(runtimeSnippet, /function resolveWhatsAppConversationEditButtonAnchor/);
   assert.match(source, /createKt4ContactProfileInjectedPanel/);
   assert.match(runtimeSnippet, /function openWhatsAppConversationContactProfile\(row, source\)/);
+  assert.match(runtimeSnippet, /function ensureWhatsAppSelectedRowEditButtonLayer\(\)/);
+  assert.match(runtimeSnippet, /function scheduleWhatsAppSelectedRowEditButtonSync\(reason, targetRow\)/);
+  assert.match(runtimeSnippet, /function syncWhatsAppSelectedRowEditButtonNow\(reason, targetRow\)/);
+  assert.match(runtimeSnippet, /function buildWhatsAppConversationEditRowSnapshot\(rowHost\)/);
+  assert.match(runtimeSnippet, /function hideWhatsAppSelectedRowEditButton\(reason\)/);
   assert.match(runtimeSnippet, /emit\('contact_profile_focus'/);
   assert.match(source, /saveContactProfilePanel/);
   assert.match(source, /kt4-contact-profile-panel__rail/);
@@ -1130,6 +1135,8 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(source, /fieldColorChanges: buildFieldColorChanges()/);
   assert.match(source, /chatId,/);
   assert.match(source, /source: 'conversation-list-edit-button'/);
+  assert.match(source, /source: source \|\| 'conversation-list-edit-button'/);
+  assert.match(source, /conversation-list-singleton-edit-button/);
   assert.match(runtimeSnippet, /button\.addEventListener\('pointerdown', stopEventPropagation, true\)/);
   assert.match(runtimeSnippet, /function setWhatsAppDatasetValue\(element, key, value\)/);
   assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt4Owned', 'true'\)/);
@@ -1138,6 +1145,8 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.doesNotMatch(runtimeSnippet, /ensureWhatsAppConversationDecorationPart\(rowHost, row, 'edit'\)/);
   assert.match(runtimeSnippet, /const editMountHost = resolveWhatsAppConversationEditButtonMountHost\(rowHost\)/);
   assert.match(runtimeSnippet, /cleanupWhatsAppConversationRowOwnedButtons\(rowHost, button, editMountHost\)/);
+  assert.match(runtimeSnippet, /button\.dataset\.kt4SingletonEditButton = 'true'/);
+  assert.match(runtimeSnippet, /button\.dataset\.kt4SingletonEditButton !== 'true'/);
   assert.match(runtimeSnippet, /clearAllWhatsAppConversationEditButtons\(\);/);
   assert.match(runtimeSnippet, /function scheduleWhatsAppConversationEditEmptyClear\(\)/);
   assert.match(runtimeSnippet, /function cancelWhatsAppConversationEditEmptyClear\(\)/);
@@ -1151,6 +1160,7 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(runtimeSnippet, /const activeTitle = normalizeText\(activeConversation\.title\)/);
   assert.match(runtimeSnippet, /buildWhatsAppConversationEditButtonFingerprint\(rows, activeConversation\)/);
   assert.match(runtimeSnippet, /syncWhatsAppConversationEditButtonSelectionState\(row\.node, row, activeConversation\)/);
+  assert.match(runtimeSnippet, /scheduleWhatsAppSelectedRowEditButtonSync\('edit-buttons-reconcile'\)/);
   assert.match(source, /renderWhatsAppConversationEditButtons\(\);/);
   const editRenderStart = runtimeSnippet.indexOf('function renderWhatsAppConversationEditButtons()');
   const editRenderEnd = runtimeSnippet.indexOf('function readWhatsAppComposerText', editRenderStart);
@@ -1159,7 +1169,8 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   const editRenderSnippet = runtimeSnippet.slice(editRenderStart, editRenderEnd);
   assert.doesNotMatch(editRenderSnippet, /lastConversationEditFingerprint = fingerprint;\s*clearAllWhatsAppConversationEditButtons\(\);/);
   assert.match(editRenderSnippet, /const selectedForEdit = syncWhatsAppConversationEditButtonSelectionState\(row\.node, row, activeConversation\)/);
-  assert.match(editRenderSnippet, /if \(selectedForEdit\) \{\s*renderWhatsAppConversationEditButton\(row\.node, row\);/);
+  assert.doesNotMatch(editRenderSnippet, /if \(selectedForEdit\) \{\s*renderWhatsAppConversationEditButton\(row\.node, row\);/);
+  assert.match(editRenderSnippet, /if \(selectedForEdit\) \{\s*scheduleWhatsAppSelectedRowEditButtonSync\('edit-buttons-selected-row', rowHost\);/);
   assert.match(editRenderSnippet, /cleanupWhatsAppConversationRowOwnedButtons\(rowHost, null, null\);/);
   assert.match(source, /\.kt4-whatsapp-conversation-edit-button-host/);
   assert.match(source, /\.kt4-whatsapp-conversation-edit-button \{/);
@@ -1169,7 +1180,7 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   const editButtonFocusStyleStart = source.indexOf('.kt4-whatsapp-conversation-edit-button:focus-visible {', editButtonSelectedStyleEnd);
   const editButtonFocusStyleEnd = source.indexOf('.kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button {', editButtonFocusStyleStart);
   const editButtonOverlaySelectedStyleStart = source.indexOf('#pane-side .kt4-whatsapp-conversation-edit-row--selected .kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button,', editButtonFocusStyleEnd);
-  const editButtonOverlaySelectedStyleEnd = source.indexOf('.kt4-whatsapp-conversation-tag-slot {', editButtonOverlaySelectedStyleStart);
+  const editButtonOverlaySelectedStyleEnd = source.indexOf('.kt4-whatsapp-selected-row-edit-layer {', editButtonOverlaySelectedStyleStart);
   assert.notEqual(editButtonSelectedStyleStart, -1);
   assert.notEqual(editButtonSelectedStyleEnd, -1);
   assert.notEqual(editButtonFocusStyleStart, -1);
@@ -1196,6 +1207,25 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(source, /font-weight: 600;/);
   assert.match(source, /background: #F5C77E/);
   assert.match(source, /color: #201403/);
+  const selectedRowEditLayerStyleStart = source.indexOf('.kt4-whatsapp-selected-row-edit-layer {');
+  const selectedRowEditLayerStyleEnd = source.indexOf('.kt4-whatsapp-selected-row-edit-button {', selectedRowEditLayerStyleStart);
+  assert.notEqual(selectedRowEditLayerStyleStart, -1);
+  assert.notEqual(selectedRowEditLayerStyleEnd, -1);
+  const selectedRowEditLayerStyle = source.slice(selectedRowEditLayerStyleStart, selectedRowEditLayerStyleEnd);
+  assert.match(selectedRowEditLayerStyle, /inset: 0 !important;/);
+  assert.match(selectedRowEditLayerStyle, /overflow: visible !important;/);
+  assert.match(selectedRowEditLayerStyle, /contain: style;/);
+  assert.doesNotMatch(selectedRowEditLayerStyle, /width: 0 !important;/);
+  assert.doesNotMatch(selectedRowEditLayerStyle, /height: 0 !important;/);
+  assert.doesNotMatch(selectedRowEditLayerStyle, /contain: layout paint style;/);
+  assert.match(source, /\.kt4-whatsapp-selected-row-edit-button \{/);
+  assert.match(source, /position: fixed !important;/);
+  assert.match(source, /left: var\(--kt4-selected-row-edit-left, -9999px\) !important;/);
+  assert.match(source, /top: var\(--kt4-selected-row-edit-top, -9999px\) !important;/);
+  assert.match(source, /button\.style\.setProperty\('--kt4-selected-row-edit-left', left \+ 'px'\)/);
+  assert.match(source, /button\.style\.setProperty\('--kt4-selected-row-edit-top', top \+ 'px'\)/);
+  assert.match(source, /z-index: 2147483644 !important;/);
+  assert.doesNotMatch(source, /\.kt4-whatsapp-selected-row-edit-button \{[\s\S]*inset-block-start: auto !important;/);
   assert.doesNotMatch(source, /#pane-side[^{}]*:hover[^{}]*\.kt4-whatsapp-conversation-edit-button/);
   assert.doesNotMatch(source, /\[data-testid="archived-chatlist"\][^{}]*:hover[^{}]*\.kt4-whatsapp-conversation-edit-button/);
   assert.doesNotMatch(source, /#pane-side[^{}]*:focus-within[^{}]*\.kt4-whatsapp-conversation-edit-button/);
