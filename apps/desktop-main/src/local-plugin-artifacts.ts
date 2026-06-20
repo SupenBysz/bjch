@@ -18747,12 +18747,14 @@ ${contactProfileInjectedPanelRuntime}
       if (fingerprint === translationPreviewContextFingerprint && translationPreviewContext) {
         return translationPreviewContext;
       }
+      const previousFingerprint = translationPreviewContextFingerprint;
       const previousContext = translationPreviewContext;
       translationPreviewContextFingerprint = fingerprint;
       translationPreviewContext = null;
       try {
         const context = await bridge.requestTranslationPreviewContext(request);
         if (
+          previousFingerprint === fingerprint &&
           previousContext &&
           previousContext.enabled &&
           previousContext.targetLang &&
@@ -18764,8 +18766,12 @@ ${contactProfileInjectedPanelRuntime}
         translationPreviewContext = context;
         return context;
       } catch (_error) {
-        translationPreviewContext = previousContext;
-        return previousContext;
+        if (previousFingerprint === fingerprint) {
+          translationPreviewContext = previousContext;
+          return previousContext;
+        }
+        translationPreviewContext = null;
+        return null;
       }
     }
 
@@ -27112,6 +27118,10 @@ KT4Runtime.define({
     let translationPreviewLastRenderState = '';
     let translationPreviewBoundInput = null;
     let translationPreviewBoundInputHandler = null;
+    let translationPreviewBoundBeforeInputHandler = null;
+    let translationPreviewBoundKeydownHandler = null;
+    let translationPreviewBoundCutHandler = null;
+    let translationPreviewBoundPasteHandler = null;
     let translationPreviewBoundCompositionStartHandler = null;
     let translationPreviewBoundCompositionEndHandler = null;
     let translationPreviewDebounceTimer = 0;
@@ -27135,8 +27145,11 @@ KT4Runtime.define({
     let translationPreviewProviderSelectionPending = false;
     let translationPreviewLanguageSelectionPending = false;
     let translationPreviewInFlightToken = 0;
+    let translationPreviewLatestInputFingerprint = '';
+    let translationPreviewActiveRequestFingerprint = '';
     let translationPreviewOutgoingStatus = null;
     let translationPreviewAIReplyDraft = null;
+    let whatsAppTranslationPreviewAIOverride = null;
     let translationPreviewForwardCache = null;
     let translationPreviewComposerRetryTimer = 0;
     let translationPreviewComposerRetryCount = 0;
@@ -27168,6 +27181,10 @@ KT4Runtime.define({
     const WHATSAPP_RUNTIME_PROTECTION_PROBE_THRESHOLD_MS = 160;
     const WHATSAPP_RUNTIME_PROTECTION_RECEIVE_THRESHOLD_MS = 120;
     const WHATSAPP_RUNTIME_PROTECTION_MUTATION_RECORD_THRESHOLD = 80;
+    const WHATSAPP_TRANSLATION_PREVIEW_INPUT_DEBOUNCE_MS = 180;
+    const WHATSAPP_TRANSLATION_PREVIEW_DELETE_DEBOUNCE_MS = 70;
+    const WHATSAPP_TRANSLATION_PREVIEW_PASTE_DEBOUNCE_MS = 100;
+    const WHATSAPP_TRANSLATION_PREVIEW_COMPOSITION_DEBOUNCE_MS = 80;
     const WHATSAPP_DECORATION_PROTECTED_DELAY_MS = 1200;
     const WHATSAPP_BACKGROUND_VISUAL_RECOVERY_DELAY_MS = 240;
     const WHATSAPP_CONVERSATION_SWITCH_SETTLE_MS = 620;
@@ -28469,6 +28486,16 @@ KT4Runtime.define({
       translationPreviewForwardCache = null;
     }
 
+    function clearWhatsAppTranslationPreviewAIOverride(reason) {
+      if (!whatsAppTranslationPreviewAIOverride) {
+        return;
+      }
+      whatsAppTranslationPreviewAIOverride = null;
+      updateOutgoingSendDiagnostics('translation_preview_ai_override_cleared', {
+        lastPreviewAIOverrideClearReason: normalizeText(reason) || 'cleared'
+      });
+    }
+
     function normalizeWhatsAppPreviewCredentialCount(value) {
       return typeof value === 'number' && Number.isFinite(value) && value >= 0
         ? Math.floor(value)
@@ -28504,6 +28531,102 @@ KT4Runtime.define({
         aiRequestFingerprint: normalizeText(input && input.aiRequestFingerprint),
         cachedAt: now()
       };
+    }
+
+    function buildWhatsAppTranslationPreviewAIOverrideFingerprint(input) {
+      return JSON.stringify({
+        kind: 'whatsapp-translation-preview-ai-override',
+        conversationId: normalizeText(input && input.conversationId),
+        sourceText: normalizeContentText(input && input.sourceText),
+        sourceMode: input && input.sourceMode === 'specified' ? 'specified' : 'auto',
+        requestedSourceLang: normalizeText(input && input.requestedSourceLang),
+        targetLang: normalizeText(input && input.targetLang),
+        composerTranslationChannel: normalizeText(input && input.composerTranslationChannel) || 'local-provider',
+        provider: 'ai-context'
+      });
+    }
+
+    function rememberWhatsAppTranslationPreviewAIOverride(input) {
+      const translatedText = sanitizeWhatsAppOutgoingTranslatedText(input && input.translatedText);
+      const sourceText = normalizeContentText(input && input.sourceText);
+      if (!hasContentText(sourceText) || !hasContentText(translatedText)) {
+        clearWhatsAppTranslationPreviewAIOverride('empty_ai_override');
+        return null;
+      }
+      const override = {
+        conversationId: normalizeText(input && input.conversationId),
+        sourceText,
+        sourceMode: input && input.sourceMode === 'specified' ? 'specified' : 'auto',
+        requestedSourceLang: normalizeText(input && input.requestedSourceLang),
+        targetLang: normalizeText(input && input.targetLang),
+        composerTranslationChannel: normalizeText(input && input.composerTranslationChannel) || 'local-provider',
+        provider: 'ai-context',
+        translatedText,
+        translationId: normalizeText(input && input.translationId),
+        mode: normalizeText(input && input.mode),
+        aiRequestFingerprint: normalizeText(input && input.aiRequestFingerprint),
+        cachedAt: now()
+      };
+      override.fingerprint = buildWhatsAppTranslationPreviewAIOverrideFingerprint(override);
+      whatsAppTranslationPreviewAIOverride = override;
+      return override;
+    }
+
+    function resolveWhatsAppTranslationPreviewAIOverrideMatch(input) {
+      const override = whatsAppTranslationPreviewAIOverride;
+      if (!override || !input) {
+        return null;
+      }
+      const context = input.context || null;
+      const sourceText = normalizeContentText(input.sourceText);
+      const conversationId = normalizeText(
+        input.conversationId ||
+        (context && context.conversationId)
+      );
+      const targetLang = normalizeText(
+        input.targetLang ||
+        (context && context.targetLang)
+      );
+      const sourceMode = input.sourceMode === 'specified' ? 'specified' : 'auto';
+      const requestedSourceLang = normalizeText(
+        input.requestedSourceLang ||
+        (context ? resolveWhatsAppTranslationPreviewRequestSourceLang(context) : '')
+      );
+      const composerTranslationChannel = normalizeText(
+        input.composerTranslationChannel ||
+        (context ? resolveWhatsAppTranslationPreviewComposerChannel(context) : '')
+      ) || 'local-provider';
+      if (!hasContentText(sourceText) || sourceText !== override.sourceText) {
+        return null;
+      }
+      if (conversationId !== override.conversationId) {
+        return null;
+      }
+      if (targetLang !== override.targetLang) {
+        return null;
+      }
+      if (sourceMode !== override.sourceMode) {
+        return null;
+      }
+      if (requestedSourceLang !== override.requestedSourceLang) {
+        return null;
+      }
+      if (composerTranslationChannel !== override.composerTranslationChannel) {
+        return null;
+      }
+      return override;
+    }
+
+    function clearWhatsAppTranslationPreviewAIOverrideUnlessMatches(input, reason) {
+      if (!whatsAppTranslationPreviewAIOverride) {
+        return null;
+      }
+      const match = resolveWhatsAppTranslationPreviewAIOverrideMatch(input);
+      if (match) {
+        return match;
+      }
+      clearWhatsAppTranslationPreviewAIOverride(reason || 'ai_override_mismatch');
+      return null;
     }
 
     function resolveWhatsAppAIReplyDraftMatch(input) {
@@ -28657,19 +28780,26 @@ KT4Runtime.define({
       const cached = translationPreviewForwardCache;
       const targetLang = normalizeText(context && context.targetLang);
       const aiSourceKind = normalizeText(cached && cached.aiSourceKind);
+      const aiOverride = resolveWhatsAppTranslationPreviewAIOverrideMatch({
+        context,
+        sourceText,
+        sourceMode: translationPreviewSourceMode,
+        requestedSourceLang: context ? resolveWhatsAppTranslationPreviewRequestSourceLang(context) : '',
+        composerTranslationChannel: context ? resolveWhatsAppTranslationPreviewComposerChannel(context) : ''
+      });
       const canSendAI =
-        cached &&
+        (cached || aiOverride) &&
         hasContentText(sourceText) &&
-        cached.sourceText === normalizeContentText(sourceText) &&
+        (aiOverride || cached.sourceText === normalizeContentText(sourceText)) &&
         targetLang &&
-        cached.targetLang === targetLang &&
-        (aiSourceKind === 'refine_translate_result' || aiSourceKind === 'reply_suggest_translated_draft') &&
-        hasContentText(cached.translatedText);
+        (aiOverride || cached.targetLang === targetLang) &&
+        (aiOverride || aiSourceKind === 'refine_translate_result' || aiSourceKind === 'reply_suggest_translated_draft') &&
+        hasContentText(aiOverride ? aiOverride.translatedText : cached.translatedText);
       return {
         state: canSendAI ? 'ai_send_ready' : 'ai_ready',
         sendReady: !!canSendAI,
         pending: false,
-        aiSourceKind
+        aiSourceKind: aiOverride ? 'refine_translate_result' : aiSourceKind
       };
     }
 
@@ -33934,9 +34064,6 @@ ${contactProfileInjectedPanelRuntime}
       managedComposerDraftVersion += 1;
       saveWhatsAppManagedComposerDraft();
       const sourceText = readWhatsAppManagedComposerText();
-      translationPreviewActiveProvider = resolveWhatsAppTranslationPreviewEffectiveProvider(translationPreviewContext);
-      translationPreviewAIReplyDraft = null;
-      clearWhatsAppPreparedOutgoingTranslation();
       maybeResetWhatsAppOutgoingSendStatus(nativeInput || inputNode);
       resizeWhatsAppManagedComposerInput(managedComposerInput, 'managed_composer_input_auto_height');
       scheduleWhatsAppNativeComposerIdleCleanup(nativeInput, 'managed_composer_input_idle_cleanup', 900);
@@ -33944,7 +34071,10 @@ ${contactProfileInjectedPanelRuntime}
         lastSourceTextCharCount: sourceText.length
       });
       updateWhatsAppManagedComposerSendButton(nativeInput || inputNode, 'managed_composer_input');
-      scheduleWhatsAppTranslationPreviewRender(180);
+      const managedInput = getWhatsAppManagedComposerInput();
+      if (managedInput instanceof HTMLElement && translationPreviewBoundInput !== managedInput) {
+        handleWhatsAppTranslationPreviewInputChanged(managedInput, 'managed_composer_input', 'insertText');
+      }
     }
 
     function handleWhatsAppManagedComposerSend(event, inputNode, trigger) {
@@ -34631,6 +34761,18 @@ ${contactProfileInjectedPanelRuntime}
       if (translationPreviewBoundInputHandler) {
         translationPreviewBoundInput.removeEventListener('input', translationPreviewBoundInputHandler, true);
       }
+      if (translationPreviewBoundBeforeInputHandler) {
+        translationPreviewBoundInput.removeEventListener('beforeinput', translationPreviewBoundBeforeInputHandler, true);
+      }
+      if (translationPreviewBoundKeydownHandler) {
+        translationPreviewBoundInput.removeEventListener('keydown', translationPreviewBoundKeydownHandler, true);
+      }
+      if (translationPreviewBoundCutHandler) {
+        translationPreviewBoundInput.removeEventListener('cut', translationPreviewBoundCutHandler, true);
+      }
+      if (translationPreviewBoundPasteHandler) {
+        translationPreviewBoundInput.removeEventListener('paste', translationPreviewBoundPasteHandler, true);
+      }
       if (translationPreviewBoundCompositionStartHandler) {
         translationPreviewBoundInput.removeEventListener('compositionstart', translationPreviewBoundCompositionStartHandler, true);
       }
@@ -34639,6 +34781,10 @@ ${contactProfileInjectedPanelRuntime}
       }
       translationPreviewBoundInput = null;
       translationPreviewBoundInputHandler = null;
+      translationPreviewBoundBeforeInputHandler = null;
+      translationPreviewBoundKeydownHandler = null;
+      translationPreviewBoundCutHandler = null;
+      translationPreviewBoundPasteHandler = null;
       translationPreviewBoundCompositionStartHandler = null;
       translationPreviewBoundCompositionEndHandler = null;
     }
@@ -38706,6 +38852,13 @@ ${contactProfileInjectedPanelRuntime}
         const actionState = resolveWhatsAppPreviewAIActionState(shell, context);
         const pending = actionState.pending;
         const sendReady = actionState.sendReady;
+        const aiOverride = resolveWhatsAppTranslationPreviewAIOverrideMatch({
+          context,
+          sourceText,
+          sourceMode: translationPreviewSourceMode,
+          requestedSourceLang: context ? resolveWhatsAppTranslationPreviewRequestSourceLang(context) : '',
+          composerTranslationChannel: context ? resolveWhatsAppTranslationPreviewComposerChannel(context) : ''
+        });
         const bridgeAvailable = !!(bridge && typeof bridge.requestAIComposerAssist === 'function');
         const disabled = !sendReady && (pending || !bridgeAvailable);
         const actionMarkup = resolveWhatsAppTranslationPreviewAIButtonMarkup(sendReady);
@@ -38713,8 +38866,8 @@ ${contactProfileInjectedPanelRuntime}
           aiAction.innerHTML = actionMarkup;
         }
         aiAction.dataset.kt4PreviewActionState = actionState.state;
-        aiAction.classList.toggle('is-active', sendReady || translationPreviewActiveProvider === 'ai-context');
-        aiAction.setAttribute('aria-pressed', sendReady || translationPreviewActiveProvider === 'ai-context' ? 'true' : 'false');
+        aiAction.classList.toggle('is-active', sendReady || !!aiOverride);
+        aiAction.setAttribute('aria-pressed', sendReady || aiOverride ? 'true' : 'false');
         aiAction.classList.toggle('is-disabled', disabled);
         aiAction.classList.toggle('is-pending', pending);
         aiAction.classList.toggle('is-send-ready', sendReady);
@@ -38723,7 +38876,7 @@ ${contactProfileInjectedPanelRuntime}
           : resolveWhatsAppAIComposerAssistTitle(null, hasText, bridgeAvailable, pending);
         aiAction.setAttribute('aria-label', aiAction.title);
       }
-      shell.dataset.kt4PreviewProvider = translationPreviewActiveProvider === 'ai-context' ? 'ai-context' : 'local';
+      shell.dataset.kt4PreviewProvider = normalizeText(translationPreviewActiveProvider) === 'ai-context' ? 'ai-context' : 'local';
     }
 
     function setWhatsAppTranslationPreviewActiveProvider(shell, provider) {
@@ -38942,11 +39095,12 @@ ${contactProfileInjectedPanelRuntime}
       return '回译到界面语言：' + resolveWhatsAppTranslationPreviewBackwardTargetUiLabel();
     }
 
-    function resolveWhatsAppTranslationPreviewMeta(context, forwardResult) {
+    function resolveWhatsAppTranslationPreviewMeta(context, forwardResult, activeProvider) {
       if (resolveWhatsAppTranslationPreviewComposerChannel(context) === 'gpt-input-refine-translate') {
         return 'GPT 润色翻译，译成：' + resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context);
       }
-      if (translationPreviewActiveProvider === 'ai-context') {
+      const provider = normalizeText(activeProvider);
+      if (provider === 'ai-context') {
         return 'AI 上下文，译成：' + resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context);
       }
       return translationPreviewMode === 'backward'
@@ -38957,6 +39111,233 @@ ${contactProfileInjectedPanelRuntime}
     function buildWhatsAppTranslationPreviewAIContextMessages(sourceText) {
       const text = normalizeContentText(sourceText);
       return hasContentText(text) ? ['outgoing: ' + text] : [];
+    }
+
+    function buildWhatsAppTranslationPreviewInputFingerprint(input) {
+      const context = input && input.context || translationPreviewContext || null;
+      const composerTranslationChannel =
+        normalizeText(input && input.composerTranslationChannel) ||
+        (context ? resolveWhatsAppTranslationPreviewComposerChannel(context) : '');
+      const activeProvider =
+        normalizeText(input && input.activeProvider) ||
+        (context ? resolveWhatsAppTranslationPreviewEffectiveProvider(context) : 'local');
+      return JSON.stringify({
+        conversationId: context && typeof context.conversationId === 'string' ? context.conversationId : '',
+        targetLang: context && typeof context.targetLang === 'string' ? context.targetLang : '',
+        uiLocale: resolveWhatsAppTranslationPreviewUiLocale(),
+        backwardTargetLang: translationPreviewMode === 'backward' ? resolveWhatsAppTranslationPreviewBackwardTargetUiLanguage() : '',
+        sourceMode: translationPreviewSourceMode,
+        sourceLang: context ? resolveWhatsAppTranslationPreviewRequestSourceLang(context) : '',
+        selectedProvider: context && typeof context.selectedProvider === 'string' ? context.selectedProvider : '',
+        composerTranslationChannel,
+        mode: translationPreviewMode,
+        activeProvider,
+        sourceText: normalizeContentText(input && input.sourceText)
+      });
+    }
+
+    function resolveWhatsAppTranslationPreviewUpdatingText(activeProvider) {
+      const provider = normalizeText(activeProvider) ||
+        (translationPreviewContext ? resolveWhatsAppTranslationPreviewEffectiveProvider(translationPreviewContext) : 'local');
+      if (provider === 'ai-context') {
+        return 'AI 正在更新译文…';
+      }
+      return translationPreviewMode === 'backward' ? '正在更新回译…' : '正在更新译文…';
+    }
+
+    function normalizeWhatsAppTranslationPreviewInputType(value) {
+      return normalizeText(value).toLowerCase();
+    }
+
+    function isWhatsAppTranslationPreviewDeleteInputType(inputType) {
+      const type = normalizeWhatsAppTranslationPreviewInputType(inputType);
+      return type.indexOf('delete') === 0 || type.indexOf('cut') >= 0;
+    }
+
+    function isWhatsAppTranslationPreviewPasteInputType(inputType) {
+      const type = normalizeWhatsAppTranslationPreviewInputType(inputType);
+      return type.indexOf('paste') >= 0 || type === 'insertfromdrop';
+    }
+
+    function resolveWhatsAppTranslationPreviewInputDebounce(inputType, reason) {
+      if (isWhatsAppTranslationPreviewDeleteInputType(inputType)) {
+        return WHATSAPP_TRANSLATION_PREVIEW_DELETE_DEBOUNCE_MS;
+      }
+      if (isWhatsAppTranslationPreviewPasteInputType(inputType)) {
+        return WHATSAPP_TRANSLATION_PREVIEW_PASTE_DEBOUNCE_MS;
+      }
+      if (normalizeText(reason) === 'compositionend') {
+        return WHATSAPP_TRANSLATION_PREVIEW_COMPOSITION_DEBOUNCE_MS;
+      }
+      return WHATSAPP_TRANSLATION_PREVIEW_INPUT_DEBOUNCE_MS;
+    }
+
+    function markWhatsAppTranslationPreviewInputMutationPending(reason, inputType) {
+      translationPreviewInFlightToken += 1;
+      translationPreviewActiveRequestFingerprint = '';
+      updateOutgoingSendDiagnostics('managed_composer_preview_input_mutating', {
+        lastPreviewInputMutationReason: normalizeText(reason) || 'input',
+        lastPreviewInputMutationType: normalizeText(inputType) || ''
+      });
+    }
+
+    function invalidateWhatsAppTranslationPreviewForInputChange(inputNode, reason, inputType) {
+      if (!(inputNode instanceof HTMLElement) || isWhatsAppQueuedReplayPreviewMuted(inputNode)) {
+        return WHATSAPP_TRANSLATION_PREVIEW_INPUT_DEBOUNCE_MS;
+      }
+      const currentText = readWhatsAppOutgoingSourceText(inputNode);
+      const context = translationPreviewContext;
+      const composerTranslationChannel = context ? resolveWhatsAppTranslationPreviewComposerChannel(context) : '';
+      const aiOverride = clearWhatsAppTranslationPreviewAIOverrideUnlessMatches({
+        context,
+        sourceText: currentText,
+        sourceMode: translationPreviewSourceMode,
+        requestedSourceLang: context ? resolveWhatsAppTranslationPreviewRequestSourceLang(context) : '',
+        composerTranslationChannel
+      }, 'preview_input_changed');
+      const activeProvider = aiOverride
+        ? 'ai-context'
+        : context
+          ? resolveWhatsAppTranslationPreviewEffectiveProvider(context)
+          : 'local';
+      translationPreviewActiveProvider = activeProvider;
+      const inputFingerprint = buildWhatsAppTranslationPreviewInputFingerprint({
+        context,
+        composerTranslationChannel,
+        activeProvider,
+        sourceText: currentText
+      });
+      const sourceText = normalizeContentText(currentText);
+      if (translationPreviewLatestInputFingerprint !== inputFingerprint) {
+        translationPreviewInFlightToken += 1;
+        translationPreviewLatestInputFingerprint = inputFingerprint;
+        translationPreviewActiveRequestFingerprint = '';
+      }
+      const cached = translationPreviewForwardCache;
+      if (cached && normalizeContentText(cached.sourceText) !== sourceText) {
+        clearWhatsAppPreparedOutgoingTranslation();
+      }
+      if (
+        translationPreviewOutgoingStatus &&
+        normalizeContentText(translationPreviewOutgoingStatus.sourceText || '') !== sourceText &&
+        normalizeContentText(translationPreviewOutgoingStatus.sendText || '') !== sourceText
+      ) {
+        translationPreviewOutgoingStatus = null;
+      }
+      const footer = findWhatsAppTranslationPreviewFooterHost();
+      const shell = ensureWhatsAppTranslationPreviewShell(footer);
+      if (!hasContentText(sourceText)) {
+        clearWhatsAppPreparedOutgoingTranslation();
+        setWhatsAppManagedComposerState('idle', 'managed_composer_preview_input_cleared', {
+          lastSourceTextCharCount: 0
+        });
+        if (shell instanceof HTMLElement) {
+          setWhatsAppTranslationPreviewMessage(
+            shell,
+            context && composerTranslationChannel === 'source-original'
+              ? resolveWhatsAppTranslationPreviewSourceOriginalCopy('idleText')
+              : '输入内容后显示' + (translationPreviewMode === 'backward' ? '回译' : '译文') + '预览',
+            {
+              state: 'idle',
+              meta: context ? resolveWhatsAppTranslationPreviewMeta(context, null, activeProvider) : '',
+              renderFingerprint: JSON.stringify({
+                kind: 'preview-input-cleared',
+                sourceFingerprint: inputFingerprint,
+                reason: normalizeText(reason) || 'input',
+                inputType: normalizeText(inputType) || ''
+              })
+            }
+          );
+          syncWhatsAppTranslationPreviewPanelActions(shell, context);
+        }
+        safelyUpdateWhatsAppManagedComposerSendButton(inputNode, 'preview_input_cleared');
+        return 0;
+      }
+      if (context && composerTranslationChannel === 'source-original') {
+        clearWhatsAppPreparedOutgoingTranslation();
+        setWhatsAppManagedComposerState('ready', 'managed_composer_source_original_input_changed', {
+          lastSourceTextCharCount: sourceText.length
+        });
+        if (shell instanceof HTMLElement) {
+          setWhatsAppTranslationPreviewMessage(shell, resolveWhatsAppTranslationPreviewSourceOriginalCopy('readyText'), {
+            state: 'ready',
+            meta: resolveWhatsAppTranslationPreviewSourceOriginalCopy('meta'),
+            renderFingerprint: JSON.stringify({
+              kind: 'source-original-input-changed',
+              sourceFingerprint: inputFingerprint,
+              reason: normalizeText(reason) || 'input',
+              inputType: normalizeText(inputType) || ''
+            })
+          });
+          syncWhatsAppTranslationPreviewPanelActions(shell, context);
+        }
+        safelyUpdateWhatsAppManagedComposerSendButton(inputNode, 'source_original_input_changed');
+        return 0;
+      }
+      if (context && context.enabled && context.targetLang) {
+        setWhatsAppManagedComposerState('translating', 'managed_composer_preview_input_changed', {
+          lastSourceTextCharCount: sourceText.length
+        });
+        if (shell instanceof HTMLElement) {
+          setWhatsAppTranslationPreviewMessage(shell, resolveWhatsAppTranslationPreviewUpdatingText(activeProvider), {
+            state: 'loading',
+            meta: resolveWhatsAppTranslationPreviewMeta(context, null, activeProvider),
+            renderFingerprint: JSON.stringify({
+              kind: 'preview-input-updating',
+              sourceFingerprint: inputFingerprint,
+              reason: normalizeText(reason) || 'input',
+              inputType: normalizeText(inputType) || '',
+              sourceText
+            })
+          });
+          syncWhatsAppTranslationPreviewPanelActions(shell, context);
+        }
+        safelyUpdateWhatsAppManagedComposerSendButton(inputNode, 'preview_input_changed');
+      }
+      return resolveWhatsAppTranslationPreviewInputDebounce(inputType, reason);
+    }
+
+    function handleWhatsAppTranslationPreviewInputChanged(inputNode, reason, inputType) {
+      if (translationPreviewComposing && normalizeText(reason) !== 'compositionend') {
+        return;
+      }
+      if (!(inputNode instanceof HTMLElement) || isWhatsAppQueuedReplayPreviewMuted(inputNode)) {
+        return;
+      }
+      const delay = invalidateWhatsAppTranslationPreviewForInputChange(inputNode, reason, inputType);
+      scheduleWhatsAppTranslationPreviewRender(delay);
+    }
+
+    function isWhatsAppTranslationPreviewRequestCurrent(inputNode, requestToken, requestFingerprint, sourceText, context, activeProvider, composerTranslationChannel, phase) {
+      const currentSourceText = normalizeContentText(readWhatsAppOutgoingSourceText(inputNode));
+      const expectedSourceText = normalizeContentText(sourceText);
+      const currentFingerprint = buildWhatsAppTranslationPreviewInputFingerprint({
+        context: translationPreviewContext,
+        composerTranslationChannel,
+        activeProvider,
+        sourceText: currentSourceText
+      });
+      let dropReason = '';
+      if (requestToken !== translationPreviewInFlightToken) {
+        dropReason = 'token_changed';
+      } else if (currentSourceText !== expectedSourceText) {
+        dropReason = 'source_changed';
+      } else if (translationPreviewLatestInputFingerprint && requestFingerprint !== translationPreviewLatestInputFingerprint) {
+        dropReason = 'input_fingerprint_changed';
+      } else if (translationPreviewActiveRequestFingerprint && requestFingerprint !== translationPreviewActiveRequestFingerprint) {
+        dropReason = 'active_request_changed';
+      } else if (requestFingerprint !== currentFingerprint) {
+        dropReason = 'context_changed';
+      }
+      if (!dropReason) {
+        return true;
+      }
+      updateOutgoingSendDiagnostics('managed_composer_preview_request_dropped', {
+        lastPreviewDropReason: dropReason,
+        lastPreviewDropPhase: normalizeText(phase) || 'preview',
+        lastSourceTextCharCount: expectedSourceText.length
+      });
+      return false;
     }
 
     function setWhatsAppTranslationPreviewMessage(shell, text, options) {
@@ -39256,8 +39637,17 @@ ${contactProfileInjectedPanelRuntime}
       const shell = ensureWhatsAppTranslationPreviewShell(footer);
       const shellState = normalizeText(shell && (shell.dataset.kt4State || shell.dataset.kt4RenderState));
       const aiPending = !!(shell instanceof HTMLElement && normalizeText(shell.dataset.kt4AIPending || ''));
-      const provider = normalizeText(translationPreviewActiveProvider) ||
-        normalizeText(resolveWhatsAppTranslationPreviewEffectiveProvider(translationPreviewContext));
+      const sourceText = inputNode instanceof HTMLElement ? readWhatsAppOutgoingSourceText(inputNode) : '';
+      const aiOverride = resolveWhatsAppTranslationPreviewAIOverrideMatch({
+        context: translationPreviewContext,
+        sourceText,
+        sourceMode: translationPreviewSourceMode,
+        requestedSourceLang: translationPreviewContext ? resolveWhatsAppTranslationPreviewRequestSourceLang(translationPreviewContext) : '',
+        composerTranslationChannel: translationPreviewContext ? resolveWhatsAppTranslationPreviewComposerChannel(translationPreviewContext) : ''
+      });
+      const provider = aiOverride
+        ? 'ai-context'
+        : normalizeText(resolveWhatsAppTranslationPreviewEffectiveProvider(translationPreviewContext));
       const previewLoading = shellState === 'loading' || aiPending || managedComposerState === 'translating' || managedComposerState === 'ai_assisting';
       if (!previewLoading) {
         return {
@@ -39396,6 +39786,8 @@ ${contactProfileInjectedPanelRuntime}
               translationPreviewSourceMode = nextMode;
               setWhatsAppTranslationPreviewActiveProvider(shell, resolveWhatsAppTranslationPreviewEffectiveProvider(translationPreviewContext));
               translationPreviewInFlightToken += 1;
+              clearWhatsAppTranslationPreviewAIOverride('source_mode_changed');
+              clearWhatsAppPreparedOutgoingTranslation();
               syncWhatsAppTranslationPreviewSourceModeToggle(shell, translationPreviewContext);
               scheduleWhatsAppTranslationPreviewRender(0);
             }
@@ -39822,12 +40214,20 @@ ${contactProfileInjectedPanelRuntime}
       if (fingerprint === translationPreviewContextFingerprint && translationPreviewContext) {
         return translationPreviewContext;
       }
+      const previousFingerprint = translationPreviewContextFingerprint;
       const previousContext = translationPreviewContext;
+      if (fingerprint !== previousFingerprint) {
+        clearWhatsAppTranslationPreviewAIOverride('context_request_changed');
+        clearWhatsAppPreparedOutgoingTranslation();
+        translationPreviewActiveRequestFingerprint = '';
+        translationPreviewLatestInputFingerprint = '';
+      }
       translationPreviewContextFingerprint = fingerprint;
       translationPreviewContext = null;
       try {
         const context = await bridge.requestTranslationPreviewContext(request);
         if (
+          previousFingerprint === fingerprint &&
           previousContext &&
           previousContext.enabled &&
           previousContext.targetLang &&
@@ -39839,8 +40239,12 @@ ${contactProfileInjectedPanelRuntime}
         translationPreviewContext = context;
         return context;
       } catch (_error) {
-        translationPreviewContext = previousContext;
-        return previousContext;
+        if (previousFingerprint === fingerprint) {
+          translationPreviewContext = previousContext;
+          return previousContext;
+        }
+        translationPreviewContext = null;
+        return null;
       }
     }
 
@@ -39897,7 +40301,14 @@ ${contactProfileInjectedPanelRuntime}
       translationPreviewContextHydrationFingerprint = hydrationKey;
       translationPreviewContextHydrationRequestFingerprint = fingerprint;
       translationPreviewContextHydrationLastAt = nowMs;
+      const previousFingerprint = translationPreviewContextFingerprint;
       const previousContext = translationPreviewContext;
+      if (fingerprint !== previousFingerprint) {
+        clearWhatsAppTranslationPreviewAIOverride('context_hydration_request_changed');
+        clearWhatsAppPreparedOutgoingTranslation();
+        translationPreviewActiveRequestFingerprint = '';
+        translationPreviewLatestInputFingerprint = '';
+      }
       Object.assign(translationPreviewContextHydrationDebug, {
         lastReason: reason || 'hydrate',
         lastStatus: 'requesting',
@@ -39907,6 +40318,7 @@ ${contactProfileInjectedPanelRuntime}
       try {
         const context = await bridge.requestTranslationPreviewContext(request);
         if (
+          previousFingerprint === fingerprint &&
           previousContext &&
           previousContext.enabled &&
           previousContext.targetLang &&
@@ -39939,14 +40351,18 @@ ${contactProfileInjectedPanelRuntime}
         syncWhatsAppTranslationPreviewPanelActions(shell, translationPreviewContext);
         return translationPreviewContext;
       } catch (_error) {
-        translationPreviewContext = previousContext;
+        if (previousFingerprint === fingerprint) {
+          translationPreviewContext = previousContext;
+        } else {
+          translationPreviewContext = null;
+        }
         Object.assign(translationPreviewContextHydrationDebug, {
           lastReason: reason || 'hydrate',
           lastStatus: 'failed',
           lastError: _error instanceof Error ? _error.message : String(_error),
           lastUpdatedAt: new Date().toISOString()
         });
-        return previousContext;
+        return previousFingerprint === fingerprint ? previousContext : null;
       } finally {
         translationPreviewContextHydrationInFlight = false;
       }
@@ -39966,6 +40382,8 @@ ${contactProfileInjectedPanelRuntime}
       translationPreviewLanguageSelectionPending = true;
       setWhatsAppTranslationPreviewActiveProvider(shell, resolveWhatsAppTranslationPreviewEffectiveProvider(translationPreviewContext));
       translationPreviewInFlightToken += 1;
+      clearWhatsAppTranslationPreviewAIOverride('language_selection_started');
+      clearWhatsAppPreparedOutgoingTranslation();
       shell.dataset.kt4LanguageSelectionPending = 'true';
       shell.dataset.kt4LanguageSelectionPending = 'true';
       syncWhatsAppTranslationPreviewLanguagePill(shell, translationPreviewContext);
@@ -40043,6 +40461,8 @@ ${contactProfileInjectedPanelRuntime}
         useGptInputChannel ? 'ai-context' : 'local'
       );
       translationPreviewInFlightToken += 1;
+      clearWhatsAppTranslationPreviewAIOverride('provider_selection_started');
+      clearWhatsAppPreparedOutgoingTranslation();
       shell.dataset.kt4ProviderSelectionPending = 'true';
       shell.dataset.kt4ComposerTranslationChannel = composerTranslationChannel === 'conversation-default' ? 'local-provider' : composerTranslationChannel;
       if (managedComposerShell instanceof HTMLElement && document.contains(managedComposerShell)) {
@@ -40175,6 +40595,7 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const workingLang = resolveWhatsAppAIComposerAssistWorkingLang(context);
+      const composerTranslationChannel = resolveWhatsAppTranslationPreviewComposerChannel(context);
       const fingerprint = buildWhatsAppAIComposerAssistFingerprint({
         mode,
         conversationId: request.conversationId,
@@ -40185,6 +40606,7 @@ ${contactProfileInjectedPanelRuntime}
       shell.dataset.kt4AIPending = fingerprint;
       delete shell.dataset.kt4AIHoldUntil;
       clearWhatsAppPreparedOutgoingTranslation();
+      clearWhatsAppTranslationPreviewAIOverride('ai_action_started');
       clearWhatsAppOutgoingSendStatus();
       translationPreviewInFlightToken += 1;
       setWhatsAppTranslationPreviewActiveProvider(shell, mode === 'refine_translate' ? 'ai-context' : 'local');
@@ -40215,9 +40637,21 @@ ${contactProfileInjectedPanelRuntime}
           if (latestSourceText !== sourceText) {
             return;
           }
-          const translatedText = normalizeContentText(result && result.translatedText || '');
+          const translatedText = sanitizeWhatsAppOutgoingTranslatedText(result && result.translatedText || '');
           if (result && result.status === 'ready' && hasContentText(translatedText)) {
             setWhatsAppTranslationPreviewActiveProvider(shell, 'ai-context');
+            rememberWhatsAppTranslationPreviewAIOverride({
+              conversationId: request.conversationId || '',
+              sourceText,
+              sourceMode: translationPreviewSourceMode,
+              requestedSourceLang: resolveWhatsAppTranslationPreviewRequestSourceLang(context),
+              targetLang: context.targetLang,
+              composerTranslationChannel,
+              translatedText,
+              translationId: result.translationId || '',
+              mode,
+              aiRequestFingerprint: fingerprint
+            });
             rememberWhatsAppPreparedOutgoingTranslation({
               conversationId: request.conversationId || '',
               sourceText,
@@ -40342,12 +40776,21 @@ ${contactProfileInjectedPanelRuntime}
       syncWhatsAppTranslationPreviewLanguagePill(shell, context);
       syncWhatsAppTranslationPreviewPanelActions(shell, context);
       const composerTranslationChannel = resolveWhatsAppTranslationPreviewComposerChannel(context);
-      const activePreviewProvider = translationPreviewActiveProvider === 'ai-context' || composerTranslationChannel === 'gpt-input-refine-translate'
+      shell.dataset.kt4ComposerTranslationChannel = composerTranslationChannel;
+      const sourceText = readWhatsAppOutgoingSourceText(inputNode);
+      const aiOverride = resolveWhatsAppTranslationPreviewAIOverrideMatch({
+        context,
+        sourceText,
+        sourceMode: translationPreviewSourceMode,
+        requestedSourceLang: context ? resolveWhatsAppTranslationPreviewRequestSourceLang(context) : '',
+        composerTranslationChannel
+      });
+      const activePreviewProvider = aiOverride
         ? 'ai-context'
-        : 'local';
+        : resolveWhatsAppTranslationPreviewEffectiveProvider(context);
       const gptInputPreview = composerTranslationChannel === 'gpt-input-refine-translate';
       translationPreviewActiveProvider = activePreviewProvider;
-      shell.dataset.kt4ComposerTranslationChannel = composerTranslationChannel;
+      syncWhatsAppTranslationPreviewPanelActions(shell, context);
       const contextFingerprint = JSON.stringify({
         conversationId: context && typeof context.conversationId === 'string' ? context.conversationId : '',
         targetLang: context && typeof context.targetLang === 'string' ? context.targetLang : '',
@@ -40362,7 +40805,13 @@ ${contactProfileInjectedPanelRuntime}
         mode: translationPreviewMode,
         activeProvider: activePreviewProvider
       });
-      const sourceText = readWhatsAppOutgoingSourceText(inputNode);
+      const sourceInputFingerprint = buildWhatsAppTranslationPreviewInputFingerprint({
+        context,
+        composerTranslationChannel,
+        activeProvider: activePreviewProvider,
+        sourceText
+      });
+      translationPreviewLatestInputFingerprint = sourceInputFingerprint;
       syncWhatsAppTranslationPreviewComposerHeight(shell, inputNode, {
         compactPreview: composerTranslationChannel === 'source-original'
       });
@@ -40374,6 +40823,7 @@ ${contactProfileInjectedPanelRuntime}
           sourceMode: translationPreviewSourceMode
         });
         clearWhatsAppPreparedOutgoingTranslation();
+        clearWhatsAppTranslationPreviewAIOverride('source_original_preview');
         clearWhatsAppOutgoingSendStatus();
         syncWhatsAppTranslationPreviewPanelActions(shell, context);
         setWhatsAppManagedComposerState(sourceText ? 'ready' : 'idle', 'managed_composer_source_original_preview', {
@@ -40398,6 +40848,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (!context || !context.enabled || !context.targetLang) {
         clearWhatsAppPreparedOutgoingTranslation();
+        clearWhatsAppTranslationPreviewAIOverride('preview_context_disabled');
         if (shouldSkipWhatsAppTranslationPreviewRender(shell, contextFingerprint)) {
           return;
         }
@@ -40448,19 +40899,13 @@ ${contactProfileInjectedPanelRuntime}
         });
         return;
       }
-      const previewFingerprint = JSON.stringify({
-        conversationId: context.conversationId || '',
-        targetLang: context.targetLang || '',
-        uiLocale: resolveWhatsAppTranslationPreviewUiLocale(),
-        backwardTargetLang: translationPreviewMode === 'backward' ? resolveWhatsAppTranslationPreviewBackwardTargetUiLanguage() : '',
-        sourceMode: translationPreviewSourceMode,
-        sourceLang: resolveWhatsAppTranslationPreviewRequestSourceLang(context),
-        selectedProvider: context.selectedProvider || '',
-        composerTranslationChannel,
-        mode: translationPreviewMode,
+      const previewFingerprint = buildWhatsAppTranslationPreviewInputFingerprint({
+        context,
         activeProvider: activePreviewProvider,
-        sourceText: currentInputText
+        sourceText: currentInputText,
+        composerTranslationChannel
       });
+      translationPreviewLatestInputFingerprint = previewFingerprint;
       const aiPendingFingerprint = normalizeText(shell.dataset.kt4AIPending || '');
       const aiHoldUntil = Number(shell.dataset.kt4AIHoldUntil || 0);
       if (currentInputText) {
@@ -40484,6 +40929,8 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (!currentInputText) {
         clearWhatsAppPreparedOutgoingTranslation();
+        clearWhatsAppTranslationPreviewAIOverride('preview_input_empty');
+        translationPreviewActiveRequestFingerprint = '';
         setWhatsAppManagedComposerState('idle', 'managed_composer_preview_idle', {
           lastSourceTextCharCount: 0
         });
@@ -40495,10 +40942,48 @@ ${contactProfileInjectedPanelRuntime}
           '输入内容后显示' + (translationPreviewMode === 'backward' ? '回译' : '译文') + '预览',
           {
             state: 'idle',
-            meta: resolveWhatsAppTranslationPreviewMeta(context, null),
+            meta: resolveWhatsAppTranslationPreviewMeta(context, null, activePreviewProvider),
             renderFingerprint: previewFingerprint
           }
         );
+        return;
+      }
+
+      if (aiOverride && translationPreviewMode === 'forward') {
+        rememberWhatsAppPreparedOutgoingTranslation({
+          conversationId: aiOverride.conversationId || '',
+          sourceText: currentInputText,
+          sourceMode: aiOverride.sourceMode,
+          requestedSourceLang: aiOverride.requestedSourceLang,
+          targetLang: aiOverride.targetLang,
+          provider: 'ai-context',
+          translatedText: aiOverride.translatedText,
+          detectedSourceLang: undefined,
+          translationId: aiOverride.translationId || '',
+          mode: aiOverride.mode || 'refine_translate',
+          aiSourceKind: 'refine_translate_result',
+          aiRequestFingerprint: aiOverride.aiRequestFingerprint || ''
+        });
+        if (shouldSkipWhatsAppTranslationPreviewRender(shell, previewFingerprint)) {
+          return;
+        }
+        setWhatsAppManagedComposerState('ready', 'managed_composer_ai_override_ready', {
+          lastSourceTextCharCount: currentInputText.length,
+          lastSendTextCharCount: aiOverride.translatedText.length
+        });
+        setWhatsAppTranslationPreviewMessage(shell, aiOverride.translatedText, {
+          state: 'ready',
+          meta: 'AI 润色翻译',
+          renderFingerprint: previewFingerprint
+        });
+        scheduleWhatsAppTranslationPreviewReadySync({
+          shell,
+          context,
+          inputNode,
+          sourceText: currentInputText,
+          translatedText: aiOverride.translatedText,
+          reason: 'translation_preview_ai_override_ready'
+        });
         return;
       }
 
@@ -40523,6 +41008,8 @@ ${contactProfileInjectedPanelRuntime}
       }
 
       const requestToken = ++translationPreviewInFlightToken;
+      const requestFingerprint = previewFingerprint;
+      translationPreviewActiveRequestFingerprint = requestFingerprint;
       updateOutgoingSendDiagnostics('managed_composer_preview_loading', {
         inputMode: 'proxy',
         lastManagedComposerMode: managedComposerState || 'idle',
@@ -40530,7 +41017,7 @@ ${contactProfileInjectedPanelRuntime}
       });
       setWhatsAppTranslationPreviewMessage(shell, activePreviewProvider === 'ai-context' ? 'AI 润色翻译中…' : '翻译中…', {
         state: 'loading',
-        meta: resolveWhatsAppTranslationPreviewMeta(context, null),
+        meta: resolveWhatsAppTranslationPreviewMeta(context, null, activePreviewProvider),
         renderFingerprint: previewFingerprint
       });
 
@@ -40548,13 +41035,19 @@ ${contactProfileInjectedPanelRuntime}
             ? buildWhatsAppTranslationPreviewAIContextMessages(currentInputText)
             : undefined
         });
-        if (requestToken !== translationPreviewInFlightToken) {
+        if (!isWhatsAppTranslationPreviewRequestCurrent(
+          inputNode,
+          requestToken,
+          requestFingerprint,
+          currentInputText,
+          context,
+          activePreviewProvider,
+          composerTranslationChannel,
+          'forward'
+        )) {
           return;
         }
-        if (normalizeContentText(readWhatsAppOutgoingSourceText(inputNode)) !== normalizeContentText(currentInputText)) {
-          return;
-        }
-        const forwardTranslatedText = normalizeContentText(forward && forward.translatedText || '');
+        const forwardTranslatedText = sanitizeWhatsAppOutgoingTranslatedText(forward && forward.translatedText || '');
         if (!hasContentText(forwardTranslatedText)) {
           clearWhatsAppPreparedOutgoingTranslation();
           setWhatsAppManagedComposerState('failed', 'managed_composer_preview_empty_result', {
@@ -40563,7 +41056,7 @@ ${contactProfileInjectedPanelRuntime}
           });
           setWhatsAppTranslationPreviewMessage(shell, activePreviewProvider === 'ai-context' ? 'AI 未生成可发送译文' : '翻译结果为空', {
             state: 'error',
-            meta: resolveWhatsAppTranslationPreviewForwardMeta(context),
+            meta: resolveWhatsAppTranslationPreviewMeta(context, null, activePreviewProvider),
             renderFingerprint: previewFingerprint
           });
           safelySyncWhatsAppTranslationPreviewPanelActions(shell, context, 'empty_result');
@@ -40582,7 +41075,7 @@ ${contactProfileInjectedPanelRuntime}
           });
           setWhatsAppTranslationPreviewMessage(shell, resolveWhatsAppInvalidTranslationPreviewMessage(), {
             state: 'error',
-            meta: resolveWhatsAppTranslationPreviewForwardMeta(context),
+            meta: resolveWhatsAppTranslationPreviewMeta(context, null, activePreviewProvider),
             renderFingerprint: previewFingerprint
           });
           safelySyncWhatsAppTranslationPreviewPanelActions(shell, context, 'invalid_same_as_source');
@@ -40634,7 +41127,7 @@ ${contactProfileInjectedPanelRuntime}
           });
           setWhatsAppTranslationPreviewMessage(shell, forwardTranslatedText, {
             state: 'ready',
-            meta: resolveWhatsAppTranslationPreviewMeta(context, forward),
+            meta: resolveWhatsAppTranslationPreviewMeta(context, forward, activePreviewProvider),
             renderFingerprint: previewFingerprint
           });
           scheduleWhatsAppTranslationPreviewReadySync({
@@ -40652,7 +41145,7 @@ ${contactProfileInjectedPanelRuntime}
         if (areWhatsAppTranslationPreviewLanguagesEquivalent(context.targetLang, backwardTargetLang)) {
           setWhatsAppTranslationPreviewMessage(shell, forwardTranslatedText, {
             state: 'ready',
-            meta: resolveWhatsAppTranslationPreviewMeta(context, forward),
+            meta: resolveWhatsAppTranslationPreviewMeta(context, forward, activePreviewProvider),
             renderFingerprint: previewFingerprint
           });
           updateOutgoingSendDiagnostics('managed_composer_preview_ready', {
@@ -40683,15 +41176,30 @@ ${contactProfileInjectedPanelRuntime}
             ? buildWhatsAppTranslationPreviewAIContextMessages(currentInputText)
             : undefined
         });
-        if (requestToken !== translationPreviewInFlightToken) {
+        if (!isWhatsAppTranslationPreviewRequestCurrent(
+          inputNode,
+          requestToken,
+          requestFingerprint,
+          currentInputText,
+          context,
+          activePreviewProvider,
+          composerTranslationChannel,
+          'backward'
+        )) {
           return;
         }
-        if (normalizeContentText(readWhatsAppOutgoingSourceText(inputNode)) !== normalizeContentText(currentInputText)) {
+        const backwardTranslatedText = sanitizeWhatsAppOutgoingTranslatedText(backward && backward.translatedText || '');
+        if (!hasContentText(backwardTranslatedText)) {
+          setWhatsAppTranslationPreviewMessage(shell, activePreviewProvider === 'ai-context' ? 'AI 未生成有效回译' : '回译结果为空', {
+            state: 'error',
+            meta: resolveWhatsAppTranslationPreviewMeta(context, forward, activePreviewProvider),
+            renderFingerprint: previewFingerprint
+          });
           return;
         }
-        setWhatsAppTranslationPreviewMessage(shell, backward.translatedText, {
+        setWhatsAppTranslationPreviewMessage(shell, backwardTranslatedText, {
           state: 'ready',
-          meta: resolveWhatsAppTranslationPreviewMeta(context, forward),
+          meta: resolveWhatsAppTranslationPreviewMeta(context, forward, activePreviewProvider),
           renderFingerprint: previewFingerprint
         });
         updateOutgoingSendDiagnostics('managed_composer_preview_ready', {
@@ -40710,7 +41218,16 @@ ${contactProfileInjectedPanelRuntime}
         });
       } catch (_error) {
         clearWhatsAppPreparedOutgoingTranslation();
-        if (requestToken !== translationPreviewInFlightToken) {
+        if (!isWhatsAppTranslationPreviewRequestCurrent(
+          inputNode,
+          requestToken,
+          requestFingerprint,
+          currentInputText,
+          context,
+          activePreviewProvider,
+          composerTranslationChannel,
+          'error'
+        )) {
           return;
         }
         const previewErrorMessage = _error instanceof Error ? _error.message : String(_error || '');
@@ -40734,30 +41251,48 @@ ${contactProfileInjectedPanelRuntime}
       }
       unbindWhatsAppTranslationPreviewInput();
       translationPreviewBoundInput = inputNode;
-      translationPreviewBoundInputHandler = () => {
-        if (translationPreviewComposing) {
+      const scheduleAfterDomMutation = (reason, inputType) => {
+        markWhatsAppTranslationPreviewInputMutationPending(reason, inputType);
+        window.setTimeout(() => {
+          handleWhatsAppTranslationPreviewInputChanged(inputNode, reason, inputType);
+        }, 0);
+      };
+      translationPreviewBoundBeforeInputHandler = (event) => {
+        const inputType = event && event.inputType;
+        if (
+          isWhatsAppTranslationPreviewDeleteInputType(inputType) ||
+          isWhatsAppTranslationPreviewPasteInputType(inputType)
+        ) {
+          scheduleAfterDomMutation('beforeinput', inputType);
+        }
+      };
+      translationPreviewBoundKeydownHandler = (event) => {
+        if (!event || (event.key !== 'Backspace' && event.key !== 'Delete')) {
           return;
         }
-        if (isWhatsAppQueuedReplayPreviewMuted(inputNode)) {
-          return;
-        }
-        translationPreviewActiveProvider = resolveWhatsAppTranslationPreviewEffectiveProvider(translationPreviewContext);
-        maybeResetWhatsAppOutgoingSendStatus(inputNode);
-        scheduleWhatsAppTranslationPreviewRender(180);
+        scheduleAfterDomMutation('keydown', event.key === 'Backspace' ? 'deleteContentBackward' : 'deleteContentForward');
+      };
+      translationPreviewBoundInputHandler = (event) => {
+        handleWhatsAppTranslationPreviewInputChanged(inputNode, 'input', event && event.inputType);
+      };
+      translationPreviewBoundCutHandler = () => {
+        scheduleAfterDomMutation('cut', 'deleteByCut');
+      };
+      translationPreviewBoundPasteHandler = () => {
+        scheduleAfterDomMutation('paste', 'insertFromPaste');
       };
       translationPreviewBoundCompositionStartHandler = () => {
         translationPreviewComposing = true;
       };
       translationPreviewBoundCompositionEndHandler = () => {
         translationPreviewComposing = false;
-        if (isWhatsAppQueuedReplayPreviewMuted(inputNode)) {
-          return;
-        }
-        translationPreviewActiveProvider = resolveWhatsAppTranslationPreviewEffectiveProvider(translationPreviewContext);
-        maybeResetWhatsAppOutgoingSendStatus(inputNode);
-        scheduleWhatsAppTranslationPreviewRender(80);
+        handleWhatsAppTranslationPreviewInputChanged(inputNode, 'compositionend', 'insertCompositionText');
       };
+      inputNode.addEventListener('beforeinput', translationPreviewBoundBeforeInputHandler, true);
+      inputNode.addEventListener('keydown', translationPreviewBoundKeydownHandler, true);
       inputNode.addEventListener('input', translationPreviewBoundInputHandler, true);
+      inputNode.addEventListener('cut', translationPreviewBoundCutHandler, true);
+      inputNode.addEventListener('paste', translationPreviewBoundPasteHandler, true);
       inputNode.addEventListener('compositionstart', translationPreviewBoundCompositionStartHandler, true);
       inputNode.addEventListener('compositionend', translationPreviewBoundCompositionEndHandler, true);
     }
@@ -40781,7 +41316,7 @@ ${contactProfileInjectedPanelRuntime}
       translationPreviewDebounceTimer = window.setTimeout(() => {
         translationPreviewDebounceTimer = 0;
         refreshWhatsAppTranslationPreviewShell();
-      }, typeof delay === 'number' ? delay : 180);
+      }, typeof delay === 'number' ? delay : WHATSAPP_TRANSLATION_PREVIEW_INPUT_DEBOUNCE_MS);
     }
 
     if (!window.__kt4WhatsAppTranslationPreviewSourceLocaleListenerInstalled) {
@@ -49677,7 +50212,17 @@ ${contactProfileInjectedPanelRuntime}
       const targetLang = context && typeof context.targetLang === 'string'
         ? context.targetLang
         : undefined;
-      const provider = translationPreviewActiveProvider === 'ai-context'
+      const composerTranslationChannel = context ? resolveWhatsAppTranslationPreviewComposerChannel(context) : 'local-provider';
+      const aiOverride = resolveWhatsAppTranslationPreviewAIOverrideMatch({
+        context,
+        conversationId,
+        sourceText: input.sourceText,
+        sourceMode,
+        requestedSourceLang,
+        targetLang,
+        composerTranslationChannel
+      });
+      const provider = composerTranslationChannel === 'gpt-input-refine-translate' || aiOverride
         ? 'ai-context'
         : context && typeof context.selectedProvider === 'string'
           ? context.selectedProvider
