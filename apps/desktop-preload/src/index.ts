@@ -192,6 +192,19 @@ export interface DesktopConfirmWindowResult {
   action?: 'confirm' | 'cancel' | 'closed';
 }
 
+export type AccountMenuWindowAction = 'change-password' | 'logout';
+
+export interface AccountMenuWindowPayload {
+  locale: DesktopUiLocale;
+  theme?: DesktopWindowTheme;
+  labels: {
+    changePassword: string;
+    logout: string;
+  };
+  username?: string | null;
+  nonce?: number;
+}
+
 export interface QuickPhraseEditWindowPayload {
   mode?: 'create' | 'edit';
   phrase?: QuickPhraseV1 | null;
@@ -875,6 +888,14 @@ export interface DesktopBridgeApi {
     locale: DesktopUiLocale;
     theme?: DesktopWindowTheme;
   }): Promise<void>;
+  openAccountMenuWindow(args: AccountMenuWindowPayload & {
+    anchor: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    };
+  }): Promise<void>;
   openAnnouncementsPanel(args: {
     locale: DesktopUiLocale;
     theme?: DesktopWindowTheme;
@@ -1268,6 +1289,9 @@ export interface DesktopBridgeApi {
   getDesktopConfirmWindowPayload(): Promise<DesktopConfirmWindowPayload | null>;
   submitDesktopConfirmWindow(args: DesktopConfirmWindowResult): Promise<void>;
   closeDesktopConfirmWindow(): Promise<void>;
+  getAccountMenuWindowPayload(): Promise<AccountMenuWindowPayload | null>;
+  submitAccountMenuWindowAction(args: { action: AccountMenuWindowAction }): Promise<void>;
+  closeAccountMenuWindow(): Promise<void>;
   closeChangePasswordWindow(): Promise<void>;
   onChangePasswordSucceeded(
     listener: (payload: { changed: boolean; occurredAt?: string }) => void
@@ -1288,6 +1312,12 @@ export interface DesktopBridgeApi {
     listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
   onDesktopConfirmWindowThemeChanged(
+    listener: (payload: { theme: DesktopWindowTheme }) => void
+  ): () => void;
+  onAccountMenuWindowPayloadChanged(
+    listener: (payload: AccountMenuWindowPayload) => void
+  ): () => void;
+  onAccountMenuWindowThemeChanged(
     listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
   onChangePasswordWindowThemeChanged(
@@ -1826,6 +1856,9 @@ const bridgeApi: DesktopBridgeApi = {
   async openChangePasswordWindow(args) {
     await invokeDesktopChannel('open-change-password-window', args);
   },
+  async openAccountMenuWindow(args) {
+    await invokeDesktopChannel('open-account-menu-window', args);
+  },
   async openAnnouncementsPanel(args) {
     await invokeDesktopChannel('open-announcements-panel', args);
   },
@@ -2287,6 +2320,15 @@ const bridgeApi: DesktopBridgeApi = {
   async closeDesktopConfirmWindow() {
     await invokeDesktopChannel('close-desktop-confirm-window');
   },
+  async getAccountMenuWindowPayload() {
+    return invokeDesktopChannel('get-account-menu-window-payload');
+  },
+  async submitAccountMenuWindowAction(args) {
+    await invokeDesktopChannel('submit-account-menu-window-action', args);
+  },
+  async closeAccountMenuWindow() {
+    await invokeDesktopChannel('close-account-menu-window');
+  },
   async closeChangePasswordWindow() {
     await invokeDesktopChannel('close-change-password-window');
   },
@@ -2370,6 +2412,24 @@ const bridgeApi: DesktopBridgeApi = {
       listener(payload);
     };
     return onDesktopChannel('desktop-confirm-window-theme-changed', handler);
+  },
+  onAccountMenuWindowPayloadChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: AccountMenuWindowPayload
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('account-menu-window-payload-changed', handler);
+  },
+  onAccountMenuWindowThemeChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { theme: DesktopWindowTheme }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('account-menu-window-theme-changed', handler);
   },
   onChangePasswordWindowThemeChanged(listener) {
     const handler = (

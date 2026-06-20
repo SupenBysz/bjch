@@ -68,7 +68,6 @@ import {
   IconCircleCheck,
   IconCloudNetwork,
   IconGripVertical,
-  IconKey,
   IconLanguage,
   IconLifebuoy,
   IconLogout,
@@ -1070,6 +1069,21 @@ type DesktopBridgeApi = {
   }): Promise<void>;
   openRegisterAccountWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openChangePasswordWindow?(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openAccountMenuWindow?(args: {
+    locale: Locale;
+    theme?: DesktopWindowTheme;
+    labels: {
+      changePassword: string;
+      logout: string;
+    };
+    username?: string | null;
+    anchor: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    };
+  }): Promise<void>;
   onChangePasswordSucceeded?(listener: (payload: { changed: boolean; occurredAt?: string }) => void): () => void;
   openAnnouncementsPanel(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsList(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
@@ -14174,6 +14188,34 @@ export function App() {
     }
   }
 
+  async function openAccountMenuWindow(anchorElement: HTMLElement) {
+    if (!bridge?.openAccountMenuWindow) {
+      showAppError(workspaceText(locale, 'settings.account.menu'));
+      return;
+    }
+
+    const rect = anchorElement.getBoundingClientRect();
+    try {
+      await bridge.openAccountMenuWindow({
+        locale,
+        theme: colorMode,
+        username: currentAccountUsername,
+        labels: {
+          changePassword: workspaceText(locale, 'settings.account.changePassword'),
+          logout: workspaceCopy.logout
+        },
+        anchor: {
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height
+        }
+      });
+    } catch (error) {
+      showAppError(normalizeDesktopBridgeError(error));
+    }
+  }
+
   async function requestLogoutAndQuit() {
     if (!bridge?.requestLogoutAndQuit) {
       showAppError(workspaceText(locale, 'settings.account.logoutAndQuitUnavailable'));
@@ -23194,43 +23236,17 @@ export function App() {
               </ActionIcon>
 
               {isAuthenticated ? (
-                <Menu
-                  width={188}
-                  position="bottom-end"
-                  offset={8}
-                  shadow="lg"
-                  withinPortal
+                <ActionIcon
+                  className="workspace-utility-controls__account-menu"
+                  size={42}
+                  variant="subtle"
+                  color="gray"
+                  aria-label={workspaceText(locale, 'settings.account.menu')}
+                  title={workspaceText(locale, 'settings.account.menu')}
+                  onClick={(event) => void openAccountMenuWindow(event.currentTarget)}
                 >
-                  <Menu.Target>
-                    <ActionIcon
-                      className="workspace-utility-controls__account-menu"
-                      size={42}
-                      variant="subtle"
-                      color="gray"
-                      aria-label={workspaceText(locale, 'settings.account.menu')}
-                      title={workspaceText(locale, 'settings.account.menu')}
-                    >
-                      <IconUserCircle size={26} stroke={1.35} />
-                    </ActionIcon>
-                  </Menu.Target>
-                  <Menu.Dropdown className="home-settings-network-menu workspace-account-menu" data-window-theme={colorMode}>
-                    <Menu.Item
-                      className="home-settings-network-menu__item"
-                      leftSection={<IconKey size={16} stroke={1.7} />}
-                      onClick={() => void openChangePasswordWindow()}
-                    >
-                      {workspaceText(locale, 'settings.account.changePassword')}
-                    </Menu.Item>
-                    <Menu.Divider />
-                    <Menu.Item
-                      className="home-settings-network-menu__item workspace-account-menu__danger"
-                      leftSection={<IconLogout size={16} stroke={1.7} />}
-                      onClick={() => void requestLogoutAndQuit()}
-                    >
-                      {workspaceCopy.logout}
-                    </Menu.Item>
-                  </Menu.Dropdown>
-                </Menu>
+                  <IconUserCircle size={26} stroke={1.35} />
+                </ActionIcon>
               ) : null}
             </Group>
           </Box>

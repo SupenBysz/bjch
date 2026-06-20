@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type Session, type WebContents } from 'electron';
+import { app, BrowserView, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, screen, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type Session, type WebContents } from 'electron';
 import { Buffer } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -1068,6 +1068,35 @@ interface ChangePasswordWindowHandle {
   window: BrowserWindow;
   locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
+}
+
+type AccountMenuWindowAction = 'change-password' | 'logout';
+
+interface AccountMenuWindowPayload {
+  locale: DesktopBrandLocale;
+  theme?: DesktopWindowTheme;
+  labels: {
+    changePassword: string;
+    logout: string;
+  };
+  username?: string | null;
+  nonce?: number;
+}
+
+interface AccountMenuWindowAnchor {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface AccountMenuWindowHandle {
+  window: BrowserWindow;
+  parent: BrowserWindow;
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+  payload: AccountMenuWindowPayload;
+  closeListeners: Array<() => void>;
 }
 
 interface NetworkLogWindowHandle {
@@ -7031,6 +7060,7 @@ let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null
 let announcementDetailWindowHandle: AnnouncementDetailWindowHandle | null = null;
 let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
 let changePasswordWindowHandle: ChangePasswordWindowHandle | null = null;
+let accountMenuWindowHandle: AccountMenuWindowHandle | null = null;
 let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
 let appUpdateWindowHandle: AppUpdateWindowHandle | null = null;
 let pluginDiagnosticsWindowHandle: PluginDiagnosticsWindowHandle | null = null;
@@ -23493,6 +23523,35 @@ function closeChangePasswordWindow() {
   }
 }
 
+function disposeAccountMenuWindowHandle(handle: AccountMenuWindowHandle) {
+  handle.closeListeners.splice(0).forEach((dispose) => {
+    try {
+      dispose();
+    } catch {
+      // best-effort listener cleanup
+    }
+  });
+
+  if (accountMenuWindowHandle === handle) {
+    accountMenuWindowHandle = null;
+  }
+}
+
+function closeAccountMenuWindow() {
+  const currentHandle = accountMenuWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (accountMenuWindowHandle === currentHandle) {
+    disposeAccountMenuWindowHandle(currentHandle);
+  }
+}
+
 function closeNetworkLogWindow() {
   const currentHandle = networkLogWindowHandle;
   if (!currentHandle) {
@@ -23754,6 +23813,22 @@ function syncChangePasswordWindowTheme(theme: DesktopWindowTheme) {
   currentHandle.theme = theme;
   currentHandle.window.setBackgroundColor('#00000000');
   currentHandle.window.webContents.send('kt4-desktop:change-password-window-theme-changed', { theme });
+}
+
+function syncAccountMenuWindowTheme(theme: DesktopWindowTheme) {
+  const currentHandle = accountMenuWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  currentHandle.theme = theme;
+  currentHandle.payload = {
+    ...currentHandle.payload,
+    theme
+  };
+  currentHandle.window.setBackgroundColor('#00000000');
+  currentHandle.window.webContents.send('kt4-desktop:account-menu-window-theme-changed', { theme });
+  currentHandle.window.webContents.send('kt4-desktop:account-menu-window-payload-changed', currentHandle.payload);
 }
 
 function broadcastQuickPhraseSaved(phrase: QuickPhraseV1) {
@@ -25196,6 +25271,197 @@ async function openRegisterAccountWindow(
     }
     console.error('[register-account] failed to load register window', error);
   });
+}
+
+function clampAccountMenuCoordinate(value: number, min: number, max: number) {
+  if (max < min) {
+    return min;
+  }
+  return Math.min(Math.max(value, min), max);
+}
+
+function normalizeAccountMenuAnchor(anchor?: Partial<AccountMenuWindowAnchor> | null): AccountMenuWindowAnchor {
+  const x = Number(anchor?.x);
+  const y = Number(anchor?.y);
+  const width = Number(anchor?.width);
+  const height = Number(anchor?.height);
+  return {
+    x: Number.isFinite(x) ? x : 0,
+    y: Number.isFinite(y) ? y : 0,
+    width: Number.isFinite(width) && width > 0 ? width : 42,
+    height: Number.isFinite(height) && height > 0 ? height : 42
+  };
+}
+
+function resolveAccountMenuWindowBounds(parentWindow: BrowserWindow, anchor: AccountMenuWindowAnchor) {
+  const parentBounds = parentWindow.getBounds();
+  const menuWidth = 192;
+  const menuHeight = 92;
+  const gap = 8;
+  const display = screen.getDisplayMatching(parentBounds);
+  const workArea = display.workArea;
+  const rawX = Math.round(parentBounds.x + anchor.x + anchor.width - menuWidth);
+  const rawY = Math.round(parentBounds.y + anchor.y + anchor.height + gap);
+  const x = clampAccountMenuCoordinate(rawX, workArea.x + 6, workArea.x + workArea.width - menuWidth - 6);
+  const y = clampAccountMenuCoordinate(rawY, workArea.y + 6, workArea.y + workArea.height - menuHeight - 6);
+  return {
+    x,
+    y,
+    width: menuWidth,
+    height: menuHeight
+  };
+}
+
+async function openAccountMenuWindow(
+  args: AccountMenuWindowPayload & { anchor?: Partial<AccountMenuWindowAnchor> | null },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  const locale = normalizeDesktopBrandLocale(args.locale) ?? resolveDesktopBrandLocale();
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+  const payload: AccountMenuWindowPayload = {
+    locale,
+    theme,
+    labels: {
+      changePassword: typeof args.labels?.changePassword === 'string' && args.labels.changePassword.trim()
+        ? args.labels.changePassword.trim()
+        : (isChineseDesktopUiLocale(locale) ? '修改密码' : 'Change password'),
+      logout: typeof args.labels?.logout === 'string' && args.labels.logout.trim()
+        ? args.labels.logout.trim()
+        : (isChineseDesktopUiLocale(locale) ? '退出登陆' : 'Log out')
+    },
+    username: typeof args.username === 'string' ? args.username.trim() || null : null,
+    nonce: Date.now()
+  };
+  const bounds = resolveAccountMenuWindowBounds(resolvedParent, normalizeAccountMenuAnchor(args.anchor));
+
+  if (accountMenuWindowHandle && !accountMenuWindowHandle.window.isDestroyed()) {
+    const currentHandle = accountMenuWindowHandle;
+    if (currentHandle.parent !== resolvedParent) {
+      closeAccountMenuWindow();
+    } else {
+      currentHandle.locale = locale;
+      currentHandle.theme = theme;
+      currentHandle.payload = payload;
+      currentHandle.window.setBounds(bounds);
+      currentHandle.window.webContents.send('kt4-desktop:account-menu-window-payload-changed', payload);
+      currentHandle.window.show();
+      currentHandle.window.focus();
+      return;
+    }
+  }
+
+  const menuWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: false,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: bounds.width,
+    minHeight: bounds.height,
+    x: bounds.x,
+    y: bounds.y,
+    resizable: false,
+    movable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: true,
+    transparent: true,
+    roundedCorners: false,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    title: resolveDesktopAppTitle()
+  });
+
+  const closeOnParentChange = () => closeAccountMenuWindow();
+  const closeListeners = [
+    () => resolvedParent.off('move', closeOnParentChange),
+    () => resolvedParent.off('resize', closeOnParentChange),
+    () => resolvedParent.off('minimize', closeOnParentChange),
+    () => resolvedParent.off('hide', closeOnParentChange),
+    () => resolvedParent.off('closed', closeOnParentChange)
+  ];
+
+  resolvedParent.on('move', closeOnParentChange);
+  resolvedParent.on('resize', closeOnParentChange);
+  resolvedParent.on('minimize', closeOnParentChange);
+  resolvedParent.on('hide', closeOnParentChange);
+  resolvedParent.on('closed', closeOnParentChange);
+
+  const handle: AccountMenuWindowHandle = {
+    window: menuWindow,
+    parent: resolvedParent,
+    locale,
+    theme,
+    payload,
+    closeListeners
+  };
+  accountMenuWindowHandle = handle;
+
+  menuWindow.on('blur', () => {
+    setTimeout(() => {
+      if (accountMenuWindowHandle === handle && !menuWindow.isDestroyed() && !menuWindow.isFocused()) {
+        closeAccountMenuWindow();
+      }
+    }, 80);
+  });
+
+  menuWindow.on('closed', () => {
+    if (accountMenuWindowHandle === handle) {
+      disposeAccountMenuWindowHandle(handle);
+    }
+  });
+
+  menuWindow.once('ready-to-show', () => {
+    if (!menuWindow.isDestroyed()) {
+      menuWindow.show();
+      menuWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(
+    menuWindow,
+    buildThemedRendererQuery({
+      modal: 'account-menu',
+      locale
+    }, theme)
+  ).catch((error) => {
+    if (accountMenuWindowHandle === handle) {
+      disposeAccountMenuWindowHandle(handle);
+    }
+    if (!menuWindow.isDestroyed()) {
+      menuWindow.destroy();
+    }
+    console.error('[account-menu] failed to load account menu window', error);
+  });
+}
+
+async function submitAccountMenuWindowAction(
+  action: AccountMenuWindowAction,
+  ownerWindow?: BrowserWindow | null
+) {
+  const currentHandle = accountMenuWindowHandle;
+  const locale = currentHandle?.locale ?? resolveDesktopBrandLocale();
+  const theme = currentHandle?.theme ?? workspaceRuntimeTheme;
+  const resolvedParent =
+    currentHandle?.parent && !currentHandle.parent.isDestroyed()
+      ? currentHandle.parent
+      : ownerWindow && !ownerWindow.isDestroyed()
+        ? ownerWindow
+        : primaryWindow;
+
+  closeAccountMenuWindow();
+
+  if (action === 'change-password') {
+    await openChangePasswordWindow({ locale, theme }, resolvedParent);
+    return;
+  }
+  if (action === 'logout') {
+    await requestLogoutAndQuit({ locale, theme }, resolvedParent);
+  }
 }
 
 async function openChangePasswordWindow(
@@ -28995,6 +29261,38 @@ ipcMain.handle(
   }
 );
 
+ipcMain.handle(
+  'kt4-desktop:open-account-menu-window',
+  async (
+    event,
+    args: AccountMenuWindowPayload & { anchor?: Partial<AccountMenuWindowAnchor> | null }
+  ) => {
+    await openAccountMenuWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:get-account-menu-window-payload',
+  async (): Promise<AccountMenuWindowPayload | null> => {
+    return accountMenuWindowHandle?.payload ?? null;
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:submit-account-menu-window-action',
+  async (event, args?: { action?: AccountMenuWindowAction | null }): Promise<void> => {
+    const action = args?.action;
+    if (action !== 'change-password' && action !== 'logout') {
+      throw new Error('invalid_account_menu_action');
+    }
+    await submitAccountMenuWindowAction(action, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle('kt4-desktop:close-account-menu-window', async (): Promise<void> => {
+  closeAccountMenuWindow();
+});
+
 ipcMain.handle('kt4-desktop:close-change-password-window', async (): Promise<void> => {
   closeChangePasswordWindow();
 });
@@ -29539,6 +29837,7 @@ ipcMain.handle(
     syncPlatformAutoRestorePromptWindowTheme(workspaceRuntimeTheme);
     syncDesktopConfirmWindowTheme(workspaceRuntimeTheme);
     syncChangePasswordWindowTheme(workspaceRuntimeTheme);
+    syncAccountMenuWindowTheme(workspaceRuntimeTheme);
     await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
 );

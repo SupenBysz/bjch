@@ -109,6 +109,16 @@ body.duplicate-fan-scroll-page::-webkit-scrollbar-thumb {
   -webkit-app-region: no-drag;
 }
 
+html.kt4-account-menu-window-page,
+body.kt4-account-menu-window-page,
+body.kt4-account-menu-window-page #root {
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  overflow: hidden;
+  background: transparent !important;
+}
+
 .kt4-themed-scrollbar {
   scrollbar-width: thin;
   scrollbar-color: var(--kt4-scrollbar-thumb) transparent;
@@ -3021,6 +3031,118 @@ select {
 
 .desktop-confirm-window__footer {
   padding: 14px 18px 18px;
+}
+
+.account-menu-window-shell {
+  --account-menu-surface: rgba(23, 23, 23, 0.96);
+  --account-menu-surface-soft: rgba(255, 255, 255, 0.07);
+  --account-menu-border: rgba(255, 212, 125, 0.2);
+  --account-menu-text: #ffffff;
+  --account-menu-muted: rgba(255, 255, 255, 0.72);
+  --account-menu-danger: #ffb4b4;
+  --account-menu-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  min-height: 0;
+  padding: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  color: var(--account-menu-text);
+  color-scheme: dark;
+  background: transparent;
+}
+
+.account-menu-window-shell[data-window-theme='light'] {
+  --account-menu-surface: rgba(255, 249, 239, 0.98);
+  --account-menu-surface-soft: rgba(143, 98, 0, 0.08);
+  --account-menu-border: rgba(210, 168, 95, 0.3);
+  --account-menu-text: #34281a;
+  --account-menu-muted: rgba(79, 59, 36, 0.76);
+  --account-menu-danger: #b42318;
+  --account-menu-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  color-scheme: light;
+}
+
+.account-menu-window {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 34px 1px 34px;
+  gap: 4px;
+  padding: 6px;
+  overflow: hidden;
+  border: 1px solid var(--account-menu-border);
+  border-radius: 14px;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--account-menu-surface-soft) 72%, transparent),
+      transparent 44%
+    ),
+    var(--account-menu-surface);
+  box-shadow: var(--account-menu-shadow);
+  color: var(--account-menu-text);
+}
+
+.account-menu-window__item {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--account-menu-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 850;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.account-menu-window__item span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-menu-window__item svg {
+  color: color-mix(in srgb, var(--kt4-window-accent, #f5c77e) 82%, var(--account-menu-muted));
+}
+
+.account-menu-window__item:hover,
+.account-menu-window__item:focus-visible {
+  background: var(--account-menu-surface-soft);
+  color: var(--account-menu-text);
+  outline: none;
+}
+
+.account-menu-window__item--danger,
+.account-menu-window__item--danger svg {
+  color: var(--account-menu-danger);
+}
+
+.account-menu-window__item--danger:hover,
+.account-menu-window__item--danger:focus-visible {
+  background: color-mix(in srgb, var(--account-menu-danger) 16%, transparent);
+  color: var(--account-menu-danger);
+}
+
+.account-menu-window__divider {
+  display: block;
+  height: 1px;
+  background: color-mix(in srgb, var(--account-menu-border) 80%, transparent);
 }
 
 .change-password-window-shell {
