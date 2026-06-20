@@ -1180,6 +1180,11 @@ type DesktopBridgeApi = {
     accounts: PlatformAutoRestorePromptAccountPayload[];
     nonce?: number;
   }): Promise<PlatformAutoRestorePromptWindowResult>;
+  getPlatformAutoRestoreSnapshot?(): Promise<PlatformAutoRestoreSnapshot | null>;
+  startPlatformAutoRestore?(args: PlatformAutoRestoreStartRequest): Promise<PlatformAutoRestoreSnapshot>;
+  onPlatformAutoRestoreSnapshotChanged?(
+    listener: (snapshot: PlatformAutoRestoreSnapshot) => void
+  ): () => void;
   resolvePluginRegistry(args?: {
     correlationId?: string;
     overrides?: Record<string, unknown>;
@@ -7690,6 +7695,43 @@ type PlatformAutoRestoreProgressState = {
   updatedAt: number;
 };
 
+type PlatformAutoRestoreVisualReadyState = {
+  runId: number;
+  readyAt: number;
+  expiresAt: number;
+};
+
+type PlatformAutoRestoreTaskSnapshot = PlatformAutoRestorePromptAccountPayload & {
+  status: PlatformAutoRestoreStatus;
+  progress: number;
+  message?: string;
+  startedAt?: string;
+  completedAt?: string;
+  updatedAt: string;
+};
+
+type PlatformAutoRestoreSnapshot = {
+  runId: number;
+  running: boolean;
+  accounts: PlatformAutoRestoreTaskSnapshot[];
+  selectedInstanceIds: string[];
+  totalCount: number;
+  completedCount: number;
+  successCount: number;
+  failedCount: number;
+  skippedCount: number;
+  unconfirmedCount: number;
+  progress: number;
+  startedAt: string;
+  completedAt?: string;
+  updatedAt: string;
+};
+
+type PlatformAutoRestoreStartRequest = {
+  accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
+  selectedInstanceIds?: string[] | null;
+};
+
 type PlatformInstanceNavDragVariant = 'primary' | 'secondary';
 
 type PlatformInstanceNavDragBounds = {
@@ -12160,6 +12202,7 @@ function buildHomeWorkspaceToolTabId(tool: WorkbenchTool): HomeWorkspaceTabID {
 const PLATFORM_AUTO_RESTORE_CONCURRENCY = 2;
 const PLATFORM_AUTO_RESTORE_READY_CLEAR_MS = 1800;
 const PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS = 9000;
+const PLATFORM_AUTO_RESTORE_VISUAL_READY_MS = 30_000;
 const PLATFORM_OBSERVED_LOGGED_OUT_GRACE_MS = 30_000;
 
 function clampPlatformAutoRestoreProgress(value: number) {
@@ -12463,9 +12506,15 @@ export function App() {
   const [autoRestoreProgressByInstanceId, setAutoRestoreProgressByInstanceId] = useState<
     Record<string, PlatformAutoRestoreProgressState>
   >({});
+  const [autoRestoreVisualReadyByInstanceId, setAutoRestoreVisualReadyByInstanceId] = useState<
+    Record<string, PlatformAutoRestoreVisualReadyState>
+  >({});
   const autoRestorePromptedKeyRef = useRef<string | null>(null);
   const autoRestoreRunIdRef = useRef(0);
   const autoRestoreProgressClearTimersRef = useRef<Map<string, number>>(new Map());
+  const autoRestoreVisualReadyClearTimersRef = useRef<Map<string, number>>(new Map());
+  const autoRestorePromptOpenRef = useRef(false);
+  const autoRestoreCompletedToastRunIdRef = useRef<number | null>(null);
 
   const commitAuth = (nextAuth: DesktopAuthSnapshotV1 | null) => {
     const nextSignature = stableSerialize(nextAuth);
@@ -13456,6 +13505,14 @@ export function App() {
     }
   };
 
+  const clearPlatformAutoRestoreVisualReadyTimer = (instanceId: string) => {
+    const timer = autoRestoreVisualReadyClearTimersRef.current.get(instanceId);
+    if (timer) {
+      window.clearTimeout(timer);
+      autoRestoreVisualReadyClearTimersRef.current.delete(instanceId);
+    }
+  };
+
   const setPlatformAutoRestoreProgress = (
     instanceId: string,
     nextProgress: Omit<PlatformAutoRestoreProgressState, 'updatedAt'>
@@ -13487,12 +13544,178 @@ export function App() {
     autoRestoreProgressClearTimersRef.current.set(instanceId, timer);
   };
 
+  const clearPlatformAutoRestoreVisualReady = (instanceId: string) => {
+    clearPlatformAutoRestoreVisualReadyTimer(instanceId);
+    setAutoRestoreVisualReadyByInstanceId((current) => {
+      if (!current[instanceId]) {
+        return current;
+      }
+      const next = { ...current };
+      delete next[instanceId];
+      return next;
+    });
+  };
+
+  const clearAllPlatformAutoRestoreVisualReady = () => {
+    autoRestoreVisualReadyClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    autoRestoreVisualReadyClearTimersRef.current.clear();
+    setAutoRestoreVisualReadyByInstanceId({});
+  };
+
+  const setPlatformAutoRestoreVisualReady = (instanceId: string, runId: number, readyAt: number) => {
+    const safeReadyAt = Number.isFinite(readyAt) ? readyAt : Date.now();
+    const expiresAt = safeReadyAt + PLATFORM_AUTO_RESTORE_VISUAL_READY_MS;
+    clearPlatformAutoRestoreVisualReadyTimer(instanceId);
+    setAutoRestoreVisualReadyByInstanceId((current) => ({
+      ...current,
+      [instanceId]: {
+        runId,
+        readyAt: safeReadyAt,
+        expiresAt
+      }
+    }));
+    const delayMs = Math.max(0, expiresAt - Date.now());
+    const timer = window.setTimeout(() => {
+      autoRestoreVisualReadyClearTimersRef.current.delete(instanceId);
+      setAutoRestoreVisualReadyByInstanceId((current) => {
+        const currentState = current[instanceId];
+        if (!currentState || currentState.runId !== runId || currentState.readyAt !== safeReadyAt) {
+          return current;
+        }
+        const next = { ...current };
+        delete next[instanceId];
+        return next;
+      });
+    }, delayMs);
+    autoRestoreVisualReadyClearTimersRef.current.set(instanceId, timer);
+  };
+
+  const applyPlatformAutoRestoreSnapshot = (snapshot: PlatformAutoRestoreSnapshot | null) => {
+    if (!snapshot) {
+      return;
+    }
+
+    autoRestoreRunIdRef.current = Math.max(autoRestoreRunIdRef.current, snapshot.runId);
+    setAutoRestoreRunning(snapshot.running);
+    setAutoRestoreProgressByInstanceId((current) => {
+      const next = { ...current };
+      const snapshotInstanceIds = new Set<string>();
+      for (const account of snapshot.accounts) {
+        snapshotInstanceIds.add(account.instanceId);
+        if (account.status === 'waiting' || account.status === 'creating' || account.status === 'loading' || account.status === 'checking') {
+          clearPlatformAutoRestoreProgressTimer(account.instanceId);
+        }
+        next[account.instanceId] = {
+          status: account.status,
+          progress: clampPlatformAutoRestoreProgress(account.progress),
+          message: account.message,
+          updatedAt: Date.parse(account.updatedAt) || Date.now()
+        };
+      }
+      for (const instanceId of Object.keys(next)) {
+        if (!snapshotInstanceIds.has(instanceId) && !current[instanceId]) {
+          delete next[instanceId];
+        }
+      }
+      return next;
+    });
+
+    for (const account of snapshot.accounts) {
+      if (account.status === 'ready' || account.status === 'skipped') {
+        if (!autoRestoreProgressClearTimersRef.current.has(account.instanceId)) {
+          schedulePlatformAutoRestoreProgressClear(account.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
+        }
+        if (account.status === 'ready') {
+          const readyAt = Date.parse(account.completedAt ?? account.updatedAt) || Date.now();
+          setPlatformAutoRestoreVisualReady(account.instanceId, snapshot.runId, readyAt);
+        } else {
+          clearPlatformAutoRestoreVisualReady(account.instanceId);
+        }
+      } else if (account.status === 'failed') {
+        if (!autoRestoreProgressClearTimersRef.current.has(account.instanceId)) {
+          schedulePlatformAutoRestoreProgressClear(account.instanceId, PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS);
+        }
+        clearPlatformAutoRestoreVisualReady(account.instanceId);
+      } else if (account.status === 'unconfirmed') {
+        clearPlatformAutoRestoreVisualReady(account.instanceId);
+      } else {
+        clearPlatformAutoRestoreVisualReady(account.instanceId);
+      }
+    }
+
+    if (
+      !snapshot.running &&
+      snapshot.totalCount > 0 &&
+      autoRestoreCompletedToastRunIdRef.current !== snapshot.runId &&
+      !autoRestorePromptOpenRef.current
+    ) {
+      autoRestoreCompletedToastRunIdRef.current = snapshot.runId;
+      if (snapshot.failedCount > 0) {
+        showAppMessage(
+          resolveDesktopUiBinaryValue(
+            locale,
+            `已恢复 ${snapshot.successCount} 个账号，${snapshot.failedCount} 个需要手动打开。`,
+            `${snapshot.successCount} account(s) restored; ${snapshot.failedCount} need manual opening.`
+          ),
+          'error'
+        );
+      } else {
+        showAppMessage(
+          resolveDesktopUiBinaryValue(
+            locale,
+            `已恢复 ${snapshot.successCount} 个社交账号${snapshot.skippedCount > 0 ? `，跳过 ${snapshot.skippedCount} 个` : ''}。`,
+            `${snapshot.successCount} social account(s) restored${snapshot.skippedCount > 0 ? `; ${snapshot.skippedCount} skipped` : ''}.`
+          ),
+          'success'
+        );
+      }
+      if (bridge?.getRuntimeSummary) {
+        void bridge.getRuntimeSummary()
+          .then((runtimeSummary) => {
+            commitSummary(runtimeSummary);
+          })
+          .catch(() => undefined);
+      }
+      setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+    }
+  };
+
+  useEffect(() => {
+    if (!bridge?.onPlatformAutoRestoreSnapshotChanged && !bridge?.getPlatformAutoRestoreSnapshot) {
+      return undefined;
+    }
+
+    let disposed = false;
+    void bridge.getPlatformAutoRestoreSnapshot?.()
+      .then((snapshot) => {
+        if (!disposed) {
+          applyPlatformAutoRestoreSnapshot(snapshot);
+        }
+      })
+      .catch(() => undefined);
+
+    const unsubscribe = bridge.onPlatformAutoRestoreSnapshotChanged?.((snapshot) => {
+      applyPlatformAutoRestoreSnapshot(snapshot);
+    });
+
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, [bridge, locale]);
+
   useEffect(() => () => {
     refreshingPlatformInstanceClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     refreshingPlatformInstanceClearTimersRef.current.clear();
     autoRestoreProgressClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     autoRestoreProgressClearTimersRef.current.clear();
+    autoRestoreVisualReadyClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    autoRestoreVisualReadyClearTimersRef.current.clear();
   }, []);
+
+  useEffect(() => {
+    clearAllPlatformAutoRestoreVisualReady();
+  }, [currentWorkspaceUserId]);
 
   const clearAppError = () => {
     setError(null);
@@ -15841,6 +16064,7 @@ export function App() {
     });
 
   function closePlatformAutoRestorePrompt() {
+    autoRestorePromptOpenRef.current = false;
     setAutoRestorePromptOpen(false);
   }
 
@@ -15894,6 +16118,7 @@ export function App() {
       window.clearTimeout(stagedTimer);
       if (result.status === 'skipped') {
         applyProgress('skipped', 100, result.message);
+        clearPlatformAutoRestoreVisualReady(instance.instanceId);
         schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
         return 'skipped' as const;
       }
@@ -15901,11 +16126,13 @@ export function App() {
       await waitForPlatformAutoRestoreStage(120);
       void refreshRuntimeSummaryForAutoRestore();
       applyProgress('ready', 100);
+      setPlatformAutoRestoreVisualReady(instance.instanceId, runId, Date.now());
       schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
       return 'ready' as const;
     } catch (error) {
       window.clearTimeout(stagedTimer);
       applyProgress('failed', 100, normalizeDesktopBridgeError(error));
+      clearPlatformAutoRestoreVisualReady(instance.instanceId);
       schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS);
       throw error;
     }
@@ -15936,6 +16163,7 @@ export function App() {
     const runId = autoRestoreRunIdRef.current + 1;
     autoRestoreRunIdRef.current = runId;
     for (const instance of candidates) {
+      clearPlatformAutoRestoreVisualReady(instance.instanceId);
       setPlatformAutoRestoreProgress(instance.instanceId, {
         status: 'waiting',
         progress: 4
@@ -16445,6 +16673,10 @@ export function App() {
   };
   const localInstances = effectiveLocalPersistence?.instances ?? [];
   const activeLocalInstances = localInstances.filter((instance) => instance.status !== 'archived' && !instance.archivedAt);
+  const activeLocalInstanceIdsKey = activeLocalInstances
+    .map((instance) => instance.instanceId)
+    .sort()
+    .join('|');
   const platformInstanceMap = new Map<string, DesktopPlatformInstanceV1[]>();
   for (const instance of activeLocalInstances) {
     const existing = platformInstanceMap.get(instance.platform) ?? [];
@@ -16474,6 +16706,22 @@ export function App() {
     selectedPlatformAllInstances.filter(shouldShowPlatformInstanceInSecondaryNav),
     platformInstanceNavOrder
   );
+
+  useEffect(() => {
+    const activeInstanceIds = new Set(activeLocalInstanceIdsKey ? activeLocalInstanceIdsKey.split('|') : []);
+    setAutoRestoreVisualReadyByInstanceId((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const instanceId of Object.keys(next)) {
+        if (!activeInstanceIds.has(instanceId)) {
+          clearPlatformAutoRestoreVisualReadyTimer(instanceId);
+          delete next[instanceId];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [activeLocalInstanceIdsKey]);
 
   async function promotePlatformInstanceToNav(instance: DesktopPlatformInstanceV1) {
     if (!bridge) {
@@ -18519,6 +18767,18 @@ export function App() {
         return null;
     }
   };
+  const resolveObservedPlatformAuthAtMs = (observedState: ObservedPluginPlatformState | null) => {
+    const observedAt = observedState?.authObservation?.observedAt ?? observedState?.updatedAt ?? '';
+    const observedAtMs = observedAt ? new Date(observedAt).getTime() : Number.NaN;
+    return Number.isFinite(observedAtMs) ? observedAtMs : null;
+  };
+  const resolvePlatformAutoRestoreVisualReadyState = (instanceId: string) => {
+    const visualReady = autoRestoreVisualReadyByInstanceId[instanceId] ?? null;
+    if (!visualReady || visualReady.expiresAt <= Date.now()) {
+      return null;
+    }
+    return visualReady;
+  };
   const shouldKeepAuthenticatedForTransientObservedLoggedOut = (
     instance: DesktopPlatformInstanceV1,
     observedState: ObservedPluginPlatformState | null
@@ -18526,16 +18786,38 @@ export function App() {
     if (instance.status !== 'authenticated' || observedState?.authState !== 'logged_out') {
       return false;
     }
-    const observedAt = observedState.authObservation?.observedAt ?? observedState.updatedAt ?? '';
-    const observedAtMs = observedAt ? new Date(observedAt).getTime() : Number.NaN;
-    if (!Number.isFinite(observedAtMs)) {
+    const observedAtMs = resolveObservedPlatformAuthAtMs(observedState);
+    if (observedAtMs === null) {
       return true;
     }
     return Date.now() - observedAtMs <= PLATFORM_OBSERVED_LOGGED_OUT_GRACE_MS;
   };
+  const shouldKeepAuthenticatedForAutoRestoreVisualReady = (
+    instance: DesktopPlatformInstanceV1,
+    observedState: ObservedPluginPlatformState | null
+  ) => {
+    if (instance.status !== 'authenticated' || observedState?.authState !== 'logged_out') {
+      return false;
+    }
+    const visualReady = resolvePlatformAutoRestoreVisualReadyState(instance.instanceId);
+    if (!visualReady) {
+      return false;
+    }
+    const observedAtMs = resolveObservedPlatformAuthAtMs(observedState);
+    if (observedAtMs === null) {
+      return true;
+    }
+    return observedAtMs <= visualReady.readyAt;
+  };
   const resolvePlatformInstanceEffectiveStatus = (instance: DesktopPlatformInstanceV1) => {
     const observedState = resolveObservedPlatformInstanceState(instance.platform, instance.instanceId);
     const observedStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState);
+    if (observedStatus === 'expired') {
+      return 'expired';
+    }
+    if (observedStatus === 'initialized' && shouldKeepAuthenticatedForAutoRestoreVisualReady(instance, observedState)) {
+      return 'authenticated';
+    }
     if (observedStatus === 'initialized' && shouldKeepAuthenticatedForTransientObservedLoggedOut(instance, observedState)) {
       return 'authenticated';
     }
@@ -18558,7 +18840,7 @@ export function App() {
   const buildPlatformAutoRestorePromptAccounts = (instances: DesktopPlatformInstanceV1[]) =>
     instances.map((instance) => {
       const observedState = resolveObservedPlatformInstanceState(instance.platform, instance.instanceId);
-      const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+      const effectiveStatus = resolvePlatformInstanceEffectiveStatus(instance);
       const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
       return {
         platform: instance.platform,
@@ -18590,6 +18872,7 @@ export function App() {
 
     autoRestorePromptedKeyRef.current = currentWorkspaceUserId;
     const promptInstances = [...autoRestorablePlatformInstances];
+    autoRestorePromptOpenRef.current = true;
     setAutoRestorePromptOpen(true);
     if (typeof bridge?.openPlatformAutoRestorePromptWindow !== 'function') {
       closePlatformAutoRestorePrompt();
@@ -18636,7 +18919,14 @@ export function App() {
             setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
             return;
           }
-          void startPlatformAutoRestore(selectedPromptInstances);
+          if (bridge?.startPlatformAutoRestore) {
+            void bridge.startPlatformAutoRestore({
+              accounts: buildPlatformAutoRestorePromptAccounts(selectedPromptInstances),
+              selectedInstanceIds: selectedPromptInstances.map((instance) => instance.instanceId)
+            });
+          } else {
+            void startPlatformAutoRestore(selectedPromptInstances);
+          }
           return;
         }
         setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
@@ -18675,7 +18965,7 @@ export function App() {
       return true;
     }
     const observedState = resolveObservedPlatformInstanceState(instance.platform, instance.instanceId);
-    const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+    const effectiveStatus = resolvePlatformInstanceEffectiveStatus(instance);
     const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
     const searchable = [
       identityDisplay.title,
@@ -19380,7 +19670,7 @@ export function App() {
       }
 
       const observedState = resolveObservedPlatformInstanceState(instance.platform, instance.instanceId);
-      const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+      const effectiveStatus = resolvePlatformInstanceEffectiveStatus(instance);
       const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
       const identityName = identityDisplay.title || instance.displayName;
       return [{
@@ -23195,11 +23485,13 @@ export function App() {
                 const isActive = effectiveSelectedInstanceId === instance.instanceId;
                 const observedState = resolveObservedPlatformInstanceState(platformId, instance.instanceId);
                 const unreadCount = resolveObservedUnreadCount(observedState);
-                const effectiveStatus =
-                  mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+                const effectiveStatus = resolvePlatformInstanceEffectiveStatus(instance);
                 const isDimmed = effectiveStatus !== 'authenticated';
                 const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
                 const autoRestoreProgress = autoRestoreProgressByInstanceId[instance.instanceId] ?? null;
+                const autoRestoreVisualReady =
+                  effectiveStatus === 'authenticated' &&
+                  Boolean(resolvePlatformAutoRestoreVisualReadyState(instance.instanceId));
                 const autoRestoreProgressValue = autoRestoreProgress
                   ? clampPlatformAutoRestoreProgress(autoRestoreProgress.progress)
                   : 0;
@@ -23264,6 +23556,7 @@ export function App() {
                             autoRestoreProgress ? ' workspace-platform-auto-restore-avatar' : ''
                           }`}
                           data-auto-restore-status={autoRestoreProgress?.status}
+                          data-auto-restore-visual-ready={autoRestoreVisualReady ? 'true' : undefined}
                           title={
                             autoRestoreProgress
                               ? formatPlatformAutoRestoreTooltip(autoRestoreProgress, locale)
@@ -24430,10 +24723,13 @@ export function App() {
                           const childActive = active && selectedInstanceId === instance.instanceId;
                           const observedState = resolveObservedPlatformInstanceState(platform.id, instance.instanceId);
                           const unreadCount = resolveObservedUnreadCount(observedState);
-                          const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+                          const effectiveStatus = resolvePlatformInstanceEffectiveStatus(instance);
                           const isDimmed = effectiveStatus !== 'authenticated';
                           const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
                           const autoRestoreProgress = autoRestoreProgressByInstanceId[instance.instanceId] ?? null;
+                          const autoRestoreVisualReady =
+                            effectiveStatus === 'authenticated' &&
+                            Boolean(resolvePlatformAutoRestoreVisualReadyState(instance.instanceId));
                           const autoRestoreProgressValue = autoRestoreProgress
                             ? clampPlatformAutoRestoreProgress(autoRestoreProgress.progress)
                             : 0;
@@ -24454,6 +24750,7 @@ export function App() {
                               data-platform-nav-instance-id={instance.instanceId}
                               data-active={childActive ? 'true' : 'false'}
                               data-dimmed={isDimmed ? 'true' : 'false'}
+                              data-auto-restore-visual-ready={autoRestoreVisualReady ? 'true' : undefined}
                               data-nav-drag-active={navDragItemState.active ? 'true' : 'false'}
                               data-nav-dragging={navDragItemState.source ? 'true' : 'false'}
                               data-nav-drag-shifted={navDragItemState.shifted ? 'true' : 'false'}
@@ -24502,6 +24799,7 @@ export function App() {
                                   autoRestoreProgress ? ' workspace-platform-auto-restore-avatar' : ''
                                 }`}
                                 data-auto-restore-status={autoRestoreProgress?.status}
+                                data-auto-restore-visual-ready={autoRestoreVisualReady ? 'true' : undefined}
                                 title={
                                   autoRestoreProgress
                                     ? formatPlatformAutoRestoreTooltip(autoRestoreProgress, locale)
@@ -24851,8 +25149,7 @@ export function App() {
                                           instance.platform,
                                           instance.instanceId
                                         );
-                                        const effectiveStatus =
-                                          mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+                                        const effectiveStatus = resolvePlatformInstanceEffectiveStatus(instance);
                                         const isLoggedIn = effectiveStatus === 'authenticated';
                                         const isExpired = effectiveStatus === 'expired';
                                         const identityDisplay = resolvePlatformAccountIdentityDisplay(

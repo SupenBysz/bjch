@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActionIcon, Badge, Box, Button, Checkbox, Group, ScrollArea, Stack, Text, ThemeIcon, Title } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, Checkbox, Group, Progress, ScrollArea, Stack, Text, ThemeIcon, Title } from '@mantine/core';
 import { IconChevronDown, IconChevronRight, IconRefresh, IconUsers, IconX } from '@tabler/icons-react';
 import { buildReadableAvatarLetters } from '../../../packages/contracts/src/avatar-initials';
 import {
@@ -27,20 +27,14 @@ type Locale = DesktopUiLocale;
 type PlatformAutoRestorePromptAction = 'restore' | 'later' | 'closed';
 type PlatformAutoRestoreAccountStatus =
   | 'pending'
-  | 'restoring'
+  | 'waiting'
+  | 'creating'
+  | 'loading'
   | 'checking'
-  | 'restored'
+  | 'ready'
   | 'unconfirmed'
   | 'failed'
   | 'skipped';
-
-interface DesktopPlatformInstanceWarmResult {
-  status: 'ready' | 'skipped';
-  platform: string;
-  instanceId: string;
-  message?: string;
-  url?: string | null;
-}
 
 interface PlatformAutoRestorePromptAccountPayload {
   platform: string;
@@ -72,12 +66,43 @@ interface PlatformAutoRestorePromptWindowResult {
   unconfirmedCount?: number;
 }
 
+interface PlatformAutoRestoreTaskSnapshot extends PlatformAutoRestorePromptAccountPayload {
+  status: PlatformAutoRestoreAccountStatus;
+  progress: number;
+  message?: string;
+  startedAt?: string;
+  completedAt?: string;
+  updatedAt: string;
+}
+
+interface PlatformAutoRestoreSnapshot {
+  runId: number;
+  running: boolean;
+  accounts: PlatformAutoRestoreTaskSnapshot[];
+  selectedInstanceIds: string[];
+  totalCount: number;
+  completedCount: number;
+  successCount: number;
+  failedCount: number;
+  skippedCount: number;
+  unconfirmedCount: number;
+  progress: number;
+  startedAt: string;
+  completedAt?: string;
+  updatedAt: string;
+}
+
 interface PlatformAutoRestorePromptWindowBridge {
   getPlatformAutoRestorePromptWindowPayload(): Promise<PlatformAutoRestorePromptWindowPayload | null>;
+  getPlatformAutoRestoreSnapshot(): Promise<PlatformAutoRestoreSnapshot | null>;
+  startPlatformAutoRestore(args: {
+    accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
+    selectedInstanceIds?: string[] | null;
+  }): Promise<PlatformAutoRestoreSnapshot>;
   submitPlatformAutoRestorePromptWindow(args: PlatformAutoRestorePromptWindowResult): Promise<void>;
   closePlatformAutoRestorePromptWindow(): Promise<void>;
-  warmPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopPlatformInstanceWarmResult>;
   onPlatformAutoRestorePromptWindowThemeChanged(listener: (payload: { theme: DesktopWindowTheme }) => void): () => void;
+  onPlatformAutoRestoreSnapshotChanged(listener: (snapshot: PlatformAutoRestoreSnapshot) => void): () => void;
 }
 
 interface PlatformAutoRestoreGroup {
@@ -91,7 +116,6 @@ interface PlatformAutoRestoreAccountState {
   message?: string;
 }
 
-const RESTORE_CONCURRENCY = 2;
 const USER_AVATAR_COLOR_PALETTE = [
   '#2563eb',
   '#0891b2',
@@ -133,9 +157,11 @@ function formatCountLabel(locale: Locale, selectedCount: number, totalCount: num
 function resolveStatusLabel(status: PlatformAutoRestoreAccountStatus, locale: Locale) {
   const labels: Record<PlatformAutoRestoreAccountStatus, string> = {
     pending: resolveDesktopUiBinaryValue(locale, '待恢复', 'Pending'),
-    restoring: resolveDesktopUiBinaryValue(locale, '恢复中', 'Restoring'),
+    waiting: resolveDesktopUiBinaryValue(locale, '等待恢复', 'Waiting'),
+    creating: resolveDesktopUiBinaryValue(locale, '创建实例', 'Creating'),
+    loading: resolveDesktopUiBinaryValue(locale, '加载账号', 'Loading'),
     checking: resolveDesktopUiBinaryValue(locale, '恢复中', 'Restoring'),
-    restored: resolveDesktopUiBinaryValue(locale, '已恢复', 'Restored'),
+    ready: resolveDesktopUiBinaryValue(locale, '已恢复', 'Restored'),
     unconfirmed: resolveDesktopUiBinaryValue(locale, '已恢复', 'Restored'),
     failed: resolveDesktopUiBinaryValue(locale, '恢复失败', 'Failed'),
     skipped: resolveDesktopUiBinaryValue(locale, '已跳过', 'Skipped')
@@ -143,11 +169,18 @@ function resolveStatusLabel(status: PlatformAutoRestoreAccountStatus, locale: Lo
   return labels[status] ?? resolveDesktopUiBinaryValue(locale, '待恢复', 'Pending');
 }
 
-function normalizeRestoreError(error: unknown) {
+function clampRestoreProgress(value: number) {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function normalizeRestoreStartError(error: unknown) {
   if (error instanceof Error && error.message) {
     return error.message;
   }
-  return String(error || 'restore_failed');
+  return String(error || 'restore_start_failed');
 }
 
 function normalizeAvatarUrl(input?: string | null) {
@@ -238,16 +271,9 @@ export function PlatformAutoRestorePromptWindowApp() {
   const [payload, setPayload] = useState<PlatformAutoRestorePromptWindowPayload | null>(null);
   const [selectedInstanceIds, setSelectedInstanceIds] = useState<Set<string>>(new Set());
   const [expandedPlatforms, setExpandedPlatforms] = useState<Set<string>>(new Set());
-  const [accountStates, setAccountStates] = useState<Record<string, PlatformAutoRestoreAccountState>>({});
+  const [restoreSnapshot, setRestoreSnapshot] = useState<PlatformAutoRestoreSnapshot | null>(null);
+  const [restoreStartError, setRestoreStartError] = useState<string | null>(null);
   const [submittingAction, setSubmittingAction] = useState<PlatformAutoRestorePromptAction | null>(null);
-  const [restoreRunning, setRestoreRunning] = useState(false);
-  const [restoreCompleted, setRestoreCompleted] = useState(false);
-  const [restoreSummary, setRestoreSummary] = useState<{
-    successCount: number;
-    failedCount: number;
-    skippedCount: number;
-    unconfirmedCount: number;
-  } | null>(null);
   const accounts = Array.isArray(payload?.accounts) ? payload.accounts : [];
 
   const groups = useMemo<PlatformAutoRestoreGroup[]>(() => {
@@ -269,6 +295,17 @@ export function PlatformAutoRestorePromptWindowApp() {
   }, [accounts]);
 
   const selectedCount = selectedInstanceIds.size;
+  const restoreStarted = Boolean(restoreSnapshot && restoreSnapshot.totalCount > 0);
+  const restoreRunning = Boolean(restoreSnapshot?.running);
+  const restoreCompleted = Boolean(restoreStarted && restoreSnapshot && !restoreSnapshot.running);
+  const restoreProgress = clampRestoreProgress(restoreSnapshot?.progress ?? 0);
+  const restoreSnapshotAccountMap = useMemo(() => {
+    const map = new Map<string, PlatformAutoRestoreTaskSnapshot>();
+    for (const account of restoreSnapshot?.accounts ?? []) {
+      map.set(account.instanceId, account);
+    }
+    return map;
+  }, [restoreSnapshot]);
   const suggestedCount =
     typeof payload?.keepAliveRecommendationCount === 'number' && Number.isFinite(payload.keepAliveRecommendationCount)
       ? Math.max(1, Math.floor(payload.keepAliveRecommendationCount))
@@ -277,8 +314,7 @@ export function PlatformAutoRestorePromptWindowApp() {
     suggestedCount &&
     selectedCount > 0 &&
     selectedCount > Number(suggestedCount) &&
-    !restoreRunning &&
-    !restoreCompleted
+    !restoreStarted
   );
   const performanceAssessmentAvailable = payload?.performanceAssessmentAvailable !== false;
 
@@ -294,28 +330,31 @@ export function PlatformAutoRestorePromptWindowApp() {
       setLocale(normalizeDesktopUiLocale(initialPayload.locale) || 'zh-CN');
       setSelectedInstanceIds(new Set(nextAccounts.map((account) => account.instanceId)));
       setExpandedPlatforms(new Set(nextAccounts.map((account) => account.platform || 'unknown')));
-      setAccountStates(Object.fromEntries(nextAccounts.map((account) => [account.instanceId, { status: 'pending' }])));
       if (initialPayload.theme === 'light' || initialPayload.theme === 'dark') {
         setTheme(initialPayload.theme);
       }
     }
 
     void loadPayload();
+    void bridge.getPlatformAutoRestoreSnapshot?.()
+      .then((snapshot) => {
+        if (active && snapshot) {
+          setRestoreSnapshot(snapshot);
+        }
+      })
+      .catch(() => undefined);
     const offTheme = bridge.onPlatformAutoRestorePromptWindowThemeChanged?.((event) => {
       setTheme(event.theme === 'light' ? 'light' : 'dark');
+    });
+    const offSnapshot = bridge.onPlatformAutoRestoreSnapshotChanged?.((snapshot) => {
+      setRestoreSnapshot(snapshot);
     });
     return () => {
       active = false;
       offTheme?.();
+      offSnapshot?.();
     };
   }, []);
-
-  function updateAccountState(instanceId: string, state: PlatformAutoRestoreAccountState) {
-    setAccountStates((current) => ({
-      ...current,
-      [instanceId]: state
-    }));
-  }
 
   function togglePlatform(platform: string) {
     if (restoreRunning) {
@@ -333,7 +372,7 @@ export function PlatformAutoRestorePromptWindowApp() {
   }
 
   function toggleAccount(instanceId: string, checked: boolean) {
-    if (restoreRunning || restoreCompleted) {
+    if (restoreStarted) {
       return;
     }
     setSelectedInstanceIds((current) => {
@@ -348,7 +387,7 @@ export function PlatformAutoRestorePromptWindowApp() {
   }
 
   function togglePlatformSelection(group: PlatformAutoRestoreGroup, checked: boolean) {
-    if (restoreRunning || restoreCompleted) {
+    if (restoreStarted) {
       return;
     }
     setSelectedInstanceIds((current) => {
@@ -374,14 +413,14 @@ export function PlatformAutoRestorePromptWindowApp() {
   }
 
   async function startRestore() {
-    if (restoreRunning || restoreCompleted || selectedCount === 0) {
+    if (restoreStarted || selectedCount === 0) {
       return;
     }
     const selectedAccounts = accounts.filter((account) => selectedInstanceIds.has(account.instanceId));
     if (selectedAccounts.length === 0) {
       return;
     }
-    if (typeof bridge.warmPlatformInstance !== 'function') {
+    if (typeof bridge.startPlatformAutoRestore !== 'function') {
       await submit({
         action: 'restore',
         selectedInstanceIds: selectedAccounts.map((account) => account.instanceId),
@@ -389,70 +428,44 @@ export function PlatformAutoRestorePromptWindowApp() {
       });
       return;
     }
-
-    setRestoreRunning(true);
-    setRestoreSummary(null);
-    setAccountStates((current) => {
-      const next = { ...current };
-      for (const account of accounts) {
-        next[account.instanceId] = {
-          status: selectedInstanceIds.has(account.instanceId) ? 'pending' : 'skipped',
-          message: selectedInstanceIds.has(account.instanceId)
-            ? undefined
-            : resolveDesktopUiBinaryValue(locale, '未选择', 'Not selected')
-        };
-      }
-      return next;
-    });
-
-    let successCount = 0;
-    let failedCount = 0;
-    let skippedCount = accounts.length - selectedAccounts.length;
-    const queue = [...selectedAccounts];
-    const workerCount = Math.min(RESTORE_CONCURRENCY, queue.length);
-
-    const runWorker = async () => {
-      while (queue.length > 0) {
-        const account = queue.shift();
-        if (!account) {
-          return;
-        }
-        updateAccountState(account.instanceId, { status: 'restoring' });
-        try {
-          const result = await bridge.warmPlatformInstance?.({
-            platform: account.platform,
-            instanceId: account.instanceId
-          });
-          if (result?.status === 'skipped') {
-            skippedCount += 1;
-            updateAccountState(account.instanceId, {
-              status: 'skipped',
-              message: result.message || undefined
-            });
-            continue;
-          }
-          successCount += 1;
-          updateAccountState(account.instanceId, { status: 'restored' });
-        } catch (error) {
-          failedCount += 1;
-          updateAccountState(account.instanceId, {
-            status: 'failed',
-            message: normalizeRestoreError(error)
-          });
-        }
-      }
-    };
-
-    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
-    setRestoreRunning(false);
-    setRestoreCompleted(true);
-    setRestoreSummary({ successCount, failedCount, skippedCount, unconfirmedCount: 0 });
+    setSubmittingAction('restore');
+    setRestoreStartError(null);
+    try {
+      const snapshot = await bridge.startPlatformAutoRestore({
+        accounts,
+        selectedInstanceIds: selectedAccounts.map((account) => account.instanceId)
+      });
+      setRestoreSnapshot(snapshot);
+    } catch (error) {
+      setRestoreStartError(normalizeRestoreStartError(error));
+    } finally {
+      setSubmittingAction(null);
+    }
   }
 
-  const restoreDisabled = restoreRunning || selectedCount === 0;
+  function resolveAccountState(account: PlatformAutoRestorePromptAccountPayload): PlatformAutoRestoreAccountState {
+    const snapshotAccount = restoreSnapshotAccountMap.get(account.instanceId);
+    if (snapshotAccount) {
+      return {
+        status: snapshotAccount.status,
+        message: snapshotAccount.message
+      };
+    }
+    if (restoreStarted && !selectedInstanceIds.has(account.instanceId)) {
+      return {
+        status: 'skipped',
+        message: resolveDesktopUiBinaryValue(locale, '未选择', 'Not selected')
+      };
+    }
+    return { status: 'pending' };
+  }
+
+  const restoreDisabled = !restoreStarted && selectedCount === 0;
   const restoreButtonText = restoreCompleted
     ? resolveDesktopUiBinaryValue(locale, '完成', 'Done')
-    : resolveDesktopUiBinaryValue(locale, '立即恢复', 'Restore');
+    : restoreStarted
+      ? resolveDesktopUiBinaryValue(locale, '立即进入', 'Enter now')
+      : resolveDesktopUiBinaryValue(locale, '立即恢复', 'Restore');
 
   return (
     <ThemedWindowShell
@@ -468,7 +481,9 @@ export function PlatformAutoRestorePromptWindowApp() {
           <Box miw={0}>
             <Title order={4}>{resolveDesktopUiBinaryValue(locale, '恢复社交账号', 'Restore social accounts')}</Title>
             <Text size="xs" c="dimmed" truncate>
-              {resolveDesktopUiBinaryValue(locale, '按平台选择要恢复的已登录账号', 'Choose signed-in accounts to restore by platform')}
+              {restoreStarted
+                ? resolveDesktopUiBinaryValue(locale, '账号正在恢复，可立即进入并在左侧查看进度', 'Accounts are restoring. You can enter now and track progress in the sidebar.')
+                : resolveDesktopUiBinaryValue(locale, '按平台选择要恢复的已登录账号', 'Choose signed-in accounts to restore by platform')}
             </Text>
           </Box>
         </Group>
@@ -479,7 +494,21 @@ export function PlatformAutoRestorePromptWindowApp() {
           variant="subtle"
           aria-label={resolveDesktopUiBinaryValue(locale, '关闭', 'Close')}
           disabled={restoreRunning}
-          onClick={() => void submit({ action: 'later' })}
+          onClick={() => {
+            if (restoreCompleted) {
+              void submit({
+                action: 'restore',
+                selectedInstanceIds: Array.from(selectedInstanceIds),
+                completedInPrompt: true,
+                successCount: restoreSnapshot?.successCount ?? 0,
+                failedCount: restoreSnapshot?.failedCount ?? 0,
+                skippedCount: restoreSnapshot?.skippedCount ?? 0,
+                unconfirmedCount: restoreSnapshot?.unconfirmedCount ?? 0
+              });
+              return;
+            }
+            void submit({ action: 'later' });
+          }}
         >
           <IconX size={16} stroke={1.9} />
         </ActionIcon>
@@ -490,6 +519,33 @@ export function PlatformAutoRestorePromptWindowApp() {
           <Text size="sm" c="dimmed">
             {resolveDesktopUiBinaryValue(locale, `检测到 ${accounts.length} 个已登录社交账号，默认已全部选择。`, `${accounts.length} signed-in social account(s) were found. All are selected by default.`)}
           </Text>
+          {restoreStarted && restoreSnapshot ? (
+            <Box className="platform-auto-restore-prompt-window__progress">
+              <Group justify="space-between" gap="sm" wrap="nowrap">
+                <Text size="xs" fw={800}>
+                  {resolveDesktopUiBinaryValue(locale, '整体恢复进度', 'Overall progress')}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {restoreProgress}%
+                </Text>
+              </Group>
+              <Progress value={restoreProgress} radius="xl" size="sm" />
+              <Text size="xs" c="dimmed">
+                {resolveDesktopUiBinaryValue(
+                  locale,
+                  `已完成 ${restoreSnapshot.completedCount} / ${restoreSnapshot.totalCount}，成功 ${restoreSnapshot.successCount}，失败 ${restoreSnapshot.failedCount}，跳过 ${restoreSnapshot.skippedCount}`,
+                  `${restoreSnapshot.completedCount} / ${restoreSnapshot.totalCount} done, ${restoreSnapshot.successCount} restored, ${restoreSnapshot.failedCount} failed, ${restoreSnapshot.skippedCount} skipped`
+                )}
+              </Text>
+            </Box>
+          ) : null}
+          {restoreStartError ? (
+            <Box className="platform-auto-restore-prompt-window__error">
+              <Text size="xs">
+                {resolveDesktopUiBinaryValue(locale, `恢复启动失败：${restoreStartError}`, `Restore failed to start: ${restoreStartError}`)}
+              </Text>
+            </Box>
+          ) : null}
           <ScrollArea className="platform-auto-restore-prompt-window__list kt4-themed-scrollbar">
             <Box className="platform-auto-restore-prompt-window__tree">
               {groups.map((group) => {
@@ -503,7 +559,7 @@ export function PlatformAutoRestorePromptWindowApp() {
                       <Checkbox
                         checked={allChecked}
                         indeterminate={indeterminate}
-                        disabled={restoreRunning || restoreCompleted}
+                        disabled={restoreStarted}
                         onChange={(event) => togglePlatformSelection(group, event.currentTarget.checked)}
                         aria-label={group.platformLabel}
                       />
@@ -528,7 +584,7 @@ export function PlatformAutoRestorePromptWindowApp() {
                     {expanded ? (
                       <Box className="platform-auto-restore-prompt-window__accounts">
                         {group.accounts.map((account) => {
-                          const state = accountStates[account.instanceId] ?? { status: 'pending' };
+                          const state = resolveAccountState(account);
                           const checked = selectedInstanceIds.has(account.instanceId);
                           return (
                             <Group
@@ -540,7 +596,7 @@ export function PlatformAutoRestorePromptWindowApp() {
                             >
                               <Checkbox
                                 checked={checked}
-                                disabled={restoreRunning || restoreCompleted}
+                                disabled={restoreStarted}
                                 onChange={(event) => toggleAccount(account.instanceId, event.currentTarget.checked)}
                                 aria-label={account.title || account.instanceId}
                               />
@@ -560,9 +616,9 @@ export function PlatformAutoRestorePromptWindowApp() {
                                 color={
                                   state.status === 'failed'
                                     ? 'red'
-                                    : state.status === 'restored'
+                                    : state.status === 'ready'
                                       ? 'green'
-                                      : state.status === 'restoring' || state.status === 'checking'
+                                      : state.status === 'creating' || state.status === 'loading' || state.status === 'checking'
                                         ? 'yellow'
                                         : state.status === 'unconfirmed'
                                           ? 'orange'
@@ -591,9 +647,13 @@ export function PlatformAutoRestorePromptWindowApp() {
             <Text size="xs" c="dimmed">
               {resolveDesktopUiBinaryValue(locale, `已选择 ${selectedCount} 个账号`, `${selectedCount} account(s) selected`)}
             </Text>
-            {restoreSummary ? (
+            {restoreSnapshot ? (
               <Text size="xs" c="dimmed" ta="right">
-                {resolveDesktopUiBinaryValue(locale, `已恢复 ${restoreSummary.successCount} 个，失败 ${restoreSummary.failedCount} 个，跳过 ${restoreSummary.skippedCount} 个。`, `${restoreSummary.successCount} restored, ${restoreSummary.failedCount} failed, ${restoreSummary.skippedCount} skipped.`)}
+                {resolveDesktopUiBinaryValue(
+                  locale,
+                  `已恢复 ${restoreSnapshot.successCount} 个，失败 ${restoreSnapshot.failedCount} 个，跳过 ${restoreSnapshot.skippedCount} 个。`,
+                  `${restoreSnapshot.successCount} restored, ${restoreSnapshot.failedCount} failed, ${restoreSnapshot.skippedCount} skipped.`
+                )}
               </Text>
             ) : null}
           </Group>
@@ -610,30 +670,36 @@ export function PlatformAutoRestorePromptWindowApp() {
             </Box>
           ) : null}
           <Group justify="flex-end" gap="sm">
-            <Button
-              className="platform-auto-restore-prompt-window__action platform-auto-restore-prompt-window__action--secondary"
-              variant="default"
-              disabled={Boolean(submittingAction) || restoreRunning}
-              onClick={() => void submit({ action: 'later' })}
-            >
-              {resolveDesktopUiBinaryValue(locale, '稍后', 'Later')}
-            </Button>
+            {!restoreStarted ? (
+              <Button
+                className="platform-auto-restore-prompt-window__action platform-auto-restore-prompt-window__action--secondary"
+                variant="default"
+                disabled={Boolean(submittingAction)}
+                onClick={() => void submit({ action: 'later' })}
+              >
+                {resolveDesktopUiBinaryValue(locale, '稍后', 'Later')}
+              </Button>
+            ) : null}
             <Button
               className="platform-auto-restore-prompt-window__action platform-auto-restore-prompt-window__action--primary"
-              leftSection={restoreCompleted ? undefined : <IconRefresh size={15} stroke={1.8} />}
-              loading={restoreRunning || submittingAction === 'restore'}
-              disabled={restoreDisabled && !restoreCompleted}
+              leftSection={restoreStarted ? undefined : <IconRefresh size={15} stroke={1.8} />}
+              loading={!restoreStarted && submittingAction === 'restore'}
+              disabled={restoreDisabled}
               onClick={() => {
                 if (restoreCompleted) {
                   void submit({
                     action: 'restore',
                     selectedInstanceIds: Array.from(selectedInstanceIds),
                     completedInPrompt: true,
-                    successCount: restoreSummary?.successCount ?? 0,
-                    failedCount: restoreSummary?.failedCount ?? 0,
-                    skippedCount: restoreSummary?.skippedCount ?? 0,
-                    unconfirmedCount: restoreSummary?.unconfirmedCount ?? 0
+                    successCount: restoreSnapshot?.successCount ?? 0,
+                    failedCount: restoreSnapshot?.failedCount ?? 0,
+                    skippedCount: restoreSnapshot?.skippedCount ?? 0,
+                    unconfirmedCount: restoreSnapshot?.unconfirmedCount ?? 0
                   });
+                  return;
+                }
+                if (restoreStarted) {
+                  void bridge.closePlatformAutoRestorePromptWindow?.();
                   return;
                 }
                 void startRestore();

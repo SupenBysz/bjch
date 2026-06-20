@@ -1191,6 +1191,47 @@ interface PlatformAutoRestorePromptWindowResult {
   unconfirmedCount?: number;
 }
 
+type PlatformAutoRestoreTaskStatus =
+  | 'waiting'
+  | 'creating'
+  | 'loading'
+  | 'checking'
+  | 'ready'
+  | 'unconfirmed'
+  | 'failed'
+  | 'skipped';
+
+interface PlatformAutoRestoreTaskSnapshot extends PlatformAutoRestorePromptAccountPayload {
+  status: PlatformAutoRestoreTaskStatus;
+  progress: number;
+  message?: string;
+  startedAt?: string;
+  completedAt?: string;
+  updatedAt: string;
+}
+
+interface PlatformAutoRestoreSnapshot {
+  runId: number;
+  running: boolean;
+  accounts: PlatformAutoRestoreTaskSnapshot[];
+  selectedInstanceIds: string[];
+  totalCount: number;
+  completedCount: number;
+  successCount: number;
+  failedCount: number;
+  skippedCount: number;
+  unconfirmedCount: number;
+  progress: number;
+  startedAt: string;
+  completedAt?: string;
+  updatedAt: string;
+}
+
+interface PlatformAutoRestoreStartRequest {
+  accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
+  selectedInstanceIds?: string[] | null;
+}
+
 interface DesktopConfirmWindowPayload {
   kind: DesktopConfirmWindowKind;
   locale: DesktopBrandLocale;
@@ -7094,6 +7135,9 @@ let duplicateFanDetectionWindowHandle: DuplicateFanDetectionWindowHandle | null 
 let whatsAppDuplicateFanDetailWindowHandle: WhatsAppDuplicateFanDetailWindowHandle | null = null;
 let quickPhraseEditWindowHandle: QuickPhraseEditWindowHandle | null = null;
 let platformAutoRestorePromptWindowHandle: PlatformAutoRestorePromptWindowHandle | null = null;
+let platformAutoRestoreSnapshot: PlatformAutoRestoreSnapshot | null = null;
+let platformAutoRestoreRunSeq = 0;
+let platformAutoRestoreRunPromise: Promise<void> | null = null;
 let desktopConfirmWindowHandle: DesktopConfirmWindowHandle | null = null;
 let logoutAndQuitInFlight: Promise<void> | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
@@ -23717,6 +23761,289 @@ function closePlatformAutoRestorePromptWindow() {
   settlePlatformAutoRestorePromptWindow('later');
 }
 
+const PLATFORM_AUTO_RESTORE_CONCURRENCY = 2;
+
+function buildPlatformAutoRestoreTimestamp() {
+  return new Date().toISOString();
+}
+
+function isPlatformAutoRestoreTerminalStatus(status: PlatformAutoRestoreTaskStatus) {
+  return status === 'ready' || status === 'unconfirmed' || status === 'failed' || status === 'skipped';
+}
+
+function normalizePlatformAutoRestoreError(error: unknown) {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return String(error || 'restore_failed');
+}
+
+function broadcastPlatformAutoRestoreSnapshot(snapshot = platformAutoRestoreSnapshot) {
+  if (!snapshot) {
+    return;
+  }
+  if (primaryWindow && !primaryWindow.isDestroyed()) {
+    primaryWindow.webContents.send('kt4-desktop:platform-auto-restore-snapshot-changed', snapshot);
+  }
+  const promptHandle = platformAutoRestorePromptWindowHandle;
+  if (promptHandle && !promptHandle.window.isDestroyed()) {
+    promptHandle.window.webContents.send('kt4-desktop:platform-auto-restore-snapshot-changed', snapshot);
+  }
+}
+
+function summarizePlatformAutoRestoreSnapshot(
+  snapshot: PlatformAutoRestoreSnapshot,
+  overrides?: Partial<Pick<PlatformAutoRestoreSnapshot, 'running' | 'completedAt'>>
+): PlatformAutoRestoreSnapshot {
+  const totalCount = snapshot.accounts.length;
+  const completedCount = snapshot.accounts.filter((account) => isPlatformAutoRestoreTerminalStatus(account.status)).length;
+  const successCount = snapshot.accounts.filter((account) => account.status === 'ready').length;
+  const failedCount = snapshot.accounts.filter((account) => account.status === 'failed').length;
+  const skippedCount = snapshot.accounts.filter((account) => account.status === 'skipped').length;
+  const unconfirmedCount = snapshot.accounts.filter((account) => account.status === 'unconfirmed').length;
+  const progress = totalCount > 0
+    ? Math.round(snapshot.accounts.reduce((sum, account) => sum + Math.max(0, Math.min(100, account.progress)), 0) / totalCount)
+    : 100;
+
+  return {
+    ...snapshot,
+    ...overrides,
+    totalCount,
+    completedCount,
+    successCount,
+    failedCount,
+    skippedCount,
+    unconfirmedCount,
+    progress,
+    updatedAt: buildPlatformAutoRestoreTimestamp()
+  };
+}
+
+function commitPlatformAutoRestoreSnapshot(
+  snapshot: PlatformAutoRestoreSnapshot,
+  overrides?: Partial<Pick<PlatformAutoRestoreSnapshot, 'running' | 'completedAt'>>
+) {
+  platformAutoRestoreSnapshot = summarizePlatformAutoRestoreSnapshot(snapshot, overrides);
+  broadcastPlatformAutoRestoreSnapshot(platformAutoRestoreSnapshot);
+  return platformAutoRestoreSnapshot;
+}
+
+function updatePlatformAutoRestoreAccount(
+  runId: number,
+  instanceId: string,
+  patch: Partial<Pick<PlatformAutoRestoreTaskSnapshot, 'status' | 'progress' | 'message' | 'startedAt' | 'completedAt'>>
+) {
+  const currentSnapshot = platformAutoRestoreSnapshot;
+  if (!currentSnapshot || currentSnapshot.runId !== runId) {
+    return;
+  }
+  const updatedAt = buildPlatformAutoRestoreTimestamp();
+  const accounts = currentSnapshot.accounts.map((account) => {
+    if (account.instanceId !== instanceId) {
+      return account;
+    }
+    const nextStatus = patch.status ?? account.status;
+    const completedAt =
+      patch.completedAt ??
+      (isPlatformAutoRestoreTerminalStatus(nextStatus) ? account.completedAt ?? updatedAt : account.completedAt);
+    return {
+      ...account,
+      ...patch,
+      status: nextStatus,
+      progress: typeof patch.progress === 'number' && Number.isFinite(patch.progress)
+        ? Math.max(0, Math.min(100, Math.round(patch.progress)))
+        : account.progress,
+      completedAt,
+      updatedAt
+    };
+  });
+  commitPlatformAutoRestoreSnapshot({
+    ...currentSnapshot,
+    accounts
+  });
+}
+
+function isPlatformAutoRestoreRunActive(runId: number) {
+  return Boolean(platformAutoRestoreSnapshot?.running && platformAutoRestoreSnapshot.runId === runId);
+}
+
+function waitForPlatformAutoRestoreStage(delayMs: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, delayMs);
+  });
+}
+
+async function runPlatformAutoRestoreWorker(
+  runId: number,
+  userId: string,
+  queue: PlatformAutoRestorePromptAccountPayload[]
+) {
+  while (queue.length > 0 && isPlatformAutoRestoreRunActive(runId)) {
+    const account = queue.shift();
+    if (!account) {
+      return;
+    }
+
+    updatePlatformAutoRestoreAccount(runId, account.instanceId, {
+      status: 'creating',
+      progress: 18,
+      startedAt: buildPlatformAutoRestoreTimestamp()
+    });
+    await waitForPlatformAutoRestoreStage(120);
+    if (!isPlatformAutoRestoreRunActive(runId)) {
+      return;
+    }
+
+    updatePlatformAutoRestoreAccount(runId, account.instanceId, {
+      status: 'loading',
+      progress: 48
+    });
+    let stagedTimer: NodeJS.Timeout | null = setTimeout(() => {
+      updatePlatformAutoRestoreAccount(runId, account.instanceId, {
+        status: 'checking',
+        progress: 76
+      });
+      stagedTimer = null;
+    }, 1400);
+
+    try {
+      const result = await warmWorkspaceBrowserView({
+        userId,
+        platform: account.platform,
+        instanceId: account.instanceId
+      });
+      if (stagedTimer) {
+        clearTimeout(stagedTimer);
+        stagedTimer = null;
+      }
+      if (!isPlatformAutoRestoreRunActive(runId)) {
+        return;
+      }
+      if (result.status === 'skipped') {
+        updatePlatformAutoRestoreAccount(runId, account.instanceId, {
+          status: 'skipped',
+          progress: 100,
+          message: result.message
+        });
+        continue;
+      }
+      updatePlatformAutoRestoreAccount(runId, account.instanceId, {
+        status: 'checking',
+        progress: 88
+      });
+      await waitForPlatformAutoRestoreStage(120);
+      if (!isPlatformAutoRestoreRunActive(runId)) {
+        return;
+      }
+      updatePlatformAutoRestoreAccount(runId, account.instanceId, {
+        status: 'ready',
+        progress: 100
+      });
+    } catch (error) {
+      if (stagedTimer) {
+        clearTimeout(stagedTimer);
+        stagedTimer = null;
+      }
+      updatePlatformAutoRestoreAccount(runId, account.instanceId, {
+        status: 'failed',
+        progress: 100,
+        message: normalizePlatformAutoRestoreError(error)
+      });
+    }
+  }
+}
+
+async function runPlatformAutoRestoreCoordinator(runId: number, userId: string, accounts: PlatformAutoRestorePromptAccountPayload[]) {
+  try {
+    const queue = [...accounts];
+    const workerCount = Math.min(PLATFORM_AUTO_RESTORE_CONCURRENCY, queue.length);
+    await Promise.all(Array.from({ length: workerCount }, () => runPlatformAutoRestoreWorker(runId, userId, queue)));
+  } finally {
+    const currentSnapshot = platformAutoRestoreSnapshot;
+    if (currentSnapshot?.runId === runId) {
+      commitPlatformAutoRestoreSnapshot(currentSnapshot, {
+        running: false,
+        completedAt: buildPlatformAutoRestoreTimestamp()
+      });
+    }
+    platformAutoRestoreRunPromise = null;
+  }
+}
+
+function createEmptyPlatformAutoRestoreSnapshot(runId: number): PlatformAutoRestoreSnapshot {
+  const timestamp = buildPlatformAutoRestoreTimestamp();
+  return {
+    runId,
+    running: false,
+    accounts: [],
+    selectedInstanceIds: [],
+    totalCount: 0,
+    completedCount: 0,
+    successCount: 0,
+    failedCount: 0,
+    skippedCount: 0,
+    unconfirmedCount: 0,
+    progress: 100,
+    startedAt: timestamp,
+    completedAt: timestamp,
+    updatedAt: timestamp
+  };
+}
+
+async function startPlatformAutoRestoreCoordinator(args?: PlatformAutoRestoreStartRequest | null): Promise<PlatformAutoRestoreSnapshot> {
+  if (platformAutoRestoreSnapshot?.running) {
+    return platformAutoRestoreSnapshot;
+  }
+
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    throw new Error('auth_required');
+  }
+
+  const accounts = normalizePlatformAutoRestorePromptAccounts(args?.accounts);
+  const selectedInstanceIdSet = Array.isArray(args?.selectedInstanceIds) && args.selectedInstanceIds.length > 0
+    ? new Set(args.selectedInstanceIds.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()))
+    : new Set(accounts.map((account) => account.instanceId));
+  const selectedAccounts = accounts.filter((account) => selectedInstanceIdSet.has(account.instanceId));
+  const runId = platformAutoRestoreRunSeq + 1;
+  platformAutoRestoreRunSeq = runId;
+
+  if (selectedAccounts.length === 0) {
+    return commitPlatformAutoRestoreSnapshot(createEmptyPlatformAutoRestoreSnapshot(runId));
+  }
+
+  const timestamp = buildPlatformAutoRestoreTimestamp();
+  const snapshot: PlatformAutoRestoreSnapshot = {
+    runId,
+    running: true,
+    accounts: selectedAccounts.map((account) => ({
+      ...account,
+      status: 'waiting',
+      progress: 4,
+      updatedAt: timestamp
+    })),
+    selectedInstanceIds: selectedAccounts.map((account) => account.instanceId),
+    totalCount: selectedAccounts.length,
+    completedCount: 0,
+    successCount: 0,
+    failedCount: 0,
+    skippedCount: 0,
+    unconfirmedCount: 0,
+    progress: 4,
+    startedAt: timestamp,
+    updatedAt: timestamp
+  };
+  const committedSnapshot = commitPlatformAutoRestoreSnapshot(snapshot);
+  platformAutoRestoreRunPromise = runPlatformAutoRestoreCoordinator(runId, authSnapshot.userId, selectedAccounts).catch((error) => {
+    console.warn('[platform-auto-restore] coordinator failed', {
+      runId,
+      error: normalizePlatformAutoRestoreError(error)
+    });
+  });
+  void platformAutoRestoreRunPromise;
+  return committedSnapshot;
+}
+
 function settleDesktopConfirmWindow(result: DesktopConfirmWindowResult) {
   const currentHandle = desktopConfirmWindowHandle;
   if (!currentHandle) {
@@ -29158,6 +29485,20 @@ ipcMain.handle(
   'kt4-desktop:get-platform-auto-restore-prompt-window-payload',
   async (): Promise<PlatformAutoRestorePromptWindowPayload | null> => {
     return platformAutoRestorePromptWindowHandle?.payload ?? null;
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:get-platform-auto-restore-snapshot',
+  async (): Promise<PlatformAutoRestoreSnapshot | null> => {
+    return platformAutoRestoreSnapshot;
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:start-platform-auto-restore',
+  async (_event, args?: PlatformAutoRestoreStartRequest | null): Promise<PlatformAutoRestoreSnapshot> => {
+    return startPlatformAutoRestoreCoordinator(args);
   }
 );
 

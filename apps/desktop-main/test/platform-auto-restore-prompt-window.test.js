@@ -41,19 +41,22 @@ test('platform auto restore prompt uses selectable platform tree and in-window r
   assert.match(promptSource, /completedInPrompt\?: boolean/);
   assert.match(promptSource, /unconfirmedCount\?: number/);
   assert.match(promptSource, /selectedInstanceIds\?: string\[\]/);
-  assert.match(promptSource, /warmPlatformInstance\(args: \{ platform: string; instanceId: string \}\)/);
-  assert.match(promptSource, /const RESTORE_CONCURRENCY = 2/);
+  assert.match(promptSource, /getPlatformAutoRestoreSnapshot\(\): Promise<PlatformAutoRestoreSnapshot \| null>/);
+  assert.match(promptSource, /startPlatformAutoRestore\(args: \{/);
+  assert.match(promptSource, /onPlatformAutoRestoreSnapshotChanged/);
+  assert.doesNotMatch(promptSource, /warmPlatformInstance\(args: \{ platform: string; instanceId: string \}\)/);
+  assert.doesNotMatch(promptSource, /const RESTORE_CONCURRENCY = 2/);
   assert.match(promptSource, /const groups = useMemo<PlatformAutoRestoreGroup\[\]>/);
   assert.match(promptSource, /setSelectedInstanceIds\(new Set\(nextAccounts\.map\(\(account\) => account\.instanceId\)\)\)/);
   assert.match(promptSource, /indeterminate=\{indeterminate\}/);
   assert.match(promptSource, /togglePlatformSelection\(group, event\.currentTarget\.checked\)/);
   assert.match(promptSource, /toggleAccount\(account\.instanceId, event\.currentTarget\.checked\)/);
-  assert.match(promptSource, /status: 'restoring'/);
-  assert.match(promptSource, /status: 'restored'/);
-  assert.match(promptSource, /status: 'failed'/);
-  assert.match(promptSource, /status: 'skipped'/);
-  assert.match(promptSource, /updateAccountState\(account\.instanceId, \{ status: 'restored' \}\)/);
-  assert.match(promptSource, /unconfirmedCount: 0/);
+  assert.match(promptSource, /\| 'waiting'/);
+  assert.match(promptSource, /\| 'ready'/);
+  assert.match(promptSource, /\| 'failed'/);
+  assert.match(promptSource, /\| 'skipped'/);
+  assert.match(promptSource, /整体恢复进度/);
+  assert.match(promptSource, /立即进入/);
   assert.match(promptSource, /根据系统性能评估，为保障流畅体验/);
   assert.match(promptSource, /建议本次选择不要超过 \$\{suggestedCount\} 个账号，当前已选择 \$\{selectedCount\} 个/);
 });
@@ -85,6 +88,11 @@ test('platform auto restore prompt window is larger and returns selected complet
   assert.match(mainSource, /function normalizePlatformAutoRestorePromptResult/);
   assert.match(mainSource, /unconfirmedCount: normalizeCount\(result\.unconfirmedCount\)/);
   assert.match(mainSource, /submit-platform-auto-restore-prompt-window/);
+  assert.match(mainSource, /interface PlatformAutoRestoreSnapshot/);
+  assert.match(mainSource, /function broadcastPlatformAutoRestoreSnapshot/);
+  assert.match(mainSource, /async function startPlatformAutoRestoreCoordinator/);
+  assert.match(mainSource, /start-platform-auto-restore/);
+  assert.match(mainSource, /get-platform-auto-restore-snapshot/);
 
   assert.match(preloadSource, /keepAliveRecommendationCount\?: number \| null/);
   assert.match(preloadSource, /performanceAssessmentAvailable\?: boolean/);
@@ -94,6 +102,9 @@ test('platform auto restore prompt window is larger and returns selected complet
   assert.match(preloadSource, /selectedInstanceIds\?: string\[\]/);
   assert.match(preloadSource, /completedInPrompt\?: boolean/);
   assert.match(preloadSource, /unconfirmedCount\?: number/);
+  assert.match(preloadSource, /interface PlatformAutoRestoreSnapshot/);
+  assert.match(preloadSource, /startPlatformAutoRestore\(args: PlatformAutoRestoreStartRequest\)/);
+  assert.match(preloadSource, /onPlatformAutoRestoreSnapshotChanged/);
 
   assert.match(rendererSource, /PlatformAutoRestorePromptWindowResult/);
   assert.match(rendererSource, /result\.completedInPrompt/);
@@ -111,6 +122,22 @@ test('platform auto restore prompt window is larger and returns selected complet
   assert.match(rendererSource, /result\.selectedInstanceIds/);
   assert.match(rendererSource, /new Set\(result\.selectedInstanceIds/);
   assert.match(rendererSource, /promptInstances\.filter\(\(instance\) => selectedInstanceIds\.has\(instance\.instanceId\)\)/);
+  assert.match(rendererSource, /onPlatformAutoRestoreSnapshotChanged/);
+  assert.match(rendererSource, /applyPlatformAutoRestoreSnapshot/);
+  assert.match(rendererSource, /bridge\.startPlatformAutoRestore/);
+  assert.match(rendererSource, /type PlatformAutoRestoreVisualReadyState/);
+  assert.match(rendererSource, /PLATFORM_AUTO_RESTORE_VISUAL_READY_MS = 30_000/);
+  assert.match(rendererSource, /autoRestoreVisualReadyByInstanceId/);
+  assert.match(rendererSource, /setPlatformAutoRestoreVisualReady\(account\.instanceId, snapshot\.runId, readyAt\)/);
+  assert.match(rendererSource, /clearPlatformAutoRestoreVisualReady\(account\.instanceId\)/);
+  assert.match(rendererSource, /shouldKeepAuthenticatedForAutoRestoreVisualReady/);
+  assert.match(rendererSource, /observedStatus === 'expired'/);
+  assert.match(rendererSource, /observedAtMs <= visualReady\.readyAt/);
+  assert.match(rendererSource, /data-auto-restore-visual-ready/);
+  assert.doesNotMatch(
+    rendererSource,
+    /mapObservedAuthStateToInstanceStatus\(observedState\?\.authState\) \?\? instance\.status/
+  );
 
   const workspaceBrowserStateEffect = sourceSection(
     rendererSource,
@@ -133,11 +160,22 @@ test('platform auto restore prompt uses compact divider list instead of account 
   assert.match(stylesSource, /\.platform-auto-restore-prompt-window__avatar img/);
   assert.match(stylesSource, /\.platform-auto-restore-prompt-window__avatar span/);
   assert.match(stylesSource, /\.platform-auto-restore-prompt-window__keepalive-hint/);
+  assert.match(stylesSource, /\.platform-auto-restore-prompt-window__progress/);
+  assert.match(stylesSource, /\.platform-auto-restore-prompt-window__error/);
   assert.match(stylesSource, /\.platform-auto-restore-prompt-window__action--primary/);
   assert.match(stylesSource, /\.platform-auto-restore-prompt-window__action--secondary/);
   assert.match(stylesSource, /\.platform-auto-restore-prompt-window-shell \.mantine-Checkbox-input:checked/);
   assert.match(stylesSource, /\.platform-auto-restore-prompt-window-shell \.mantine-Checkbox-input\[data-indeterminate='true'\]/);
   assert.match(stylesSource, /\.platform-auto-restore-prompt-window-shell \.mantine-Checkbox-input:disabled:checked/);
+  assert.match(stylesSource, /data-auto-restore-visual-ready='true'/);
+  assert.match(
+    stylesSource,
+    /workspace-primary-platform-child\[data-auto-restore-visual-ready='true'\][\s\S]*opacity:\s*1/
+  );
+  assert.match(
+    stylesSource,
+    /workspace-primary-platform-child__icon\[data-auto-restore-visual-ready='true'\][\s\S]*filter:\s*none/
+  );
 
   const accountBlock = sourceSection(
     stylesSource,
@@ -148,4 +186,5 @@ test('platform auto restore prompt uses compact divider list instead of account 
   assert.match(accountBlock, /background:\s*transparent;/);
   assert.doesNotMatch(accountBlock, /border-radius/);
   assert.doesNotMatch(accountBlock, /box-shadow/);
+  assert.match(stylesSource, /workspace-platform-auto-restore-avatar\[data-auto-restore-status='failed'\][\s\S]*rgba\(248,\s*113,\s*113,\s*0\.62\)/);
 });

@@ -252,6 +252,47 @@ export interface PlatformAutoRestorePromptWindowResult {
   unconfirmedCount?: number;
 }
 
+export type PlatformAutoRestoreTaskStatus =
+  | 'waiting'
+  | 'creating'
+  | 'loading'
+  | 'checking'
+  | 'ready'
+  | 'unconfirmed'
+  | 'failed'
+  | 'skipped';
+
+export interface PlatformAutoRestoreTaskSnapshot extends PlatformAutoRestorePromptAccountPayload {
+  status: PlatformAutoRestoreTaskStatus;
+  progress: number;
+  message?: string;
+  startedAt?: string;
+  completedAt?: string;
+  updatedAt: string;
+}
+
+export interface PlatformAutoRestoreSnapshot {
+  runId: number;
+  running: boolean;
+  accounts: PlatformAutoRestoreTaskSnapshot[];
+  selectedInstanceIds: string[];
+  totalCount: number;
+  completedCount: number;
+  successCount: number;
+  failedCount: number;
+  skippedCount: number;
+  unconfirmedCount: number;
+  progress: number;
+  startedAt: string;
+  completedAt?: string;
+  updatedAt: string;
+}
+
+export interface PlatformAutoRestoreStartRequest {
+  accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
+  selectedInstanceIds?: string[] | null;
+}
+
 export interface DesktopAuthSessionExpiredPayload {
   reason: string;
   source: string;
@@ -1287,6 +1328,8 @@ export interface DesktopBridgeApi {
     args: PlatformAutoRestorePromptWindowPayload
   ): Promise<PlatformAutoRestorePromptWindowResult>;
   getPlatformAutoRestorePromptWindowPayload(): Promise<PlatformAutoRestorePromptWindowPayload | null>;
+  getPlatformAutoRestoreSnapshot(): Promise<PlatformAutoRestoreSnapshot | null>;
+  startPlatformAutoRestore(args: PlatformAutoRestoreStartRequest): Promise<PlatformAutoRestoreSnapshot>;
   submitPlatformAutoRestorePromptWindow(args: PlatformAutoRestorePromptWindowResult): Promise<void>;
   closePlatformAutoRestorePromptWindow(): Promise<void>;
   getDesktopConfirmWindowPayload(): Promise<DesktopConfirmWindowPayload | null>;
@@ -1313,6 +1356,9 @@ export interface DesktopBridgeApi {
   ): () => void;
   onPlatformAutoRestorePromptWindowThemeChanged(
     listener: (payload: { theme: DesktopWindowTheme }) => void
+  ): () => void;
+  onPlatformAutoRestoreSnapshotChanged(
+    listener: (snapshot: PlatformAutoRestoreSnapshot) => void
   ): () => void;
   onDesktopConfirmWindowThemeChanged(
     listener: (payload: { theme: DesktopWindowTheme }) => void
@@ -2311,6 +2357,12 @@ const bridgeApi: DesktopBridgeApi = {
   async getPlatformAutoRestorePromptWindowPayload() {
     return invokeDesktopChannel('get-platform-auto-restore-prompt-window-payload');
   },
+  async getPlatformAutoRestoreSnapshot() {
+    return invokeDesktopChannel('get-platform-auto-restore-snapshot');
+  },
+  async startPlatformAutoRestore(args) {
+    return invokeDesktopChannel('start-platform-auto-restore', args);
+  },
   async submitPlatformAutoRestorePromptWindow(args) {
     await invokeDesktopChannel('submit-platform-auto-restore-prompt-window', args);
   },
@@ -2409,6 +2461,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(payload);
     };
     return onDesktopChannel('platform-auto-restore-prompt-theme-changed', handler);
+  },
+  onPlatformAutoRestoreSnapshotChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      snapshot: PlatformAutoRestoreSnapshot
+    ) => {
+      listener(snapshot);
+    };
+    return onDesktopChannel('platform-auto-restore-snapshot-changed', handler);
   },
   onDesktopConfirmWindowThemeChanged(listener) {
     const handler = (

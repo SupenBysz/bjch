@@ -790,6 +790,73 @@ test('conversation archive runtime reuses message_display translations when tele
   }
 });
 
+test('conversation archive runtime reuses voice message_display translations across target language casing', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-display-voice-source-1',
+      conversationId: 'conversation-display-voice-1',
+      platform: 'whatsapp',
+      accountId: 'instance-whatsapp-display-voice',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'message-display-voice-1',
+      seq: 44,
+      occurredAt: '2026-06-20T11:00:00.000Z',
+      payload: {
+        text: 'voice message',
+        senderId: 'peer-display-voice'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'translation-display-voice-1:completed',
+      conversationId: 'conversation-display-voice-1',
+      platform: 'whatsapp',
+      accountId: 'instance-whatsapp-display-voice',
+      eventType: 'translation.completed',
+      messageId: 'message-display-voice-1',
+      seq: 45,
+      occurredAt: '2026-06-20T11:00:01.000Z',
+      payload: {
+        requestId: 'translation-display-voice-1',
+        text: 'voice-sha-archived-1',
+        targetLang: 'zh-cn',
+        translatedText: '你好语音',
+        provider: 'ai-context',
+        mode: 'speech_translate',
+        detectedSourceLang: 'en',
+        translationPurpose: 'message_display'
+      }
+    });
+
+    const displayReusable = await runtime.findReusableTranslation({
+      platform: 'whatsapp',
+      accountId: 'instance-whatsapp-display-voice',
+      conversationId: 'conversation-display-voice-1',
+      messageId: 'message-display-voice-1',
+      sourceText: 'voice-sha-current-2',
+      targetLang: 'zh-CN',
+      mode: 'speech_translate',
+      translationPurpose: 'message_display'
+    });
+
+    assert.equal(displayReusable?.translationPurpose, 'message_display');
+    assert.equal(displayReusable?.mode, 'speech_translate');
+    assert.equal(displayReusable?.targetLang, 'zh-cn');
+    assert.equal(displayReusable?.translatedText, '你好语音');
+    assert.equal(displayReusable?.provider, 'ai-context');
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('conversation archive runtime finds current outgoing message by observed delivered text when telegram live message ids drift', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

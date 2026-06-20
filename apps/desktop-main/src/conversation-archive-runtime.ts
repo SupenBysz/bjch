@@ -440,6 +440,16 @@ function normalizeUserId(userId: string) {
   return normalized;
 }
 
+function buildTranslationTargetLangLookupValues(value: string) {
+  const raw = `${value ?? ''}`.trim().replace(/_/g, '-');
+  const lower = raw.toLocaleLowerCase();
+  const values = [raw, lower];
+  if (lower === 'zh' || lower === 'zh-cn' || lower === 'zh-hans' || lower === 'zh-hans-cn') {
+    values.push('zh-cn', 'zh-hans-cn');
+  }
+  return values.filter((item, index, array) => item && array.indexOf(item) === index);
+}
+
 function readSchemaVersion(db: DatabaseSync) {
   try {
     const row = db.prepare(`
@@ -3458,6 +3468,8 @@ function readReusableTranslation(
   const purposeFilterSql = requestedPurpose ? 'AND purpose = ?' : "AND purpose != 'message_display'";
   const contextDigestFilterSql = requestedContextDigest ? 'AND context_digest = ?' : '';
   const sourceTextHash = buildConversationTranslationSourceTextHash(input.sourceText);
+  const targetLangLookupValues = buildTranslationTargetLangLookupValues(input.targetLang);
+  const targetLangFallbackValues = targetLangLookupValues.filter((value) => value !== input.targetLang);
   const mapTranslationRowToRecord = (row: {
     translation_id?: string | null;
     request_id?: string | null;
@@ -3553,6 +3565,68 @@ function readReusableTranslation(
     | undefined;
 
   if (!row) {
+    if (targetLangFallbackValues.length > 0) {
+      const targetLangFallbackSql = targetLangFallbackValues.map(() => '?').join(', ');
+      const fallbackRow = db.prepare(`
+        SELECT
+          translation_id,
+          request_id,
+          source_text,
+          source_lang,
+          target_lang,
+          translated_text,
+          provider,
+          mode,
+          purpose,
+          context_digest,
+          created_at
+        FROM conversation_translation
+        WHERE user_id = ?
+          AND platform = ?
+          AND instance_id = ?
+          AND account_id = ?
+          AND conversation_id = ?
+          AND message_id = ?
+          AND source_text_hash = ?
+          AND target_lang IN (${targetLangFallbackSql})
+          AND mode = ?
+          ${purposeFilterSql}
+          ${contextDigestFilterSql}
+        ORDER BY created_at DESC, translation_id DESC
+        LIMIT 1
+      `).get(
+        userId,
+        input.platform,
+        input.accountId,
+        input.accountId,
+        input.conversationId,
+        input.messageId,
+        sourceTextHash,
+        ...targetLangFallbackValues,
+        input.mode,
+        ...(requestedPurpose ? [requestedPurpose] : []),
+        ...(requestedContextDigest ? [requestedContextDigest] : [])
+      ) as
+        | {
+            translation_id?: string | null;
+            request_id?: string | null;
+            source_text: string;
+            source_lang?: string | null;
+            target_lang: string;
+            translated_text: string;
+            provider?: string | null;
+            mode: string;
+            purpose?: ConversationTranslationPurposeV1 | null;
+            context_digest?: string | null;
+            created_at: string;
+          }
+        | undefined;
+
+      if (fallbackRow) {
+        return mapTranslationRowToRecord(fallbackRow);
+      }
+    }
+
     if (requestedPurpose) {
       const sameContentRow = db.prepare(`
         SELECT
@@ -3611,6 +3685,66 @@ function readReusableTranslation(
         return mapTranslationRowToRecord(sameContentRow);
       }
 
+      if (targetLangFallbackValues.length > 0) {
+        const targetLangFallbackSql = targetLangFallbackValues.map(() => '?').join(', ');
+        const sameContentFallbackRow = db.prepare(`
+          SELECT
+            translation_id,
+            request_id,
+            source_text,
+            source_lang,
+            target_lang,
+            translated_text,
+            provider,
+            mode,
+            purpose,
+            context_digest,
+            created_at
+          FROM conversation_translation
+          WHERE user_id = ?
+            AND platform = ?
+            AND instance_id = ?
+            AND account_id = ?
+            AND conversation_id = ?
+            AND source_text_hash = ?
+            AND target_lang IN (${targetLangFallbackSql})
+            AND mode = ?
+            ${purposeFilterSql}
+            ${contextDigestFilterSql}
+          ORDER BY created_at DESC, translation_id DESC
+          LIMIT 1
+        `).get(
+          userId,
+          input.platform,
+          input.accountId,
+          input.accountId,
+          input.conversationId,
+          sourceTextHash,
+          ...targetLangFallbackValues,
+          input.mode,
+          ...(requestedPurpose ? [requestedPurpose] : []),
+          ...(requestedContextDigest ? [requestedContextDigest] : [])
+        ) as
+          | {
+              translation_id?: string | null;
+              request_id?: string | null;
+              source_text: string;
+              source_lang?: string | null;
+              target_lang: string;
+              translated_text: string;
+              provider?: string | null;
+              mode: string;
+              purpose?: ConversationTranslationPurposeV1 | null;
+              context_digest?: string | null;
+              created_at: string;
+            }
+          | undefined;
+
+        if (sameContentFallbackRow) {
+          return mapTranslationRowToRecord(sameContentFallbackRow);
+        }
+      }
+
       if (requestedPurpose === 'message_display' && input.mode === 'speech_translate' && input.messageId) {
         const latestVoiceDisplayRow = db.prepare(`
           SELECT
@@ -3667,6 +3801,66 @@ function readReusableTranslation(
 
         if (latestVoiceDisplayRow) {
           return mapTranslationRowToRecord(latestVoiceDisplayRow);
+        }
+
+        if (targetLangFallbackValues.length > 0) {
+          const targetLangFallbackSql = targetLangFallbackValues.map(() => '?').join(', ');
+          const latestVoiceDisplayFallbackRow = db.prepare(`
+            SELECT
+              translation_id,
+              request_id,
+              source_text,
+              source_lang,
+              target_lang,
+              translated_text,
+              provider,
+              mode,
+              purpose,
+              context_digest,
+              created_at
+            FROM conversation_translation
+            WHERE user_id = ?
+              AND platform = ?
+              AND instance_id = ?
+              AND account_id = ?
+              AND conversation_id = ?
+              AND message_id = ?
+              AND target_lang IN (${targetLangFallbackSql})
+              AND mode = ?
+              ${purposeFilterSql}
+              ${contextDigestFilterSql}
+            ORDER BY created_at DESC, translation_id DESC
+            LIMIT 1
+          `).get(
+            userId,
+            input.platform,
+            input.accountId,
+            input.accountId,
+            input.conversationId,
+            input.messageId,
+            ...targetLangFallbackValues,
+            input.mode,
+            ...(requestedPurpose ? [requestedPurpose] : []),
+            ...(requestedContextDigest ? [requestedContextDigest] : [])
+          ) as
+            | {
+                translation_id?: string | null;
+                request_id?: string | null;
+                source_text: string;
+                source_lang?: string | null;
+                target_lang: string;
+                translated_text: string;
+                provider?: string | null;
+                mode: string;
+                purpose?: ConversationTranslationPurposeV1 | null;
+                context_digest?: string | null;
+                created_at: string;
+              }
+            | undefined;
+
+          if (latestVoiceDisplayFallbackRow) {
+            return mapTranslationRowToRecord(latestVoiceDisplayFallbackRow);
+          }
         }
       }
 

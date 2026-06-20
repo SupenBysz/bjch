@@ -52,6 +52,40 @@ function createTranslationResult(request, translatedText) {
   };
 }
 
+function createVoiceTranslationResult(request, transcript, translatedText) {
+  return {
+    requestId: request.requestId,
+    status: 'completed',
+    transcript,
+    translatedText,
+    detectedSourceLang: request.sourceLang || 'auto',
+    targetLang: request.targetLang,
+    usage: {
+      sourceCharCount: transcript.length,
+      resultCharCount: translatedText.length,
+      billableCharCount: transcript.length,
+      provider: 'ai-context',
+      mode: 'speech_translate',
+      latencyMs: 1,
+      success: true
+    }
+  };
+}
+
+function createVoiceAttachment(messageId = 'voice-message-1') {
+  return {
+    assetLocalId: `voice-asset-${messageId}`,
+    messageId,
+    kind: 'audio',
+    mimeType: 'audio/ogg',
+    fileName: `${messageId}.ogg`,
+    sizeBytes: 128,
+    sha256: `voice-sha-${messageId}`,
+    sourceUrl: 'data:audio/ogg;base64,T2dnUw==',
+    sortOrder: 0
+  };
+}
+
 test('message display resolver keeps media attachment filenames as source original before translation', async () => {
   const translateCalls = [];
   const resolver = createMessageDisplayTranslationResolver({
@@ -544,6 +578,221 @@ test('message display resolver forceRefresh bypasses cached display translation'
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }
+});
+
+test('message display resolver returns cached voice display translation without queuing', async () => {
+  const attachment = createVoiceAttachment('voice-cached-1');
+  const translateVoiceCalls = [];
+  const findReusableCalls = [];
+  const resolver = createMessageDisplayTranslationResolver({
+    archiveRuntime: {
+      findCurrentMessage: async () => null,
+      queryConversationAttachments: async () => [attachment],
+      findReusableTranslation: async (input) => {
+        findReusableCalls.push(input);
+        return {
+          translationId: 'voice-cached-translation-1',
+          requestId: 'voice-cached-request-1',
+          platform: input.platform,
+          accountId: input.accountId,
+          conversationId: input.conversationId,
+          messageId: input.messageId,
+          sourceText: 'Nice to meet you. Nice to meet you.',
+          sourceLang: 'en',
+          targetLang: 'zh-cn',
+          translatedText: '很高兴认识你。',
+          provider: 'ai-context',
+          mode: 'speech_translate',
+          translationPurpose: 'message_display',
+          contextDigest: null,
+          createdAt: '2026-06-20T10:00:00.000Z',
+          reuseKey: {
+            platform: input.platform,
+            accountId: input.accountId,
+            conversationId: input.conversationId,
+            messageId: input.messageId,
+            sourceTextHash: 'voice-cached-source-hash',
+            targetLang: 'zh-cn',
+            mode: 'speech_translate'
+          }
+        };
+      }
+    },
+    appendEvent: async () => {
+      throw new Error('cached voice display translation should not append events');
+    },
+    translate: async () => {
+      throw new Error('voice display translation should not call text translate');
+    },
+    translateVoice: async (request) => {
+      translateVoiceCalls.push(request);
+      throw new Error('cached voice display translation should not call voice gateway');
+    },
+    provider: 'google-local'
+  });
+
+  const result = await resolver.resolve({
+    platform: 'whatsapp',
+    viewId: 'whatsapp-voice-cache-view',
+    accountId: 'whatsapp-voice-cache-account',
+    occurredAt: '2026-06-20T10:00:01.000Z',
+    conversationId: 'whatsapp:107306117251088@lid',
+    targetLang: 'zh-CN',
+    mode: 'translate',
+    items: [
+      {
+        messageId: 'voice-cached-1',
+        direction: 'incoming',
+        observedText: 'voice message'
+      }
+    ]
+  });
+
+  assert.equal(result.summary.readyCount, 1);
+  assert.equal(result.summary.pendingCount, 0);
+  assert.equal(result.items[0].status, 'ready');
+  assert.equal(result.items[0].displayText, '很高兴认识你。');
+  assert.equal(result.items[0].sourceText, 'Nice to meet you. Nice to meet you.');
+  assert.equal(result.items[0].targetLang, 'zh-CN');
+  assert.equal(result.items[0].reasonCode, 'cached_voice_message_display');
+  assert.equal(translateVoiceCalls.length, 0);
+  assert.equal(findReusableCalls.length, 1);
+  assert.equal(findReusableCalls[0].mode, 'speech_translate');
+  assert.equal(findReusableCalls[0].translationPurpose, 'message_display');
+});
+
+test('message display resolver exposes completed voice background result on next resolve', async () => {
+  const attachment = createVoiceAttachment('voice-background-1');
+  const translateVoiceCalls = [];
+  const appendEvents = [];
+  const resolver = createMessageDisplayTranslationResolver({
+    archiveRuntime: {
+      findCurrentMessage: async () => null,
+      queryConversationAttachments: async () => [attachment],
+      findReusableTranslation: async () => null
+    },
+    appendEvent: async (event) => {
+      appendEvents.push(event);
+    },
+    translate: async () => {
+      throw new Error('voice display translation should not call text translate');
+    },
+    translateVoice: async (request) => {
+      translateVoiceCalls.push(request);
+      return createVoiceTranslationResult(request, 'hello voice', '语音你好');
+    },
+    provider: 'google-local'
+  });
+
+  const request = {
+    platform: 'whatsapp',
+    viewId: 'whatsapp-voice-background-view',
+    accountId: 'whatsapp-voice-background-account',
+    occurredAt: '2026-06-20T10:05:01.000Z',
+    conversationId: 'whatsapp:voice-background',
+    targetLang: 'zh-CN',
+    mode: 'translate',
+    items: [
+      {
+        messageId: 'voice-background-1',
+        direction: 'incoming',
+        observedText: 'voice message'
+      }
+    ]
+  };
+
+  const first = await resolver.resolve(request);
+  assert.equal(first.items[0].status, 'pending');
+  assert.equal(first.items[0].reasonCode, 'voice_translation_queued');
+
+  await resolver.waitForIdle();
+  assert.equal(translateVoiceCalls.length, 1);
+  assert.equal(appendEvents.length, 1);
+
+  const second = await resolver.resolve({
+    ...request,
+    occurredAt: '2026-06-20T10:05:02.000Z'
+  });
+
+  assert.equal(second.summary.readyCount, 1);
+  assert.equal(second.summary.pendingCount, 0);
+  assert.equal(second.items[0].status, 'ready');
+  assert.equal(second.items[0].displayText, '语音你好');
+  assert.equal(second.items[0].sourceText, 'hello voice');
+  assert.equal(second.items[0].reasonCode, 'translated_voice_message_display');
+  assert.equal(translateVoiceCalls.length, 1);
+});
+
+test('message display resolver caches failed voice translation and lets forceRefresh retry', async () => {
+  const attachment = createVoiceAttachment('voice-failed-1');
+  const translateVoiceCalls = [];
+  const resolver = createMessageDisplayTranslationResolver({
+    archiveRuntime: {
+      findCurrentMessage: async () => null,
+      queryConversationAttachments: async () => [attachment],
+      findReusableTranslation: async () => null
+    },
+    appendEvent: async () => {
+      throw new Error('failed voice display translation should not append events');
+    },
+    translate: async () => {
+      throw new Error('voice display translation should not call text translate');
+    },
+    translateVoice: async (request) => {
+      translateVoiceCalls.push(request);
+      throw new Error('voice gateway unavailable');
+    },
+    provider: 'google-local',
+    logger: { warn: () => {} }
+  });
+
+  const baseRequest = {
+    platform: 'whatsapp',
+    viewId: 'whatsapp-voice-failed-view',
+    accountId: 'whatsapp-voice-failed-account',
+    occurredAt: '2026-06-20T10:10:01.000Z',
+    conversationId: 'whatsapp:voice-failed',
+    targetLang: 'zh-CN',
+    mode: 'translate',
+    items: [
+      {
+        messageId: 'voice-failed-1',
+        direction: 'incoming',
+        observedText: 'voice message'
+      }
+    ]
+  };
+
+  const first = await resolver.resolve(baseRequest);
+  assert.equal(first.items[0].status, 'pending');
+  assert.equal(first.items[0].reasonCode, 'voice_translation_queued');
+  await resolver.waitForIdle();
+  assert.equal(translateVoiceCalls.length, 1);
+
+  const second = await resolver.resolve({
+    ...baseRequest,
+    occurredAt: '2026-06-20T10:10:02.000Z'
+  });
+  assert.equal(second.items[0].status, 'failed');
+  assert.equal(second.items[0].reasonCode, 'voice_translation_failed');
+  assert.equal(translateVoiceCalls.length, 1);
+
+  const third = await resolver.resolve({
+    ...baseRequest,
+    occurredAt: '2026-06-20T10:10:03.000Z',
+    items: [
+      {
+        messageId: 'voice-failed-1',
+        direction: 'incoming',
+        observedText: 'voice message',
+        forceRefresh: true
+      }
+    ]
+  });
+  assert.equal(third.items[0].status, 'pending');
+  assert.equal(third.items[0].reasonCode, 'voice_translation_queued');
+  await resolver.waitForIdle();
+  assert.equal(translateVoiceCalls.length, 2);
 });
 
 test('message display resolver skips incoming text already in the display target language', async () => {
