@@ -21,6 +21,7 @@ import {
   buildDraftFromPhrase,
   formatCapabilityHint,
   normalizePhrasePayload,
+  quickPhraseKindLabel,
   quickPhraseText,
   type QuickPhraseDraft
 } from './QuickPhraseWorkspace';
@@ -64,8 +65,8 @@ function resolveWindowMode(payload: QuickPhraseEditWindowPayload | null): 'creat
   return payload?.mode === 'create' ? 'create' : 'edit';
 }
 
-function normalizeWindowReplyType(value?: QuickPhraseReplyTypeV1 | null): QuickPhraseReplyTypeV1 {
-  return value === 'image' || value === 'voice' || value === 'video' ? value : 'text';
+function normalizeMediaReplyType(value?: QuickPhraseReplyTypeV1 | null): Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'> {
+  return value === 'voice' || value === 'video' ? value : 'image';
 }
 
 function buildWindowDraft(nextPayload: QuickPhraseEditWindowPayload): QuickPhraseDraft {
@@ -74,7 +75,7 @@ function buildWindowDraft(nextPayload: QuickPhraseEditWindowPayload): QuickPhras
   }
   const draft = buildEmptyDraft(
     typeof nextPayload.defaultCategoryId === 'string' ? nextPayload.defaultCategoryId : '',
-    normalizeWindowReplyType(nextPayload.defaultReplyType)
+    'text'
   );
   if (Array.isArray(nextPayload.defaultTags) && nextPayload.defaultTags.length) {
     draft.tagsText = nextPayload.defaultTags.map((item) => String(item).trim()).filter(Boolean).join(', ');
@@ -115,6 +116,7 @@ export function QuickPhraseEditWindowApp() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const initialDraftFingerprintRef = useRef(fingerprintDraft(draft));
+  const textContentBeforeMediaRef = useRef('');
   const mode = resolveWindowMode(payload);
   const writable = isQuickPhraseWritable(capability);
   const categoryOptions = useMemo(
@@ -138,6 +140,7 @@ export function QuickPhraseEditWindowApp() {
       return;
     }
     const nextDraft = buildWindowDraft(nextPayload);
+    textContentBeforeMediaRef.current = nextDraft.replyType === 'text' ? nextDraft.content : '';
     setPayload(nextPayload);
     setLocale(nextPayload.locale || 'zh-CN');
     if (nextPayload.theme === 'light' || nextPayload.theme === 'dark') {
@@ -194,21 +197,25 @@ export function QuickPhraseEditWindowApp() {
     };
   }, []);
 
-  async function handleSelectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>) {
+  async function handleSelectMedia() {
     if (!writable) {
       setError(formatCapabilityHint(capability, locale));
       return;
     }
+    const previousTextContent = draft.replyType === 'text' ? draft.content : textContentBeforeMediaRef.current;
     setSaving(true);
     setError(null);
     try {
-      const media = await quickPhraseClient.selectMedia(replyType) as QuickPhraseMediaUploadResultV1 | null;
+      const media = await quickPhraseClient.selectMedia() as QuickPhraseMediaUploadResultV1 | null;
       if (!media) {
         return;
       }
+      const replyType = normalizeMediaReplyType(media.replyType);
+      textContentBeforeMediaRef.current = previousTextContent;
       setDraft((current) => ({
         ...current,
         replyType,
+        content: '',
         mediaAssetId: media.mediaAssetId,
         mediaObjectKey: media.mediaObjectKey,
         mediaMimeType: media.mediaMimeType,
@@ -223,6 +230,21 @@ export function QuickPhraseEditWindowApp() {
     }
   }
 
+  function handleRemoveMedia() {
+    setError(null);
+    setDraft((current) => ({
+      ...current,
+      replyType: 'text',
+      content: current.content || textContentBeforeMediaRef.current,
+      mediaAssetId: '',
+      mediaObjectKey: '',
+      mediaMimeType: '',
+      mediaFileName: '',
+      mediaFileSize: 0,
+      durationSeconds: 0
+    }));
+  }
+
   async function handleSave() {
     const currentMode = resolveWindowMode(payload);
     const phraseId = payload?.phrase?.id;
@@ -235,11 +257,11 @@ export function QuickPhraseEditWindowApp() {
       return;
     }
     const savePayload = normalizePhrasePayload(draft, { includeEmptyCategoryId: currentMode === 'edit' });
-    if (!savePayload.title || (draft.replyType === 'text' && !savePayload.content)) {
+    if (!savePayload.title || (savePayload.replyType === 'text' && !savePayload.content)) {
       setError(quickPhraseText(locale, 'error.required'));
       return;
     }
-    if (draft.replyType !== 'text' && !savePayload.mediaAssetId && !savePayload.mediaObjectKey) {
+    if (savePayload.replyType !== 'text' && !savePayload.mediaAssetId && !savePayload.mediaObjectKey) {
       setError(quickPhraseText(locale, 'error.required'));
       return;
     }
@@ -275,12 +297,7 @@ export function QuickPhraseEditWindowApp() {
         <Box miw={0}>
           <Title order={4}>{title}</Title>
           <Text size="xs" c="dimmed" truncate>
-            {mode === 'edit'
-              ? payload?.phrase?.title || (loading ? quickPhraseText(locale, 'loading') : '-')
-              : quickPhraseText(
-                locale,
-                draft.replyType === 'image' ? 'type.image' : draft.replyType === 'voice' ? 'type.voice' : draft.replyType === 'video' ? 'type.video' : 'type.text'
-              )}
+            {loading ? quickPhraseText(locale, 'loading') : quickPhraseKindLabel(locale, draft.replyType)}
           </Text>
         </Box>
         <ActionIcon
@@ -314,7 +331,8 @@ export function QuickPhraseEditWindowApp() {
               draft={draft}
               setDraft={setDraft}
               categoryOptions={categoryOptions}
-              onSelectMedia={(replyType) => void handleSelectMedia(replyType)}
+              onSelectMedia={() => void handleSelectMedia()}
+              onRemoveMedia={handleRemoveMedia}
               onCancel={handleClose}
               onSave={() => void handleSave()}
             />

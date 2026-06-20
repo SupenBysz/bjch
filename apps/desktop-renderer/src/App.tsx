@@ -55,6 +55,9 @@ import {
   IconArrowRight,
   IconBell,
   IconBug,
+  IconChartBar,
+  IconChartLine,
+  IconChartPie,
   IconChevronDown,
   IconDownload,
   IconEdit,
@@ -156,6 +159,10 @@ import type {
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
   DesktopRuntimePerformanceSnapshotV1,
+  DesktopTranslationDailyUsageRequestV1,
+  DesktopTranslationDailyUsageResultV1,
+  DesktopTranslationDailyUsageV1,
+  DesktopTranslationDailyUsagePointV1,
   DesktopSystemInfoV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
@@ -246,9 +253,6 @@ import homeAnnouncementIconFlipped from './assets/home/home-announcement-icon-fl
 import homeNavActiveHomeIcon from './assets/home/home-nav-home-active.svg';
 import homeOverviewAvatar from './assets/home/home-overview-avatar.png';
 import homeOverviewIconAccount from './assets/home/home-overview-icon-account.svg';
-import homeOverviewIconEntitlement from './assets/home/home-overview-icon-entitlement.svg';
-import homeOverviewIconMode from './assets/home/home-overview-icon-mode.svg';
-import homeOverviewIconPlatforms from './assets/home/home-overview-icon-platforms.svg';
 import homeToolIconContacts from './assets/home/tool-icons/contacts.svg';
 import homeToolIconQuickPhrase from './assets/home/tool-icons/quick-phrase.svg';
 import homeToolIconSettings from './assets/home/tool-icons/settings.svg';
@@ -1001,6 +1005,7 @@ type DesktopBridgeApi = {
   ): Promise<ConversationArchiveQueryConversationContextResultV1>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   getRuntimePerformanceSnapshot?(): Promise<DesktopRuntimePerformanceSnapshotV1>;
+  getTranslationDailyUsage?(args?: DesktopTranslationDailyUsageRequestV1): Promise<DesktopTranslationDailyUsageResultV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   switchActiveContext?(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   changePassword(args: { currentPassword: string; newPassword: string; confirmPassword: string }): Promise<void>;
@@ -3801,6 +3806,22 @@ type WorkspaceUiTextKey =
   | 'home.overview.platforms'
   | 'home.overview.mode'
   | 'home.overview.title'
+  | 'home.usage.title'
+  | 'home.usage.chart.bar'
+  | 'home.usage.chart.line'
+  | 'home.usage.chart.pie'
+  | 'home.usage.total'
+  | 'home.usage.today'
+  | 'home.usage.average'
+  | 'home.usage.unavailable'
+  | 'home.usage.stale'
+  | 'home.usage.loading'
+  | 'home.usage.tooltip.charged'
+  | 'home.usage.tooltip.billable'
+  | 'home.usage.tooltip.success'
+  | 'home.usage.tooltip.failed'
+  | 'home.usage.tooltip.failureRate'
+  | 'home.usage.tooltip.averageLatency'
   | 'home.announcement.empty'
   | 'home.announcement.label'
   | 'home.scene.title'
@@ -4247,6 +4268,214 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
         'my': 'ယနေ့ ခြုံငုံသုံးသပ်ချက်',
 'es-ES': 'Resumen de hoy',
     'pt-BR': 'Resumo de hoje'
+  },
+  'home.usage.title': {
+    'zh-CN': '最近7日字符用量',
+    'en-US': '7-day character wave',
+    'zh-TW': '近7日字元湧浪',
+    'ja-JP': '直近7日の文字ウェーブ',
+    'ko-KR': '최근 7일 문자 흐름',
+    'th-TH': 'คลื่นการใช้ตัวอักษร 7 วัน',
+    'vi-VN': 'Làn sóng ký tự 7 ngày',
+    'id-ID': 'Gelombang karakter 7 hari',
+        'my': '၇ ရက် စာလုံးလှိုင်း',
+'es-ES': 'Ola de caracteres de 7 días',
+    'pt-BR': 'Onda de caracteres de 7 dias'
+  },
+  'home.usage.chart.bar': {
+    'zh-CN': '柱状图',
+    'en-US': 'Bars',
+    'zh-TW': '柱狀圖',
+    'ja-JP': '棒',
+    'ko-KR': '막대',
+    'th-TH': 'แท่ง',
+    'vi-VN': 'Cột',
+    'id-ID': 'Batang',
+        'my': 'ဘား',
+'es-ES': 'Barras',
+    'pt-BR': 'Barras'
+  },
+  'home.usage.chart.line': {
+    'zh-CN': '折线图',
+    'en-US': 'Line',
+    'zh-TW': '折線圖',
+    'ja-JP': '折れ線',
+    'ko-KR': '선',
+    'th-TH': 'เส้น',
+    'vi-VN': 'Đường',
+    'id-ID': 'Garis',
+        'my': 'လိုင်း',
+'es-ES': 'Línea',
+    'pt-BR': 'Linha'
+  },
+  'home.usage.chart.pie': {
+    'zh-CN': '饼图',
+    'en-US': 'Share',
+    'zh-TW': '圓餅圖',
+    'ja-JP': '比率',
+    'ko-KR': '비중',
+    'th-TH': 'สัดส่วน',
+    'vi-VN': 'Tỷ lệ',
+    'id-ID': 'Porsi',
+        'my': 'အချိုး',
+'es-ES': 'Cuota',
+    'pt-BR': 'Proporção'
+  },
+  'home.usage.total': {
+    'zh-CN': '7日总量',
+    'en-US': '7-day total',
+    'zh-TW': '7日總量',
+    'ja-JP': '7日合計',
+    'ko-KR': '7일 합계',
+    'th-TH': 'รวม 7 วัน',
+    'vi-VN': 'Tổng 7 ngày',
+    'id-ID': 'Total 7 hari',
+        'my': '၇ ရက် စုစုပေါင်း',
+'es-ES': 'Total 7 días',
+    'pt-BR': 'Total 7 dias'
+  },
+  'home.usage.today': {
+    'zh-CN': '今日',
+    'en-US': 'Today',
+    'zh-TW': '今日',
+    'ja-JP': '今日',
+    'ko-KR': '오늘',
+    'th-TH': 'วันนี้',
+    'vi-VN': 'Hôm nay',
+    'id-ID': 'Hari ini',
+        'my': 'ယနေ့',
+'es-ES': 'Hoy',
+    'pt-BR': 'Hoje'
+  },
+  'home.usage.average': {
+    'zh-CN': '日均',
+    'en-US': 'Daily avg',
+    'zh-TW': '日均',
+    'ja-JP': '日平均',
+    'ko-KR': '일평균',
+    'th-TH': 'เฉลี่ยต่อวัน',
+    'vi-VN': 'TB/ngày',
+    'id-ID': 'Rata-rata harian',
+        'my': 'နေ့စဉ် ပျမ်းမျှ',
+'es-ES': 'Media diaria',
+    'pt-BR': 'Média diária'
+  },
+  'home.usage.unavailable': {
+    'zh-CN': '统计暂不可用',
+    'en-US': 'Usage stats unavailable',
+    'zh-TW': '統計暫不可用',
+    'ja-JP': '統計は一時利用できません',
+    'ko-KR': '통계를 사용할 수 없음',
+    'th-TH': 'สถิติยังไม่พร้อมใช้งาน',
+    'vi-VN': 'Thống kê tạm thời không khả dụng',
+    'id-ID': 'Statistik belum tersedia',
+        'my': 'စာရင်းအင်းကို ယာယီ မရနိုင်ပါ',
+'es-ES': 'Estadística no disponible',
+    'pt-BR': 'Estatísticas indisponíveis'
+  },
+  'home.usage.stale': {
+    'zh-CN': '显示上次成功统计',
+    'en-US': 'Showing last successful stats',
+    'zh-TW': '顯示上次成功統計',
+    'ja-JP': '前回成功した統計を表示中',
+    'ko-KR': '마지막 성공 통계를 표시 중',
+    'th-TH': 'แสดงสถิติสำเร็จล่าสุด',
+    'vi-VN': 'Đang hiển thị thống kê thành công gần nhất',
+    'id-ID': 'Menampilkan statistik terakhir',
+        'my': 'နောက်ဆုံးအောင်မြင်သော စာရင်းကို ပြသနေသည်',
+'es-ES': 'Mostrando la última estadística correcta',
+    'pt-BR': 'Mostrando a última estatística válida'
+  },
+  'home.usage.loading': {
+    'zh-CN': '正在加载统计',
+    'en-US': 'Loading stats',
+    'zh-TW': '正在載入統計',
+    'ja-JP': '統計を読み込み中',
+    'ko-KR': '통계 로드 중',
+    'th-TH': 'กำลังโหลดสถิติ',
+    'vi-VN': 'Đang tải thống kê',
+    'id-ID': 'Memuat statistik',
+        'my': 'စာရင်းအင်းများကို တင်နေသည်',
+'es-ES': 'Cargando estadísticas',
+    'pt-BR': 'Carregando estatísticas'
+  },
+  'home.usage.tooltip.charged': {
+    'zh-CN': '扣费字符：{value}',
+    'en-US': 'Charged chars: {value}',
+    'zh-TW': '扣費字元：{value}',
+    'ja-JP': '課金文字数: {value}',
+    'ko-KR': '차감 문자: {value}',
+    'th-TH': 'ตัวอักษรที่คิดค่าใช้จ่าย: {value}',
+    'vi-VN': 'Ký tự đã tính phí: {value}',
+    'id-ID': 'Karakter tertagih: {value}',
+        'my': 'ကုန်ကျစာလုံး: {value}',
+'es-ES': 'Caracteres cobrados: {value}',
+    'pt-BR': 'Caracteres cobrados: {value}'
+  },
+  'home.usage.tooltip.billable': {
+    'zh-CN': '翻译字符：{value}',
+    'en-US': 'Billable chars: {value}',
+    'zh-TW': '可計費字元：{value}',
+    'ja-JP': '計上対象文字数: {value}',
+    'ko-KR': '과금 가능 문자: {value}',
+    'th-TH': 'ตัวอักษรที่นับได้: {value}',
+    'vi-VN': 'Ký tự có thể tính phí: {value}',
+    'id-ID': 'Karakter dapat ditagih: {value}',
+        'my': 'တွက်ချက်နိုင်သောစာလုံး: {value}',
+'es-ES': 'Caracteres facturables: {value}',
+    'pt-BR': 'Caracteres faturáveis: {value}'
+  },
+  'home.usage.tooltip.success': {
+    'zh-CN': '成功：{value}',
+    'en-US': 'Success: {value}',
+    'zh-TW': '成功：{value}',
+    'ja-JP': '成功: {value}',
+    'ko-KR': '성공: {value}',
+    'th-TH': 'สำเร็จ: {value}',
+    'vi-VN': 'Thành công: {value}',
+    'id-ID': 'Berhasil: {value}',
+        'my': 'အောင်မြင်: {value}',
+'es-ES': 'Correctas: {value}',
+    'pt-BR': 'Sucesso: {value}'
+  },
+  'home.usage.tooltip.failed': {
+    'zh-CN': '失败：{value}',
+    'en-US': 'Failed: {value}',
+    'zh-TW': '失敗：{value}',
+    'ja-JP': '失敗: {value}',
+    'ko-KR': '실패: {value}',
+    'th-TH': 'ล้มเหลว: {value}',
+    'vi-VN': 'Thất bại: {value}',
+    'id-ID': 'Gagal: {value}',
+        'my': 'မအောင်မြင်: {value}',
+'es-ES': 'Fallidas: {value}',
+    'pt-BR': 'Falhas: {value}'
+  },
+  'home.usage.tooltip.failureRate': {
+    'zh-CN': '失败率：{value}',
+    'en-US': 'Failure rate: {value}',
+    'zh-TW': '失敗率：{value}',
+    'ja-JP': '失敗率: {value}',
+    'ko-KR': '실패율: {value}',
+    'th-TH': 'อัตราล้มเหลว: {value}',
+    'vi-VN': 'Tỷ lệ lỗi: {value}',
+    'id-ID': 'Rasio gagal: {value}',
+        'my': 'မအောင်မြင်နှုန်း: {value}',
+'es-ES': 'Tasa de fallo: {value}',
+    'pt-BR': 'Taxa de falha: {value}'
+  },
+  'home.usage.tooltip.averageLatency': {
+    'zh-CN': '平均延时：{value}',
+    'en-US': 'Avg latency: {value}',
+    'zh-TW': '平均延遲：{value}',
+    'ja-JP': '平均遅延: {value}',
+    'ko-KR': '평균 지연: {value}',
+    'th-TH': 'เวลาเฉลี่ย: {value}',
+    'vi-VN': 'Độ trễ TB: {value}',
+    'id-ID': 'Latensi rata-rata: {value}',
+        'my': 'ပျမ်းမျှနှောင့်နှေးမှု: {value}',
+'es-ES': 'Latencia media: {value}',
+    'pt-BR': 'Latência média: {value}'
   },
   'home.announcement.empty': {
     'zh-CN': '暂无公告',
@@ -5462,6 +5691,467 @@ function workspaceText(locale: Locale, key: WorkspaceUiTextKey, values?: Record<
     }
   }
   return text;
+}
+
+type HomeTranslationUsageChartType = 'bar' | 'line' | 'pie';
+
+const HOME_TRANSLATION_USAGE_DAYS = 7;
+const HOME_TRANSLATION_USAGE_CHART_STORAGE_KEY = 'kt4.home.translationUsage.chartType';
+const HOME_TRANSLATION_USAGE_CHART_TYPES: HomeTranslationUsageChartType[] = ['bar', 'line', 'pie'];
+const HOME_TRANSLATION_USAGE_PIE_COLORS = [
+  '#2563eb',
+  '#16a34a',
+  '#f59e0b',
+  '#dc2626',
+  '#7c3aed',
+  '#0891b2',
+  '#db2777'
+];
+const HOME_TRANSLATION_USAGE_DAY_MS = 86_400_000;
+
+function normalizeHomeTranslationUsageChartType(value: unknown): HomeTranslationUsageChartType {
+  return value === 'line' || value === 'pie' || value === 'bar' ? value : 'bar';
+}
+
+function readHomeTranslationUsageChartType(): HomeTranslationUsageChartType {
+  if (typeof window === 'undefined') {
+    return 'bar';
+  }
+  try {
+    return normalizeHomeTranslationUsageChartType(window.localStorage.getItem(HOME_TRANSLATION_USAGE_CHART_STORAGE_KEY));
+  } catch {
+    return 'bar';
+  }
+}
+
+function persistHomeTranslationUsageChartType(value: HomeTranslationUsageChartType) {
+  try {
+    window.localStorage.setItem(HOME_TRANSLATION_USAGE_CHART_STORAGE_KEY, value);
+  } catch {
+    // Keep chart switching local to UI if storage is unavailable.
+  }
+}
+
+function resolveClientTimezone() {
+  try {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (timezone) {
+      return timezone;
+    }
+  } catch {
+    // Fallback below.
+  }
+  return 'Asia/Shanghai';
+}
+
+function normalizeUsageNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function normalizeUsageFailureRate(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.min(1, value))
+    : 0;
+}
+
+function formatUsageNumber(value: number, locale: Locale) {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.max(0, Math.round(value)));
+}
+
+function formatUsagePercent(value: number, locale: Locale) {
+  return new Intl.NumberFormat(locale, {
+    style: 'percent',
+    maximumFractionDigits: 1
+  }).format(normalizeUsageFailureRate(value));
+}
+
+function formatUsageLatency(value: number, locale: Locale) {
+  return `${formatUsageNumber(value, locale)}ms`;
+}
+
+function formatHomeUsageDateLabel(date: string) {
+  const [, month, day] = date.split('-');
+  return month && day ? `${month}/${day}` : date;
+}
+
+function formatDateInTimezoneForHomeUsage(date: Date, timezone: string) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === 'year')?.value ?? '1970';
+  const month = parts.find((part) => part.type === 'month')?.value ?? '01';
+  const day = parts.find((part) => part.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
+function buildHomeUsageDateKeys(days: number, timezone: string) {
+  const todayKey = formatDateInTimezoneForHomeUsage(new Date(), timezone);
+  const [year, month, day] = todayKey.split('-').map((part) => Number.parseInt(part, 10));
+  const anchor = Date.UTC(year, month - 1, day);
+  const keys: string[] = [];
+  for (let index = days - 1; index >= 0; index -= 1) {
+    keys.push(new Date(anchor - index * HOME_TRANSLATION_USAGE_DAY_MS).toISOString().slice(0, 10));
+  }
+  return keys;
+}
+
+function createEmptyHomeUsagePoint(date: string): DesktopTranslationDailyUsagePointV1 {
+  return {
+    date,
+    chargedCharCount: 0,
+    billableCharCount: 0,
+    translationCount: 0,
+    successCount: 0,
+    failedCount: 0,
+    failureRate: 0,
+    latency: {
+      minLatencyMs: 0,
+      maxLatencyMs: 0,
+      averageLatencyMs: 0,
+      latencySampleCount: 0
+    }
+  };
+}
+
+function normalizeHomeUsagePoint(point: DesktopTranslationDailyUsagePointV1 | undefined, date: string) {
+  if (!point) {
+    return createEmptyHomeUsagePoint(date);
+  }
+  return {
+    date,
+    chargedCharCount: normalizeUsageNumber(point.chargedCharCount),
+    billableCharCount: normalizeUsageNumber(point.billableCharCount),
+    translationCount: normalizeUsageNumber(point.translationCount),
+    successCount: normalizeUsageNumber(point.successCount),
+    failedCount: normalizeUsageNumber(point.failedCount),
+    failureRate: normalizeUsageFailureRate(point.failureRate),
+    latency: {
+      minLatencyMs: normalizeUsageNumber(point.latency?.minLatencyMs),
+      maxLatencyMs: normalizeUsageNumber(point.latency?.maxLatencyMs),
+      averageLatencyMs: normalizeUsageNumber(point.latency?.averageLatencyMs),
+      latencySampleCount: normalizeUsageNumber(point.latency?.latencySampleCount)
+    }
+  };
+}
+
+function createEmptyHomeTranslationUsage(timezone = 'Asia/Shanghai'): DesktopTranslationDailyUsageV1 {
+  const keys = buildHomeUsageDateKeys(HOME_TRANSLATION_USAGE_DAYS, timezone);
+  const points = keys.map((date) => createEmptyHomeUsagePoint(date));
+  return {
+    range: {
+      days: HOME_TRANSLATION_USAGE_DAYS,
+      timezone,
+      startDate: keys[0] ?? '',
+      endDate: keys[keys.length - 1] ?? ''
+    },
+    points,
+    summary: {
+      totalChargedCharCount: 0,
+      todayChargedCharCount: 0,
+      averageDailyChargedCharCount: 0,
+      totalBillableCharCount: 0,
+      totalTranslationCount: 0,
+      totalSuccessCount: 0,
+      totalFailedCount: 0,
+      failureRate: 0,
+      latency: {
+        minLatencyMs: 0,
+        maxLatencyMs: 0,
+        averageLatencyMs: 0,
+        latencySampleCount: 0
+      }
+    },
+    generatedAt: new Date().toISOString()
+  };
+}
+
+function normalizeHomeTranslationUsage(
+  data: DesktopTranslationDailyUsageV1 | null | undefined,
+  timezone: string
+): DesktopTranslationDailyUsageV1 {
+  const keys = buildHomeUsageDateKeys(HOME_TRANSLATION_USAGE_DAYS, timezone);
+  const byDate = new Map((data?.points ?? []).map((point) => [point.date, point] as const));
+  const points = keys.map((date) => normalizeHomeUsagePoint(byDate.get(date), date));
+  const totalChargedCharCount = points.reduce((sum, point) => sum + point.chargedCharCount, 0);
+  const totalBillableCharCount = points.reduce((sum, point) => sum + point.billableCharCount, 0);
+  const totalTranslationCount = points.reduce((sum, point) => sum + point.translationCount, 0);
+  const totalSuccessCount = points.reduce((sum, point) => sum + point.successCount, 0);
+  const totalFailedCount = points.reduce((sum, point) => sum + point.failedCount, 0);
+  return {
+    range: {
+      days: HOME_TRANSLATION_USAGE_DAYS,
+      timezone,
+      startDate: data?.range?.startDate || keys[0] || '',
+      endDate: data?.range?.endDate || keys[keys.length - 1] || ''
+    },
+    points,
+    summary: {
+      totalChargedCharCount:
+        normalizeUsageNumber(data?.summary?.totalChargedCharCount) || totalChargedCharCount,
+      todayChargedCharCount:
+        normalizeUsageNumber(data?.summary?.todayChargedCharCount) || points[points.length - 1]?.chargedCharCount || 0,
+      averageDailyChargedCharCount:
+        normalizeUsageNumber(data?.summary?.averageDailyChargedCharCount) ||
+        (points.length ? Math.round(totalChargedCharCount / points.length) : 0),
+      totalBillableCharCount:
+        normalizeUsageNumber(data?.summary?.totalBillableCharCount) || totalBillableCharCount,
+      totalTranslationCount:
+        normalizeUsageNumber(data?.summary?.totalTranslationCount) || totalTranslationCount,
+      totalSuccessCount:
+        normalizeUsageNumber(data?.summary?.totalSuccessCount) || totalSuccessCount,
+      totalFailedCount:
+        normalizeUsageNumber(data?.summary?.totalFailedCount) || totalFailedCount,
+      failureRate:
+        normalizeUsageFailureRate(data?.summary?.failureRate) ||
+        (totalTranslationCount > 0 ? totalFailedCount / totalTranslationCount : 0),
+      latency: {
+        minLatencyMs: normalizeUsageNumber(data?.summary?.latency?.minLatencyMs),
+        maxLatencyMs: normalizeUsageNumber(data?.summary?.latency?.maxLatencyMs),
+        averageLatencyMs: normalizeUsageNumber(data?.summary?.latency?.averageLatencyMs),
+        latencySampleCount: normalizeUsageNumber(data?.summary?.latency?.latencySampleCount)
+      }
+    },
+    generatedAt: data?.generatedAt || new Date().toISOString()
+  };
+}
+
+function getHomeUsageDisplayCharCount(
+  point: Pick<DesktopTranslationDailyUsagePointV1, 'billableCharCount' | 'chargedCharCount'>
+) {
+  const billableCharCount = normalizeUsageNumber(point.billableCharCount);
+  return billableCharCount > 0 ? billableCharCount : normalizeUsageNumber(point.chargedCharCount);
+}
+
+function buildHomeUsageTooltipLines(point: DesktopTranslationDailyUsagePointV1, locale: Locale) {
+  return [
+    point.date,
+    workspaceText(locale, 'home.usage.tooltip.billable', {
+      value: formatUsageNumber(getHomeUsageDisplayCharCount(point), locale)
+    }),
+    workspaceText(locale, 'home.usage.tooltip.charged', { value: formatUsageNumber(point.chargedCharCount, locale) }),
+    workspaceText(locale, 'home.usage.tooltip.success', { value: formatUsageNumber(point.successCount, locale) }),
+    workspaceText(locale, 'home.usage.tooltip.failed', { value: formatUsageNumber(point.failedCount, locale) }),
+    workspaceText(locale, 'home.usage.tooltip.failureRate', { value: formatUsagePercent(point.failureRate, locale) }),
+    workspaceText(locale, 'home.usage.tooltip.averageLatency', {
+      value: formatUsageLatency(point.latency.averageLatencyMs, locale)
+    })
+  ];
+}
+
+function buildHomeUsageTooltip(point: DesktopTranslationDailyUsagePointV1, locale: Locale) {
+  return buildHomeUsageTooltipLines(point, locale).join('\n');
+}
+
+function HomeTranslationUsageChart(props: {
+  mode: HomeTranslationUsageChartType;
+  points: DesktopTranslationDailyUsagePointV1[];
+  locale: Locale;
+}) {
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const width = 300;
+  const height = 172;
+  const paddingX = 8;
+  const top = 10;
+  const bottom = 24;
+  const chartHeight = height - top - bottom;
+  const displayValues = props.points.map((point) => getHomeUsageDisplayCharCount(point));
+  const maxValue = Math.max(1, ...displayValues);
+  const total = displayValues.reduce((sum, value) => sum + value, 0);
+  const slotWidth = (width - paddingX * 2) / Math.max(1, props.points.length);
+  const hoveredPoint =
+    typeof hoveredIndex === 'number' && hoveredIndex >= 0 && hoveredIndex < props.points.length
+      ? props.points[hoveredIndex]
+      : null;
+  const buildTooltipStyle = (index: number, x: number): CSSProperties => {
+    if (index <= 1) {
+      return { left: 8, transform: 'translateX(0)' };
+    }
+    if (index >= props.points.length - 2) {
+      return { right: 8, transform: 'translateX(0)' };
+    }
+    return { left: `${(x / width) * 100}%`, transform: 'translateX(-50%)' };
+  };
+  const hoveredTooltipX =
+    hoveredIndex === null
+      ? 0
+      : props.mode === 'pie'
+        ? 154 + (hoveredIndex % 2) * 72 + 34
+        : paddingX + slotWidth * hoveredIndex + slotWidth / 2;
+  const hoveredTooltipStyle =
+    hoveredIndex === null ? undefined : buildTooltipStyle(hoveredIndex, hoveredTooltipX);
+  const linePoints = props.points.map((point, index) => {
+    const x = paddingX + slotWidth * index + slotWidth / 2;
+    const value = displayValues[index] ?? 0;
+    const y = top + chartHeight - (value / maxValue) * chartHeight;
+    return { x, y, point, index };
+  });
+
+  if (props.mode === 'pie') {
+    const radius = 54;
+    const circumference = 2 * Math.PI * radius;
+    const centerX = 74;
+    const centerY = 86;
+    let offset = 0;
+    return (
+      <Box className="home-usage-chart home-usage-chart--pie" onMouseLeave={() => setHoveredIndex(null)}>
+        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={workspaceText(props.locale, 'home.usage.chart.pie')}>
+          <circle className="home-usage-chart__pie-track" cx={centerX} cy={centerY} r={radius} fill="none" strokeWidth="17" />
+          {total > 0 ? props.points.map((point, index) => {
+            const share = getHomeUsageDisplayCharCount(point) / total;
+            const dash = share * circumference;
+            const currentOffset = offset;
+            offset += dash;
+            const isActive = hoveredIndex === index;
+            return (
+              <circle
+                key={point.date}
+                className="home-usage-chart__pie-slice"
+                cx={centerX}
+                cy={centerY}
+                r={radius}
+                fill="none"
+                stroke={HOME_TRANSLATION_USAGE_PIE_COLORS[index % HOME_TRANSLATION_USAGE_PIE_COLORS.length]}
+                strokeWidth={isActive ? 20 : 17}
+                strokeDasharray={`${dash} ${circumference - dash}`}
+                strokeDashoffset={-currentOffset}
+                transform={`rotate(-90 ${centerX} ${centerY})`}
+                data-active={isActive ? 'true' : 'false'}
+                aria-label={buildHomeUsageTooltip(point, props.locale)}
+                onMouseEnter={() => setHoveredIndex(index)}
+                onMouseMove={() => setHoveredIndex(index)}
+              />
+            );
+          }) : null}
+          <text className="home-usage-chart__pie-total" x={centerX} y="83" textAnchor="middle">
+            {formatUsageNumber(total, props.locale)}
+          </text>
+          <text className="home-usage-chart__pie-label" x={centerX} y="102" textAnchor="middle">
+            {workspaceText(props.locale, 'home.usage.total')}
+          </text>
+          <g className="home-usage-chart__legend">
+            {props.points.map((point, index) => (
+              <g
+                key={point.date}
+                className="home-usage-chart__legend-item"
+                transform={`translate(${154 + (index % 2) * 72} ${48 + Math.floor(index / 2) * 28})`}
+                data-active={hoveredIndex === index ? 'true' : 'false'}
+                onMouseEnter={() => setHoveredIndex(index)}
+                onMouseMove={() => setHoveredIndex(index)}
+              >
+                <rect width="8" height="8" rx="2" fill={HOME_TRANSLATION_USAGE_PIE_COLORS[index % HOME_TRANSLATION_USAGE_PIE_COLORS.length]} />
+                <text x="13" y="8">{formatHomeUsageDateLabel(point.date)}</text>
+              </g>
+            ))}
+          </g>
+        </svg>
+        {hoveredPoint ? (
+          <Box className="home-usage-chart__tooltip" style={hoveredTooltipStyle}>
+            {buildHomeUsageTooltipLines(hoveredPoint, props.locale).map((line, index) => (
+              <Text key={`${hoveredPoint.date}-${index}`} className="home-usage-chart__tooltip-line" data-primary={index === 0 ? 'true' : undefined}>
+                {index === 0 ? formatHomeUsageDateLabel(line) : line}
+              </Text>
+            ))}
+          </Box>
+        ) : null}
+      </Box>
+    );
+  }
+
+  return (
+    <Box className="home-usage-chart" data-mode={props.mode} onMouseLeave={() => setHoveredIndex(null)}>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={workspaceText(props.locale, props.mode === 'line' ? 'home.usage.chart.line' : 'home.usage.chart.bar')}>
+        {props.points.map((point, index) => {
+          const x = paddingX + slotWidth * index;
+          const hitX = index === 0 ? 0 : x;
+          const hitWidth = index === 0 || index === props.points.length - 1 ? slotWidth + paddingX : slotWidth;
+          return (
+            <rect
+              key={`hit-${point.date}`}
+              className="home-usage-chart__hit-area"
+              x={hitX}
+              y={top - 6}
+              width={hitWidth}
+              height={chartHeight + bottom + 2}
+              data-active={hoveredIndex === index ? 'true' : 'false'}
+              onMouseEnter={() => setHoveredIndex(index)}
+              onMouseMove={() => setHoveredIndex(index)}
+            />
+          );
+        })}
+        {hoveredIndex !== null ? (
+          <line
+            className="home-usage-chart__guide"
+            x1={paddingX + slotWidth * hoveredIndex + slotWidth / 2}
+            x2={paddingX + slotWidth * hoveredIndex + slotWidth / 2}
+            y1={top - 4}
+            y2={height - bottom}
+          />
+        ) : null}
+        <line className="home-usage-chart__axis" x1={paddingX} x2={width - paddingX} y1={height - bottom} y2={height - bottom} />
+        {props.mode === 'bar' ? props.points.map((point, index) => {
+          const value = displayValues[index] ?? 0;
+          const barWidth = Math.min(26, slotWidth * 0.62);
+          const barHeight = Math.max(2, (value / maxValue) * chartHeight);
+          const x = paddingX + slotWidth * index + (slotWidth - barWidth) / 2;
+          const y = top + chartHeight - barHeight;
+          const isActive = hoveredIndex === index;
+          return (
+            <g key={point.date} className="home-usage-chart__bar-group" data-active={isActive ? 'true' : 'false'}>
+              <rect
+                className="home-usage-chart__bar"
+                x={x}
+                y={y}
+                width={barWidth}
+                height={barHeight}
+                rx="4"
+                aria-label={buildHomeUsageTooltip(point, props.locale)}
+              />
+              <text className="home-usage-chart__date" data-active={isActive ? 'true' : 'false'} x={x + barWidth / 2} y={height - 8} textAnchor="middle">
+                {formatHomeUsageDateLabel(point.date)}
+              </text>
+            </g>
+          );
+        }) : (
+          <>
+            <polyline
+              className="home-usage-chart__line"
+              fill="none"
+              points={linePoints.map((item) => `${item.x},${item.y}`).join(' ')}
+            />
+            {linePoints.map(({ x, y, point, index }) => (
+              <g key={point.date} className="home-usage-chart__point-group" data-active={hoveredIndex === index ? 'true' : 'false'}>
+                {hoveredIndex === index ? (
+                  <circle className="home-usage-chart__dot-halo" cx={x} cy={y} r="9" />
+                ) : null}
+                <circle
+                  className="home-usage-chart__dot"
+                  cx={x}
+                  cy={y}
+                  r={hoveredIndex === index ? 5.5 : 4}
+                  aria-label={buildHomeUsageTooltip(point, props.locale)}
+                />
+                <text className="home-usage-chart__date" data-active={hoveredIndex === index ? 'true' : 'false'} x={x} y={height - 8} textAnchor="middle">
+                  {formatHomeUsageDateLabel(point.date)}
+                </text>
+              </g>
+            ))}
+          </>
+        )}
+      </svg>
+      {hoveredPoint ? (
+        <Box className="home-usage-chart__tooltip" style={hoveredTooltipStyle}>
+          {buildHomeUsageTooltipLines(hoveredPoint, props.locale).map((line, index) => (
+            <Text key={`${hoveredPoint.date}-${index}`} className="home-usage-chart__tooltip-line" data-primary={index === 0 ? 'true' : undefined}>
+              {index === 0 ? formatHomeUsageDateLabel(line) : line}
+            </Text>
+          ))}
+        </Box>
+      ) : null}
+    </Box>
+  );
 }
 
 const DEFAULT_TRANSLATION_CHANNEL_OPTIONS: DefaultTranslationChannelV1[] = [
@@ -11752,12 +12442,20 @@ export function App() {
   const [appUpdateState, setAppUpdateState] = useState<DesktopAppUpdateStateV1 | null>(null);
   const [appUpdateCheckState, setAppUpdateCheckState] = useState<'idle' | 'checking'>('idle');
   const [appUpdateBetaPreferenceState, setAppUpdateBetaPreferenceState] = useState<'idle' | 'saving'>('idle');
+  const [homeTranslationUsage, setHomeTranslationUsage] = useState<DesktopTranslationDailyUsageResultV1 | null>(null);
+  const [homeTranslationUsageRefreshState, setHomeTranslationUsageRefreshState] = useState<'idle' | 'loading' | 'refreshing'>('idle');
+  const [homeTranslationUsageChartType, setHomeTranslationUsageChartType] =
+    useState<HomeTranslationUsageChartType>(() => readHomeTranslationUsageChartType());
   const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
   const [pluginResolutionSnapshot, setPluginResolutionSnapshot] = useState<HostPluginResolutionSnapshot | null>(null);
   const authRenderSignatureRef = useRef('');
   const summaryRenderSignatureRef = useRef('');
   const pluginResolutionRenderSignatureRef = useRef('');
   const quotaStatusBarRefreshInFlightRef = useRef(false);
+  const homeTranslationUsageRefreshInFlightRef = useRef(false);
+  const homeTranslationUsageRequestSeqRef = useRef(0);
+  const homeTranslationUsageLoginRefreshKeyRef = useRef<string | null>(null);
+  const homeTranslationUsageHomeActiveRef = useRef(false);
   const refreshingPlatformInstanceIdsRef = useRef<Set<string>>(new Set());
   const refreshingPlatformInstanceClearTimersRef = useRef<Map<string, number>>(new Map());
   const [autoRestorePromptOpen, setAutoRestorePromptOpen] = useState(false);
@@ -12236,6 +12934,78 @@ export function App() {
   }, [bridge]);
 
   const isAuthenticated = auth?.status === 'authenticated';
+  const refreshHomeTranslationUsage = useCallback(
+    async (reason: 'login' | 'home' | 'manual', force = false) => {
+      if (!bridge?.getTranslationDailyUsage || !isAuthenticated) {
+        homeTranslationUsageRequestSeqRef.current += 1;
+        homeTranslationUsageRefreshInFlightRef.current = false;
+        setHomeTranslationUsage(null);
+        setHomeTranslationUsageRefreshState('idle');
+        return;
+      }
+      if (homeTranslationUsageRefreshInFlightRef.current) {
+        return;
+      }
+      const requestSeq = homeTranslationUsageRequestSeqRef.current + 1;
+      homeTranslationUsageRequestSeqRef.current = requestSeq;
+      homeTranslationUsageRefreshInFlightRef.current = true;
+      setHomeTranslationUsageRefreshState(reason === 'manual' ? 'refreshing' : 'loading');
+      const timezone = resolveClientTimezone();
+      try {
+        const result = await bridge.getTranslationDailyUsage({
+          days: HOME_TRANSLATION_USAGE_DAYS,
+          timezone,
+          force
+        });
+        if (homeTranslationUsageRequestSeqRef.current !== requestSeq) {
+          return;
+        }
+        setHomeTranslationUsage({
+          ...result,
+          data: normalizeHomeTranslationUsage(result?.data ?? null, timezone)
+        });
+      } catch (usageError) {
+        if (homeTranslationUsageRequestSeqRef.current !== requestSeq) {
+          return;
+        }
+        const message =
+          usageError instanceof Error ? usageError.message : 'translation_daily_usage_failed';
+        setHomeTranslationUsage((current) => current ?? {
+          status: 'fallback',
+          data: createEmptyHomeTranslationUsage(timezone),
+          error: message,
+          fetchedAt: new Date().toISOString()
+        });
+      } finally {
+        homeTranslationUsageRefreshInFlightRef.current = false;
+        if (homeTranslationUsageRequestSeqRef.current === requestSeq) {
+          setHomeTranslationUsageRefreshState('idle');
+        }
+      }
+    },
+    [bridge, isAuthenticated]
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      homeTranslationUsageRequestSeqRef.current += 1;
+      homeTranslationUsageLoginRefreshKeyRef.current = null;
+      homeTranslationUsageHomeActiveRef.current = false;
+      homeTranslationUsageRefreshInFlightRef.current = false;
+      setHomeTranslationUsage(null);
+      setHomeTranslationUsageRefreshState('idle');
+      return;
+    }
+    const userKey = `${auth?.userId ?? auth?.username ?? 'authenticated'}`;
+    if (homeTranslationUsageLoginRefreshKeyRef.current === userKey) {
+      return;
+    }
+    homeTranslationUsageLoginRefreshKeyRef.current = userKey;
+    homeTranslationUsageRequestSeqRef.current += 1;
+    homeTranslationUsageRefreshInFlightRef.current = false;
+    void refreshHomeTranslationUsage('login', true);
+  }, [auth?.userId, auth?.username, isAuthenticated, refreshHomeTranslationUsage]);
+
   const copyLocale: AnnouncementLocaleV1 = resolveDesktopUiBinaryValue(locale, 'zh-CN', 'en-US');
   const copy = LOGIN_COPY[locale] ?? LOGIN_COPY['en-US']!;
   const loginSceneCopy = LOGIN_SCENE_COPY[locale] ?? LOGIN_SCENE_COPY['en-US']!;
@@ -12304,6 +13074,19 @@ export function App() {
   const isMac = windowState?.platform === 'darwin';
   const isWindows = windowState?.platform === 'win32';
   const currentWorkspaceUserId = auth?.userId ?? effectiveLocalPersistence?.currentUserId ?? null;
+
+  useEffect(() => {
+    const homeDashboardVisible = isAuthenticated && selectedSection === 'home' && !selectedWorkbenchTool;
+    if (!homeDashboardVisible) {
+      homeTranslationUsageHomeActiveRef.current = false;
+      return;
+    }
+    if (homeTranslationUsageHomeActiveRef.current) {
+      return;
+    }
+    homeTranslationUsageHomeActiveRef.current = true;
+    void refreshHomeTranslationUsage('home', false);
+  }, [isAuthenticated, refreshHomeTranslationUsage, selectedSection, selectedWorkbenchTool]);
 
   useEffect(() => {
     if (isResizingSocialQuickPhraseDockRef.current) {
@@ -18858,6 +19641,19 @@ export function App() {
       return platform ? [platform] : [];
     })
   ).filter((column) => column.length > 0);
+  const homeTranslationUsageData = normalizeHomeTranslationUsage(
+    homeTranslationUsage?.data ?? null,
+    homeTranslationUsage?.data?.range?.timezone || resolveClientTimezone()
+  );
+  const homeTranslationUsageDisplayValues = homeTranslationUsageData.points.map((point) =>
+    getHomeUsageDisplayCharCount(point)
+  );
+  const homeTranslationUsageDisplayTotal = homeTranslationUsageDisplayValues.reduce((sum, value) => sum + value, 0);
+  const homeTranslationUsageDisplayToday =
+    homeTranslationUsageDisplayValues[homeTranslationUsageDisplayValues.length - 1] ?? 0;
+  const homeTranslationUsageDisplayAverage = homeTranslationUsageDisplayValues.length
+    ? Math.round(homeTranslationUsageDisplayTotal / homeTranslationUsageDisplayValues.length)
+    : 0;
   type HomeOverviewRow = {
     id: string;
     label: string;
@@ -18879,22 +19675,22 @@ export function App() {
       Icon: IconUsersGroup
     },
     {
-      id: 'platforms',
-      label: workspaceText(locale, 'home.overview.platforms'),
-      value: String(registeredPlatforms.length),
-      iconSrc: homeOverviewIconPlatforms
+      id: 'usage-total',
+      label: workspaceText(locale, 'home.usage.total'),
+      value: formatUsageNumber(homeTranslationUsageDisplayTotal, locale),
+      Icon: IconChartBar
     },
     {
-      id: 'mode',
-      label: workspaceText(locale, 'home.overview.mode'),
-      value: entitlementModeLabel,
-      iconSrc: homeOverviewIconMode
+      id: 'usage-today',
+      label: workspaceText(locale, 'home.usage.today'),
+      value: formatUsageNumber(homeTranslationUsageDisplayToday, locale),
+      Icon: IconActivity
     },
     {
-      id: 'entitlement',
-      label: entitlementPrimaryLabel,
-      value: quotaStatusBarDisplayValue,
-      iconSrc: homeOverviewIconEntitlement
+      id: 'usage-average',
+      label: workspaceText(locale, 'home.usage.average'),
+      value: formatUsageNumber(homeTranslationUsageDisplayAverage, locale),
+      Icon: IconChartLine
     }
   ];
   const homeOverviewPrimaryRows = homeOverviewRows.slice(0, 2);
@@ -18960,6 +19756,104 @@ export function App() {
             </Group>
           ))}
         </Stack>
+      </Box>
+    </Box>
+  );
+  const isHomeTranslationUsageRefreshing = homeTranslationUsageRefreshState !== 'idle';
+  const homeTranslationUsageStatusLabel =
+    isHomeTranslationUsageRefreshing
+      ? workspaceText(locale, 'home.usage.loading')
+      : homeTranslationUsage?.status === 'stale'
+        ? workspaceText(locale, 'home.usage.stale')
+        : homeTranslationUsage?.status === 'fallback' && homeTranslationUsage?.error
+          ? workspaceText(locale, 'home.usage.unavailable')
+          : '';
+  const homeTranslationUsageStatusTone =
+    isHomeTranslationUsageRefreshing
+      ? 'loading'
+      : homeTranslationUsage?.status === 'stale'
+        ? 'warning'
+        : homeTranslationUsage?.status === 'fallback' && homeTranslationUsage?.error
+          ? 'danger'
+          : 'normal';
+  const homeTranslationUsageCard = (
+    <Box className="home-usage-section">
+      <Box className="home-usage-section__heading">
+        <Text className="home-aside-section__title home-usage-section__title">
+          {workspaceText(locale, 'home.usage.title')}
+        </Text>
+        {homeTranslationUsageStatusLabel ? (
+          <Text className="home-usage-card__status" data-tone={homeTranslationUsageStatusTone}>
+            {homeTranslationUsageStatusLabel}
+          </Text>
+        ) : null}
+      </Box>
+      <Box className="home-aside-card home-aside-card--usage">
+        <Group
+          justify="flex-end"
+          align="center"
+          gap={4}
+          wrap="nowrap"
+          className="home-usage-card__toolbar"
+        >
+          <div className="home-usage-chart-switch" role="tablist" aria-label={workspaceText(locale, 'home.usage.title')}>
+            {HOME_TRANSLATION_USAGE_CHART_TYPES.map((chartType) => {
+              const ChartIcon =
+                chartType === 'line'
+                  ? IconChartLine
+                  : chartType === 'pie'
+                    ? IconChartPie
+                    : IconChartBar;
+              const chartLabelKey: WorkspaceUiTextKey =
+                chartType === 'line'
+                  ? 'home.usage.chart.line'
+                  : chartType === 'pie'
+                    ? 'home.usage.chart.pie'
+                    : 'home.usage.chart.bar';
+              const chartLabel = workspaceText(locale, chartLabelKey);
+              return (
+                <button
+                  key={chartType}
+                  type="button"
+                  className="home-usage-chart-switch__button"
+                  role="tab"
+                  aria-selected={homeTranslationUsageChartType === chartType}
+                  aria-label={chartLabel}
+                  title={chartLabel}
+                  data-active={homeTranslationUsageChartType === chartType ? 'true' : 'false'}
+                  onClick={() => {
+                    setHomeTranslationUsageChartType(chartType);
+                    persistHomeTranslationUsageChartType(chartType);
+                  }}
+                >
+                  <ChartIcon size={14} stroke={2} />
+                </button>
+              );
+            })}
+          </div>
+          <ActionIcon
+            className="home-usage-card__refresh"
+            variant="subtle"
+            radius="xl"
+            size="sm"
+            aria-label={workspaceText(locale, 'settings.action.refresh')}
+            title={workspaceText(locale, 'settings.action.refresh')}
+            disabled={isHomeTranslationUsageRefreshing}
+            onClick={() => void refreshHomeTranslationUsage('manual', true)}
+          >
+            <IconRefresh
+              className="home-usage-card__refresh-icon"
+              data-spinning={isHomeTranslationUsageRefreshing ? 'true' : undefined}
+              size={15}
+              stroke={2}
+            />
+          </ActionIcon>
+        </Group>
+        <HomeTranslationUsageChart
+          mode={homeTranslationUsageChartType}
+          points={homeTranslationUsageData.points}
+          locale={locale}
+        />
       </Box>
     </Box>
   );
@@ -26398,6 +27292,7 @@ export function App() {
 
                           <Box className="home-dashboard__overview">
                             {homeOverviewCard}
+                            {homeTranslationUsageCard}
                           </Box>
                         </Box>
                       </>

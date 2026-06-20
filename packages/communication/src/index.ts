@@ -6,6 +6,7 @@ export * from './auth-client';
 export * from './consumption-mode-client';
 export * from './device-runtime-client';
 export * from './entitlement-client';
+export * from './translation-usage-client';
 export * from './runtime-control-client';
 export * from './registry-client';
 export * from './plugin-control-client';

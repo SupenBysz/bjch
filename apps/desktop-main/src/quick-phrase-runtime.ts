@@ -32,6 +32,11 @@ import type { AssetClient, AssetServiceAuthContext, QuickPhraseAuthContext, Quic
 import { QuickPhraseClientError } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
 import type { RuntimeIdentityRuntime } from './runtime-identity';
+import {
+  createIgnoredOnlyLegacyQuickPhraseImportPreview,
+  mergeLegacyQuickPhraseImportPreview,
+  normalizeLegacyQuickPhraseImportFile
+} from './quick-phrase-import-normalizer';
 
 export interface QuickPhraseRuntime {
   getCapability(options?: { forceRefresh?: boolean }): Promise<QuickPhraseCapabilitySnapshotV1>;
@@ -52,7 +57,7 @@ export interface QuickPhraseRuntime {
   commitImport(importId: string): Promise<QuickPhraseImportPreviewV1>;
   generateTitle(payload: QuickPhraseTitleGenerateRequestV1): Promise<QuickPhraseTitleGenerateResultV1>;
   exportPhrases(): Promise<QuickPhraseExportResultV1>;
-  uploadMedia(input: { replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>; filePath: string }): Promise<QuickPhraseMediaUploadResultV1>;
+  uploadMedia(input: { replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>; filePath: string }): Promise<QuickPhraseMediaUploadResultV1>;
   getMediaPreview(input: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   onCapabilityChanged(listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void): () => void;
 }
@@ -70,6 +75,7 @@ const QUICK_PHRASE_CAPABILITY_TTL_MS = 15_000;
 const QUICK_PHRASE_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const QUICK_PHRASE_MAX_VOICE_BYTES = 20 * 1024 * 1024;
 const QUICK_PHRASE_MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const QUICK_PHRASE_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const QUICK_PHRASE_VOICE_EXTENSIONS = new Set(['.ogg', '.opus', '.mp3', '.m4a', '.aac', '.wav', '.amr']);
 const QUICK_PHRASE_VIDEO_EXTENSIONS = new Set(['.mp4', '.3gp', '.mov', '.m4v']);
 const QUICK_PHRASE_VOICE_MIME_BY_EXTENSION: Record<string, string> = {
@@ -173,6 +179,20 @@ function inferMediaMimeType(filePath: string, replyType: QuickPhraseMediaReplyTy
   }
 }
 
+function inferQuickPhraseMediaReplyType(filePath: string): QuickPhraseMediaReplyType {
+  const extension = path.extname(filePath).toLowerCase();
+  if (QUICK_PHRASE_IMAGE_EXTENSIONS.has(extension)) {
+    return 'image';
+  }
+  if (QUICK_PHRASE_VOICE_EXTENSIONS.has(extension)) {
+    return 'voice';
+  }
+  if (QUICK_PHRASE_VIDEO_EXTENSIONS.has(extension)) {
+    return 'video';
+  }
+  throw new Error('quick_phrase_media_type_invalid');
+}
+
 function validateMediaFile(filePath: string, replyType: QuickPhraseMediaReplyType, size: number) {
   const extension = path.extname(filePath).toLowerCase();
   if (replyType === 'voice') {
@@ -193,7 +213,7 @@ function validateMediaFile(filePath: string, replyType: QuickPhraseMediaReplyTyp
     }
     return;
   }
-  if (!['.jpg', '.jpeg', '.png', '.webp'].includes(extension)) {
+  if (!QUICK_PHRASE_IMAGE_EXTENSIONS.has(extension)) {
     throw new Error('quick_phrase_image_type_invalid');
   }
   if (size <= 0 || size > QUICK_PHRASE_MAX_IMAGE_BYTES) {
@@ -693,6 +713,18 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
     async previewImportFile(payload) {
       return requestWrite(async () => {
         const auth = await buildAuthContext();
+        const legacyImport = normalizeLegacyQuickPhraseImportFile(payload.content ?? '');
+        if (legacyImport) {
+          if (legacyImport.rows.length === 0) {
+            return createIgnoredOnlyLegacyQuickPhraseImportPreview(legacyImport);
+          }
+          const preview = await options.client.previewImport(
+            { rows: legacyImport.rows },
+            auth,
+            buildCorrelationId('quick-phrase-import-preview-file-legacy')
+          );
+          return mergeLegacyQuickPhraseImportPreview(preview, legacyImport);
+        }
         return options.client.previewImportFile(payload, auth, buildCorrelationId('quick-phrase-import-preview-file'));
       });
     },
@@ -726,12 +758,14 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
     },
     async uploadMedia(input) {
       return requestWrite(async () => {
-        const replyType: QuickPhraseMediaReplyType =
-          input.replyType === 'voice' ? 'voice' : input.replyType === 'video' ? 'video' : 'image';
         const filePath = `${input.filePath ?? ''}`.trim();
         if (!filePath) {
           throw new Error('quick_phrase_media_file_required');
         }
+        const replyType: QuickPhraseMediaReplyType =
+          input.replyType === 'voice' || input.replyType === 'video' || input.replyType === 'image'
+            ? input.replyType
+            : inferQuickPhraseMediaReplyType(filePath);
         const fileStat = await stat(filePath);
         if (!fileStat.isFile()) {
           throw new Error('quick_phrase_media_file_invalid');

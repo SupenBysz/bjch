@@ -74,6 +74,8 @@ import type {
   DesktopSupportTicketListResultV1,
   DebugSessionV1,
   DesktopConsumptionModePolicyV1,
+  DesktopTranslationDailyUsageRequestV1,
+  DesktopTranslationDailyUsageResultV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogSubmitArgsV1,
@@ -782,6 +784,7 @@ export interface DesktopBridgeApi {
   getUiLanguageMessages(args: { locale: DesktopUiLocale }): Promise<DesktopUiLanguageMessagesSnapshot>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   getRuntimePerformanceSnapshot(): Promise<DesktopRuntimePerformanceSnapshotV1>;
+  getTranslationDailyUsage(args?: DesktopTranslationDailyUsageRequestV1): Promise<DesktopTranslationDailyUsageResultV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   switchActiveContext(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   verifyRegisterInvitation(args: Kt4InvitationVerifyRequestV1): Promise<Kt4InvitationVerifyResultV1>;
@@ -1207,8 +1210,8 @@ export interface DesktopBridgeApi {
   batchDeleteQuickPhrase(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
-  selectQuickPhraseMedia(args: {
-    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
+  selectQuickPhraseMedia(args?: {
+    replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
   }): Promise<QuickPhraseMediaUploadResultV1 | null>;
   getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   listQuickPhraseCustomerSendStates(
@@ -1684,6 +1687,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getRuntimePerformanceSnapshot() {
     return invokeDesktopChannel('get-runtime-performance-snapshot');
+  },
+  async getTranslationDailyUsage(args) {
+    return invokeDesktopChannel('get-translation-daily-usage', args);
   },
   async login(args) {
     return invokeDesktopChannel('auth-login', args);

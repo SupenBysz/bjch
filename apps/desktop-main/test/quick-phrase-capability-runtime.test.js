@@ -35,6 +35,7 @@ test('quick phrase media supports the unified compatible format set', () => {
 
   assert.match(runtimeSource, /QUICK_PHRASE_VOICE_EXTENSIONS = new Set\(\['\.ogg', '\.opus', '\.mp3', '\.m4a', '\.aac', '\.wav', '\.amr'\]\)/);
   assert.match(runtimeSource, /QUICK_PHRASE_VIDEO_EXTENSIONS = new Set\(\['\.mp4', '\.3gp', '\.mov', '\.m4v'\]\)/);
+  assert.match(runtimeSource, /QUICK_PHRASE_IMAGE_EXTENSIONS = new Set\(\['\.jpg', '\.jpeg', '\.png', '\.webp'\]\)/);
   assert.match(runtimeSource, /'\.opus': 'audio\/ogg'/);
   assert.match(runtimeSource, /'\.mp3': 'audio\/mpeg'/);
   assert.match(runtimeSource, /'\.m4a': 'audio\/mp4'/);
@@ -47,9 +48,14 @@ test('quick phrase media supports the unified compatible format set', () => {
   assert.match(runtimeSource, /function validateVoiceSignature/);
   assert.match(runtimeSource, /function validateVideoSignature/);
   assert.match(runtimeSource, /function readVoiceDurationSeconds/);
+  assert.match(runtimeSource, /function inferQuickPhraseMediaReplyType/);
+  assert.match(runtimeSource, /inferQuickPhraseMediaReplyType\(filePath\)/);
   assert.doesNotMatch(runtimeSource, /quick_phrase_voice_duration_unavailable/);
+  assert.match(ipcSource, /const unifiedFilters = \[/);
+  assert.match(ipcSource, /name: 'Media files'/);
   assert.match(ipcSource, /extensions: \['ogg', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'amr'\]/);
   assert.match(ipcSource, /extensions: \['mp4', '3gp', 'mov', 'm4v'\]/);
+  assert.match(ipcSource, /runtime\.uploadMedia\(\{ replyType, filePath: result\.filePaths\[0\] \}\)/);
   assert.match(indexSource, /function isQuickPhraseVoiceBubbleMedia/);
   assert.match(indexSource, /extension === '\.opus'/);
   assert.match(indexSource, /telegram' && isQuickPhraseVoiceBubbleMedia\(media\)/);

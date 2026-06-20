@@ -43,8 +43,8 @@ export interface QuickPhraseDesktopBridge {
   batchDeleteQuickPhrase(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
-  selectQuickPhraseMedia(args: {
-    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
+  selectQuickPhraseMedia(args?: {
+    replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
   }): Promise<QuickPhraseMediaUploadResultV1 | null>;
   getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
@@ -86,6 +86,9 @@ export function normalizeQuickPhraseError(error: unknown) {
   const lower = message.toLowerCase();
   if (lower.includes('quick_phrase_conflict')) {
     return '当前分类下已存在相同标题和内容的话术';
+  }
+  if (lower.includes('quick_phrase_media_type_invalid')) {
+    return '暂不支持该文件格式，请选择图片、音频或视频文件';
   }
   if (lower.includes('quick_phrase_voice_type_invalid')) {
     return '暂不支持该音频格式，请选择 OGG、OPUS、MP3、M4A、AAC、WAV 或 AMR 文件';
@@ -172,8 +175,8 @@ export const quickPhraseClient = {
   reorderPhrases(payload: ReorderQuickPhrasesRequestV1) {
     return getQuickPhraseBridge().reorderQuickPhrases(payload);
   },
-  selectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>) {
-    return getQuickPhraseBridge().selectQuickPhraseMedia({ replyType });
+  selectMedia(replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>) {
+    return getQuickPhraseBridge().selectQuickPhraseMedia(replyType ? { replyType } : undefined);
   },
   getMediaPreview(assetId: string, ttlSeconds?: number) {
     return getQuickPhraseBridge().getQuickPhraseMediaPreview({ assetId, ttlSeconds });

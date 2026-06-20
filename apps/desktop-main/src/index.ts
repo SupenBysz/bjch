@@ -26,6 +26,7 @@ import {
   createContactProfileClient,
   createConsumptionModeClient,
   createEntitlementClient,
+  createTranslationUsageClient,
   createQuickPhraseClient,
   createAnnouncementClient,
   createSupportClient,
@@ -129,6 +130,8 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
   DesktopNetworkEgressProbeV1,
+  DesktopTranslationDailyUsageRequestV1,
+  DesktopTranslationDailyUsageResultV1,
   DesktopQuickPhraseCustomerSendStateListRequestV1,
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
@@ -260,6 +263,7 @@ import { createDuplicateFanWorkbenchRuntime } from './duplicate-fan-workbench-ru
 import { createValidContactRuntimeContactSyncOutbox } from './valid-contact-runtime-sync-outbox';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createConsumptionModeRuntime } from './consumption-mode-runtime';
+import { createTranslationUsageRuntime } from './translation-usage-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
 import {
   createConversationArchiveRuntime,
@@ -1427,6 +1431,7 @@ const billingServiceBaseUrl = resolveKt4ServiceBaseUrl(
   process.env.KT4_BILLING_SERVICE_URL,
   process.env.KT4_BILLING_BASE_URL
 );
+const translationUsageServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_TRANSLATION_USAGE_SERVICE_URL);
 const privateServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PRIVATE_SERVICE_URL);
 const privateServiceConfigured = Boolean(
   normalizeConfiguredBaseUrl(process.env.KT4_PRIVATE_SERVICE_URL) ??
@@ -1733,6 +1738,10 @@ const entitlementClient = createEntitlementClient({
 
 const consumptionModeClient = createConsumptionModeClient({
   baseUrl: billingServiceBaseUrl
+});
+
+const translationUsageClient = createTranslationUsageClient({
+  baseUrl: translationUsageServiceBaseUrl
 });
 
 const pluginControlClient = createPluginControlClient({
@@ -3107,6 +3116,10 @@ const entitlementRuntime = createEntitlementRuntime({
   client: entitlementClient,
   authRuntime,
   identityRuntime: runtimeIdentityRuntime
+});
+const translationUsageRuntime = createTranslationUsageRuntime({
+  client: translationUsageClient,
+  authRuntime
 });
 const ENTITLEMENT_CHARGED_TRANSLATION_REFRESH_COALESCE_MS = 1_000;
 let chargedTranslationEntitlementRefreshTimer: NodeJS.Timeout | null = null;
@@ -9981,6 +9994,7 @@ async function clearSignedInDesktopState() {
     recoverableCount: 0
   };
   entitlementRuntime.clear();
+  translationUsageRuntime.clear();
   consumptionModeRuntime.clear();
   conversationAssetRuntime.clear();
   runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
@@ -27759,6 +27773,16 @@ ipcMain.handle(
   }
 );
 
+ipcMain.handle(
+  'kt4-desktop:get-translation-daily-usage',
+  async (
+    _event,
+    args?: DesktopTranslationDailyUsageRequestV1
+  ): Promise<DesktopTranslationDailyUsageResultV1> => {
+    return translationUsageRuntime.getDailyUsage(args);
+  }
+);
+
 ipcMain.handle('kt4-desktop:network-log-list', async () => networkLogRuntime.snapshot());
 
 ipcMain.handle('kt4-desktop:network-log-clear', async () => networkLogRuntime.clear());
@@ -27856,6 +27880,7 @@ ipcMain.handle(
     const snapshot = await authRuntime.switchActiveContext(args);
     if (snapshot.status === 'authenticated' && snapshot.userId) {
       runtimeIdentityRuntime.clear();
+      translationUsageRuntime.clear();
       await runtimeIdentityRuntime.sync('desktop-auth-context-switch');
       runtimeContext.identity = {
         ...runtimeContext.identity,
@@ -29960,6 +29985,7 @@ ipcMain.handle(
     if (snapshot.status === 'authenticated' && snapshot.userId) {
       resetAuthSessionExpiredSingleflight();
       entitlementRuntime.clear();
+      translationUsageRuntime.clear();
       broadcastEntitlementStatusBarChanged('desktop-entitlement-login-reset', entitlementRuntime.snapshot());
       await hydrateAuthenticatedDesktopState(snapshot, 'login');
     } else {
@@ -29973,6 +29999,7 @@ ipcMain.handle(
       runtimeIdentityRuntime.clear();
       await resetPrivateServiceContext();
       entitlementRuntime.clear();
+      translationUsageRuntime.clear();
       conversationAssetRuntime.clear();
       runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
     }

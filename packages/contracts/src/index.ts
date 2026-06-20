@@ -16,6 +16,7 @@ export * from './conversation-event';
 export * from './conversation-archive';
 export * from './checkpoint';
 export * from './translation';
+export * from './translation-usage';
 export * from './risk-participant-identity';
 export * from './send-gate';
 export * from './debug';

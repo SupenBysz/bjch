@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { IconKey, IconLogout } from '@tabler/icons-react';
-import { normalizeDesktopUiLocale, type DesktopUiLocale } from './i18n/locales';
+import { normalizeDesktopUiLocale, resolveDesktopUiLocalizedText, type DesktopUiLocale } from './i18n/locales';
 import {
   ThemedWindowShell,
   resolveWindowThemeFromLocation,
@@ -41,13 +41,36 @@ function resolveLocaleFromLocation(): DesktopUiLocale {
 }
 
 function buildFallbackPayload(locale: DesktopUiLocale, theme: DesktopWindowTheme): AccountMenuWindowPayload {
-  const isChinese = locale.toLowerCase().startsWith('zh');
   return {
     locale,
     theme,
     labels: {
-      changePassword: isChinese ? '修改密码' : 'Change password',
-      logout: isChinese ? '退出登陆' : 'Log out'
+      changePassword: resolveDesktopUiLocalizedText(locale, {
+        'zh-CN': '修改密码',
+        'en-US': 'Change password',
+        'zh-TW': '修改密碼',
+        'ja-JP': 'パスワードを変更',
+        'ko-KR': '비밀번호 변경',
+        'th-TH': 'เปลี่ยนรหัสผ่าน',
+        'vi-VN': 'Đổi mật khẩu',
+        'id-ID': 'Ubah kata sandi',
+        my: 'စကားဝှက် ပြောင်းရန်',
+        'es-ES': 'Cambiar contraseña',
+        'pt-BR': 'Alterar senha'
+      }),
+      logout: resolveDesktopUiLocalizedText(locale, {
+        'zh-CN': '退出登陆',
+        'en-US': 'Log out',
+        'zh-TW': '登出',
+        'ja-JP': 'ログアウト',
+        'ko-KR': '로그아웃',
+        'th-TH': 'ออกจากระบบ',
+        'vi-VN': 'Đăng xuất',
+        'id-ID': 'Keluar',
+        my: 'ထွက်ရန်',
+        'es-ES': 'Cerrar sesión',
+        'pt-BR': 'Sair'
+      })
     }
   };
 }

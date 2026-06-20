@@ -207,6 +207,10 @@ type QuickPhraseTextKey =
   | 'type.image'
   | 'type.voice'
   | 'type.video'
+  | 'phraseKind.text'
+  | 'phraseKind.image'
+  | 'phraseKind.voice'
+  | 'phraseKind.video'
   | 'platformExample'
   | 'platformExampleWithValue'
   | 'expandAll'
@@ -249,6 +253,10 @@ type QuickPhraseTextKey =
   | 'selectImage'
   | 'selectVoice'
   | 'selectVideo'
+  | 'selectMediaFile'
+  | 'replaceMediaFile'
+  | 'removeMediaFile'
+  | 'mediaUploadHint'
   | 'mediaSelected'
   | 'voiceDuration'
   | 'category'
@@ -619,6 +627,58 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
         'my': 'ဗီဒီယို',
 'es-ES': 'Vídeo',
     'pt-BR': 'Vídeo'
+  },
+  'phraseKind.text': {
+    'zh-CN': '话术',
+    'en-US': 'Text phrase',
+    'zh-TW': '話術',
+    'ja-JP': 'テキスト返信',
+    'ko-KR': '문구 답변',
+    'th-TH': 'ข้อความตอบกลับ',
+    'vi-VN': 'Câu văn bản',
+    'id-ID': 'Frasa teks',
+        'my': 'စာသား စကားလုံး',
+'es-ES': 'Frase de texto',
+    'pt-BR': 'Frase de texto'
+  },
+  'phraseKind.image': {
+    'zh-CN': '图片话术',
+    'en-US': 'Image phrase',
+    'zh-TW': '圖片話術',
+    'ja-JP': '画像返信',
+    'ko-KR': '이미지 답변',
+    'th-TH': 'คำตอบรูปภาพ',
+    'vi-VN': 'Câu hình ảnh',
+    'id-ID': 'Frasa gambar',
+        'my': 'ပုံ စကားလုံး',
+'es-ES': 'Frase con imagen',
+    'pt-BR': 'Frase com imagem'
+  },
+  'phraseKind.voice': {
+    'zh-CN': '语音话术',
+    'en-US': 'Voice phrase',
+    'zh-TW': '語音話術',
+    'ja-JP': '音声返信',
+    'ko-KR': '음성 답변',
+    'th-TH': 'คำตอบเสียง',
+    'vi-VN': 'Câu thoại',
+    'id-ID': 'Frasa suara',
+        'my': 'အသံ စကားလုံး',
+'es-ES': 'Frase de voz',
+    'pt-BR': 'Frase de voz'
+  },
+  'phraseKind.video': {
+    'zh-CN': '视频话术',
+    'en-US': 'Video phrase',
+    'zh-TW': '影片話術',
+    'ja-JP': '動画返信',
+    'ko-KR': '동영상 답변',
+    'th-TH': 'คำตอบวิดีโอ',
+    'vi-VN': 'Câu video',
+    'id-ID': 'Frasa video',
+        'my': 'ဗီဒီယို စကားလုံး',
+'es-ES': 'Frase con vídeo',
+    'pt-BR': 'Frase com vídeo'
   },
   platformExample: {
     'zh-CN': '平台范围，例如 telegram',
@@ -1154,17 +1214,69 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'pt-BR': 'Selecionar áudio'
   },
   selectVideo: {
-    'zh-CN': '选择MP4',
-    'en-US': 'Select MP4',
-    'zh-TW': '選擇MP4',
-    'ja-JP': 'MP4を選択',
-    'ko-KR': 'MP4 선택',
-    'th-TH': 'เลือก MP4',
-    'vi-VN': 'Chọn MP4',
-    'id-ID': 'Pilih MP4',
-        'my': 'MP4 ကိုရွေးချယ်ပါ။',
-'es-ES': 'Elegir MP4',
-    'pt-BR': 'Selecionar MP4'
+    'zh-CN': '选择视频',
+    'en-US': 'Select video',
+    'zh-TW': '選擇影片',
+    'ja-JP': '動画を選択',
+    'ko-KR': '동영상 선택',
+    'th-TH': 'เลือกวิดีโอ',
+    'vi-VN': 'Chọn video',
+    'id-ID': 'Pilih video',
+        'my': 'ဗီဒီယိုရွေးပါ',
+'es-ES': 'Elegir vídeo',
+    'pt-BR': 'Selecionar vídeo'
+  },
+  selectMediaFile: {
+    'zh-CN': '选择文件',
+    'en-US': 'Select file',
+    'zh-TW': '選擇檔案',
+    'ja-JP': 'ファイルを選択',
+    'ko-KR': '파일 선택',
+    'th-TH': 'เลือกไฟล์',
+    'vi-VN': 'Chọn tệp',
+    'id-ID': 'Pilih file',
+        'my': 'ဖိုင်ရွေးပါ',
+'es-ES': 'Seleccionar archivo',
+    'pt-BR': 'Selecionar arquivo'
+  },
+  replaceMediaFile: {
+    'zh-CN': '更换文件',
+    'en-US': 'Replace file',
+    'zh-TW': '更換檔案',
+    'ja-JP': 'ファイルを変更',
+    'ko-KR': '파일 교체',
+    'th-TH': 'เปลี่ยนไฟล์',
+    'vi-VN': 'Đổi tệp',
+    'id-ID': 'Ganti file',
+        'my': 'ဖိုင်ပြောင်းပါ',
+'es-ES': 'Cambiar archivo',
+    'pt-BR': 'Trocar arquivo'
+  },
+  removeMediaFile: {
+    'zh-CN': '移除文件',
+    'en-US': 'Remove file',
+    'zh-TW': '移除檔案',
+    'ja-JP': 'ファイルを削除',
+    'ko-KR': '파일 제거',
+    'th-TH': 'ลบไฟล์',
+    'vi-VN': 'Gỡ tệp',
+    'id-ID': 'Hapus file',
+        'my': 'ဖိုင်ဖယ်ရှားပါ',
+'es-ES': 'Quitar archivo',
+    'pt-BR': 'Remover arquivo'
+  },
+  mediaUploadHint: {
+    'zh-CN': '上传图片、语音或视频后会自动识别话术类型。',
+    'en-US': 'Upload an image, voice, or video file to detect the phrase type automatically.',
+    'zh-TW': '上傳圖片、語音或影片後會自動識別話術類型。',
+    'ja-JP': '画像、音声、動画をアップロードすると種類を自動判定します。',
+    'ko-KR': '이미지, 음성 또는 동영상을 업로드하면 유형을 자동으로 감지합니다.',
+    'th-TH': 'อัปโหลดรูปภาพ เสียง หรือวิดีโอเพื่อระบุประเภทอัตโนมัติ',
+    'vi-VN': 'Tải ảnh, thoại hoặc video để tự nhận diện loại.',
+    'id-ID': 'Unggah gambar, suara, atau video untuk mendeteksi tipe otomatis.',
+        'my': 'ပုံ၊ အသံ သို့မဟုတ် ဗီဒီယိုတင်ပါက အမျိုးအစားကို အလိုအလျောက်သတ်မှတ်ပါမည်။',
+'es-ES': 'Sube imagen, voz o vídeo para detectar el tipo automáticamente.',
+    'pt-BR': 'Envie imagem, voz ou vídeo para detectar o tipo automaticamente.'
   },
   mediaSelected: {
     'zh-CN': '已选择 {name}',
@@ -1421,6 +1533,11 @@ function quickPhraseReplyTypeLabel(locale: Locale, replyType?: QuickPhraseReplyT
   return quickPhraseText(locale, `type.${normalized}` as QuickPhraseTextKey);
 }
 
+export function quickPhraseKindLabel(locale: Locale, replyType?: QuickPhraseReplyTypeV1 | null) {
+  const normalized = replyType === 'image' || replyType === 'voice' || replyType === 'video' ? replyType : 'text';
+  return quickPhraseText(locale, `phraseKind.${normalized}` as QuickPhraseTextKey);
+}
+
 function formatDurationSeconds(seconds?: number | null) {
   const value = Math.floor(Number(seconds ?? 0));
   if (!Number.isFinite(value) || value <= 0) {
@@ -1486,6 +1603,12 @@ export function buildEmptyDraft(categoryId = '', replyType: QuickPhraseReplyType
   };
 }
 
+function isQuickPhraseMediaReplyType(
+  replyType: QuickPhraseReplyTypeV1 | null | undefined
+): replyType is Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'> {
+  return replyType === 'image' || replyType === 'voice' || replyType === 'video';
+}
+
 function splitLooseList(value: string) {
   return value
     .split(/[,\n;，；|]/g)
@@ -1539,18 +1662,22 @@ export function normalizePhrasePayload(
   options: { includeEmptyCategoryId?: boolean } = {}
 ): CreateQuickPhraseRequestV1 {
   const categoryId = draft.categoryId.trim();
+  const mediaReplyType = isQuickPhraseMediaReplyType(draft.replyType) ? draft.replyType : 'image';
+  const hasMedia = Boolean(draft.mediaAssetId || draft.mediaObjectKey);
+  const replyType: QuickPhraseReplyTypeV1 = hasMedia ? mediaReplyType : 'text';
+  const isMedia = replyType !== 'text';
   return {
     categoryId: categoryId || (options.includeEmptyCategoryId ? '' : undefined),
-    replyType: draft.replyType,
+    replyType,
     title: draft.title.trim(),
-    content: draft.content.trim(),
+    content: isMedia ? '' : draft.content.trim(),
     remark: draft.remark.trim(),
-    mediaAssetId: draft.mediaAssetId || undefined,
-    mediaObjectKey: draft.mediaObjectKey || undefined,
-    mediaMimeType: draft.mediaMimeType || undefined,
-    mediaFileName: draft.mediaFileName || undefined,
-    mediaFileSize: draft.mediaFileSize || undefined,
-    durationSeconds: draft.durationSeconds || undefined,
+    mediaAssetId: isMedia ? draft.mediaAssetId || undefined : undefined,
+    mediaObjectKey: isMedia ? draft.mediaObjectKey || undefined : undefined,
+    mediaMimeType: isMedia ? draft.mediaMimeType || undefined : undefined,
+    mediaFileName: isMedia ? draft.mediaFileName || undefined : undefined,
+    mediaFileSize: isMedia ? draft.mediaFileSize || undefined : undefined,
+    durationSeconds: isMedia && replyType === 'voice' ? draft.durationSeconds || undefined : undefined,
     tags: splitLooseList(draft.tagsText),
     platformScope: normalizePlatformScopeValues(draft.platformScopeText),
     variables: splitLooseList(draft.variablesText),
@@ -1718,7 +1845,8 @@ export interface QuickPhraseEditorFormProps {
   draft: QuickPhraseDraft;
   setDraft: Dispatch<SetStateAction<QuickPhraseDraft>>;
   categoryOptions: Array<{ value: string; label: string }>;
-  onSelectMedia: (replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>) => void;
+  onSelectMedia: () => void;
+  onRemoveMedia: () => void;
   onCancel: () => void;
   onSave: () => void;
 }
@@ -1731,6 +1859,7 @@ export function QuickPhraseEditorForm({
   setDraft,
   categoryOptions,
   onSelectMedia,
+  onRemoveMedia,
   onCancel,
   onSave
 }: QuickPhraseEditorFormProps) {
@@ -1859,71 +1988,41 @@ export function QuickPhraseEditorForm({
 
   return (
     <Stack gap="sm" className="quick-phrase-modal-body">
-      <Group gap="sm" align="flex-start" wrap="nowrap">
-        <TextInput
-          classNames={themedFieldClassNames}
-          label={quickPhraseText(locale, 'phraseTitle')}
-          value={draft.title}
-          disabled={!writable || autoGenerateTitle || titleGenerating}
-          error={titleGenerateError}
-          rightSection={titleGenerating ? <Loader size={14} /> : undefined}
-          style={{ flex: 1 }}
-          onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
-        />
-        {draft.replyType === 'text' ? (
+      <Stack gap={6}>
+        <Group gap="sm" align="flex-start" wrap="nowrap">
+          <TextInput
+            classNames={themedFieldClassNames}
+            label={quickPhraseText(locale, 'phraseTitle')}
+            value={draft.title}
+            disabled={!writable || autoGenerateTitle || titleGenerating}
+            error={titleGenerateError}
+            rightSection={titleGenerating ? <Loader size={14} /> : undefined}
+            style={{ flex: 1, minWidth: 0 }}
+            onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
+          />
           <Checkbox
             size="xs"
             mt={34}
+            label={quickPhraseText(locale, 'status.enabled')}
+            checked={draft.status !== 'disabled'}
+            disabled={!writable || saving}
+            style={{ flexShrink: 0 }}
+            onChange={(event) => setDraft((current) => ({
+              ...current,
+              status: event.currentTarget.checked ? 'enabled' : 'disabled'
+            }))}
+          />
+        </Group>
+        {draft.replyType === 'text' ? (
+          <Checkbox
+            size="xs"
             label={quickPhraseText(locale, 'autoGenerateTitle')}
             checked={autoGenerateTitle}
             disabled={!writable || saving}
-            style={{ flexShrink: 0 }}
             onChange={(event) => handleAutoGenerateTitleChange(event.currentTarget.checked)}
           />
         ) : null}
-      </Group>
-
-      <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
-        <Select
-          classNames={themedSelectClassNames}
-          comboboxProps={themedComboboxProps}
-          label={quickPhraseText(locale, 'replyType')}
-          value={draft.replyType}
-          data={[
-            { value: 'text', label: quickPhraseText(locale, 'type.text') },
-            { value: 'image', label: quickPhraseText(locale, 'type.image') },
-            { value: 'voice', label: quickPhraseText(locale, 'type.voice') },
-            { value: 'video', label: quickPhraseText(locale, 'type.video') }
-          ]}
-          disabled={!writable}
-          onChange={(value) => {
-            const replyType = value === 'image' || value === 'voice' || value === 'video' ? value : 'text';
-            setDraft((current) => ({
-              ...current,
-              replyType,
-              content: replyType === 'text' ? current.content : '',
-              mediaAssetId: replyType === current.replyType && replyType !== 'text' ? current.mediaAssetId : '',
-              mediaObjectKey: replyType === current.replyType && replyType !== 'text' ? current.mediaObjectKey : '',
-              mediaMimeType: replyType === current.replyType && replyType !== 'text' ? current.mediaMimeType : '',
-              mediaFileName: replyType === current.replyType && replyType !== 'text' ? current.mediaFileName : '',
-              mediaFileSize: replyType === current.replyType && replyType !== 'text' ? current.mediaFileSize : 0,
-              durationSeconds: replyType === current.replyType && replyType === 'voice' ? current.durationSeconds : 0
-            }));
-          }}
-        />
-        <Select
-          classNames={themedSelectClassNames}
-          comboboxProps={themedComboboxProps}
-          label={quickPhraseText(locale, 'table.status')}
-          value={draft.status}
-          data={[
-            { value: 'enabled', label: quickPhraseText(locale, 'status.enabled') },
-            { value: 'disabled', label: quickPhraseText(locale, 'status.disabled') }
-          ]}
-          disabled={!writable}
-          onChange={(value) => setDraft((current) => ({ ...current, status: value === 'disabled' ? 'disabled' : 'enabled' }))}
-        />
-      </SimpleGrid>
+      </Stack>
 
       <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
         <Select
@@ -1975,17 +2074,33 @@ export function QuickPhraseEditorForm({
       </SimpleGrid>
 
       {draft.replyType === 'text' ? (
-        <Textarea
-          classNames={themedFieldClassNames}
-          label={quickPhraseText(locale, 'content')}
-          minRows={4}
-          maxRows={10}
-          autosize
-          value={draft.content}
-          disabled={!writable}
-          onChange={(event) => setDraft((current) => ({ ...current, content: event.currentTarget.value }))}
-          onBlur={() => void handleGenerateTitleFromContent()}
-        />
+        <Stack gap={8}>
+          <Textarea
+            classNames={themedFieldClassNames}
+            label={quickPhraseText(locale, 'content')}
+            minRows={4}
+            maxRows={10}
+            autosize
+            value={draft.content}
+            disabled={!writable}
+            onChange={(event) => setDraft((current) => ({ ...current, content: event.currentTarget.value }))}
+            onBlur={() => void handleGenerateTitleFromContent()}
+          />
+          <Group justify="space-between" align="center" gap="sm">
+            <Text size="xs" c="dimmed">
+              {quickPhraseText(locale, 'mediaUploadHint')}
+            </Text>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconFileImport size={14} />}
+              disabled={!writable || saving}
+              onClick={onSelectMedia}
+            >
+              {quickPhraseText(locale, 'selectMediaFile')}
+            </Button>
+          </Group>
+        </Stack>
       ) : (
         <Stack gap={8} className="quick-phrase-media-editor">
           <Group justify="space-between" align="center" wrap="nowrap">
@@ -2008,15 +2123,26 @@ export function QuickPhraseEditorForm({
                 </Text>
               ) : null}
             </Box>
-            <Button
-              size="xs"
-              variant="light"
-              leftSection={draft.replyType === 'voice' ? <IconVolume size={14} /> : draft.replyType === 'video' ? <IconVideo size={14} /> : <IconPhoto size={14} />}
-              disabled={!writable || saving}
-              onClick={() => onSelectMedia(draft.replyType === 'voice' ? 'voice' : draft.replyType === 'video' ? 'video' : 'image')}
-            >
-              {quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : draft.replyType === 'video' ? 'selectVideo' : 'selectImage')}
-            </Button>
+            <Group gap={6} wrap="nowrap">
+              <Button
+                size="xs"
+                variant="light"
+                leftSection={draft.replyType === 'voice' ? <IconVolume size={14} /> : draft.replyType === 'video' ? <IconVideo size={14} /> : <IconPhoto size={14} />}
+                disabled={!writable || saving}
+                onClick={onSelectMedia}
+              >
+                {quickPhraseText(locale, 'replaceMediaFile')}
+              </Button>
+              <Button
+                size="xs"
+                variant="subtle"
+                leftSection={<IconTrash size={14} />}
+                disabled={!writable || saving}
+                onClick={onRemoveMedia}
+              >
+                {quickPhraseText(locale, 'removeMediaFile')}
+              </Button>
+            </Group>
           </Group>
         </Stack>
       )}
@@ -2824,17 +2950,8 @@ export function QuickPhraseWorkspace({
               </Group>
               <Divider orientation="vertical" className="quick-phrase-toolbar-divider" />
               <Group gap={6} wrap="nowrap" className="quick-phrase-toolbar-action-group">
-                <Button size="xs" leftSection={<IconPlus size={14} />} disabled={writeActionsDisabled} onClick={() => beginCreatePhrase('', 'text')}>
-                  {quickPhraseText(locale, 'newText')}
-                </Button>
-                <Button size="xs" variant="light" leftSection={<IconPhoto size={14} />} disabled={writeActionsDisabled} onClick={() => beginCreatePhrase('', 'image')}>
-                  {quickPhraseText(locale, 'newImage')}
-                </Button>
-                <Button size="xs" variant="light" leftSection={<IconVolume size={14} />} disabled={writeActionsDisabled} onClick={() => beginCreatePhrase('', 'voice')}>
-                  {quickPhraseText(locale, 'newVoice')}
-                </Button>
-                <Button size="xs" variant="light" leftSection={<IconVideo size={14} />} disabled={writeActionsDisabled} onClick={() => beginCreatePhrase('', 'video')}>
-                  {quickPhraseText(locale, 'newVideo')}
+                <Button size="xs" leftSection={<IconPlus size={14} />} disabled={writeActionsDisabled} onClick={() => beginCreatePhrase()}>
+                  {quickPhraseText(locale, 'newPhrase')}
                 </Button>
               </Group>
             </Group>

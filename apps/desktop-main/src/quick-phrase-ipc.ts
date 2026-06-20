@@ -160,16 +160,26 @@ export function registerQuickPhraseIpcHandlers(
       event,
       args?: { replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'> }
     ): Promise<QuickPhraseMediaUploadResultV1 | null> => {
-      const replyType = args?.replyType === 'voice' ? 'voice' : args?.replyType === 'video' ? 'video' : 'image';
+      const replyType = args?.replyType === 'image' || args?.replyType === 'voice' || args?.replyType === 'video'
+        ? args.replyType
+        : undefined;
+      const unifiedFilters = [
+        { name: 'Media files', extensions: ['jpg', 'jpeg', 'png', 'webp', 'ogg', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'amr', 'mp4', '3gp', 'mov', 'm4v'] },
+        { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] },
+        { name: 'Audio voice', extensions: ['ogg', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'amr'] },
+        { name: 'Video', extensions: ['mp4', '3gp', 'mov', 'm4v'] }
+      ];
       const dialogOptions = {
         properties: ['openFile'] as Array<'openFile'>,
-        filters: [
-          replyType === 'voice'
-            ? { name: 'Audio voice', extensions: ['ogg', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'amr'] }
-            : replyType === 'video'
-              ? { name: 'Video', extensions: ['mp4', '3gp', 'mov', 'm4v'] }
-              : { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }
-        ]
+        filters: replyType
+          ? [
+            replyType === 'voice'
+              ? { name: 'Audio voice', extensions: ['ogg', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'amr'] }
+              : replyType === 'video'
+                ? { name: 'Video', extensions: ['mp4', '3gp', 'mov', 'm4v'] }
+                : { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }
+          ]
+          : unifiedFilters
       };
       const ownerWindow = BrowserWindow.fromWebContents(event.sender);
       const result = ownerWindow
