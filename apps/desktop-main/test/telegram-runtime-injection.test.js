@@ -1259,20 +1259,20 @@ test('telegram artifact wrapper exposes message display translation resolver to 
   );
 });
 
-test('desktop main waits for conversation archive hydration before resolving message display translations', () => {
+test('desktop main resolves message display translations without blocking on full archive hydration', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
-  const handlerStart = Math.max(
-    source.indexOf("'kt4-desktop:runtime-resolve-message-display-translations'"),
-    source.indexOf("'kt4-desktop:runtime-resolve-message-display-translations'")
-  );
+  const handlerStart = source.indexOf("'kt4-desktop:runtime-resolve-message-display-translations'");
   assert.notEqual(handlerStart, -1);
 
   const handlerSnippet = source.slice(handlerStart, handlerStart + 2600);
-  assert.match(handlerSnippet, /buildConversationArchiveHydrationStateKey\(\{/);
-  assert.match(handlerSnippet, /conversationArchiveHydrationInFlight\.get\(hydrationKey\)/);
-  assert.match(handlerSnippet, /await hydrationInFlight\.catch\(\(\) => undefined\)/);
+  assert.doesNotMatch(handlerSnippet, /buildConversationArchiveHydrationStateKey\(\{/);
+  assert.doesNotMatch(handlerSnippet, /conversationArchiveHydrationInFlight\.get\(hydrationKey\)/);
+  assert.doesNotMatch(handlerSnippet, /await hydrationInFlight\.catch\(\(\) => undefined\)/);
   assert.match(handlerSnippet, /messageDisplayTranslationResolver\.resolve\(\{/);
-  assert.match(handlerSnippet, /\}, \{ awaitQueued: true \}\)/);
+  assert.match(handlerSnippet, /\}, \{ awaitQueued: false \}\)/);
+  assert.match(source, /function resolveMessageDisplayTranslationMaxConcurrency\(\)/);
+  assert.match(source, /return Math\.max\(2, physicalCoreCount \* 2\)/);
+  assert.doesNotMatch(source, /execFileSync/);
 });
 
 test('desktop main exposes KT4-native AI message display retranslate handlers through gateway dispatch seam', () => {

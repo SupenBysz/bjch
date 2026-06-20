@@ -5951,6 +5951,18 @@ const conversationArchiveGapFillInFlight = new Set<string>();
 const conversationArchiveReusableTranslationCache = new Map<string, ConversationTranslationArchiveRecordV1>();
 const conversationArchiveHydrationInFlight = new Map<string, Promise<void>>();
 
+function resolveDesktopPhysicalCpuCoreCount() {
+  const availableParallelism =
+    typeof os.availableParallelism === 'function' ? os.availableParallelism() : 0;
+  const logicalCount = Math.max(1, Number(availableParallelism || os.cpus().length || 1));
+  return Math.max(1, Math.ceil(logicalCount / 2));
+}
+
+function resolveMessageDisplayTranslationMaxConcurrency() {
+  const physicalCoreCount = resolveDesktopPhysicalCpuCoreCount();
+  return Math.max(2, physicalCoreCount * 2);
+}
+
 function normalizeVoiceAudioMimeType(audio: MessageDisplayVoiceTranslationRequest['audio']) {
   const mimeType = `${audio.mimeType ?? ''}`.trim();
   if (mimeType) {
@@ -6058,7 +6070,7 @@ const messageDisplayTranslationResolver = createMessageDisplayTranslationResolve
   ),
   defaultTargetLang: resolveConversationArchiveTargetLang(),
   defaultMode: 'translate',
-  maxConcurrency: 0,
+  maxConcurrency: resolveMessageDisplayTranslationMaxConcurrency(),
   async translate(request) {
     try {
       const result = await translateWithCurrentConsumptionMode(request, 'message-display-translation');
@@ -27507,24 +27519,12 @@ ipcMain.handle(
       };
     }
 
-    const hydrationKey = buildConversationArchiveHydrationStateKey({
-      platform: request.platform,
-      accountId: request.accountId,
-      conversationId: request.conversationId,
-      targetLang,
-      mode
-    });
-    const hydrationInFlight = conversationArchiveHydrationInFlight.get(hydrationKey);
-    if (hydrationInFlight) {
-      await hydrationInFlight.catch(() => undefined);
-    }
-
     return messageDisplayTranslationResolver.resolve({
       ...request,
       targetLang,
       mode,
       items
-    }, { awaitQueued: true });
+    }, { awaitQueued: false });
   }
 );
 
