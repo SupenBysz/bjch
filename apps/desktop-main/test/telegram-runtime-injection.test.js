@@ -788,6 +788,7 @@ test('local telegram shared contact profile panel uses complex field layout and 
 
 test('local telegram runtime forces conversation tags refresh immediately after cache reset', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const injectionSource = fs.readFileSync(path.join(__dirname, '../src/telegram-runtime-injection.ts'), 'utf8');
   const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
   const runtimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
@@ -804,9 +805,19 @@ test('local telegram runtime forces conversation tags refresh immediately after 
   assert.match(source, /const optimisticApplied = applyCurrentConversationDecorationPatch\(optimisticDecoration\)/);
   assert.match(source, /bridge\.requestConversationListDecorations\(\{\s*rows: \[row\],\s*force: true\s*\}\)/);
   assert.match(runtimeSnippet, /window\.__kt4ApplyContactProfileConversationListDecoration = \(payload\) => \{/);
+  assert.match(runtimeSnippet, /window\.__kt4TelegramArtifactRuntimeBootstrapKey === bootstrapKey/);
+  assert.match(injectionSource, /const artifactContentHash = \$\{artifactContentHashJson\};/);
+  assert.match(injectionSource, /artifactContentHash,/);
+  assert.match(runtimeSnippet, /args\.artifactContentHash/);
+  assert.doesNotMatch(runtimeSnippet, /preparedAt,\s*\n\s*args\.preparedArtifacts && args\.preparedArtifacts\.runtimeBytes/);
+  assert.match(runtimeSnippet, /CONVERSATION_LIST_DECORATION_RENDER_CACHE_MAX_ENTRIES = 800/);
+  assert.match(runtimeSnippet, /CONVERSATION_LIST_DECORATION_PATCH_CACHE_MAX_ENTRIES = 400/);
+  assert.match(runtimeSnippet, /function pruneConversationDecorationCaches\(\) \{/);
+  assert.match(runtimeSnippet, /function setConversationDecorationRenderCache\(cacheKey, decoration\) \{/);
+  assert.match(runtimeSnippet, /function setConversationDecorationLocalPatchCache\(cacheKey, expiresAt\) \{/);
   assert.match(runtimeSnippet, /collectVisibleConversationRows\(\)\.forEach\(\(row\) => \{/);
   assert.match(runtimeSnippet, /rowKeys\.forEach\(addCacheKeys\)/);
-  assert.match(runtimeSnippet, /conversationListDecorationLocallyPatchedKeys\.set\(cacheKey, expiresAt\)/);
+  assert.match(runtimeSnippet, /setConversationDecorationLocalPatchCache\(cacheKey, expiresAt\)/);
   assert.match(runtimeSnippet, /window\.__kt4ResetConversationListDecorationCache = \(\) => \{/);
   assert.match(runtimeSnippet, /conversationListDecorationRenderCache\.clear\(\);/);
 });

@@ -4,6 +4,9 @@ import type { NetworkLogEntryInputV1, NetworkLogEntryV1, NetworkLogSnapshotV1, N
 const HOST_FETCH_SKIP_SYMBOL = Symbol.for('kt4.network-log.skip-host-fetch');
 const BODY_PREVIEW_LIMIT = 32 * 1024;
 const DEFAULT_CAPACITY = 1000;
+const PENDING_WEB_REQUEST_TTL_MS = 2 * 60_000;
+const PENDING_WEB_REQUEST_PRUNE_INTERVAL_MS = 60_000;
+const PENDING_WEB_REQUEST_MAX_ENTRIES = 2000;
 
 type ElectronNetModule = typeof import('electron').net;
 
@@ -217,6 +220,7 @@ export function createNetworkLogRuntime(options: NetworkLogRuntimeOptions = {}):
   let hostFetchHookInstalled = false;
   let netFetchHookInstalled = false;
   let webContentsHookInstalled = false;
+  let pendingWebRequestPruneTimer: NodeJS.Timeout | null = null;
   let updatedAt = now().toISOString();
 
   function append(input: NetworkLogEntryInputV1): NetworkLogEntryV1 | null {
@@ -248,6 +252,7 @@ export function createNetworkLogRuntime(options: NetworkLogRuntimeOptions = {}):
   }
 
   function snapshot(): NetworkLogSnapshotV1 {
+    prunePendingWebRequests();
     return {
       enabled,
       capacity,
@@ -405,7 +410,9 @@ export function createNetworkLogRuntime(options: NetworkLogRuntimeOptions = {}):
     }
 
     webContentsHookInstalled = true;
+    startPendingWebRequestPruneTimer();
     targetSession.webRequest.onBeforeRequest((details, callback) => {
+      prunePendingWebRequests();
       const key = String(details.id);
       pendingWebRequests.set(key, {
         method: details.method,
@@ -473,6 +480,31 @@ export function createNetworkLogRuntime(options: NetworkLogRuntimeOptions = {}):
         redacted: false
       });
     });
+  }
+
+  function prunePendingWebRequests(nowMs = Date.now()) {
+    for (const [key, pending] of pendingWebRequests.entries()) {
+      if (nowMs - pending.startedAtMs > PENDING_WEB_REQUEST_TTL_MS) {
+        pendingWebRequests.delete(key);
+      }
+    }
+    if (pendingWebRequests.size <= PENDING_WEB_REQUEST_MAX_ENTRIES) {
+      return;
+    }
+    const overflowCount = pendingWebRequests.size - PENDING_WEB_REQUEST_MAX_ENTRIES;
+    const oldestKeys = Array.from(pendingWebRequests.entries())
+      .sort((left, right) => left[1].startedAtMs - right[1].startedAtMs)
+      .slice(0, overflowCount)
+      .map(([key]) => key);
+    oldestKeys.forEach((key) => pendingWebRequests.delete(key));
+  }
+
+  function startPendingWebRequestPruneTimer() {
+    if (pendingWebRequestPruneTimer) {
+      return;
+    }
+    pendingWebRequestPruneTimer = setInterval(() => prunePendingWebRequests(), PENDING_WEB_REQUEST_PRUNE_INTERVAL_MS);
+    pendingWebRequestPruneTimer.unref?.();
   }
 
   return {

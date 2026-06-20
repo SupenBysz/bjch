@@ -133,3 +133,48 @@ test('windows MSI package script closes running client before install and keeps 
     await fsp.rm(tempRoot, { recursive: true, force: true });
   }
 });
+
+test('windows MSI package script keeps prerelease suffix in artifact names only', async () => {
+  const repoRoot = path.resolve(__dirname, '../../..');
+  const tempRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'kt4-msi-package-script-beta-'));
+  const sourceDir = path.join(tempRoot, 'release', 'bjch-win32-x64');
+
+  try {
+    await fsp.mkdir(sourceDir, { recursive: true });
+    await fsp.writeFile(path.join(tempRoot, 'package.json'), `${JSON.stringify({ version: '4.7.5-beta.1' })}\n`);
+    await fsp.writeFile(path.join(sourceDir, 'bjch.exe'), 'fake executable');
+
+    execFileSync(process.execPath, [
+      path.join(repoRoot, 'scripts', 'package-windows-msi.mjs'),
+      'x64'
+    ], {
+      cwd: tempRoot,
+      env: {
+        ...process.env,
+        KT4_DESKTOP_PACKAGE_RELEASE: '',
+        KT4_REQUIRE_WINDOWS_CODE_SIGNING: '',
+        KT4_SKIP_WINDOWS_CODE_SIGNING: '1',
+        KT4_TEST_FAKE_WINDOWS_MSI: '1',
+        KT4_WINDOWS_SIGN_CERT_FILE: '',
+        KT4_WINDOWS_SIGN_CERT_PASSWORD: '',
+        KT4_WINDOWS_SIGN_CERT_SHA1: '',
+        KT4_WINDOWS_SIGN_CERT_THUMBPRINT: '',
+        KT4_WINDOWS_SIGN_STORE_LOCATION: '',
+        KT4_WINDOWS_SIGN_CERT_STORE: '',
+        KT4_WINDOWS_SIGNTOOL_PATH: ''
+      },
+      stdio: 'pipe'
+    });
+
+    const wxsPath = path.join(tempRoot, 'release', 'msi-build-x64', 'bjch-4.7.5-beta.1-win-x64.wxs');
+    const wxs = await fsp.readFile(wxsPath, 'utf8');
+
+    assert.match(wxs, /Version="4\.7\.5"/);
+    assert.ok(fs.existsSync(path.join(tempRoot, 'release', 'msi', 'bjch-4.7.5-beta.1-win-x64.msi')));
+    assert.ok(fs.existsSync(path.join(tempRoot, 'release', '宝金出海-4.7.5-beta.1-win-x64.msi')));
+    assert.equal(fs.existsSync(path.join(tempRoot, 'release', 'msi', 'bjch-4.7.5-win-x64.msi')), false);
+    assert.equal(fs.existsSync(path.join(tempRoot, 'release', '宝金出海-4.7.5-win-x64.msi')), false);
+  } finally {
+    await fsp.rm(tempRoot, { recursive: true, force: true });
+  }
+});

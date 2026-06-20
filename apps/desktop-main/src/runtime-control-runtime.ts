@@ -65,6 +65,7 @@ interface RuntimeControlRuntimeOptions {
   ) => Promise<void> | void;
   onRuntimeConfig?: (config: DeviceRuntimeEffectiveKeepAliveConfig | undefined) => Promise<void> | void;
   runtimeSummaryProvider?: () => DeviceRuntimeSummary | undefined;
+  resourceUsageProvider?: () => Partial<DeviceRuntimeResourceUsage> | undefined;
 }
 
 interface CpuSnapshot {
@@ -255,6 +256,7 @@ export function createRuntimeControlRuntime(
     const processMemory = process.memoryUsage().rss;
     const diskTotal = disk?.total ?? 0;
     const diskFree = disk?.free ?? 0;
+    const resourceUsageSupplement = options.resourceUsageProvider?.();
 
     return {
       deviceInfo,
@@ -274,6 +276,7 @@ export function createRuntimeControlRuntime(
         disk_free: diskFree || undefined,
         disk_total: diskTotal || undefined,
         disk_percent: diskTotal > 0 ? ((diskTotal - diskFree) / diskTotal) * 100 : undefined,
+        ...resourceUsageSupplement,
         collected_at: new Date(now).toISOString()
       }
     };

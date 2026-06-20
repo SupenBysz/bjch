@@ -68,7 +68,7 @@ if (!productName) {
 const packages = collectReleasePackages();
 const packageKeys = new Set(packages.map((item) => buildReleaseArtifactKey(item)));
 const incrementalPackages = collectIncrementalReleasePackages(packageKeys);
-const manifestFiles = collectManifestFiles();
+let manifestFiles = collectManifestFiles();
 
 printHeader();
 printCredentialStatus();
@@ -81,6 +81,8 @@ if (packages.length === 0) {
 
 if (!dryRun && !skipMainUpload) {
   runNodeScript('scripts/publish-desktop-update-minio.mjs', buildForwardedPublishArgs());
+  manifestFiles = collectManifestFiles();
+  printRefreshedManifestPlan(manifestFiles);
 } else {
   console.log(skipMainUpload ? 'Skip primary object storage upload.' : 'Dry run: primary object storage upload is not executed.');
 }
@@ -155,6 +157,13 @@ function printPackagePlan(items, incrementalItems = []) {
 
 function printManifestPlan(items) {
   console.log('Manifest artifacts:');
+  for (const item of items) {
+    console.log(`- ${item.fileName} -> ${item.objectKey} (${item.body.length} bytes)`);
+  }
+}
+
+function printRefreshedManifestPlan(items) {
+  console.log('Manifest artifacts after primary upload:');
   for (const item of items) {
     console.log(`- ${item.fileName} -> ${item.objectKey} (${item.body.length} bytes)`);
   }

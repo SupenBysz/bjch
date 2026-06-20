@@ -307,6 +307,7 @@ export interface LocalPersistenceRuntime {
   snapshot(): DesktopLocalPersistenceSnapshotV1;
   restore(args?: RestoreArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   clear(): Promise<DesktopLocalPersistenceSnapshotV1>;
+  close(): void;
   resolvePartitionKey(userId: string, platform: string, instanceId: string): string;
   setWorkspacePreference(args: SetWorkspacePreferenceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   resolvePlatformInstance(args: ResolvePlatformInstanceArgs): DesktopPlatformInstanceV1 | null;
@@ -764,6 +765,14 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     database.exec('PRAGMA journal_mode = WAL;');
     database.exec('PRAGMA foreign_keys = ON;');
     return database;
+  }
+
+  function closeDatabase() {
+    if (!database) {
+      return;
+    }
+    database.close();
+    database = null;
   }
 
   function ensureSchema(db: DatabaseSync) {
@@ -1382,6 +1391,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         lastRestoreAt: new Date().toISOString()
       };
       return snapshot;
+    },
+    close() {
+      closeDatabase();
     },
     resolvePartitionKey(userId, platform, instanceId) {
       return buildPlatformPartitionKey(userId, platform, instanceId);

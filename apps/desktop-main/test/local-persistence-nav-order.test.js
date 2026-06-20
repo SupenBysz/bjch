@@ -7,9 +7,25 @@ const path = require('node:path');
 const test = require('node:test');
 const Module = require('node:module');
 
+async function removeTempDirWithRetry(tempDir) {
+  const retryableCodes = new Set(['EBUSY', 'ENOTEMPTY', 'EPERM']);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      await fs.rm(tempDir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (!retryableCodes.has(error?.code) || attempt === 4) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+    }
+  }
+}
+
 async function withRuntime(fn) {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'kt4-nav-order-'));
   const originalLoad = Module._load;
+  let runtime = null;
   Module._load = function load(request, parent, isMain) {
     if (request === 'electron') {
       return {
@@ -27,12 +43,13 @@ async function withRuntime(fn) {
   try {
     delete require.cache[require.resolve('../dist/local-persistence-runtime.js')];
     const { createLocalPersistenceRuntime } = require('../dist/local-persistence-runtime.js');
-    const runtime = createLocalPersistenceRuntime();
+    runtime = createLocalPersistenceRuntime();
     await runtime.restore({ userId: 'user-1' });
     await fn(runtime);
   } finally {
+    runtime?.close?.();
     Module._load = originalLoad;
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await removeTempDirWithRetry(tempDir);
   }
 }
 

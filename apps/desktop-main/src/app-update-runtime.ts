@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   DesktopAppUpdateArchV1,
@@ -35,6 +35,8 @@ const UPDATE_DOWNLOAD_CHUNK_RETRY_LIMIT = 3;
 const UPDATE_DOWNLOAD_SOURCE_SWITCH_ADVANTAGE_RATIO = 1.3;
 const UPDATE_DOWNLOAD_SOURCE_DEGRADE_RATIO = 0.55;
 const UPDATE_DOWNLOAD_DISK_SPACE_BUFFER_BYTES = 128 * 1024 * 1024;
+const UPDATE_DOWNLOAD_CACHE_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
+const UPDATE_DOWNLOAD_CACHE_MIN_KEEP_PER_CHANNEL = 1;
 const activeAppUpdateDownloadLocks = new Set<string>();
 
 type FetchLike = typeof fetch;
@@ -214,6 +216,82 @@ export function resolvePreferredDesktopAppUpdatePackageDownloadUrl(pkg: DesktopA
   return firstFallbackSource?.url ?? pkg.downloadUrl;
 }
 
+export async function cleanupAppUpdateDownloadCache(
+  downloadRoot: string,
+  options: {
+    currentVersion: string;
+    latestVersion?: string | null;
+    now?: () => Date;
+    retentionMs?: number;
+  }
+) {
+  if (activeAppUpdateDownloadLocks.size > 0) {
+    return {
+      removed: 0,
+      skipped: 'active_download'
+    };
+  }
+
+  const nowMs = (options.now ?? (() => new Date()))().getTime();
+  const retentionMs = Math.max(24 * 60 * 60 * 1000, options.retentionMs ?? UPDATE_DOWNLOAD_CACHE_RETENTION_MS);
+  const protectedVersions = new Set(
+    [options.currentVersion, options.latestVersion]
+      .map((value) => normalizeVersionIdentity(value))
+      .filter((value): value is string => Boolean(value))
+  );
+  let removed = 0;
+  const channelEntries = await readdir(downloadRoot, { withFileTypes: true }).catch(() => []);
+
+  for (const channelEntry of channelEntries) {
+    if (!channelEntry.isDirectory()) {
+      continue;
+    }
+    const channelDir = path.join(downloadRoot, channelEntry.name);
+    const versionEntries = await readdir(channelDir, { withFileTypes: true }).catch(() => []);
+    const versionDirs = (
+      await Promise.all(
+        versionEntries
+          .filter((entry) => entry.isDirectory())
+          .map(async (entry) => {
+            const dirPath = path.join(channelDir, entry.name);
+            const stats = await stat(dirPath).catch(() => null);
+            return stats
+              ? {
+                  name: entry.name,
+                  path: dirPath,
+                  mtimeMs: stats.mtimeMs
+                }
+              : null;
+          })
+      )
+    ).filter((entry): entry is { name: string; path: string; mtimeMs: number } => Boolean(entry));
+    const newestVersionDirNames = new Set(
+      [...versionDirs]
+        .sort((left, right) => right.mtimeMs - left.mtimeMs)
+        .slice(0, UPDATE_DOWNLOAD_CACHE_MIN_KEEP_PER_CHANNEL)
+        .map((entry) => entry.name)
+    );
+
+    for (const versionDir of versionDirs) {
+      const normalizedVersion = normalizeVersionIdentity(versionDir.name);
+      if (
+        (normalizedVersion && protectedVersions.has(normalizedVersion)) ||
+        newestVersionDirNames.has(versionDir.name) ||
+        nowMs - versionDir.mtimeMs < retentionMs
+      ) {
+        continue;
+      }
+      await rm(versionDir.path, { recursive: true, force: true }).catch(() => undefined);
+      removed += 1;
+    }
+  }
+
+  return {
+    removed,
+    skipped: null
+  };
+}
+
 export function normalizeDesktopAppUpdateManifest(input: unknown): DesktopAppUpdateManifestV1 {
   if (!input || typeof input !== 'object') {
     throw createUpdateError('invalid_manifest', 'manifest must be an object');
@@ -317,6 +395,14 @@ export function createDesktopAppUpdateRuntime(
   let lastDownloadDiagnostics: UpdateDownloadDiagnostics | null = null;
 
   void ensurePersistedStateLoaded().catch(() => undefined);
+  void cleanupAppUpdateDownloadCache(downloadRoot, {
+    currentVersion: options.currentVersion,
+    now
+  }).catch((error) => {
+    console.warn('[app-update] cleanup download cache failed', {
+      error: normalizeUpdateErrorMessage(error)
+    });
+  });
 
   function createBaseState(status: DesktopAppUpdateStateV1['status']): DesktopAppUpdateStateV1 {
     const channel = resolvePreferredUpdateChannel();
@@ -570,6 +656,17 @@ export function createDesktopAppUpdateRuntime(
     }
     const manifest = normalizeDesktopAppUpdateManifest(await response.json());
     const checkedAt = now().toISOString();
+    void cleanupAppUpdateDownloadCache(downloadRoot, {
+      currentVersion: options.currentVersion,
+      latestVersion: manifest.latestVersion,
+      now
+    }).catch((error) => {
+      console.warn('[app-update] cleanup download cache failed', {
+        channel: normalizedChannel,
+        latestVersion: manifest.latestVersion,
+        error: normalizeUpdateErrorMessage(error)
+      });
+    });
     if (!manual) {
       setLastAutoCheckAtForChannel(normalizedChannel, checkedAt);
       await savePersistedState();

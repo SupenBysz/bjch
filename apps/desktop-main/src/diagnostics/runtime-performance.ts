@@ -1,8 +1,9 @@
-import { appendFile, mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { monitorEventLoopDelay, type IntervalHistogram } from 'node:perf_hooks';
 import type {
+  DesktopRuntimeDiagnosticEventV1,
   DesktopRuntimePerformanceSnapshotV1,
   DesktopRuntimeProcessMetricV1,
   DesktopRuntimeWebContentsMetricV1,
@@ -67,11 +68,13 @@ export type DesktopRuntimePerformanceAdapter = {
 
 type DesktopRuntimePerformanceMonitorStartOptions = {
   intervalMs?: number;
+  maxSamples?: number;
   outputPath?: string;
 };
 
 export type DesktopRuntimePerformanceMonitor = {
-  collectSnapshot(reason?: string): DesktopRuntimePerformanceSnapshotV1;
+  collectSnapshot(reason?: string, event?: DesktopRuntimeDiagnosticEventV1): DesktopRuntimePerformanceSnapshotV1;
+  recordEvent(reason: string, event?: DesktopRuntimeDiagnosticEventV1): void;
   startFromEnvironment(): void;
   start(options?: DesktopRuntimePerformanceMonitorStartOptions): void;
   stop(): void;
@@ -80,6 +83,9 @@ export type DesktopRuntimePerformanceMonitor = {
 
 const RUNTIME_DIAGNOSTICS_DEFAULT_INTERVAL_MS = 60_000;
 const RUNTIME_DIAGNOSTICS_MIN_INTERVAL_MS = 10_000;
+const RUNTIME_DIAGNOSTICS_DEFAULT_MAX_SAMPLES = 240;
+const RUNTIME_DIAGNOSTICS_MIN_MAX_SAMPLES = 5;
+const RUNTIME_DIAGNOSTICS_MAX_MAX_SAMPLES = 1440;
 
 function positiveInteger(value: string | undefined, fallback: number) {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -89,6 +95,14 @@ function positiveInteger(value: string | undefined, fallback: number) {
 function normalizeIntervalMs(value: number | undefined) {
   const intervalMs = Number.isFinite(value) && value ? Math.floor(value) : RUNTIME_DIAGNOSTICS_DEFAULT_INTERVAL_MS;
   return Math.max(RUNTIME_DIAGNOSTICS_MIN_INTERVAL_MS, intervalMs);
+}
+
+function normalizeMaxSamples(value: number | undefined) {
+  const maxSamples = Number.isFinite(value) && value ? Math.floor(value) : RUNTIME_DIAGNOSTICS_DEFAULT_MAX_SAMPLES;
+  return Math.min(
+    Math.max(maxSamples, RUNTIME_DIAGNOSTICS_MIN_MAX_SAMPLES),
+    RUNTIME_DIAGNOSTICS_MAX_MAX_SAMPLES
+  );
 }
 
 function metricKilobytesToBytes(value: number | undefined) {
@@ -184,6 +198,8 @@ export function createDesktopRuntimePerformanceMonitor(adapter: DesktopRuntimePe
   let sampleIndex = 0;
   let firstSnapshot: DesktopRuntimePerformanceSnapshotV1 | null = null;
   let eventLoopHistogram: IntervalHistogram | null = null;
+  let maxSamples = RUNTIME_DIAGNOSTICS_DEFAULT_MAX_SAMPLES;
+  const recentSnapshots: string[] = [];
 
   function ensureEventLoopMonitor() {
     if (!eventLoopHistogram) {
@@ -192,7 +208,10 @@ export function createDesktopRuntimePerformanceMonitor(adapter: DesktopRuntimePe
     }
   }
 
-  function collectSnapshot(reason = 'manual'): DesktopRuntimePerformanceSnapshotV1 {
+  function collectSnapshot(
+    reason = 'manual',
+    event?: DesktopRuntimeDiagnosticEventV1
+  ): DesktopRuntimePerformanceSnapshotV1 {
     sampleIndex += 1;
     const processMetrics = collectProcessMetrics(adapter.getAppMetrics());
     const appWorkingSetBytes = processMetrics.reduce((sum, metric) => sum + (metric.workingSetBytes ?? 0), 0);
@@ -218,6 +237,7 @@ export function createDesktopRuntimePerformanceMonitor(adapter: DesktopRuntimePe
       activeHandleCount: adapter.getActiveHandleCount?.(),
       activeRequestCount: adapter.getActiveRequestCount?.(),
       eventLoop: collectEventLoopMetrics(eventLoopHistogram),
+      event,
       workspaceBrowser: adapter.collectWorkspaceBrowserMetrics?.(),
       processes: processMetrics,
       webContents: webContentsItems
@@ -237,15 +257,20 @@ export function createDesktopRuntimePerformanceMonitor(adapter: DesktopRuntimePe
     return snapshot;
   }
 
-  function writeSnapshot(reason: string) {
+  function writeSnapshot(reason: string, event?: DesktopRuntimeDiagnosticEventV1) {
     if (!outputPath) {
       return;
     }
-    const snapshot = collectSnapshot(reason);
+    const snapshot = collectSnapshot(reason, event);
+    const serializedSnapshot = JSON.stringify(snapshot);
+    recentSnapshots.push(serializedSnapshot);
+    while (recentSnapshots.length > maxSamples) {
+      recentSnapshots.shift();
+    }
     writeQueue = writeQueue
       .then(async () => {
         await mkdir(path.dirname(outputPath as string), { recursive: true });
-        await appendFile(outputPath as string, `${JSON.stringify(snapshot)}${os.EOL}`, 'utf8');
+        await writeFile(outputPath as string, `${recentSnapshots.join(os.EOL)}${os.EOL}`, 'utf8');
       })
       .catch((error) => {
         console.warn('[runtime-performance] failed to write diagnostics sample', {
@@ -261,22 +286,26 @@ export function createDesktopRuntimePerformanceMonitor(adapter: DesktopRuntimePe
     }
     outputPath = options.outputPath || buildDefaultOutputPath(adapter.getUserDataPath());
     const intervalMs = normalizeIntervalMs(options.intervalMs);
+    maxSamples = normalizeMaxSamples(options.maxSamples);
     ensureEventLoopMonitor();
     writeSnapshot('start');
     timer = setInterval(() => writeSnapshot('interval'), intervalMs);
     timer.unref?.();
     console.info('[runtime-performance] diagnostics sampling enabled', {
       intervalMs,
+      maxSamples,
       outputPath
     });
   }
 
   function startFromEnvironment() {
-    if (process.env.KT4_DESKTOP_RUNTIME_DIAGNOSTICS !== '1' && !process.env.KT4_DESKTOP_RUNTIME_DIAGNOSTICS_PATH) {
+    const enabled = process.env.KT4_DESKTOP_RUNTIME_DIAGNOSTICS;
+    if (enabled === '0' || enabled === 'false' || enabled === 'off') {
       return;
     }
     start({
       intervalMs: positiveInteger(process.env.KT4_DESKTOP_RUNTIME_DIAGNOSTICS_INTERVAL_MS, RUNTIME_DIAGNOSTICS_DEFAULT_INTERVAL_MS),
+      maxSamples: positiveInteger(process.env.KT4_DESKTOP_RUNTIME_DIAGNOSTICS_MAX_SAMPLES, RUNTIME_DIAGNOSTICS_DEFAULT_MAX_SAMPLES),
       outputPath: process.env.KT4_DESKTOP_RUNTIME_DIAGNOSTICS_PATH
     });
   }
@@ -292,6 +321,7 @@ export function createDesktopRuntimePerformanceMonitor(adapter: DesktopRuntimePe
 
   return {
     collectSnapshot,
+    recordEvent: writeSnapshot,
     startFromEnvironment,
     start,
     stop,

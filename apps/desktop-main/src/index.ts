@@ -3279,6 +3279,7 @@ const runtimeControlRuntime = createRuntimeControlRuntime({
     applyWorkspaceBrowserKeepaliveConfig(config);
   },
   runtimeSummaryProvider: buildDeviceRuntimeSummary,
+  resourceUsageProvider: buildDesktopRuntimeResourceUsageSupplement,
   onCommand: handleDeviceRuntimeCommand
 });
 
@@ -4947,6 +4948,9 @@ async function measureLoginDiagnostics() {
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
 const DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
 const MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 128;
+const WORKSPACE_BROWSER_LOW_MEMORY_FREE_MB = 768;
+const WORKSPACE_BROWSER_LOW_MEMORY_TOTAL_MB = 4096;
+const WORKSPACE_BROWSER_MEDIUM_MEMORY_FREE_MB = 1536;
 
 function resolveWorkspaceBrowserKeepaliveLimitFallback() {
   const configured = process.env.KT4_WORKSPACE_BROWSER_KEEPALIVE_LIMIT?.trim();
@@ -4961,9 +4965,50 @@ function resolveWorkspaceBrowserKeepaliveLimitFallback() {
 }
 
 let workspaceBrowserKeepaliveLimit = resolveWorkspaceBrowserKeepaliveLimitFallback();
+let workspaceBrowserMemoryWatermarkLimited = false;
+
+function isWorkspaceBrowserMemoryWatermarkEnabled() {
+  const configured = process.env.KT4_WORKSPACE_BROWSER_MEMORY_WATERMARK?.trim().toLowerCase();
+  return configured !== '0' && configured !== 'false' && configured !== 'off';
+}
+
+function resolveWorkspaceBrowserAvailableMemoryMb() {
+  return Math.round(os.freemem() / 1024 / 1024);
+}
+
+function resolveWorkspaceBrowserMemoryAwareKeepaliveLimit(baseLimit: number) {
+  workspaceBrowserMemoryWatermarkLimited = false;
+  if (!isWorkspaceBrowserMemoryWatermarkEnabled()) {
+    return baseLimit;
+  }
+  const availableMemoryMb = resolveWorkspaceBrowserAvailableMemoryMb();
+  const totalMemoryMb = Math.round(os.totalmem() / 1024 / 1024);
+  let memoryLimit = baseLimit;
+  if (totalMemoryMb <= WORKSPACE_BROWSER_LOW_MEMORY_TOTAL_MB || availableMemoryMb <= WORKSPACE_BROWSER_LOW_MEMORY_FREE_MB) {
+    memoryLimit = 1;
+  } else if (availableMemoryMb <= WORKSPACE_BROWSER_MEDIUM_MEMORY_FREE_MB) {
+    memoryLimit = Math.min(baseLimit, 2);
+  }
+  workspaceBrowserMemoryWatermarkLimited = memoryLimit < baseLimit;
+  return memoryLimit;
+}
 
 function getWorkspaceBrowserKeepaliveLimit() {
-  return Math.min(Math.max(workspaceBrowserKeepaliveLimit, 1), MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT);
+  const configuredLimit = Math.min(Math.max(workspaceBrowserKeepaliveLimit, 1), MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT);
+  return resolveWorkspaceBrowserMemoryAwareKeepaliveLimit(configuredLimit);
+}
+
+function buildDesktopRuntimeResourceUsageSupplement() {
+  const processMetrics = app.getAppMetrics();
+  const appProcessMemory = processMetrics.reduce((sum, metric) => {
+    const workingSetSize = Number(metric.memory?.workingSetSize);
+    return sum + (Number.isFinite(workingSetSize) ? Math.max(0, Math.round(workingSetSize * 1024)) : 0);
+  }, 0);
+  return {
+    app_process_memory: appProcessMemory,
+    app_process_count: processMetrics.length,
+    renderer_process_count: processMetrics.filter((metric) => metric.type === 'Tab').length
+  };
 }
 
 function applyWorkspaceBrowserKeepaliveConfig(config?: DeviceRuntimeEffectiveKeepAliveConfig) {
@@ -4981,6 +5026,8 @@ function applyWorkspaceBrowserKeepaliveConfig(config?: DeviceRuntimeEffectiveKee
     console.info('[workspace-browser] keepalive limit updated', {
       previousLimit,
       nextLimit,
+      effectiveLimit: getWorkspaceBrowserKeepaliveLimit(),
+      memoryWatermarkLimited: workspaceBrowserMemoryWatermarkLimited,
       source: config?.config_source ?? 'local_fallback',
       sourceLabel: config?.config_source_label ?? null,
       matchedRule: config?.matched_rule_label ?? null,
@@ -6100,10 +6147,47 @@ const runtimePerformanceMonitor = createDesktopRuntimePerformanceMonitor({
       recoveryStateCount: workspaceBrowserRecoveryStates.size,
       navigationInFlightCount: handles.filter((handle) => Boolean(handle.navigationPromise)).length,
       runtimeControllerCount: runtimeInjectionControllers.size,
-      activeInstancePresent: Boolean(activeWorkspaceBrowserInstanceId)
+      activeInstancePresent: Boolean(activeWorkspaceBrowserInstanceId),
+      keepaliveLimit: getWorkspaceBrowserKeepaliveLimit(),
+      availableMemoryMb: resolveWorkspaceBrowserAvailableMemoryMb(),
+      memoryWatermarkLimited: workspaceBrowserMemoryWatermarkLimited
     };
   }
 });
+
+function redactDesktopRuntimeDiagnosticValue(key: string, value: unknown): unknown {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  if (/password|passwd|token|secret|authorization|cookie|proxy/i.test(key)) {
+    return '[redacted]';
+  }
+  if (typeof value === 'string') {
+    return value
+      .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
+      .replace(/\b(token|password|secret|auth|proxyPassword)=([^&\s]+)/gi, '$1=[redacted]');
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 20).map((item, index) => redactDesktopRuntimeDiagnosticValue(`${key}.${index}`, item));
+  }
+  if (typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([entryKey, entryValue]) => [
+        entryKey,
+        redactDesktopRuntimeDiagnosticValue(entryKey, entryValue)
+      ])
+    );
+  }
+  return value;
+}
+
+function recordDesktopRuntimeDiagnosticEvent(type: string, details: Record<string, unknown> = {}) {
+  runtimePerformanceMonitor.recordEvent(`event:${type}`, {
+    type,
+    details: redactDesktopRuntimeDiagnosticValue('details', details) as Record<string, unknown>
+  });
+}
+
 let workspaceRuntimeTheme: DesktopWindowTheme = 'dark';
 const workspaceRuntimePreferredColorSchemeStates = new Map<string, WorkspaceRuntimePreferredColorSchemeState>();
 let latestWorkspaceBrowserStateRequestId = 0;
@@ -8510,10 +8594,6 @@ function applyWorkspaceBrowserBindingToHandle(
   ensureWorkspaceManagedBrowserRequestHeaderHook(handle.view.webContents.session, binding);
   handle.lastActivatedAt = Date.now();
   void applyWorkspaceRuntimeThemeToHandle(handle);
-}
-
-function resolveWorkspaceBrowserAvailableMemoryMb() {
-  return Math.round(os.freemem() / 1024 / 1024);
 }
 
 function buildDeviceRuntimeSummary(): DeviceRuntimeSummary {
@@ -19905,6 +19985,12 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
   view.webContents.on('render-process-gone', (_event, details) => {
     clearWorkspaceBrowserNavigationInFlight(handle, 'render_process_gone');
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
+    recordDesktopRuntimeDiagnosticEvent('workspace-render-process-gone', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      reason: details.reason,
+      exitCode: details.exitCode
+    });
     console.error('[workspace-browser] render-process-gone', {
       instanceId: binding.instanceId,
       platform: binding.platform,
@@ -19919,6 +20005,11 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
   view.webContents.on('unresponsive', () => {
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
     const actualUrl = view.webContents.isDestroyed() ? null : view.webContents.getURL();
+    recordDesktopRuntimeDiagnosticEvent('workspace-webcontents-unresponsive', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      url: redactWorkspaceUrlForLog(actualUrl)
+    });
     console.warn('[workspace-browser] unresponsive', {
       instanceId: binding.instanceId,
       platform: binding.platform,
@@ -22954,6 +23045,11 @@ async function createMainWindow(): Promise<BrowserWindow> {
   );
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    recordDesktopRuntimeDiagnosticEvent('main-window-render-process-gone', {
+      windowId: mainWindow.id,
+      reason: details.reason,
+      exitCode: details.exitCode
+    });
     console.error('[main-window] render-process-gone', {
       id: mainWindow.id,
       reason: details.reason,
@@ -22962,6 +23058,9 @@ async function createMainWindow(): Promise<BrowserWindow> {
   });
 
   mainWindow.webContents.on('unresponsive', () => {
+    recordDesktopRuntimeDiagnosticEvent('main-window-unresponsive', {
+      windowId: mainWindow.id
+    });
     console.warn('[main-window] unresponsive', {
       id: mainWindow.id
     });
@@ -29902,6 +30001,37 @@ if (!hasSingleInstanceLock) {
   registerInstallerShutdownListenerOnce();
   registerAppActivateHandlerOnce();
   installLoginProxyAuthenticationHandler();
+
+  process.on('uncaughtExceptionMonitor', (error) => {
+    recordDesktopRuntimeDiagnosticEvent('main-process-uncaught-exception', {
+      name: error.name,
+      message: error.message
+    });
+  });
+
+  process.on('unhandledRejection', (reason) => {
+    recordDesktopRuntimeDiagnosticEvent('main-process-unhandled-rejection', {
+      message: reason instanceof Error ? reason.message : String(reason ?? 'unhandled_rejection')
+    });
+    console.error('[main-process] unhandled rejection', reason);
+  });
+
+  app.on('child-process-gone', (_event, details) => {
+    recordDesktopRuntimeDiagnosticEvent('electron-child-process-gone', {
+      type: details.type,
+      reason: details.reason,
+      exitCode: details.exitCode,
+      serviceName: details.serviceName ?? null,
+      name: details.name ?? null
+    });
+    console.error('[main-process] child-process-gone', {
+      type: details.type,
+      reason: details.reason,
+      exitCode: details.exitCode,
+      serviceName: details.serviceName ?? null,
+      name: details.name ?? null
+    });
+  });
 
   app.whenReady().then(() => {
     runtimePerformanceMonitor.startFromEnvironment();

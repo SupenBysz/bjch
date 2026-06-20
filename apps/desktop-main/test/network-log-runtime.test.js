@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 
 const { createNetworkLogRuntime } = require('../dist/network-log-runtime.js');
@@ -113,4 +115,16 @@ test('host fetch hook records response preview without consuming business respon
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('webcontents pending requests are bounded by ttl and capacity cleanup', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/network-log-runtime.ts'), 'utf8');
+
+  assert.match(source, /PENDING_WEB_REQUEST_TTL_MS = 2 \* 60_000/);
+  assert.match(source, /PENDING_WEB_REQUEST_PRUNE_INTERVAL_MS = 60_000/);
+  assert.match(source, /PENDING_WEB_REQUEST_MAX_ENTRIES = 2000/);
+  assert.match(source, /function prunePendingWebRequests/);
+  assert.match(source, /nowMs - pending\.startedAtMs > PENDING_WEB_REQUEST_TTL_MS/);
+  assert.match(source, /pendingWebRequestPruneTimer\.unref\?\.\(\)/);
+  assert.match(source, /prunePendingWebRequests\(\);\s*return \{/);
 });

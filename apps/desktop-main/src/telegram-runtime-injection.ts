@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type {
   ConversationEventV1,
   PlatformRuntimeInjectionSnapshotV1,
@@ -522,6 +523,14 @@ function buildTelegramArtifactInjectionScript(
   const preparedArtifactsJson = JSON.stringify(selection.preparedArtifacts ?? null);
   const runtimeSourceJson = JSON.stringify(selection.preparedArtifacts?.runtime ?? '');
   const stylesSourceJson = JSON.stringify(selection.preparedArtifacts?.styles ?? '');
+  const artifactContentHashJson = JSON.stringify(
+    createHash('sha256')
+      .update(selection.preparedArtifacts?.runtime ?? '', 'utf8')
+      .update('\n/* kt4-runtime-styles */\n', 'utf8')
+      .update(selection.preparedArtifacts?.styles ?? '', 'utf8')
+      .digest('hex')
+      .slice(0, 16)
+  );
   const targetJson = JSON.stringify(target);
 
   return appendCustomerPortraitToolbarInjectionScript(`(() => {
@@ -542,6 +551,7 @@ function buildTelegramArtifactInjectionScript(
   const preparedArtifacts = ${preparedArtifactsJson};
   const runtimeSource = ${runtimeSourceJson};
   const stylesSource = ${stylesSourceJson};
+  const artifactContentHash = ${artifactContentHashJson};
   window.__kt4TelegramArtifactWrapperInstalled = true;
   window.__kt4TelegramArtifactPreparedAt = preparedArtifacts && preparedArtifacts.preparedAt ? preparedArtifacts.preparedAt : null;
   if (typeof window.__kt4ForceTranslationPreviewProbe !== 'function') {
@@ -608,6 +618,7 @@ ${selection.preparedArtifacts?.runtime ?? ''}
     plugin,
     source,
     preparedArtifacts,
+    artifactContentHash,
     context,
     bridgeApi: {
       copyText: (args) => bridge.copyText(args),

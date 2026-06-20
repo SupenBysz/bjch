@@ -129,6 +129,51 @@ test('desktop runtime performance snapshot records process counts without sensit
   assert.equal(first.workspaceBrowser.activeCount, 1);
   assert.equal(first.activeHandleCount, 7);
   assert.equal(second.delta.mainRssFromFirstBytes, 100);
+
+  const eventSnapshot = monitor.collectSnapshot('unit:event', {
+    type: 'renderer-gone',
+    details: {
+      reason: 'crashed'
+    }
+  });
+  assert.deepEqual(eventSnapshot.event, {
+    type: 'renderer-gone',
+    details: {
+      reason: 'crashed'
+    }
+  });
+});
+
+test('desktop runtime diagnostics are default-on ring snapshots with crash event hooks', () => {
+  const runtimeSource = fs.readFileSync(path.join(__dirname, '../src/diagnostics/runtime-performance.ts'), 'utf8');
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+
+  assert.match(runtimeSource, /RUNTIME_DIAGNOSTICS_DEFAULT_MAX_SAMPLES = 240/);
+  assert.match(runtimeSource, /recentSnapshots\.push\(serializedSnapshot\)/);
+  assert.match(runtimeSource, /while \(recentSnapshots\.length > maxSamples\)/);
+  assert.match(runtimeSource, /writeFile\(outputPath as string/);
+  assert.match(runtimeSource, /enabled === '0' \|\| enabled === 'false' \|\| enabled === 'off'/);
+
+  assert.match(mainSource, /recordDesktopRuntimeDiagnosticEvent\('workspace-render-process-gone'/);
+  assert.match(mainSource, /recordDesktopRuntimeDiagnosticEvent\('workspace-webcontents-unresponsive'/);
+  assert.match(mainSource, /recordDesktopRuntimeDiagnosticEvent\('main-window-render-process-gone'/);
+  assert.match(mainSource, /function redactDesktopRuntimeDiagnosticValue/);
+  assert.match(mainSource, /password\|passwd\|token\|secret\|authorization\|cookie\|proxy/);
+  assert.match(mainSource, /process\.on\('uncaughtExceptionMonitor'/);
+  assert.match(mainSource, /app\.on\('child-process-gone'/);
+});
+
+test('workspace browser keepalive is constrained by memory watermarks without touching port data', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+
+  assert.match(mainSource, /WORKSPACE_BROWSER_LOW_MEMORY_FREE_MB = 768/);
+  assert.match(mainSource, /WORKSPACE_BROWSER_LOW_MEMORY_TOTAL_MB = 4096/);
+  assert.match(mainSource, /KT4_WORKSPACE_BROWSER_MEMORY_WATERMARK/);
+  assert.match(mainSource, /resolveWorkspaceBrowserMemoryAwareKeepaliveLimit\(configuredLimit\)/);
+  assert.match(mainSource, /workspaceBrowserMemoryWatermarkLimited = memoryLimit < baseLimit/);
+  assert.match(mainSource, /resourceUsageProvider: buildDesktopRuntimeResourceUsageSupplement/);
+  assert.match(mainSource, /app_process_memory: appProcessMemory/);
+  assert.match(mainSource, /renderer_process_count: processMetrics\.filter/);
 });
 
 test('top bar unread indicators remain static to avoid idle GPU animation', () => {

@@ -20,15 +20,16 @@ if (!SUPPORTED_ARCHES.has(arch)) {
 const rootDir = process.cwd();
 const require = createRequire(import.meta.url);
 const rootPackage = require(path.join(rootDir, 'package.json'));
-const version = normalizeMsiVersion(rootPackage.version ?? '0.0.0');
+const publicVersion = normalizePublicVersion(rootPackage.version ?? '0.0.0');
+const msiVersion = normalizeMsiVersion(publicVersion);
 const sourceDir = path.join(rootDir, 'release', `bjch-win32-${arch}`);
 const outputDir = path.join(rootDir, 'release', `msi-build-${arch}`);
 const finalOutputDir = path.join(rootDir, 'release', 'msi');
-const wxsPath = path.join(outputDir, `bjch-${version}-win-${arch}.wxs`);
-const wixBuildWxsPath = path.join(outputDir, `bjch-${version}-win-${arch}.wix.wxs`);
-const msiPath = path.join(outputDir, `bjch-${version}-win-${arch}.msi`);
-const finalMsiPath = path.join(finalOutputDir, `bjch-${version}-win-${arch}.msi`);
-const localizedMsiPath = path.join(rootDir, 'release', `宝金出海-${version}-win-${arch}.msi`);
+const wxsPath = path.join(outputDir, `bjch-${publicVersion}-win-${arch}.wxs`);
+const wixBuildWxsPath = path.join(outputDir, `bjch-${publicVersion}-win-${arch}.wix.wxs`);
+const msiPath = path.join(outputDir, `bjch-${publicVersion}-win-${arch}.msi`);
+const finalMsiPath = path.join(finalOutputDir, `bjch-${publicVersion}-win-${arch}.msi`);
+const localizedMsiPath = path.join(rootDir, 'release', `宝金出海-${publicVersion}-win-${arch}.msi`);
 const licenseRtfPath = path.join(outputDir, 'License.rtf');
 const wixlArch = arch === 'arm64' ? 'x64' : arch;
 
@@ -81,7 +82,7 @@ const closeRunningAppSilentCommandLine = xmlAttr(buildPowerShellCommandLine(buil
 }), { nonInteractive: true }));
 const wxs = `<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="${MSI_PRODUCT_NAME}" Language="${MSI_LANGUAGE}" Version="${version}" Manufacturer="${MSI_MANUFACTURER}" UpgradeCode="${MSI_UPGRADE_CODES[arch]}">
+  <Product Id="*" Name="${MSI_PRODUCT_NAME}" Language="${MSI_LANGUAGE}" Version="${msiVersion}" Manufacturer="${MSI_MANUFACTURER}" UpgradeCode="${MSI_UPGRADE_CODES[arch]}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="${MSI_INSTALL_SCOPE}" />
     <Property Id="ARPNOREPAIR" Value="1" />
     <Property Id="DISABLEADVTSHORTCUTS" Value="1" />
@@ -262,6 +263,14 @@ function normalizeMsiVersion(value) {
     parts.push('0');
   }
   return parts.slice(0, 3).join('.');
+}
+
+function normalizePublicVersion(value) {
+  const normalized = `${value}`.trim();
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(normalized)) {
+    throw new Error(`Invalid public desktop version for Windows MSI filename: ${value}`);
+  }
+  return normalized;
 }
 
 function powerShellSingleQuoted(value) {

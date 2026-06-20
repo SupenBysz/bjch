@@ -399,6 +399,11 @@ export interface DesktopRuntimeEventLoopMetricsV1 {
   p99DelayMs?: number;
 }
 
+export interface DesktopRuntimeDiagnosticEventV1 {
+  type: string;
+  details?: Record<string, unknown>;
+}
+
 export interface DesktopRuntimeWorkspaceBrowserMetricsV1 {
   activeCount: number;
   allCount: number;
@@ -408,6 +413,9 @@ export interface DesktopRuntimeWorkspaceBrowserMetricsV1 {
   navigationInFlightCount: number;
   runtimeControllerCount: number;
   activeInstancePresent: boolean;
+  keepaliveLimit?: number;
+  availableMemoryMb?: number;
+  memoryWatermarkLimited?: boolean;
 }
 
 export interface DesktopRuntimePerformanceDeltaV1 {
@@ -436,6 +444,7 @@ export interface DesktopRuntimePerformanceSnapshotV1 {
   activeHandleCount?: number;
   activeRequestCount?: number;
   eventLoop?: DesktopRuntimeEventLoopMetricsV1;
+  event?: DesktopRuntimeDiagnosticEventV1;
   workspaceBrowser?: DesktopRuntimeWorkspaceBrowserMetricsV1;
   delta?: DesktopRuntimePerformanceDeltaV1;
   processes: DesktopRuntimeProcessMetricV1[];

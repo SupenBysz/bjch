@@ -86,6 +86,9 @@ export interface DeviceRuntimeResourceUsage {
   memory_total?: number;
   memory_percent?: number;
   process_memory?: number;
+  app_process_memory?: number;
+  app_process_count?: number;
+  renderer_process_count?: number;
   disk_free?: number;
   disk_total?: number;
   disk_percent?: number;

@@ -2294,6 +2294,25 @@ KT4Runtime.define({
 
     const document = args.document;
     const window = args.window;
+    const bootstrapKey = [
+      args.plugin && args.plugin.pluginId,
+      args.plugin && args.plugin.version,
+      args.source,
+      args.artifactContentHash,
+      args.preparedArtifacts && args.preparedArtifacts.runtimeBytes,
+      args.preparedArtifacts && args.preparedArtifacts.stylesBytes
+    ].filter(Boolean).join(':');
+    if (
+      bootstrapKey &&
+      window.__kt4TelegramArtifactRuntimeBootstrapKey === bootstrapKey &&
+      (
+        window.__kt4TelegramPageRuntimeInstalled ||
+        window.__kt4TelegramArtifactRuntimeInstalled
+      )
+    ) {
+      return;
+    }
+    window.__kt4TelegramArtifactRuntimeBootstrapKey = bootstrapKey;
     window.__kt4TelegramPageRuntimeInstalled = true;
     window.__kt4TelegramArtifactRuntimeInstalled = true;
 
@@ -2339,6 +2358,8 @@ KT4Runtime.define({
     let conversationListDecorationForceRefresh = false;
     let conversationListDecorationRenderFrame = 0;
     const conversationListDecorationRenderCache = new Map();
+    const CONVERSATION_LIST_DECORATION_RENDER_CACHE_MAX_ENTRIES = 800;
+    const CONVERSATION_LIST_DECORATION_PATCH_CACHE_MAX_ENTRIES = 400;
     let telegramCurrentConversationDecorationEmitFrame = 0;
     let telegramCurrentConversationDecorationPendingPayload = null;
     let telegramCurrentConversationDecorationLastSignature = '';
@@ -4649,6 +4670,78 @@ ${contactProfileInjectedPanelRuntime}
       return true;
     }
 
+    function pruneMapToMaxEntries(map, maxEntries, shouldPreferKeep) {
+      if (!(map instanceof Map) || map.size <= maxEntries) {
+        return;
+      }
+      for (const key of Array.from(map.keys())) {
+        if (map.size <= maxEntries) {
+          break;
+        }
+        if (typeof shouldPreferKeep === 'function' && shouldPreferKeep(key, map.get(key))) {
+          continue;
+        }
+        map.delete(key);
+      }
+      for (const key of Array.from(map.keys())) {
+        if (map.size <= maxEntries) {
+          break;
+        }
+        map.delete(key);
+      }
+    }
+
+    function pruneConversationDecorationCaches() {
+      const nowMs = Date.now();
+      for (const [cacheKey, expiresAt] of conversationListDecorationLocallyPatchedKeys.entries()) {
+        if (!expiresAt || nowMs > expiresAt) {
+          conversationListDecorationLocallyPatchedKeys.delete(cacheKey);
+        }
+      }
+      for (const [cacheKey, entry] of conversationListDecorationForcedTitlePatches.entries()) {
+        if (!entry || !entry.expiresAt || nowMs > entry.expiresAt) {
+          conversationListDecorationForcedTitlePatches.delete(cacheKey);
+        }
+      }
+      pruneMapToMaxEntries(
+        conversationListDecorationRenderCache,
+        CONVERSATION_LIST_DECORATION_RENDER_CACHE_MAX_ENTRIES,
+        (cacheKey) => shouldProtectLocalConversationDecoration(cacheKey)
+      );
+      pruneMapToMaxEntries(
+        conversationListDecorationLocallyPatchedKeys,
+        CONVERSATION_LIST_DECORATION_PATCH_CACHE_MAX_ENTRIES
+      );
+      pruneMapToMaxEntries(
+        conversationListDecorationForcedTitlePatches,
+        CONVERSATION_LIST_DECORATION_PATCH_CACHE_MAX_ENTRIES
+      );
+    }
+
+    function setConversationDecorationRenderCache(cacheKey, decoration) {
+      if (!cacheKey) {
+        return;
+      }
+      conversationListDecorationRenderCache.set(cacheKey, decoration);
+      pruneConversationDecorationCaches();
+    }
+
+    function setConversationDecorationLocalPatchCache(cacheKey, expiresAt) {
+      if (!cacheKey) {
+        return;
+      }
+      conversationListDecorationLocallyPatchedKeys.set(cacheKey, expiresAt);
+      pruneConversationDecorationCaches();
+    }
+
+    function setConversationDecorationForcedTitlePatch(titleKey, entry) {
+      if (!titleKey) {
+        return;
+      }
+      conversationListDecorationForcedTitlePatches.set(titleKey, entry);
+      pruneConversationDecorationCaches();
+    }
+
     function resolveTelegramConversationListObserverRoot(hintNodes) {
       const rootSelectors = [
         '#LeftColumn-main .chat-list',
@@ -4740,7 +4833,7 @@ ${contactProfileInjectedPanelRuntime}
         if (shouldProtectLocalConversationDecoration(cacheKey)) {
           continue;
         }
-        conversationListDecorationRenderCache.set(cacheKey, decoration);
+        setConversationDecorationRenderCache(cacheKey, decoration);
       }
     }
 
@@ -4980,7 +5073,7 @@ ${contactProfileInjectedPanelRuntime}
         }
       };
       if (targetTitle) {
-        conversationListDecorationForcedTitlePatches.set(targetTitle, {
+        setConversationDecorationForcedTitlePatch(targetTitle, {
           decoration: nextDecoration,
           expiresAt
         });
@@ -4988,15 +5081,15 @@ ${contactProfileInjectedPanelRuntime}
       collectTitleMatchedVisibleRows().forEach((row) => {
         const titleKey = normalizeWhitespace(extractTitleFromNode(row)).toLowerCase();
         if (titleKey) {
-          conversationListDecorationForcedTitlePatches.set(titleKey, {
+          setConversationDecorationForcedTitlePatch(titleKey, {
             decoration: nextDecoration,
             expiresAt
           });
         }
       });
       cacheKeys.forEach((cacheKey) => {
-        conversationListDecorationRenderCache.set(cacheKey, nextDecoration);
-        conversationListDecorationLocallyPatchedKeys.set(cacheKey, expiresAt);
+        setConversationDecorationRenderCache(cacheKey, nextDecoration);
+        setConversationDecorationLocalPatchCache(cacheKey, expiresAt);
       });
       conversationListDecorationLastFingerprint = '';
       renderVisibleConversationDecorationsFromCache();
@@ -5142,7 +5235,7 @@ ${contactProfileInjectedPanelRuntime}
         }
         const nextDecoration = patchConversationDecorationLanguageChip(decoration, nextLanguageText);
         if (nextDecoration !== decoration) {
-          conversationListDecorationRenderCache.set(cacheKey, nextDecoration);
+          setConversationDecorationRenderCache(cacheKey, nextDecoration);
           changed = true;
         }
       }
@@ -8552,7 +8645,7 @@ ${contactProfileInjectedPanelRuntime}
       });
       const expiresAt = Date.now() + 30000;
       if (targetTitle) {
-        conversationListDecorationForcedTitlePatches.set(targetTitle, {
+        setConversationDecorationForcedTitlePatch(targetTitle, {
           decoration: nextDecoration,
           expiresAt
         });
@@ -8560,15 +8653,15 @@ ${contactProfileInjectedPanelRuntime}
       rows.forEach((row) => {
         const titleKey = normalizeWhitespace(extractTitleFromNode(row)).toLowerCase();
         if (titleKey) {
-          conversationListDecorationForcedTitlePatches.set(titleKey, {
+          setConversationDecorationForcedTitlePatch(titleKey, {
             decoration: nextDecoration,
             expiresAt
           });
         }
       });
       cacheKeys.forEach((cacheKey) => {
-        conversationListDecorationRenderCache.set(cacheKey, nextDecoration);
-        conversationListDecorationLocallyPatchedKeys.set(cacheKey, expiresAt);
+        setConversationDecorationRenderCache(cacheKey, nextDecoration);
+        setConversationDecorationLocalPatchCache(cacheKey, expiresAt);
       });
       conversationListDecorationLastFingerprint = '';
       let applied = false;

@@ -8,6 +8,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const {
+  cleanupAppUpdateDownloadCache,
   compareDesktopAppVersions,
   createDesktopAppUpdateRuntime,
   deriveDesktopAppUpdateManifestUrlForChannel,
@@ -481,6 +482,9 @@ test('app update markdown release note implementation keeps a safe renderer and 
   assert.match(generateScript, /releaseNotesMarkdown/);
   assert.match(publishScript, /releaseNotesMarkdown/);
   assert.match(releaseScript, /release-notes-format/);
+  assert.match(releaseScript, /let manifestFiles = collectManifestFiles\(\)/);
+  assert.match(releaseScript, /manifestFiles = collectManifestFiles\(\)/);
+  assert.match(releaseScript, /printRefreshedManifestPlan/);
 });
 
 test('selectDesktopAppUpdatePackage matches platform and arch only', () => {
@@ -616,6 +620,40 @@ test('app update state exposes incremental metadata while executable mode remain
   assert.equal(state.status, 'available');
   assert.equal(state.incrementalPackage.fileName, 'bjch-4.7.4-beta.1-to-4.7.4-beta.2-darwin-arm64.kt4patch');
   assert.equal(state.updateMode, 'full');
+});
+
+test('app update download cache cleanup only removes stale version directories', async () => {
+  const userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'kt4-app-update-cleanup-'));
+  const downloadRoot = path.join(userDataPath, 'updates');
+  const dirs = [
+    ['stable', '4.6.0', new Date('2026-01-01T00:00:00.000Z')],
+    ['stable', '4.7.4', new Date('2026-01-02T00:00:00.000Z')],
+    ['stable', '4.7.5', new Date('2026-01-03T00:00:00.000Z')],
+    ['beta', '4.5.0-beta.1', new Date('2026-01-01T00:00:00.000Z')],
+    ['beta', '4.5.1-beta.1', new Date('2026-01-04T00:00:00.000Z')]
+  ];
+
+  for (const [channel, version, mtime] of dirs) {
+    const dirPath = path.join(downloadRoot, channel, version);
+    fs.mkdirSync(dirPath, { recursive: true });
+    fs.writeFileSync(path.join(dirPath, 'package.bin'), version);
+    fs.utimesSync(path.join(dirPath, 'package.bin'), mtime, mtime);
+    fs.utimesSync(dirPath, mtime, mtime);
+  }
+
+  const result = await cleanupAppUpdateDownloadCache(downloadRoot, {
+    currentVersion: '4.7.4',
+    latestVersion: '4.7.5',
+    now: () => new Date('2026-06-20T00:00:00.000Z'),
+    retentionMs: 7 * 24 * 60 * 60 * 1000
+  });
+
+  assert.equal(result.removed, 2);
+  assert.equal(fs.existsSync(path.join(downloadRoot, 'stable', '4.6.0')), false);
+  assert.equal(fs.existsSync(path.join(downloadRoot, 'stable', '4.7.4')), true);
+  assert.equal(fs.existsSync(path.join(downloadRoot, 'stable', '4.7.5')), true);
+  assert.equal(fs.existsSync(path.join(downloadRoot, 'beta', '4.5.0-beta.1')), false);
+  assert.equal(fs.existsSync(path.join(downloadRoot, 'beta', '4.5.1-beta.1')), true);
 });
 
 test('app update beta preference checks beta channel before stable fallback', async () => {
