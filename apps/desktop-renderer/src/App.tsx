@@ -2010,6 +2010,7 @@ const DEFAULT_SOCIAL_QUICK_PHRASE_DOCK_WIDTH = 330;
 const MIN_SOCIAL_QUICK_PHRASE_DOCK_WIDTH = 320;
 const MAX_SOCIAL_QUICK_PHRASE_DOCK_WIDTH = 560;
 const SOCIAL_QUICK_PHRASE_DOCK_WIDTH_STORAGE_PREFIX = 'kt4.desktop.socialQuickPhraseDock.width';
+const SOCIAL_QUICK_PHRASE_DOCK_PREFERENCES_STORAGE_PREFIX = 'kt4.desktop.socialQuickPhraseDock.preferences';
 const DEFAULT_WORKSPACE_ZOOM_FACTOR = 1;
 const MIN_WORKSPACE_ZOOM_FACTOR = 0.6;
 const MAX_WORKSPACE_ZOOM_FACTOR = 2;
@@ -5507,6 +5508,25 @@ function socialQuickPhraseMediaAssetId(phrase: QuickPhraseV1) {
 
 const SOCIAL_QUICK_PHRASE_FILTER_ALL = '__all__';
 const SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED = '__uncategorized__';
+
+type SocialQuickPhraseFilterKind = 'tag' | 'category';
+type SocialQuickPhraseSettingsView = 'root' | 'tags' | 'categories';
+
+interface SocialQuickPhraseDockPreferences {
+  replaceExisting: boolean;
+  showTagFilters: boolean;
+  showCategoryFilters: boolean;
+  hiddenTags: string[];
+  hiddenCategories: string[];
+}
+
+interface SocialQuickPhraseFilterChip {
+  kind: SocialQuickPhraseFilterKind;
+  value: string;
+  label: string;
+  selected: boolean;
+  title: string;
+}
 
 function buildSocialQuickPhraseTagOptions(items: QuickPhraseV1[]) {
   const tagMap = new Map<string, { value: string; count: number }>();
@@ -9111,6 +9131,75 @@ function resolveSocialQuickPhraseDockWidthStorageKey(userId?: string | null) {
     : SOCIAL_QUICK_PHRASE_DOCK_WIDTH_STORAGE_PREFIX;
 }
 
+function resolveSocialQuickPhraseDockPreferencesStorageKey(userId?: string | null) {
+  const normalizedUserId = `${userId ?? ''}`.trim();
+  return normalizedUserId
+    ? `${SOCIAL_QUICK_PHRASE_DOCK_PREFERENCES_STORAGE_PREFIX}:${normalizedUserId}`
+    : SOCIAL_QUICK_PHRASE_DOCK_PREFERENCES_STORAGE_PREFIX;
+}
+
+function uniqueTrimmedValues(values: unknown) {
+  if (!Array.isArray(values)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  values.forEach((rawValue) => {
+    const value = `${rawValue ?? ''}`.trim();
+    const key = value.toLowerCase();
+    if (!value || seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    result.push(value);
+  });
+  return result;
+}
+
+function normalizeSocialQuickPhraseDockPreferences(value: unknown): SocialQuickPhraseDockPreferences {
+  const source = value && typeof value === 'object'
+    ? value as Partial<SocialQuickPhraseDockPreferences>
+    : {};
+  return {
+    replaceExisting: source.replaceExisting === true,
+    showTagFilters: source.showTagFilters !== false,
+    showCategoryFilters: source.showCategoryFilters !== false,
+    hiddenTags: uniqueTrimmedValues(source.hiddenTags),
+    hiddenCategories: uniqueTrimmedValues(source.hiddenCategories)
+  };
+}
+
+function readSocialQuickPhraseDockPreferences(userId?: string | null): SocialQuickPhraseDockPreferences {
+  if (typeof window === 'undefined') {
+    return normalizeSocialQuickPhraseDockPreferences(null);
+  }
+
+  try {
+    const raw = window.localStorage.getItem(resolveSocialQuickPhraseDockPreferencesStorageKey(userId));
+    return normalizeSocialQuickPhraseDockPreferences(raw ? JSON.parse(raw) : null);
+  } catch {
+    return normalizeSocialQuickPhraseDockPreferences(null);
+  }
+}
+
+function writeSocialQuickPhraseDockPreferences(
+  userId: string | null | undefined,
+  preferences: SocialQuickPhraseDockPreferences
+) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  try {
+    window.localStorage.setItem(
+      resolveSocialQuickPhraseDockPreferencesStorageKey(userId),
+      JSON.stringify(normalizeSocialQuickPhraseDockPreferences(preferences))
+    );
+  } catch {
+    // Keep quick input usable even if localStorage is unavailable.
+  }
+}
+
 function clampSocialQuickPhraseDockWidth(value: number, viewportWidth?: number) {
   const baseMax = Number.isFinite(viewportWidth)
     ? Math.max(MIN_SOCIAL_QUICK_PHRASE_DOCK_WIDTH, Math.min(MAX_SOCIAL_QUICK_PHRASE_DOCK_WIDTH, Math.round((viewportWidth ?? 0) - 420)))
@@ -11789,9 +11878,12 @@ export function App() {
     nonce: number;
   } | null>(null);
   const [socialQuickPhraseDockOpen, setSocialQuickPhraseDockOpen] = useState(false);
-  const [socialQuickPhraseCategoryPanelExpanded, setSocialQuickPhraseCategoryPanelExpanded] = useState(false);
   const [socialQuickPhraseDockWidth, setSocialQuickPhraseDockWidth] = useState(DEFAULT_SOCIAL_QUICK_PHRASE_DOCK_WIDTH);
   const [socialQuickPhraseDockResizing, setSocialQuickPhraseDockResizing] = useState(false);
+  const [socialQuickPhraseDockPreferences, setSocialQuickPhraseDockPreferences] = useState<SocialQuickPhraseDockPreferences>(
+    () => readSocialQuickPhraseDockPreferences(null)
+  );
+  const [socialQuickPhraseSettingsView, setSocialQuickPhraseSettingsView] = useState<SocialQuickPhraseSettingsView>('root');
   const [socialCustomerPortraitDockOpen, setSocialCustomerPortraitDockOpen] = useState(false);
   const [socialContactProfileDockOpen, setSocialContactProfileDockOpen] = useState(false);
   const [socialQuickPhraseQuery, setSocialQuickPhraseQuery] = useState('');
@@ -11810,7 +11902,7 @@ export function App() {
     Record<string, DesktopQuickPhraseCustomerSendStateV1>
   >({});
   const [socialQuickPhraseFeedback, setSocialQuickPhraseFeedback] = useState('');
-  const [socialQuickPhraseReplaceExisting, setSocialQuickPhraseReplaceExisting] = useState(false);
+  const socialQuickPhraseReplaceExisting = socialQuickPhraseDockPreferences.replaceExisting;
   const socialQuickPhraseClickTimerRef = useRef<number | null>(null);
   const socialQuickPhraseDockWidthRef = useRef(socialQuickPhraseDockWidth);
   const socialQuickPhraseDockResizeCleanupRef = useRef<(() => void) | null>(null);
@@ -11920,12 +12012,56 @@ export function App() {
     ),
     [locale, socialQuickPhraseCategories, socialQuickPhraseCategoryFilter, socialQuickPhraseItems]
   );
-  const socialQuickPhraseSelectedCategoryLabel = useMemo(
-    () =>
-      socialQuickPhraseCategoryOptions.find((option) => option.value === socialQuickPhraseCategoryFilter)?.label ??
-      resolveDesktopUiBinaryValue(locale, '全部分类', 'All categories'),
-    [locale, socialQuickPhraseCategoryFilter, socialQuickPhraseCategoryOptions]
+  const socialQuickPhraseHiddenTagSet = useMemo(
+    () => new Set(socialQuickPhraseDockPreferences.hiddenTags.map((value) => value.toLowerCase())),
+    [socialQuickPhraseDockPreferences.hiddenTags]
   );
+  const socialQuickPhraseHiddenCategorySet = useMemo(
+    () => new Set(socialQuickPhraseDockPreferences.hiddenCategories.map((value) => value.toLowerCase())),
+    [socialQuickPhraseDockPreferences.hiddenCategories]
+  );
+  const socialQuickPhraseVisibleFilterChips = useMemo<SocialQuickPhraseFilterChip[]>(() => {
+    const chips: SocialQuickPhraseFilterChip[] = [];
+    if (socialQuickPhraseDockPreferences.showTagFilters) {
+      socialQuickPhraseTagOptions.forEach((option) => {
+        if (socialQuickPhraseHiddenTagSet.has(option.value.toLowerCase())) {
+          return;
+        }
+        chips.push({
+          kind: 'tag',
+          value: option.value,
+          label: option.value,
+          selected: socialQuickPhraseTag === option.value,
+          title: resolveDesktopUiBinaryValue(locale, `标签：${option.value}`, `Tag: ${option.value}`)
+        });
+      });
+    }
+    if (socialQuickPhraseDockPreferences.showCategoryFilters) {
+      socialQuickPhraseCategoryOptions.forEach((option) => {
+        if (socialQuickPhraseHiddenCategorySet.has(option.value.toLowerCase())) {
+          return;
+        }
+        chips.push({
+          kind: 'category',
+          value: option.value,
+          label: option.label,
+          selected: socialQuickPhraseCategoryFilter === option.value,
+          title: resolveDesktopUiBinaryValue(locale, `分类：${option.label}`, `Category: ${option.label}`)
+        });
+      });
+    }
+    return chips;
+  }, [
+    locale,
+    socialQuickPhraseCategoryFilter,
+    socialQuickPhraseCategoryOptions,
+    socialQuickPhraseDockPreferences.showCategoryFilters,
+    socialQuickPhraseDockPreferences.showTagFilters,
+    socialQuickPhraseHiddenCategorySet,
+    socialQuickPhraseHiddenTagSet,
+    socialQuickPhraseTag,
+    socialQuickPhraseTagOptions
+  ]);
   const [announcementSnapshot, setAnnouncementSnapshot] = useState<ClientAnnouncementSnapshotV1 | null>(null);
   const announcementFirstModalKeyRef = useRef<string | null>(null);
   const [supportModalOpen, setSupportModalOpen] = useState(false);
@@ -12105,7 +12241,25 @@ export function App() {
     setSocialQuickPhraseDockWidth(
       readSocialQuickPhraseDockWidth(currentWorkspaceUserId) ?? DEFAULT_SOCIAL_QUICK_PHRASE_DOCK_WIDTH
     );
+    setSocialQuickPhraseDockPreferences(readSocialQuickPhraseDockPreferences(currentWorkspaceUserId));
   }, [currentWorkspaceUserId]);
+
+  const updateSocialQuickPhraseDockPreferences = useCallback(
+    (
+      updater:
+        | SocialQuickPhraseDockPreferences
+        | ((current: SocialQuickPhraseDockPreferences) => SocialQuickPhraseDockPreferences)
+    ) => {
+      setSocialQuickPhraseDockPreferences((current) => {
+        const next = normalizeSocialQuickPhraseDockPreferences(
+          typeof updater === 'function' ? updater(current) : updater
+        );
+        writeSocialQuickPhraseDockPreferences(currentWorkspaceUserId, next);
+        return next;
+      });
+    },
+    [currentWorkspaceUserId]
+  );
 
   useEffect(() => {
     const handleResize = () => {
@@ -15733,7 +15887,6 @@ export function App() {
       return;
     }
     setSocialQuickPhraseDockOpen(false);
-    setSocialQuickPhraseCategoryPanelExpanded(false);
     setSocialQuickPhraseFeedback('');
     setSocialQuickPhraseError(null);
     setSocialQuickPhraseSentStates({});
@@ -15829,6 +15982,38 @@ export function App() {
   }, [socialQuickPhraseCategoryFilter, socialQuickPhraseCategoryOptions]);
 
   useEffect(() => {
+    if (!socialQuickPhraseTag) {
+      return;
+    }
+    if (
+      !socialQuickPhraseDockPreferences.showTagFilters ||
+      socialQuickPhraseHiddenTagSet.has(socialQuickPhraseTag.toLowerCase())
+    ) {
+      setSocialQuickPhraseTag('');
+    }
+  }, [
+    socialQuickPhraseDockPreferences.showTagFilters,
+    socialQuickPhraseHiddenTagSet,
+    socialQuickPhraseTag
+  ]);
+
+  useEffect(() => {
+    if (socialQuickPhraseCategoryFilter === SOCIAL_QUICK_PHRASE_FILTER_ALL) {
+      return;
+    }
+    if (
+      !socialQuickPhraseDockPreferences.showCategoryFilters ||
+      socialQuickPhraseHiddenCategorySet.has(socialQuickPhraseCategoryFilter.toLowerCase())
+    ) {
+      setSocialQuickPhraseCategoryFilter(SOCIAL_QUICK_PHRASE_FILTER_ALL);
+    }
+  }, [
+    socialQuickPhraseCategoryFilter,
+    socialQuickPhraseDockPreferences.showCategoryFilters,
+    socialQuickPhraseHiddenCategorySet
+  ]);
+
+  useEffect(() => {
     if (
       !bridge ||
       !socialQuickPhraseDockOpen ||
@@ -15884,7 +16069,6 @@ export function App() {
     setSocialQuickPhraseQuery('');
     setSocialQuickPhraseTag('');
     setSocialQuickPhraseCategoryFilter(SOCIAL_QUICK_PHRASE_FILTER_ALL);
-    setSocialQuickPhraseCategoryPanelExpanded(false);
     setSocialQuickPhraseTagOptions([]);
     setSocialQuickPhraseFeedback('');
     setSocialQuickPhraseSentStates({});
@@ -16255,6 +16439,48 @@ export function App() {
       stopSocialQuickPhraseVoicePreview
     ]
   );
+
+  const toggleSocialQuickPhraseFilterGroupVisibility = useCallback(
+    (kind: SocialQuickPhraseFilterKind) => {
+      updateSocialQuickPhraseDockPreferences((current) => ({
+        ...current,
+        showTagFilters: kind === 'tag' ? !current.showTagFilters : current.showTagFilters,
+        showCategoryFilters: kind === 'category' ? !current.showCategoryFilters : current.showCategoryFilters
+      }));
+    },
+    [updateSocialQuickPhraseDockPreferences]
+  );
+
+  const toggleSocialQuickPhraseFilterOptionVisibility = useCallback(
+    (kind: SocialQuickPhraseFilterKind, value: string) => {
+      const normalizedValue = `${value ?? ''}`.trim();
+      if (!normalizedValue) {
+        return;
+      }
+      updateSocialQuickPhraseDockPreferences((current) => {
+        const source = kind === 'tag' ? current.hiddenTags : current.hiddenCategories;
+        const normalizedKey = normalizedValue.toLowerCase();
+        const currentlyHidden = source.some((item) => item.toLowerCase() === normalizedKey);
+        const nextValues = currentlyHidden
+          ? source.filter((item) => item.toLowerCase() !== normalizedKey)
+          : [...source, normalizedValue];
+        return kind === 'tag'
+          ? { ...current, hiddenTags: nextValues }
+          : { ...current, hiddenCategories: nextValues };
+      });
+    },
+    [updateSocialQuickPhraseDockPreferences]
+  );
+
+  const handleSocialQuickPhraseFilterChipClick = useCallback((chip: SocialQuickPhraseFilterChip) => {
+    if (chip.kind === 'tag') {
+      setSocialQuickPhraseTag((current) => (current === chip.value ? '' : chip.value));
+      return;
+    }
+    setSocialQuickPhraseCategoryFilter((current) => (
+      current === chip.value ? SOCIAL_QUICK_PHRASE_FILTER_ALL : chip.value
+    ));
+  }, []);
 
   const handleCreateSocialQuickPhrase = useCallback(() => {
     if (!isQuickPhraseWritable(quickPhraseCapability)) {
@@ -23805,16 +24031,178 @@ export function App() {
                                 </Text>
                               </Box>
                               <Group gap={6} wrap="nowrap">
-                                {canEditSocialQuickPhraseItems ? (
-                                  <Button
-                                    size="compact-xs"
-                                    variant="light"
-                                    leftSection={<IconPlus size={13} stroke={1.9} />}
-                                    onClick={handleCreateSocialQuickPhrase}
-                                  >
-                                    {resolveDesktopUiBinaryValue(locale, '新增', 'Add')}
-                                  </Button>
-                                ) : null}
+                                <Menu
+                                  width={Math.min(260, Math.max(220, socialQuickPhraseDockWidth - 24))}
+                                  shadow="md"
+                                  position="bottom-end"
+                                  closeOnItemClick={false}
+                                  withinPortal
+                                  onChange={(opened) => {
+                                    if (!opened) {
+                                      setSocialQuickPhraseSettingsView('root');
+                                    }
+                                  }}
+                                >
+                                  <Menu.Target>
+                                    <ActionIcon
+                                      size={28}
+                                      radius={6}
+                                      variant="subtle"
+                                      color="gray"
+                                      aria-label={resolveDesktopUiBinaryValue(locale, '快捷输入设置', 'Quick input settings')}
+                                    >
+                                      <IconSettings size={16} stroke={1.8} />
+                                    </ActionIcon>
+                                  </Menu.Target>
+                                  <Menu.Dropdown className="platform-quick-phrase-dock__settings-menu" data-window-theme={colorMode}>
+                                    {socialQuickPhraseSettingsView === 'root' ? (
+                                      <>
+                                        <Menu.Item
+                                          leftSection={<IconPlus size={14} stroke={1.9} />}
+                                          disabled={!canEditSocialQuickPhraseItems}
+                                          closeMenuOnClick
+                                          onClick={handleCreateSocialQuickPhrase}
+                                        >
+                                          {resolveDesktopUiBinaryValue(locale, '新增话术', 'New quick phrase')}
+                                        </Menu.Item>
+                                        <Menu.Item
+                                          rightSection={
+                                            <Switch
+                                              size="xs"
+                                              checked={socialQuickPhraseReplaceExisting}
+                                              readOnly
+                                              tabIndex={-1}
+                                              style={{ pointerEvents: 'none' }}
+                                            />
+                                          }
+                                          onClick={() => updateSocialQuickPhraseDockPreferences((current) => ({
+                                            ...current,
+                                            replaceExisting: !current.replaceExisting
+                                          }))}
+                                        >
+                                          {resolveDesktopUiBinaryValue(locale, '插入前清空', 'Replace draft')}
+                                        </Menu.Item>
+                                        <Menu.Divider />
+                                        <Menu.Item
+                                          rightSection={
+                                            <IconChevronDown
+                                              size={14}
+                                              stroke={1.9}
+                                              style={{ transform: 'rotate(-90deg)' }}
+                                            />
+                                          }
+                                          onClick={() => setSocialQuickPhraseSettingsView('tags')}
+                                        >
+                                          {resolveDesktopUiBinaryValue(locale, '标签筛选', 'Tag filters')}
+                                        </Menu.Item>
+                                        <Menu.Item
+                                          rightSection={
+                                            <IconChevronDown
+                                              size={14}
+                                              stroke={1.9}
+                                              style={{ transform: 'rotate(-90deg)' }}
+                                            />
+                                          }
+                                          onClick={() => setSocialQuickPhraseSettingsView('categories')}
+                                        >
+                                          {resolveDesktopUiBinaryValue(locale, '分类筛选', 'Category filters')}
+                                        </Menu.Item>
+                                      </>
+                                    ) : null}
+                                    {socialQuickPhraseSettingsView === 'tags' ? (
+                                      <>
+                                        <Menu.Item
+                                          leftSection={
+                                            <IconChevronDown
+                                              size={14}
+                                              stroke={1.9}
+                                              style={{ transform: 'rotate(90deg)' }}
+                                            />
+                                          }
+                                          onClick={() => setSocialQuickPhraseSettingsView('root')}
+                                        >
+                                          {resolveDesktopUiBinaryValue(locale, '标签筛选', 'Tag filters')}
+                                        </Menu.Item>
+                                        <Menu.Item
+                                          rightSection={
+                                            <Switch
+                                              size="xs"
+                                              checked={socialQuickPhraseDockPreferences.showTagFilters}
+                                              readOnly
+                                              tabIndex={-1}
+                                              style={{ pointerEvents: 'none' }}
+                                            />
+                                          }
+                                          onClick={() => toggleSocialQuickPhraseFilterGroupVisibility('tag')}
+                                        >
+                                          {resolveDesktopUiBinaryValue(locale, '显示标签筛选', 'Show tag filters')}
+                                        </Menu.Item>
+                                        <Menu.Divider />
+                                        {socialQuickPhraseTagOptions.length ? (
+                                          socialQuickPhraseTagOptions.map((option) => {
+                                            const hidden = socialQuickPhraseHiddenTagSet.has(option.value.toLowerCase());
+                                            return (
+                                              <Menu.Item
+                                                key={option.value}
+                                                rightSection={hidden ? null : <IconCircleCheck size={14} stroke={1.9} />}
+                                                onClick={() => toggleSocialQuickPhraseFilterOptionVisibility('tag', option.value)}
+                                              >
+                                                {`${option.value} (${option.count})`}
+                                              </Menu.Item>
+                                            );
+                                          })
+                                        ) : (
+                                          <Menu.Item disabled>
+                                            {resolveDesktopUiBinaryValue(locale, '暂无标签', 'No tags')}
+                                          </Menu.Item>
+                                        )}
+                                      </>
+                                    ) : null}
+                                    {socialQuickPhraseSettingsView === 'categories' ? (
+                                      <>
+                                        <Menu.Item
+                                          leftSection={
+                                            <IconChevronDown
+                                              size={14}
+                                              stroke={1.9}
+                                              style={{ transform: 'rotate(90deg)' }}
+                                            />
+                                          }
+                                          onClick={() => setSocialQuickPhraseSettingsView('root')}
+                                        >
+                                          {resolveDesktopUiBinaryValue(locale, '分类筛选', 'Category filters')}
+                                        </Menu.Item>
+                                        <Menu.Item
+                                          rightSection={
+                                            <Switch
+                                              size="xs"
+                                              checked={socialQuickPhraseDockPreferences.showCategoryFilters}
+                                              readOnly
+                                              tabIndex={-1}
+                                              style={{ pointerEvents: 'none' }}
+                                            />
+                                          }
+                                          onClick={() => toggleSocialQuickPhraseFilterGroupVisibility('category')}
+                                        >
+                                          {resolveDesktopUiBinaryValue(locale, '显示分类筛选', 'Show category filters')}
+                                        </Menu.Item>
+                                        <Menu.Divider />
+                                        {socialQuickPhraseCategoryOptions.map((option) => {
+                                          const hidden = socialQuickPhraseHiddenCategorySet.has(option.value.toLowerCase());
+                                          return (
+                                            <Menu.Item
+                                              key={option.value}
+                                              rightSection={hidden ? null : <IconCircleCheck size={14} stroke={1.9} />}
+                                              onClick={() => toggleSocialQuickPhraseFilterOptionVisibility('category', option.value)}
+                                            >
+                                              {option.label}
+                                            </Menu.Item>
+                                          );
+                                        })}
+                                      </>
+                                    ) : null}
+                                  </Menu.Dropdown>
+                                </Menu>
                                 <ActionIcon
                                   size={28}
                                   radius={6}
@@ -23827,96 +24215,32 @@ export function App() {
                                 </ActionIcon>
                               </Group>
                             </Box>
-                            <Box className="platform-quick-phrase-dock__controls">
-                              <Group gap={6} grow wrap="nowrap" className="platform-quick-phrase-dock__filter-row">
-                                <Select
-                                  size="xs"
-                                  value={socialQuickPhraseTag || SOCIAL_QUICK_PHRASE_FILTER_ALL}
-                                  data={[
-                                    {
-                                      value: SOCIAL_QUICK_PHRASE_FILTER_ALL,
-                                      label: resolveDesktopUiBinaryValue(locale, '全部标签', 'All tags')
-                                    },
-                                    ...socialQuickPhraseTagOptions.map((tag) => ({
-                                      value: tag.value,
-                                      label: `${tag.value} (${tag.count})`
-                                    }))
-                                  ]}
-                                  leftSection={<IconTag size={14} stroke={1.8} />}
-                                  className="platform-quick-phrase-dock__tag-select"
-                                  classNames={themedFieldClassNames}
-                                  allowDeselect={false}
-                                  disabled={!socialQuickPhraseTagOptions.length && !socialQuickPhraseTag}
-                                  onChange={(value) => setSocialQuickPhraseTag(
-                                    value && value !== SOCIAL_QUICK_PHRASE_FILTER_ALL ? value : ''
-                                  )}
-                                />
-                                <UnstyledButton
-                                  type="button"
-                                  className="platform-quick-phrase-dock__category-toggle"
-                                  aria-expanded={socialQuickPhraseCategoryPanelExpanded ? 'true' : 'false'}
-                                  aria-controls="social-quick-phrase-category-panel"
-                                  title={socialQuickPhraseSelectedCategoryLabel}
-                                  onClick={() => setSocialQuickPhraseCategoryPanelExpanded((expanded) => !expanded)}
-                                >
-                                  <IconPackage size={14} stroke={1.8} />
-                                  <span className="platform-quick-phrase-dock__category-toggle-label">
-                                    {socialQuickPhraseSelectedCategoryLabel}
-                                  </span>
-                                  <IconChevronDown
-                                    size={14}
-                                    stroke={1.9}
-                                    className="platform-quick-phrase-dock__category-toggle-icon"
-                                    data-expanded={socialQuickPhraseCategoryPanelExpanded ? 'true' : 'false'}
-                                  />
-                                </UnstyledButton>
-                              </Group>
-                              {socialQuickPhraseCategoryPanelExpanded ? (
+                            {socialQuickPhraseVisibleFilterChips.length ? (
+                              <Box className="platform-quick-phrase-dock__controls">
                                 <Box
-                                  id="social-quick-phrase-category-panel"
-                                  className="platform-quick-phrase-dock__category-grid"
+                                  className="platform-quick-phrase-dock__filter-chip-grid"
                                   role="listbox"
-                                  aria-label={resolveDesktopUiBinaryValue(locale, '快捷输入分类', 'Quick input categories')}
+                                  aria-label={resolveDesktopUiBinaryValue(locale, '快捷输入筛选', 'Quick input filters')}
                                 >
-                                  {socialQuickPhraseCategoryOptions.map((option) => {
-                                    const selected = option.value === socialQuickPhraseCategoryFilter;
-                                    return (
-                                      <UnstyledButton
-                                        key={option.value}
-                                        type="button"
-                                        role="option"
-                                        aria-selected={selected ? 'true' : 'false'}
-                                        data-selected={selected ? 'true' : 'false'}
-                                        className="platform-quick-phrase-dock__category-chip"
-                                        title={option.label}
-                                        onClick={() => {
-                                          if (!selected) {
-                                            setSocialQuickPhraseCategoryFilter(option.value || SOCIAL_QUICK_PHRASE_FILTER_ALL);
-                                          }
-                                        }}
-                                      >
-                                        <span>{option.label}</span>
-                                      </UnstyledButton>
-                                    );
-                                  })}
+                                  {socialQuickPhraseVisibleFilterChips.map((chip) => (
+                                    <UnstyledButton
+                                      key={`${chip.kind}:${chip.value}`}
+                                      type="button"
+                                      role="option"
+                                      aria-selected={chip.selected ? 'true' : 'false'}
+                                      aria-label={chip.title}
+                                      data-kind={chip.kind}
+                                      data-selected={chip.selected ? 'true' : 'false'}
+                                      className="platform-quick-phrase-dock__filter-chip"
+                                      title={chip.title}
+                                      onClick={() => handleSocialQuickPhraseFilterChipClick(chip)}
+                                    >
+                                      <span>{chip.label}</span>
+                                    </UnstyledButton>
+                                  ))}
                                 </Box>
-                              ) : null}
-                              <Group justify="space-between" gap="xs" wrap="nowrap" className="platform-quick-phrase-dock__switch-row">
-                                <Box>
-                                  <Text className="platform-quick-phrase-dock__switch-title">
-                                    {resolveDesktopUiBinaryValue(locale, '插入前清空', 'Replace draft')}
-                                  </Text>
-                                  <Text className="platform-quick-phrase-dock__switch-hint">
-                                    {resolveDesktopUiBinaryValue(locale, '开启后替换当前输入内容', 'Replace current composer text')}
-                                  </Text>
-                                </Box>
-                                <Switch
-                                  size="xs"
-                                  checked={socialQuickPhraseReplaceExisting}
-                                  onChange={(event) => setSocialQuickPhraseReplaceExisting(event.currentTarget.checked)}
-                                />
-                              </Group>
-                            </Box>
+                              </Box>
+                            ) : null}
                             <ScrollArea className="platform-quick-phrase-dock__body">
                               <Stack gap={4} className="platform-quick-phrase-dock__list">
                                 <Box className="platform-quick-phrase-dock__search-row">
