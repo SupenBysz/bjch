@@ -4270,7 +4270,7 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Resumo de hoje'
   },
   'home.usage.title': {
-    'zh-CN': '最近7日字符用量',
+    'zh-CN': '近7日字符涌浪',
     'en-US': '7-day character wave',
     'zh-TW': '近7日字元湧浪',
     'ja-JP': '直近7日の文字ウェーブ',
