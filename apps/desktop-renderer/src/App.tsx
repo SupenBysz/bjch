@@ -50,6 +50,8 @@ import type {
 } from '@kt4/host-core';
 import {
   IconActivity,
+  IconArrowNarrowDown,
+  IconArrowNarrowUp,
   IconArrowRight,
   IconBell,
   IconBug,
@@ -5525,6 +5527,7 @@ const SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED = '__uncategorized__';
 
 type SocialQuickPhraseFilterKind = 'tag' | 'category';
 type SocialQuickPhraseSettingsView = 'root' | 'tags' | 'categories';
+type SocialQuickPhraseSortDirection = 'desc' | 'asc';
 
 interface SocialQuickPhraseDockPreferences {
   replaceExisting: boolean;
@@ -5532,6 +5535,7 @@ interface SocialQuickPhraseDockPreferences {
   showCategoryFilters: boolean;
   hiddenTags: string[];
   hiddenCategories: string[];
+  sortDirection: SocialQuickPhraseSortDirection;
 }
 
 interface SocialQuickPhraseFilterChip {
@@ -5607,6 +5611,48 @@ function buildSocialQuickPhraseCategoryOptions(
         label: option.label
       }))
   ];
+}
+
+function normalizeSocialQuickPhraseSortDirection(value: unknown): SocialQuickPhraseSortDirection {
+  return value === 'asc' ? 'asc' : 'desc';
+}
+
+function getQuickPhraseCreatedAtTimestamp(phrase: QuickPhraseV1) {
+  const timestamp = Date.parse(`${phrase.createdAt ?? ''}`);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function compareSocialQuickPhrasesByCreatedAt(
+  left: QuickPhraseV1,
+  right: QuickPhraseV1,
+  direction: SocialQuickPhraseSortDirection
+) {
+  const leftTime = getQuickPhraseCreatedAtTimestamp(left);
+  const rightTime = getQuickPhraseCreatedAtTimestamp(right);
+  if (leftTime !== null && rightTime !== null && leftTime !== rightTime) {
+    return direction === 'asc' ? leftTime - rightTime : rightTime - leftTime;
+  }
+  if (leftTime === null && rightTime !== null) {
+    return 1;
+  }
+  if (leftTime !== null && rightTime === null) {
+    return -1;
+  }
+
+  const leftSortOrder = Number.isFinite(left.sortOrder) ? left.sortOrder : Number.MAX_SAFE_INTEGER;
+  const rightSortOrder = Number.isFinite(right.sortOrder) ? right.sortOrder : Number.MAX_SAFE_INTEGER;
+  if (leftSortOrder !== rightSortOrder) {
+    return leftSortOrder - rightSortOrder;
+  }
+
+  return `${left.id ?? ''}`.localeCompare(`${right.id ?? ''}`);
+}
+
+function sortSocialQuickPhrasesByCreatedAt(
+  items: QuickPhraseV1[],
+  direction: SocialQuickPhraseSortDirection
+) {
+  return [...items].sort((left, right) => compareSocialQuickPhrasesByCreatedAt(left, right, direction));
 }
 
 function socialQuickPhraseMediaRemark(phrase: QuickPhraseV1) {
@@ -9179,7 +9225,8 @@ function normalizeSocialQuickPhraseDockPreferences(value: unknown): SocialQuickP
     showTagFilters: source.showTagFilters !== false,
     showCategoryFilters: source.showCategoryFilters !== false,
     hiddenTags: uniqueTrimmedValues(source.hiddenTags),
-    hiddenCategories: uniqueTrimmedValues(source.hiddenCategories)
+    hiddenCategories: uniqueTrimmedValues(source.hiddenCategories),
+    sortDirection: normalizeSocialQuickPhraseSortDirection(source.sortDirection)
   };
 }
 
@@ -11917,6 +11964,7 @@ export function App() {
   >({});
   const [socialQuickPhraseFeedback, setSocialQuickPhraseFeedback] = useState('');
   const socialQuickPhraseReplaceExisting = socialQuickPhraseDockPreferences.replaceExisting;
+  const socialQuickPhraseSortDirection = socialQuickPhraseDockPreferences.sortDirection;
   const socialQuickPhraseClickTimerRef = useRef<number | null>(null);
   const socialQuickPhraseDockWidthRef = useRef(socialQuickPhraseDockWidth);
   const socialQuickPhraseDockResizeCleanupRef = useRef<(() => void) | null>(null);
@@ -12076,6 +12124,15 @@ export function App() {
     socialQuickPhraseTag,
     socialQuickPhraseTagOptions
   ]);
+  const socialQuickPhraseDisplayItems = useMemo(
+    () => sortSocialQuickPhrasesByCreatedAt(socialQuickPhraseItems, socialQuickPhraseSortDirection),
+    [socialQuickPhraseItems, socialQuickPhraseSortDirection]
+  );
+  const SocialQuickPhraseSortIcon =
+    socialQuickPhraseSortDirection === 'desc' ? IconArrowNarrowDown : IconArrowNarrowUp;
+  const socialQuickPhraseSortToggleLabel = socialQuickPhraseSortDirection === 'desc'
+    ? resolveDesktopUiBinaryValue(locale, '切换为最早添加在前', 'Switch to oldest first')
+    : resolveDesktopUiBinaryValue(locale, '切换为最新添加在前', 'Switch to newest first');
   const [announcementSnapshot, setAnnouncementSnapshot] = useState<ClientAnnouncementSnapshotV1 | null>(null);
   const announcementFirstModalKeyRef = useRef<string | null>(null);
   const [supportModalOpen, setSupportModalOpen] = useState(false);
@@ -16523,6 +16580,13 @@ export function App() {
       current === chip.value ? SOCIAL_QUICK_PHRASE_FILTER_ALL : chip.value
     ));
   }, []);
+
+  const toggleSocialQuickPhraseSortDirection = useCallback(() => {
+    updateSocialQuickPhraseDockPreferences((current) => ({
+      ...current,
+      sortDirection: current.sortDirection === 'desc' ? 'asc' : 'desc'
+    }));
+  }, [updateSocialQuickPhraseDockPreferences]);
 
   const handleCreateSocialQuickPhrase = useCallback(() => {
     if (!isQuickPhraseWritable(quickPhraseCapability)) {
@@ -24274,6 +24338,19 @@ export function App() {
                                     }}
                                     onChange={(event) => setSocialQuickPhraseQuery(event.currentTarget.value)}
                                   />
+                                  <ActionIcon
+                                    className="platform-quick-phrase-dock__sort-toggle"
+                                    data-direction={socialQuickPhraseSortDirection}
+                                    size={32}
+                                    radius="xl"
+                                    variant="subtle"
+                                    aria-label={socialQuickPhraseSortToggleLabel}
+                                    title={socialQuickPhraseSortToggleLabel}
+                                    disabled={socialQuickPhraseLoading}
+                                    onClick={toggleSocialQuickPhraseSortDirection}
+                                  >
+                                    <SocialQuickPhraseSortIcon size={16} stroke={1.9} />
+                                  </ActionIcon>
                                 </Box>
                                 {socialQuickPhraseLoading ? (
                                   <Text className="platform-quick-phrase-dock__state">
@@ -24283,8 +24360,8 @@ export function App() {
                                   <Text className="platform-quick-phrase-dock__state" data-tone="error">
                                     {socialQuickPhraseError}
                                   </Text>
-                                ) : socialQuickPhraseItems.length ? (
-                                  socialQuickPhraseItems.map((phrase) => {
+                                ) : socialQuickPhraseDisplayItems.length ? (
+                                  socialQuickPhraseDisplayItems.map((phrase) => {
                                     const inserting = socialQuickPhraseInsertingId === phrase.id;
                                     const sending = socialQuickPhraseSendingId === phrase.id;
                                     const sendState = phrase.id ? socialQuickPhraseSentStates[phrase.id] : undefined;
