@@ -7000,6 +7000,19 @@ const STATUS_QUOTA_TEXT = {
 'es-ES': 'Cambio no disponible',
     'pt-BR': 'Troca indisponível'
   },
+  noAvailableQuota: {
+    'zh-CN': '暂无可用额度',
+    'en-US': 'No quota available',
+    'zh-TW': '暫無可用額度',
+    'ja-JP': '利用可能な枠がありません',
+    'ko-KR': '사용 가능한 한도가 없습니다',
+    'th-TH': 'ไม่มีโควต้าที่ใช้ได้',
+    'vi-VN': 'Chưa có hạn mức khả dụng',
+    'id-ID': 'Tidak ada kuota tersedia',
+        'my': 'အသုံးပြုနိုင်သော ခွဲတမ်းမရှိပါ',
+'es-ES': 'Sin cuota disponible',
+    'pt-BR': 'Sem cota disponível'
+  },
   unitPort: {
     'zh-CN': '个端口',
     'en-US': 'ports',
@@ -11656,9 +11669,26 @@ function formatConsumptionModeLockedReason(reason: string | undefined, locale: L
       return statusQuotaText(locale, 'lockedByInstitution');
     case 'single_mode_only':
       return statusQuotaText(locale, 'singleModeOnly');
+    case 'no_available_quota':
+      return statusQuotaText(locale, 'noAvailableQuota');
     default:
       return statusQuotaText(locale, 'switchingUnavailable');
   }
+}
+
+function formatConsumptionModePolicyUnavailableReason(
+  policy: DesktopConsumptionModePolicyV1 | null | undefined,
+  locale: Locale
+) {
+  const reason = policy?.lockedReason || policy?.resolution?.reason;
+  if (!reason) {
+    return statusQuotaText(locale, 'noAvailableQuota');
+  }
+  const formatted = formatConsumptionModeLockedReason(reason, locale);
+  if (formatted !== statusQuotaText(locale, 'switchingUnavailable')) {
+    return formatted;
+  }
+  return reason.replaceAll('_', ' ');
 }
 
 function formatQuotaStatusBarAmount(value: number | undefined, locale: Locale) {
@@ -18161,16 +18191,26 @@ export function App() {
   const entitlementSnapshot = entitlementState?.snapshot;
   const entitlementResource = entitlementState?.resource ?? null;
   const quotaStatusBarSnapshot = entitlementState?.statusBar ?? null;
-  const effectiveConsumptionMode =
-    consumptionModePolicy?.effectiveMode ?? resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
-  const availableConsumptionModes = consumptionModePolicy?.availableModes ?? [];
+  const effectiveConsumptionMode = consumptionModePolicy
+    ? consumptionModePolicy.effectiveMode ?? null
+    : resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
+  const hasNoAvailableConsumptionQuota = Boolean(consumptionModePolicy && !consumptionModePolicy.effectiveMode);
+  const consumptionModeUnavailableReason = hasNoAvailableConsumptionQuota
+    ? formatConsumptionModePolicyUnavailableReason(consumptionModePolicy, locale)
+    : null;
+  const availableConsumptionModes =
+    consumptionModePolicy?.memberAvailableModes ?? consumptionModePolicy?.availableModes ?? [];
   const canSwitchConsumptionMode = Boolean(consumptionModePolicy?.editable && availableConsumptionModes.length > 1);
   const consumptionModeLockReason =
-    availableConsumptionModes.length === 1
+    hasNoAvailableConsumptionQuota
+      ? consumptionModePolicy?.lockedReason ?? consumptionModePolicy?.resolution?.reason ?? 'no_available_quota'
+      : availableConsumptionModes.length === 1
       ? 'single_mode_only'
       : consumptionModePolicy?.lockedReason;
   const quotaStatusBarText = isAuthenticated
-    ? resolveQuotaStatusBarTextForConsumptionMode(
+    ? hasNoAvailableConsumptionQuota
+      ? statusQuotaText(locale, 'noAvailableQuota')
+      : resolveQuotaStatusBarTextForConsumptionMode(
         quotaStatusBarSnapshot,
         entitlementSnapshot,
         effectiveConsumptionMode,
@@ -18189,7 +18229,14 @@ export function App() {
     quotaStatusBarText,
     entitlementResource
   );
-  const quotaStatusBarTone = isAuthenticated ? resolveQuotaStatusBarTone(quotaStatusBarSnapshot) : 'degraded';
+  const effectiveQuotaStatusBarDisplayValue = hasNoAvailableConsumptionQuota
+    ? quotaStatusBarText
+    : quotaStatusBarDisplayValue;
+  const quotaStatusBarTone = isAuthenticated
+    ? hasNoAvailableConsumptionQuota
+      ? 'blocked'
+      : resolveQuotaStatusBarTone(quotaStatusBarSnapshot)
+    : 'degraded';
   const quotaStatusBarScopeIcon =
     quotaStatusBarTone === 'personal' ? (
       <IconUserCircle size={15} stroke={1.85} />
@@ -18199,7 +18246,9 @@ export function App() {
       <IconActivity size={15} stroke={1.85} />
     );
   const quotaStatusBarTooltip = isAuthenticated
-    ? resolveQuotaStatusBarTooltip(quotaStatusBarSnapshot, locale, quotaStatusBarText)
+    ? hasNoAvailableConsumptionQuota
+      ? consumptionModeUnavailableReason ?? statusQuotaText(locale, 'noAvailableQuota')
+      : resolveQuotaStatusBarTooltip(quotaStatusBarSnapshot, locale, quotaStatusBarText)
     : statusQuotaText(locale, 'quotaTooltipAfterSignIn');
   const quotaStatusBarCountdownValue =
     typeof quotaStatusBarCountdownSeconds === 'number'
@@ -18302,7 +18351,9 @@ export function App() {
   const pluginUpdatePhaseLabel = resolveClientPluginUpdatePhaseLabel(pluginUpdateState?.phase, locale);
   const pluginUpdatePendingCount = pluginUpdateState?.pendingUpdateCount ?? 0;
   const pluginUpdateHasError = Boolean(pluginUpdateState?.lastError);
-  const entitlementModeLabel = formatConsumptionModeLabel(effectiveConsumptionMode, locale);
+  const entitlementModeLabel = hasNoAvailableConsumptionQuota
+    ? statusQuotaText(locale, 'noAvailableQuota')
+    : formatConsumptionModeLabel(effectiveConsumptionMode, locale);
   const entitlementPrimaryLabel = resolveQuotaPrimaryLabel(
     effectiveConsumptionMode ?? quotaStatusBarSnapshot?.displayResourceType,
     locale
@@ -26943,7 +26994,7 @@ export function App() {
                                           {workspaceText(locale, 'settings.metric.effective')}
                                         </Text>
                                         <Text fw={800} mt={4}>
-                                          {formatConsumptionModeLabel(consumptionModePolicy?.effectiveMode ?? effectiveConsumptionMode, locale)}
+                                          {entitlementModeLabel}
                                         </Text>
                                       </Card>
                                       <Card withBorder className="home-settings-metric-card">
@@ -26961,7 +27012,7 @@ export function App() {
                                           {workspaceText(locale, 'settings.metric.statusQuota')}
                                         </Text>
                                         <Text fw={800} mt={4} className="quota-amount-display quota-amount-display--settings">
-                                          {quotaStatusBarDisplayValue}
+                                          {effectiveQuotaStatusBarDisplayValue}
                                         </Text>
                                       </Card>
                                     </SimpleGrid>
@@ -27382,7 +27433,7 @@ export function App() {
                                   <Box className="home-scene-hero-card__metric home-scene-hero-card__metric--primary">
                                     <Text className="home-scene-hero-card__metric-label">{entitlementPrimaryLabel}</Text>
                                     <Text className="home-scene-hero-card__metric-value home-scene-hero-card__metric-value--quota">
-                                      {quotaStatusBarDisplayValue}
+                                      {effectiveQuotaStatusBarDisplayValue}
                                     </Text>
                                   </Box>
                                   {homeHeaderMetrics.map((metric) => (
@@ -27759,7 +27810,7 @@ export function App() {
                                         {workspaceText(locale, 'settings.metric.effective')}
                                       </Text>
                                       <Text fw={800}>
-                                        {formatConsumptionModeLabel(consumptionModePolicy?.effectiveMode ?? effectiveConsumptionMode, locale)}
+                                        {entitlementModeLabel}
                                       </Text>
                                     </Stack>
                                   </Card>
@@ -27781,7 +27832,7 @@ export function App() {
                                         {workspaceText(locale, 'settings.metric.statusQuota')}
                                       </Text>
                                       <Text fw={800} className="quota-amount-display quota-amount-display--settings">
-                                        {quotaStatusBarDisplayValue}
+                                        {effectiveQuotaStatusBarDisplayValue}
                                       </Text>
                                     </Stack>
                                   </Card>
@@ -29688,7 +29739,7 @@ export function App() {
                               {entitlementPrimaryLabel}
                             </Text>
                             <Text size="sm" className="quota-amount-display quota-amount-display--inline">
-                              {quotaStatusBarDisplayValue}
+                              {effectiveQuotaStatusBarDisplayValue}
                             </Text>
                           </Group>
                         </Stack>
@@ -29932,7 +29983,7 @@ export function App() {
                         {quotaStatusBarScopeIcon}
                       </span>
                       <Text span className="workspace-statusbar__value workspace-statusbar__quota-value">
-                        {quotaStatusBarDisplayValue}
+                        {effectiveQuotaStatusBarDisplayValue}
                       </Text>
                       {quotaStatusBarCountdownShort ? (
                         <Text span className="workspace-statusbar__countdown" aria-hidden="true">

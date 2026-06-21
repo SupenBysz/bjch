@@ -2585,7 +2585,7 @@ function buildLocalTranslationPreparePayload(request: TranslationRequestV1): Tra
     sourceLang: request.sourceLang,
     targetLang: request.targetLang,
     text: request.text,
-    observedConsumptionMode,
+    ...(observedConsumptionMode ? { observedConsumptionMode } : {}),
     ...(observedConsumptionMode === 'character' && typeof expectedQuotaOwnershipVersion === 'number'
       ? { expectedQuotaOwnershipVersion }
       : {})
@@ -2732,7 +2732,7 @@ function buildLocalTranslationSettlePayload(
     translatedText: result.translatedText ?? '',
     detectedSourceLang: result.detectedSourceLang,
     latencyMs: result.usage.totalMs ?? result.usage.latencyMs,
-    observedConsumptionMode,
+    ...(observedConsumptionMode ? { observedConsumptionMode } : {}),
     ...(observedConsumptionMode === 'character' && typeof expectedQuotaOwnershipVersion === 'number'
       ? { expectedQuotaOwnershipVersion }
       : {})
@@ -3176,11 +3176,11 @@ function resolveCurrentQuotaOwnershipVersion(preferredVersion?: number) {
     : undefined;
 }
 
-function normalizeConsumptionModeCode(value?: string): Kt4ConsumptionModeCodeV1 {
-  return value === 'port' || value === 'day' || value === 'character' ? value : 'character';
+function normalizeConsumptionModeCode(value?: string | null): Kt4ConsumptionModeCodeV1 | null {
+  return value === 'port' || value === 'day' || value === 'character' ? value : null;
 }
 
-function resolveCurrentConsumptionMode(): Kt4ConsumptionModeCodeV1 {
+function resolveCurrentConsumptionMode(): Kt4ConsumptionModeCodeV1 | null {
   return normalizeConsumptionModeCode(consumptionModeRuntime.snapshot().policy?.effectiveMode);
 }
 
@@ -3188,9 +3188,14 @@ function withCurrentTranslationConsumptionMode<T extends TranslationRequestV1>(r
   const observedConsumptionMode = normalizeConsumptionModeCode(request.observedConsumptionMode ?? resolveCurrentConsumptionMode());
   const expectedQuotaOwnershipVersion = resolveCurrentQuotaOwnershipVersion(request.expectedQuotaOwnershipVersion);
   const next: T = {
-    ...request,
-    observedConsumptionMode
+    ...request
   };
+  if (!observedConsumptionMode) {
+    delete next.observedConsumptionMode;
+    delete next.expectedQuotaOwnershipVersion;
+    return next;
+  }
+  next.observedConsumptionMode = observedConsumptionMode;
   if (observedConsumptionMode !== 'character') {
     delete next.expectedQuotaOwnershipVersion;
     return next;

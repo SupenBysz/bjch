@@ -13,19 +13,24 @@ import type { ServiceClient } from './client';
 
 interface BillingResolvedPolicyEnvelope {
   institutionId: string;
-  platformAllowedModes: Kt4ConsumptionModeCodeV1[];
-  platformDefaultMode: Kt4ConsumptionModeCodeV1;
-  institutionAllowedModes: Kt4ConsumptionModeCodeV1[];
-  institutionDefaultMode: Kt4ConsumptionModeCodeV1;
+  platformAllowedModes?: Array<Kt4ConsumptionModeCodeV1 | string>;
+  platformDefaultMode?: Kt4ConsumptionModeCodeV1 | string;
+  institutionAllowedModes?: Array<Kt4ConsumptionModeCodeV1 | string>;
+  institutionDefaultMode?: Kt4ConsumptionModeCodeV1 | string;
   memberCanSwitch: boolean;
-  memberAvailableModes?: Kt4ConsumptionModeCodeV1[];
-  memberSelectedMode?: Kt4ConsumptionModeCodeV1;
-  memberConsumptionOrder?: Kt4ConsumptionModeCodeV1[];
-  configuredOrder?: Kt4ConsumptionModeCodeV1[];
-  effectiveOrder?: Kt4ConsumptionModeCodeV1[];
-  effectiveMode: Kt4ConsumptionModeCodeV1;
+  memberAvailableModes?: Array<Kt4ConsumptionModeCodeV1 | string>;
+  memberSelectedMode?: Kt4ConsumptionModeCodeV1 | string;
+  memberConsumptionOrder?: Array<Kt4ConsumptionModeCodeV1 | string>;
+  configuredOrder?: Array<Kt4ConsumptionModeCodeV1 | string>;
+  effectiveOrder?: Array<Kt4ConsumptionModeCodeV1 | string>;
+  effectiveMode?: Kt4ConsumptionModeCodeV1 | string | null;
   editable: boolean;
   lockedReason?: string;
+  resolution?: {
+    source?: string;
+    reason?: string;
+    usableModes?: Array<Kt4ConsumptionModeCodeV1 | string>;
+  };
 }
 
 export interface ConsumptionModeClientOptions {
@@ -50,26 +55,63 @@ export interface ConsumptionModeClient extends ServiceClient {
   ): Promise<DesktopConsumptionModePolicyV1>;
 }
 
+function normalizeConsumptionModeCode(value: unknown): Kt4ConsumptionModeCodeV1 | undefined {
+  return value === 'character' || value === 'port' || value === 'day' ? value : undefined;
+}
+
+function normalizeConsumptionModeList(values: unknown): Kt4ConsumptionModeCodeV1[] {
+  if (!Array.isArray(values)) {
+    return [];
+  }
+  return values
+    .map((value) => normalizeConsumptionModeCode(value))
+    .filter((value): value is Kt4ConsumptionModeCodeV1 => Boolean(value));
+}
+
 function mapResolvedPolicy(input: BillingResolvedPolicyEnvelope): DesktopConsumptionModePolicyV1 {
+  const memberAvailableModes = Array.isArray(input.memberAvailableModes)
+    ? normalizeConsumptionModeList(input.memberAvailableModes)
+    : undefined;
+  const institutionAllowedModes = normalizeConsumptionModeList(input.institutionAllowedModes);
+  const platformAllowedModes = normalizeConsumptionModeList(input.platformAllowedModes);
   const availableModes =
-    input.memberAvailableModes?.length
-      ? input.memberAvailableModes
-      : input.institutionAllowedModes?.length > 0
-        ? input.institutionAllowedModes
-        : input.platformAllowedModes;
+    memberAvailableModes !== undefined
+      ? memberAvailableModes
+      : institutionAllowedModes.length > 0
+        ? institutionAllowedModes
+        : platformAllowedModes;
+  const effectiveMode = normalizeConsumptionModeCode(input.effectiveMode);
+  const effectiveOrder = normalizeConsumptionModeList(input.effectiveOrder);
+  const memberConsumptionOrder = normalizeConsumptionModeList(input.memberConsumptionOrder);
+  const configuredPolicyOrder = normalizeConsumptionModeList(input.configuredOrder);
+  const configuredOrder = memberConsumptionOrder.length ? memberConsumptionOrder : configuredPolicyOrder;
+  const defaultMode =
+    normalizeConsumptionModeCode(input.institutionDefaultMode) ??
+    normalizeConsumptionModeCode(input.platformDefaultMode) ??
+    'character';
+  const usableModes = normalizeConsumptionModeList(input.resolution?.usableModes);
 
   return {
     institutionId: input.institutionId,
     availableModes,
-    memberAvailableModes: input.memberAvailableModes,
-    defaultMode: input.institutionDefaultMode || input.platformDefaultMode,
+    memberAvailableModes,
+    defaultMode,
     memberCanSwitch: Boolean(input.memberCanSwitch),
-    selectedMode: input.memberSelectedMode,
-    configuredOrder: input.memberConsumptionOrder?.length ? input.memberConsumptionOrder : input.configuredOrder,
-    effectiveOrder: input.effectiveOrder?.length ? input.effectiveOrder : [input.effectiveMode],
-    effectiveMode: input.effectiveMode,
+    selectedMode: normalizeConsumptionModeCode(input.memberSelectedMode),
+    configuredOrder,
+    effectiveOrder: effectiveOrder.length ? effectiveOrder : effectiveMode ? [effectiveMode] : [],
+    ...(effectiveMode ? { effectiveMode } : {}),
     editable: Boolean(input.editable),
-    lockedReason: input.lockedReason
+    lockedReason: input.lockedReason,
+    ...(input.resolution
+      ? {
+          resolution: {
+            source: input.resolution.source,
+            reason: input.resolution.reason,
+            usableModes
+          }
+        }
+      : {})
   };
 }
 

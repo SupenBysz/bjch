@@ -99,9 +99,14 @@ export interface DesktopConsumptionModePolicyV1 {
   selectedMode?: Kt4ConsumptionModeCodeV1;
   effectiveOrder?: Kt4ConsumptionModeCodeV1[];
   configuredOrder?: Kt4ConsumptionModeCodeV1[];
-  effectiveMode: Kt4ConsumptionModeCodeV1;
+  effectiveMode?: Kt4ConsumptionModeCodeV1;
   editable: boolean;
   lockedReason?: string;
+  resolution?: {
+    source?: string;
+    reason?: string;
+    usableModes?: Kt4ConsumptionModeCodeV1[];
+  };
 }
 
 export interface Kt4TranslationCheckRequestV1 {
