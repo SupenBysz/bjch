@@ -1958,6 +1958,10 @@ select {
   --platform-auto-restore-ring-color: #16a34a;
 }
 
+.workspace-platform-auto-restore-avatar[data-auto-restore-status='unconfirmed'] {
+  --platform-auto-restore-ring-color: #f59e0b;
+}
+
 .workspace-platform-auto-restore-avatar[data-auto-restore-status='skipped'] {
   --platform-auto-restore-ring-color: #64748b;
 }
@@ -6094,6 +6098,24 @@ select.workspace-contact-profile-inline-input {
   color: var(--fluent-text-muted);
   font-size: var(--kt4-statusbar-font-size);
   font-weight: 600;
+}
+
+.workspace-statusbar__runtime {
+  gap: 6px;
+  min-width: 0;
+  max-width: 310px;
+}
+
+.workspace-statusbar__runtime-icon {
+  color: #2563eb;
+}
+
+.workspace-statusbar__runtime-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .quota-amount-text {

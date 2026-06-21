@@ -14,10 +14,12 @@ import {
   type ServiceClient,
   type ServiceClientFactoryOptions
 } from './client';
+import { businessDnsFetch } from './business-dns';
 import {
   createKt4ConfiguredGateway,
   type Kt4ContractMode
 } from './kt4-client';
+import { markNetworkLogSkipHostFetch } from './network-log';
 
 export interface PluginControlClient extends ServiceClient {
   createDebugSession(request: DebugSessionCreateRequestV1, correlationId: string): Promise<DebugSessionV1>;
@@ -238,9 +240,9 @@ export function createPluginControlClient(options: PluginControlClientOptions): 
           ? `/api/v1/plugins/debug-sessions/${sessionId}/override/${assetPath}`
           : `/api/plugin-control/v1/debug-sessions/${sessionId}/override/${assetPath}`;
       const baseUrl = contractMode === 'kt4' ? kt4Info.baseUrl : info.baseUrl;
-      const response = await fetch(
+      const response = await businessDnsFetch(
         new URL(assetPathname, baseUrl),
-        {
+        markNetworkLogSkipHostFetch({
           method: 'GET',
           headers: sanitizeHttpHeaders({
             'X-Correlation-Id': correlationId,
@@ -251,7 +253,8 @@ export function createPluginControlClient(options: PluginControlClientOptions): 
               : {})
           }),
           signal: controller.signal
-        }
+        }),
+        { baseFetch: options.fetchImpl }
       );
 
       if (response.status === 404 && assetPath === 'styles.css') {

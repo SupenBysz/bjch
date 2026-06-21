@@ -1,6 +1,6 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, type Dirent } from 'node:fs';
 import { access, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +12,6 @@ export type StartupSecurityCheckID =
   | 'program-integrity'
   | 'anti-injection'
   | 'runtime-environment'
-  | 'system-trust'
   | 'network-configuration'
   | 'local-data';
 
@@ -85,29 +84,13 @@ const CHECK_LABELS: Record<StartupSecurityCheckID, string> = {
   'program-integrity': '程序完整性',
   'anti-injection': '防注入检测',
   'runtime-environment': '运行环境',
-  'system-trust': '系统可信性',
   'network-configuration': '网络配置',
   'local-data': '本地数据'
 };
 
-const WINDOWS_SYSTEM_FILES = [
-  'ntdll.dll',
-  'kernel32.dll',
-  'kernelbase.dll',
-  'user32.dll',
-  'advapi32.dll',
-  'crypt32.dll',
-  'wintrust.dll',
-  'bcrypt.dll',
-  'schannel.dll',
-  'ws2_32.dll',
-  'dnsapi.dll',
-  'winhttp.dll'
-];
-
-const WINDOWS_BLOCKING_SYSTEM_FILES = new Set(['ntdll.dll', 'kernel32.dll', 'crypt32.dll', 'wintrust.dll']);
 const STARTUP_SECURITY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const STARTUP_SECURITY_CACHE_VERSION = 1;
+const STARTUP_SECURITY_STARTUP_HASH_MAX_BYTES = 1024 * 1024;
 
 const WARNING_HOSTS_MARKERS = [
   'api.bjch.cc',
@@ -116,7 +99,13 @@ const WARNING_HOSTS_MARKERS = [
   'device.bjch.cc'
 ];
 
-type WindowsSignatureStatus = 'valid' | 'unsigned' | 'invalid' | 'unknown';
+const RISKY_PACKAGED_FILE_EXTENSIONS = new Set(['.exe', '.dll', '.node', '.asar']);
+const STARTUP_SECURITY_ALWAYS_HASH_PATHS = new Set([
+  'app.asar',
+  '.env.defaults',
+  'resources/app.asar',
+  'resources/.env.defaults'
+]);
 
 interface StartupSecurityCacheEntry {
   key: string;
@@ -175,7 +164,6 @@ function pendingChecks(platform: NodeJS.Platform): StartupSecurityCheckSnapshot[
     'program-integrity',
     'anti-injection',
     'runtime-environment',
-    ...(platform === 'win32' ? ['system-trust' as const] : []),
     'network-configuration',
     'local-data'
   ] as StartupSecurityCheckID[]).map((id) => ({
@@ -303,13 +291,25 @@ async function rawFileExists(filePath: string) {
   });
 }
 
-async function rawFileDigestAndSize(filePath: string) {
+async function rawFileSize(filePath: string) {
   return withNoAsarFileAccess(async () => {
-    const [buffer, stats] = await Promise.all([readFile(filePath), stat(filePath)]);
-    return {
-      digest: createHash('sha256').update(buffer).digest('hex'),
-      size: stats.size
-    };
+    try {
+      const stats = await stat(filePath);
+      return stats.size;
+    } catch {
+      return null;
+    }
+  });
+}
+
+async function rawFileDigest(filePath: string) {
+  return withNoAsarFileAccess(async () => {
+    try {
+      const buffer = await readFile(filePath);
+      return createHash('sha256').update(buffer).digest('hex');
+    } catch {
+      return null;
+    }
   });
 }
 
@@ -323,6 +323,15 @@ function normalizeManifestFiles(files: StartupSecurityManifestFile[]) {
       }))
       .sort((left, right) => left.path.localeCompare(right.path))
   );
+}
+
+function normalizeStartupSecurityRelativePath(value: string) {
+  return value.replace(/\\/g, '/').replace(/^\/+/, '');
+}
+
+function shouldHashAtStartup(relativePath: string, size: number) {
+  const normalizedPath = normalizeStartupSecurityRelativePath(relativePath);
+  return STARTUP_SECURITY_ALWAYS_HASH_PATHS.has(normalizedPath) || size <= STARTUP_SECURITY_STARTUP_HASH_MAX_BYTES;
 }
 
 export function calculateStartupSecurityManifestDigest(files: StartupSecurityManifestFile[]) {
@@ -365,138 +374,6 @@ function isPathInside(childPath: string, parentPath: string) {
 
 function formatExecError(error: unknown) {
   return error instanceof Error ? error.message : String(error);
-}
-
-function normalizeWindowsSignatureStatus(raw: string): WindowsSignatureStatus {
-  const value = raw.trim().toLowerCase();
-  if (value === 'valid') {
-    return 'valid';
-  }
-  if (value === 'unsigned' || value === 'notsigned') {
-    return 'unsigned';
-  }
-  if (value === 'invalid' || value === 'hashmismatch') {
-    return 'invalid';
-  }
-  return 'unknown';
-}
-
-async function verifyWindowsSignature(
-  execFileImpl: typeof execFile,
-  filePath: string,
-  timeoutMs = 4000
-): Promise<WindowsSignatureStatus> {
-  if (!existsSync(filePath)) {
-    return 'unknown';
-  }
-  const script = [
-    '$sig = Get-AuthenticodeSignature -LiteralPath $args[0]',
-    'if ($sig.Status -eq "Valid") { "valid" }',
-    'elseif ($sig.Status -eq "NotSigned") { "unsigned" }',
-    'elseif ($sig.Status -eq "HashMismatch") { "invalid" }',
-    'else { "unknown" }'
-  ].join('; ');
-  try {
-    const output = await withTimeout(
-      execFileImpl('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script, filePath]),
-      timeoutMs,
-      { stdout: 'unknown', stderr: '' }
-    );
-    return normalizeWindowsSignatureStatus(output.stdout);
-  } catch {
-    return 'unknown';
-  }
-}
-
-async function verifyWindowsSignatures(
-  execFileImpl: typeof execFile,
-  filePaths: string[],
-  timeoutMs = 9000
-): Promise<Map<string, WindowsSignatureStatus>> {
-  const result = new Map<string, WindowsSignatureStatus>();
-  const existingFilePaths = filePaths.filter((filePath) => {
-    const exists = existsSync(filePath);
-    if (!exists) {
-      result.set(filePath, 'unknown');
-    }
-    return exists;
-  });
-  if (existingFilePaths.length === 0) {
-    return result;
-  }
-
-  const script = [
-    '$ErrorActionPreference = "SilentlyContinue"',
-    'foreach ($file in $args) {',
-    'try {',
-    '$sig = Get-AuthenticodeSignature -LiteralPath $file',
-    'if ($sig.Status -eq "Valid") { Write-Output "$file`tvalid" }',
-    'elseif ($sig.Status -eq "NotSigned") { Write-Output "$file`tunsigned" }',
-    'elseif ($sig.Status -eq "HashMismatch") { Write-Output "$file`tinvalid" }',
-    'else { Write-Output "$file`tunknown" }',
-    '} catch { Write-Output "$file`tunknown" }',
-    '}'
-  ].join('; ');
-
-  try {
-    const output = await withTimeout(
-      execFileImpl('powershell.exe', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-Command',
-        script,
-        ...existingFilePaths
-      ]),
-      timeoutMs,
-      { stdout: '', stderr: 'timeout' }
-    );
-    const lines = output.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    for (const line of lines) {
-      const [filePath, status] = line.split('\t');
-      result.set(filePath, normalizeWindowsSignatureStatus(status || 'unknown'));
-    }
-  } catch {
-    // Fall through and mark unresolved files as unknown.
-  }
-
-  for (const filePath of existingFilePaths) {
-    if (result.get(filePath) === 'unknown' || !result.has(filePath)) {
-      result.set(filePath, await verifyWindowsSignature(execFileImpl, filePath, 3000));
-    }
-  }
-  return result;
-}
-
-async function checkWindowsDefenderStatus(execFileImpl: typeof execFile): Promise<'enabled' | 'disabled' | 'unknown'> {
-  const script = [
-    '$ErrorActionPreference = "SilentlyContinue"',
-    'try {',
-    '$s = Get-MpComputerStatus',
-    'if ($null -ne $s) {',
-    'if ($s.AMServiceEnabled -eq $true -and $s.RealTimeProtectionEnabled -eq $true) { "enabled"; exit }',
-    'if ($s.AMServiceEnabled -eq $false -or $s.RealTimeProtectionEnabled -eq $false) { "disabled"; exit }',
-    '}',
-    '} catch {}',
-    'try {',
-    '$svc = Get-Service -Name WinDefend',
-    'if ($svc.Status -eq "Running") { "enabled" }',
-    'elseif ($null -ne $svc.Status) { "disabled" }',
-    'else { "unknown" }',
-    '} catch { "unknown" }'
-  ].join('; ');
-  try {
-    const output = await withTimeout(
-      execFileImpl('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script]),
-      5000,
-      { stdout: 'unknown', stderr: '' }
-    );
-    const value = output.stdout.trim().toLowerCase();
-    return value === 'enabled' ? 'enabled' : value === 'disabled' ? 'disabled' : 'unknown';
-  } catch {
-    return 'unknown';
-  }
 }
 
 function startupSecurityCachePath(userDataPath: string) {
@@ -561,6 +438,46 @@ async function buildFileStateCacheKey(prefix: string, files: string[]) {
     }
   }
   return createHash('sha256').update(parts.join('|')).digest('hex');
+}
+
+async function collectUnlistedRiskyPackagedFiles(root: string, manifestPaths: Set<string>, maxFindings = 8) {
+  const findings: string[] = [];
+
+  async function visit(dirPath: string) {
+    let entries: Dirent[];
+    try {
+      entries = await readdir(dirPath, { withFileTypes: true });
+    } catch {
+      return;
+    }
+
+    for (const entry of entries) {
+      if (findings.length >= maxFindings) {
+        return;
+      }
+      if (entry.name === '.DS_Store') {
+        continue;
+      }
+      const filePath = path.join(dirPath, entry.name);
+      if (entry.isDirectory()) {
+        await visit(filePath);
+        continue;
+      }
+      if (!entry.isFile() && !entry.isSymbolicLink()) {
+        continue;
+      }
+      if (!RISKY_PACKAGED_FILE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+        continue;
+      }
+      const relativePath = normalizeStartupSecurityRelativePath(path.relative(root, filePath));
+      if (!manifestPaths.has(relativePath)) {
+        findings.push(relativePath);
+      }
+    }
+  }
+
+  await visit(root);
+  return findings;
 }
 
 function resolveHostsPath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv) {
@@ -652,8 +569,6 @@ function startupCheckTimeoutMs(id: StartupSecurityCheckID) {
   switch (id) {
     case 'runtime-environment':
       return 7000;
-    case 'system-trust':
-      return 18000;
     case 'program-integrity':
       return 5000;
     case 'network-configuration':
@@ -717,6 +632,9 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
     }
 
     const root = path.resolve(path.dirname(manifestPath), manifest.root || 'app');
+    const manifestPaths = new Set(
+      manifest.files.map((item) => normalizeStartupSecurityRelativePath(item.path))
+    );
     const mismatches: string[] = [];
     for (const item of manifest.files) {
       const targetPath = path.resolve(root, item.path);
@@ -724,9 +642,14 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
         mismatches.push(item.path);
         continue;
       }
-      const fileResult = await rawFileDigestAndSize(targetPath);
-      if (fileResult.digest !== item.sha256 || fileResult.size !== item.size) {
+      const fileSize = await rawFileSize(targetPath);
+      if (fileSize === null || fileSize !== item.size) {
         mismatches.push(item.path);
+      } else if (shouldHashAtStartup(item.path, item.size)) {
+        const digest = await rawFileDigest(targetPath);
+        if (digest !== item.sha256) {
+          mismatches.push(item.path);
+        }
       }
       if (mismatches.length >= 4) {
         break;
@@ -738,6 +661,15 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
         'program-integrity',
         '检测到客户端核心文件已被修改',
         `root=${root}; mismatches=${mismatches.join(', ')}`
+      );
+    }
+
+    const unlistedRiskyFiles = await collectUnlistedRiskyPackagedFiles(root, manifestPaths);
+    if (unlistedRiskyFiles.length > 0) {
+      return failedBlockingCheck(
+        'program-integrity',
+        '检测到客户端目录存在未登记的可执行文件',
+        `root=${root}; unlisted=${unlistedRiskyFiles.join(', ')}`
       );
     }
     return passedCheck('program-integrity', '客户端核心文件完整');
@@ -772,16 +704,6 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
       if (expectedRoot && !isPathInside(execPath, expectedRoot)) {
         findings.push('安装路径不在用户级默认目录');
       }
-      const signature = await verifyWindowsSignature(execFileImpl, execPath);
-      if (signature === 'invalid') {
-        return failedBlockingCheck('runtime-environment', '客户端可执行文件签名无效');
-      }
-      if (signature === 'unsigned') {
-        findings.push('当前客户端未完成发布签名');
-      }
-      if (signature === 'unknown') {
-        findings.push('客户端签名状态暂未确认');
-      }
     }
     if (platform === 'darwin' && app.isPackaged) {
       const signature = await verifyMacAppSignature(execFileImpl, execPath);
@@ -799,71 +721,6 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
     return findings.length > 0
       ? warningCheck('runtime-environment', '运行环境存在需要关注的风险', findings.join(', '))
       : passedCheck('runtime-environment', '运行环境正常');
-  }
-
-  async function checkWindowsSystemTrust(): Promise<StartupSecurityCheckSnapshot> {
-    if (platform !== 'win32') {
-      return passedCheck('system-trust', '非 Windows 平台已跳过系统可信性检测');
-    }
-    const system32 = path.join(windowsSystemRoot(env), 'System32');
-    const systemFilePaths = WINDOWS_SYSTEM_FILES.map((fileName) => path.join(system32, fileName));
-    const cacheKey = await buildFileStateCacheKey('windows-system-trust', systemFilePaths);
-    const cached = await readCachedSecurityCheck(app.getPath('userData'), 'windows-system-trust', cacheKey);
-    if (cached) {
-      return {
-        ...cached,
-        message: cached.message ? `${cached.message}（最近检测）` : cached.message
-      };
-    }
-    const signatures = await verifyWindowsSignatures(execFileImpl, systemFilePaths);
-    const invalidFiles: string[] = [];
-    const unknownFiles: string[] = [];
-    for (const fileName of WINDOWS_SYSTEM_FILES) {
-      const signature = signatures.get(path.join(system32, fileName)) || 'unknown';
-      if (signature === 'invalid' || signature === 'unsigned') {
-        invalidFiles.push(fileName);
-      } else if (signature === 'unknown') {
-        unknownFiles.push(fileName);
-      }
-      if (invalidFiles.some((file) => WINDOWS_BLOCKING_SYSTEM_FILES.has(file))) {
-        break;
-      }
-    }
-    const blockingFile = invalidFiles.find((file) => WINDOWS_BLOCKING_SYSTEM_FILES.has(file));
-    if (blockingFile) {
-      return failedBlockingCheck('system-trust', 'Windows 关键组件签名异常', blockingFile);
-    }
-
-    const warnings: string[] = [];
-    const uncertainWarnings: string[] = [];
-    if (invalidFiles.length > 0) {
-      warnings.push(`系统文件签名异常：${invalidFiles.join(', ')}`);
-    }
-    if (unknownFiles.length > 0) {
-      uncertainWarnings.push(`部分系统文件暂未确认：${unknownFiles.slice(0, 3).join(', ')}`);
-    }
-
-    const defender = await checkWindowsDefenderStatus(execFileImpl);
-    if (defender === 'disabled') {
-      warnings.push('Windows Defender 或实时防护未开启');
-    } else if (defender === 'unknown') {
-      uncertainWarnings.push('Defender 状态暂未确认');
-    }
-
-    let result: StartupSecurityCheckSnapshot;
-    if (warnings.length > 0) {
-      result = highRiskCheck(
-        'system-trust',
-        'Windows 系统可信性存在风险',
-        [...warnings, ...uncertainWarnings].join('；')
-      );
-    } else if (uncertainWarnings.length > 0) {
-      result = warningCheck('system-trust', 'Windows 系统可信性暂未完全确认', uncertainWarnings.join('；'));
-    } else {
-      result = passedCheck('system-trust', 'Windows 系统可信性正常');
-    }
-    await writeCachedSecurityCheck(app.getPath('userData'), 'windows-system-trust', cacheKey, result);
-    return result;
   }
 
   async function checkNetworkConfiguration(): Promise<StartupSecurityCheckSnapshot> {
@@ -956,7 +813,6 @@ function createStartupSecurityRuntime(options: StartupSecurityRuntimeOptions) {
       'program-integrity': checkProgramIntegrity,
       'anti-injection': checkAntiInjection,
       'runtime-environment': checkRuntimeEnvironment,
-      'system-trust': checkWindowsSystemTrust,
       'network-configuration': checkNetworkConfiguration,
       'local-data': checkLocalData
     };

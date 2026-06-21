@@ -228,6 +228,7 @@ export function createServiceClientInfo(serviceName: string, baseUrl: string): S
 export interface ServiceClientFactoryOptions {
   baseUrl: string;
   defaultHeaders?: Record<string, string>;
+  fetchImpl?: BusinessDnsBaseFetch;
 }
 
 export function createConfiguredGateway(serviceName: string, options: ServiceClientFactoryOptions): [ServiceClientInfo, CommunicationGateway] {

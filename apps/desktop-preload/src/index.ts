@@ -124,6 +124,7 @@ import type {
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
   DesktopRuntimePerformanceSnapshotV1,
+  DesktopWorkspaceStatusBarRuntimeSnapshotV1,
   DesktopPlatformInstanceStatusV1,
   DesktopSocialProxyProtocolV1,
   DesktopTeamCreateRequestV1,
@@ -825,6 +826,7 @@ export interface DesktopBridgeApi {
   getUiLanguageMessages(args: { locale: DesktopUiLocale }): Promise<DesktopUiLanguageMessagesSnapshot>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   getRuntimePerformanceSnapshot(): Promise<DesktopRuntimePerformanceSnapshotV1>;
+  getWorkspaceStatusBarRuntimeSnapshot(): Promise<DesktopWorkspaceStatusBarRuntimeSnapshotV1>;
   getTranslationDailyUsage(args?: DesktopTranslationDailyUsageRequestV1): Promise<DesktopTranslationDailyUsageResultV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   switchActiveContext(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
@@ -1119,13 +1121,13 @@ export interface DesktopBridgeApi {
   deletePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   refreshPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
-  warmPlatformInstance(args: {
-    platform: string;
-    instanceId: string;
-  }): Promise<{
-    status: 'ready' | 'skipped';
-    platform: string;
-    instanceId: string;
+	  warmPlatformInstance(args: {
+	    platform: string;
+	    instanceId: string;
+	  }): Promise<{
+	    status: 'ready' | 'unconfirmed' | 'failed' | 'skipped';
+	    platform: string;
+	    instanceId: string;
     message?: string;
     url?: string | null;
     warmedAt?: string;
@@ -1733,6 +1735,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getRuntimePerformanceSnapshot() {
     return invokeDesktopChannel('get-runtime-performance-snapshot');
+  },
+  async getWorkspaceStatusBarRuntimeSnapshot() {
+    return invokeDesktopChannel('get-workspace-statusbar-runtime-snapshot');
   },
   async getTranslationDailyUsage(args) {
     return invokeDesktopChannel('get-translation-daily-usage', args);

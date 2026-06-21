@@ -2209,3 +2209,66 @@ test('message display resolver reuses archived outgoing source when telegram liv
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }
 });
+
+test('message display resolver bounds non-awaited display batch work', async () => {
+  let activeTranslations = 0;
+  let maxActiveTranslations = 0;
+  const pendingResolvers = [];
+  const translateCalls = [];
+  const resolver = createMessageDisplayTranslationResolver({
+    archiveRuntime: {
+      findCurrentMessage: async () => null,
+      findReusableTranslation: async () => null,
+      queryConversationAttachments: async () => ({ items: [], total: 0 })
+    },
+    appendEvent: async () => {},
+    provider: 'google-local',
+    maxConcurrency: 2,
+    translate: async (request) => {
+      translateCalls.push(request);
+      activeTranslations += 1;
+      maxActiveTranslations = Math.max(maxActiveTranslations, activeTranslations);
+      try {
+        await new Promise((resolve) => {
+          pendingResolvers.push(resolve);
+        });
+        return createTranslationResult(request, `译文-${request.text}`);
+      } finally {
+        activeTranslations -= 1;
+      }
+    }
+  });
+
+  const result = await resolver.resolve({
+    platform: 'whatsapp',
+    viewId: 'bounded-batch-view',
+    accountId: 'bounded-batch-account',
+    occurredAt: '2026-06-22T01:00:00.000Z',
+    conversationId: 'bounded-batch-conversation',
+    targetLang: 'zh-CN',
+    mode: 'translate',
+    items: Array.from({ length: 6 }, (_, index) => ({
+      messageId: `bounded-message-${index + 1}`,
+      direction: 'incoming',
+      observedText: `hello bounded ${index + 1}`
+    }))
+  });
+
+  assert.equal(result.summary.pendingCount, 6);
+  assert.equal(result.items.every((item) => item.status === 'pending'), true);
+  assert.equal(maxActiveTranslations, 2);
+
+  const releaseTimer = setInterval(() => {
+    while (pendingResolvers.length > 0) {
+      pendingResolvers.shift()();
+    }
+  }, 1);
+  try {
+    await resolver.waitForIdle();
+  } finally {
+    clearInterval(releaseTimer);
+  }
+
+  assert.equal(translateCalls.length, 6);
+  assert.ok(maxActiveTranslations <= 2);
+});

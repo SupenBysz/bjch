@@ -164,6 +164,17 @@ test('conversation archive v7 migration adds durable risk mirror backfill runs',
   assert.match(migrationSql, /CREATE INDEX IF NOT EXISTS idx_conversation_risk_mirror_backfill_run_user/);
 });
 
+test('conversation archive v8 migration adds translation content reuse lookup index', () => {
+  const migration = conversationArchiveMigrations.find((entry) => entry.version === 8);
+
+  assert.ok(migration);
+  assert.equal(migration.description, 'conversation translation content reuse lookup index');
+
+  const migrationSql = migration.statements.join('\n');
+  assert.match(migrationSql, /CREATE INDEX IF NOT EXISTS idx_conversation_translation_content_reuse/);
+  assert.match(migrationSql, /conversation_id, purpose, source_text_hash, target_lang, mode, created_at DESC/);
+});
+
 test('conversation archive v1 migration freezes the seven tables and expected indexes', () => {
   const migration = conversationArchiveMigrations.find((entry) => entry.version === 1);
 
@@ -237,7 +248,7 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
     assert.equal(afterOpen.databasePath, databasePath);
     assert.equal(afterOpen.relativePath, path.join('state', `conversation-archive.${userId}.sqlite`));
     assert.equal(afterOpen.assetStagingPath, path.join(userDataPath, 'state', 'conversation-asset-staging', userId));
-    assert.equal(afterOpen.schemaVersion, 7);
+    assert.equal(afterOpen.schemaVersion, 8);
     assert.deepEqual(afterOpen.counts, {
       threadCount: 0,
       messageEventCount: 0,
@@ -270,9 +281,10 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
         'storage_meta'
       ]
     );
-    assert.equal(sqliteState.schemaVersion, 7);
+    assert.equal(sqliteState.schemaVersion, 8);
     assert.ok(sqliteState.indexes.includes('idx_conversation_translation_lookup'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_translation_purpose_lookup'));
+    assert.ok(sqliteState.indexes.includes('idx_conversation_translation_content_reuse'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_message_conversation'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_private_sync_outbox_status'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_private_sync_cursor_scope'));

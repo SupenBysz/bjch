@@ -162,7 +162,7 @@ function resolveStatusLabel(status: PlatformAutoRestoreAccountStatus, locale: Lo
     loading: resolveDesktopUiBinaryValue(locale, '加载账号', 'Loading'),
     checking: resolveDesktopUiBinaryValue(locale, '恢复中', 'Restoring'),
     ready: resolveDesktopUiBinaryValue(locale, '已恢复', 'Restored'),
-    unconfirmed: resolveDesktopUiBinaryValue(locale, '已恢复', 'Restored'),
+    unconfirmed: resolveDesktopUiBinaryValue(locale, '待打开确认', 'Needs check'),
     failed: resolveDesktopUiBinaryValue(locale, '恢复失败', 'Failed'),
     skipped: resolveDesktopUiBinaryValue(locale, '已跳过', 'Skipped')
   };
@@ -651,8 +651,8 @@ export function PlatformAutoRestorePromptWindowApp() {
               <Text size="xs" c="dimmed" ta="right">
                 {resolveDesktopUiBinaryValue(
                   locale,
-                  `已恢复 ${restoreSnapshot.successCount} 个，失败 ${restoreSnapshot.failedCount} 个，跳过 ${restoreSnapshot.skippedCount} 个。`,
-                  `${restoreSnapshot.successCount} restored, ${restoreSnapshot.failedCount} failed, ${restoreSnapshot.skippedCount} skipped.`
+                  `已恢复 ${restoreSnapshot.successCount} 个，待确认 ${restoreSnapshot.unconfirmedCount} 个，失败 ${restoreSnapshot.failedCount} 个，跳过 ${restoreSnapshot.skippedCount} 个。`,
+                  `${restoreSnapshot.successCount} restored, ${restoreSnapshot.unconfirmedCount} need checking, ${restoreSnapshot.failedCount} failed, ${restoreSnapshot.skippedCount} skipped.`
                 )}
               </Text>
             ) : null}

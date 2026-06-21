@@ -10,9 +10,12 @@ import {
   type Kt4IdentityProjection
 } from './kt4-client';
 import type { ServiceClient } from './client';
+import type { BusinessDnsBaseFetch } from './business-dns';
 
 interface BillingResolvedPolicyEnvelope {
   institutionId: string;
+  teamId?: string;
+  memberId?: string;
   platformAllowedModes?: Array<Kt4ConsumptionModeCodeV1 | string>;
   platformDefaultMode?: Kt4ConsumptionModeCodeV1 | string;
   institutionAllowedModes?: Array<Kt4ConsumptionModeCodeV1 | string>;
@@ -24,6 +27,8 @@ interface BillingResolvedPolicyEnvelope {
   configuredOrder?: Array<Kt4ConsumptionModeCodeV1 | string>;
   effectiveOrder?: Array<Kt4ConsumptionModeCodeV1 | string>;
   effectiveMode?: Kt4ConsumptionModeCodeV1 | string | null;
+  usableModes?: Array<Kt4ConsumptionModeCodeV1 | string>;
+  configurableModes?: Array<Kt4ConsumptionModeCodeV1 | string>;
   editable: boolean;
   lockedReason?: string;
   resolution?: {
@@ -37,6 +42,7 @@ export interface ConsumptionModeClientOptions {
   baseUrl: string;
   defaultIdentity?: Kt4IdentityProjection;
   defaultHeaders?: Record<string, string>;
+  fetchImpl?: BusinessDnsBaseFetch;
 }
 
 export interface ConsumptionModeClient extends ServiceClient {
@@ -63,9 +69,28 @@ function normalizeConsumptionModeList(values: unknown): Kt4ConsumptionModeCodeV1
   if (!Array.isArray(values)) {
     return [];
   }
-  return values
-    .map((value) => normalizeConsumptionModeCode(value))
-    .filter((value): value is Kt4ConsumptionModeCodeV1 => Boolean(value));
+  const normalized: Kt4ConsumptionModeCodeV1[] = [];
+  for (const value of values) {
+    const code = normalizeConsumptionModeCode(value);
+    if (code && !normalized.includes(code)) {
+      normalized.push(code);
+    }
+  }
+  return normalized;
+}
+
+function resolveEffectiveConsumptionMode(input: {
+  effectiveMode?: Kt4ConsumptionModeCodeV1;
+  effectiveOrder: Kt4ConsumptionModeCodeV1[];
+  usableModes: Kt4ConsumptionModeCodeV1[];
+}): Kt4ConsumptionModeCodeV1 | undefined {
+  if (input.effectiveMode) {
+    return input.effectiveMode;
+  }
+  if (input.effectiveOrder.length > 0) {
+    return input.effectiveOrder[0];
+  }
+  return input.usableModes.length === 1 ? input.usableModes[0] : undefined;
 }
 
 function mapResolvedPolicy(input: BillingResolvedPolicyEnvelope): DesktopConsumptionModePolicyV1 {
@@ -87,20 +112,31 @@ function mapResolvedPolicy(input: BillingResolvedPolicyEnvelope): DesktopConsump
   const configuredOrder = memberConsumptionOrder.length ? memberConsumptionOrder : configuredPolicyOrder;
   const defaultMode =
     normalizeConsumptionModeCode(input.institutionDefaultMode) ??
-    normalizeConsumptionModeCode(input.platformDefaultMode) ??
-    'character';
-  const usableModes = normalizeConsumptionModeList(input.resolution?.usableModes);
+    normalizeConsumptionModeCode(input.platformDefaultMode);
+  const usableModes = normalizeConsumptionModeList(
+    Array.isArray(input.usableModes) ? input.usableModes : input.resolution?.usableModes
+  );
+  const configurableModes = normalizeConsumptionModeList(input.configurableModes);
+  const resolvedEffectiveMode = resolveEffectiveConsumptionMode({
+    effectiveMode,
+    effectiveOrder,
+    usableModes
+  });
 
   return {
     institutionId: input.institutionId,
+    ...(input.teamId ? { teamId: input.teamId } : {}),
+    ...(input.memberId ? { memberId: input.memberId } : {}),
     availableModes,
     memberAvailableModes,
-    defaultMode,
+    ...(defaultMode ? { defaultMode } : {}),
     memberCanSwitch: Boolean(input.memberCanSwitch),
     selectedMode: normalizeConsumptionModeCode(input.memberSelectedMode),
     configuredOrder,
-    effectiveOrder: effectiveOrder.length ? effectiveOrder : effectiveMode ? [effectiveMode] : [],
-    ...(effectiveMode ? { effectiveMode } : {}),
+    effectiveOrder: effectiveOrder.length ? effectiveOrder : resolvedEffectiveMode ? [resolvedEffectiveMode] : [],
+    usableModes,
+    configurableModes,
+    ...(resolvedEffectiveMode ? { effectiveMode: resolvedEffectiveMode } : {}),
     editable: Boolean(input.editable),
     lockedReason: input.lockedReason,
     ...(input.resolution
@@ -137,7 +173,8 @@ export function createConsumptionModeClient(options: ConsumptionModeClientOption
   const gateway = createKt4Gateway({
     baseUrl: options.baseUrl,
     defaultHeaders: options.defaultHeaders,
-    serviceName: 'kt4-billing-service'
+    serviceName: 'kt4-billing-service',
+    fetchImpl: options.fetchImpl
   });
 
   return {

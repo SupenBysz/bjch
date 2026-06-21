@@ -14,12 +14,14 @@ import {
   type Kt4IdentityProjection,
   resolveKt4MemberId
 } from './kt4-client';
+import type { BusinessDnsBaseFetch } from './business-dns';
 
 export interface EntitlementClientOptions {
   baseUrl: string;
   contractMode?: Kt4ContractMode;
   defaultIdentity?: Kt4IdentityProjection;
   defaultHeaders?: Record<string, string>;
+  fetchImpl?: BusinessDnsBaseFetch;
 }
 
 interface Kt4Summary {
@@ -360,12 +362,14 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
   const gateway = createCommunicationGatewaySkeleton({
     baseUrl: options.baseUrl,
     serviceName: 'kt4-resource-service',
-    defaultHeaders: options.defaultHeaders
+    defaultHeaders: options.defaultHeaders,
+    fetchImpl: options.fetchImpl
   });
   const kt4Gateway = createKt4Gateway({
     baseUrl: options.baseUrl,
     serviceName: 'kt4-resource-service',
-    defaultHeaders: options.defaultHeaders
+    defaultHeaders: options.defaultHeaders,
+    fetchImpl: options.fetchImpl
   });
   const contractMode = options.contractMode ?? 'kt4';
 

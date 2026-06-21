@@ -1982,12 +1982,13 @@ export function createMessageDisplayTranslationResolver(
     };
   }
 
-  async function resolveItemsWithAuthExpiredCircuitBreaker(
+  async function resolveItemsWithBoundedWorkers(
     request: RuntimeMessageDisplayTranslationResolveRequestV1,
     items: RuntimeMessageDisplayTranslationRequestItemV1[],
     targetLang: string,
     mode: TranslationModeV1,
-    awaitQueued: boolean
+    awaitQueued: boolean,
+    stopAfterAuthSessionExpired: boolean
   ) {
     if (items.length === 0) {
       return [];
@@ -2006,13 +2007,13 @@ export function createMessageDisplayTranslationResolver(
         if (!item) {
           continue;
         }
-        if (authSessionExpired) {
+        if (stopAfterAuthSessionExpired && authSessionExpired) {
           resolvedItems[index] = buildAuthSessionExpiredResult(item, targetLang);
           continue;
         }
         const result = await resolveItem(request, item, targetLang, mode, awaitQueued);
         resolvedItems[index] = result;
-        if (isAuthSessionExpiredResult(result)) {
+        if (stopAfterAuthSessionExpired && isAuthSessionExpiredResult(result)) {
           authSessionExpired = true;
         }
       }
@@ -2024,13 +2025,16 @@ export function createMessageDisplayTranslationResolver(
         return item;
       }
       const sourceItem = items[index];
-      return sourceItem
-        ? buildAuthSessionExpiredResult(sourceItem, targetLang)
-        : {
-            status: 'failed',
-            targetLang,
-            reasonCode: 'auth_session_expired'
-          };
+      if (sourceItem && stopAfterAuthSessionExpired) {
+        return buildAuthSessionExpiredResult(sourceItem, targetLang);
+      }
+      return {
+        messageId: sourceItem ? normalizeText(sourceItem.messageId) || undefined : undefined,
+        clientMessageId: sourceItem ? normalizeText(sourceItem.clientMessageId) || undefined : undefined,
+        status: 'failed',
+        targetLang,
+        reasonCode: sourceItem ? 'message_display_resolve_missing_result' : 'message_display_invalid_item'
+      };
     });
   }
 
@@ -2041,9 +2045,14 @@ export function createMessageDisplayTranslationResolver(
       const items = Array.isArray(request.items) ? request.items : [];
       const awaitQueued = Boolean(resolveOptions?.awaitQueued);
       const resolveTimer = createDesktopPerformanceTimer('message-display-translation', 'resolve', 500);
-      const resolvedItems = awaitQueued
-        ? await resolveItemsWithAuthExpiredCircuitBreaker(request, items, targetLang, mode, awaitQueued)
-        : await Promise.all(items.map((item) => resolveItem(request, item, targetLang, mode, awaitQueued)));
+      const resolvedItems = await resolveItemsWithBoundedWorkers(
+        request,
+        items,
+        targetLang,
+        mode,
+        awaitQueued,
+        awaitQueued
+      );
       const summary = buildResultSummary(resolvedItems);
       resolveTimer.finish({
         platform: request.platform,

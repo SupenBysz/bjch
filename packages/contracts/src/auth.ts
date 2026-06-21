@@ -415,7 +415,25 @@ export interface DesktopRuntimeWorkspaceBrowserMetricsV1 {
   activeInstancePresent: boolean;
   keepaliveLimit?: number;
   availableMemoryMb?: number;
-  memoryWatermarkLimited?: boolean;
+}
+
+export interface DesktopWorkspaceStatusBarRuntimeSnapshotV1 {
+  version: 1;
+  sampledAt: string;
+  workspaceBrowser: {
+    activeCount: number;
+    keepaliveLimit: number;
+    attachedCount: number;
+    navigationInFlightCount: number;
+  };
+  memory: {
+    totalBytes: number;
+    freeBytes: number;
+    availableBytes?: number;
+    usedBytes: number;
+    usedPercent: number;
+    source?: 'node-os' | 'darwin-memory-pressure';
+  };
 }
 
 export interface DesktopRuntimePerformanceDeltaV1 {

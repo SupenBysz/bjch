@@ -8,6 +8,12 @@ const sourcePath = path.join(repoRoot, 'packages/communication/src/business-dns.
 const clientSourcePath = path.join(repoRoot, 'packages/communication/src/client.ts');
 const kt4ClientSourcePath = path.join(repoRoot, 'packages/communication/src/kt4-client.ts');
 const authClientSourcePath = path.join(repoRoot, 'packages/communication/src/auth-client.ts');
+const registryClientSourcePath = path.join(repoRoot, 'packages/communication/src/registry-client.ts');
+const entitlementClientSourcePath = path.join(repoRoot, 'packages/communication/src/entitlement-client.ts');
+const consumptionModeClientSourcePath = path.join(repoRoot, 'packages/communication/src/consumption-mode-client.ts');
+const deviceRuntimeClientSourcePath = path.join(repoRoot, 'packages/communication/src/device-runtime-client.ts');
+const pluginControlClientSourcePath = path.join(repoRoot, 'packages/communication/src/plugin-control-client.ts');
+const assetClientSourcePath = path.join(repoRoot, 'packages/communication/src/asset-client.ts');
 const authRuntimeSourcePath = path.join(repoRoot, 'apps/desktop-main/src/auth-runtime.ts');
 const desktopMainSourcePath = path.join(repoRoot, 'apps/desktop-main/src/index.ts');
 const desktopPreloadSourcePath = path.join(repoRoot, 'apps/desktop-preload/src/index.ts');
@@ -113,6 +119,127 @@ test('desktop auth login uses Electron network stack before business DNS fallbac
     /createAuthRuntime\(\{[\s\S]*fetchImpl:\s*desktopBusinessFetch/,
     'desktop login runtime must use the Electron-backed business fetch'
   );
+});
+
+test('desktop post-login business clients share the Electron business network stack', () => {
+  const desktopMainSource = readSource(desktopMainSourcePath);
+  const registryClientSource = readSource(registryClientSourcePath);
+  const entitlementClientSource = readSource(entitlementClientSourcePath);
+  const consumptionModeClientSource = readSource(consumptionModeClientSourcePath);
+  const deviceRuntimeClientSource = readSource(deviceRuntimeClientSourcePath);
+  const pluginControlClientSource = readSource(pluginControlClientSourcePath);
+  const assetClientSource = readSource(assetClientSourcePath);
+
+  assert.match(
+    desktopMainSource,
+    /function\s+desktopBusinessRequest\([\s\S]*markNetworkLogSkipHostFetch\([\s\S]*baseFetch:\s*desktopBusinessFetch/,
+    'ad hoc business requests should share the Electron-backed business fetch helper and skip misleading host-fetch hook logs'
+  );
+  assert.match(
+    desktopMainSource,
+    /measureBusinessDnsFetchLatency[\s\S]*desktopBusinessRequest\(targetUrl/,
+    'business latency probe should use the shared desktop business request path'
+  );
+  assert.match(
+    desktopMainSource,
+    /measureNetworkHttpProbe[\s\S]*desktopBusinessRequest\(target\.url/,
+    'network HTTP probe should use the shared desktop business request path instead of raw Node fetch'
+  );
+
+  for (const clientName of [
+    'createRegistryClient',
+    'createEntitlementClient',
+    'createConsumptionModeClient',
+    'createTranslationUsageClient',
+    'createPluginControlClient',
+    'createAssetClient',
+    'createContactProfileClient',
+    'createQuickPhraseClient',
+    'createAnnouncementClient',
+    'createSupportClient',
+    'createDuplicateFanClient',
+    'createDeviceRuntimeClient'
+  ]) {
+    assert.match(
+      desktopMainSource,
+      new RegExp(`${clientName}\\(\\{[\\s\\S]*fetchImpl:\\s*desktopBusinessFetch`),
+      `${clientName} must use the Electron-backed business fetch`
+    );
+  }
+
+  assert.match(
+    desktopMainSource,
+    /createPrivateServiceClient\(\{[\s\S]*fetchImpl:\s*desktopBusinessFetch/,
+    'runtime private service clients should use the Electron-backed business fetch'
+  );
+  assert.match(
+    registryClientSource,
+    /businessDnsFetch\([\s\S]*\{\s*baseFetch:\s*options\.fetchImpl\s*\}/,
+    'plugin artifact fetches should honor the injected desktop fetch'
+  );
+  assert.match(
+    entitlementClientSource,
+    /fetchImpl\?:\s*BusinessDnsBaseFetch/,
+    'entitlement client options should expose injected desktop fetch'
+  );
+  assert.match(
+    entitlementClientSource,
+    /fetchImpl:\s*options\.fetchImpl/,
+    'entitlement gateways should forward injected desktop fetch'
+  );
+  assert.match(
+    consumptionModeClientSource,
+    /fetchImpl\?:\s*BusinessDnsBaseFetch/,
+    'consumption mode client options should expose injected desktop fetch'
+  );
+  assert.match(
+    consumptionModeClientSource,
+    /fetchImpl:\s*options\.fetchImpl/,
+    'consumption mode gateway should forward injected desktop fetch'
+  );
+  assert.match(
+    deviceRuntimeClientSource,
+    /fetchImpl\?:\s*BusinessDnsBaseFetch/,
+    'device runtime client options should expose injected desktop fetch'
+  );
+  assert.match(
+    deviceRuntimeClientSource,
+    /businessDnsFetch\([\s\S]*\{\s*baseFetch:\s*args\.fetchImpl\s*\}/,
+    'device runtime requests should honor the injected desktop fetch'
+  );
+  assert.match(
+    pluginControlClientSource,
+    /businessDnsFetch\([\s\S]*markNetworkLogSkipHostFetch\([\s\S]*\{\s*baseFetch:\s*options\.fetchImpl\s*\}/,
+    'plugin debug override assets should honor the injected desktop fetch'
+  );
+  assert.match(
+    assetClientSource,
+    /createKt4Gateway\(\{[\s\S]*fetchImpl:\s*options\.fetchImpl/,
+    'asset service gateway should honor the injected desktop fetch'
+  );
+  assert.match(
+    assetClientSource,
+    /uploadObjectViaProxy\([\s\S]*fetchImpl\?:\s*BusinessDnsBaseFetch[\s\S]*businessDnsFetch\([\s\S]*\{\s*baseFetch:\s*fetchImpl\s*\}/,
+    'proxied asset uploads should honor the injected desktop fetch'
+  );
+  assert.match(
+    assetClientSource,
+    /uploadObjectViaDirect\([\s\S]*fetchImpl\?:\s*BusinessDnsBaseFetch[\s\S]*businessDnsFetch\([\s\S]*\{\s*baseFetch:\s*fetchImpl\s*\}/,
+    'direct asset uploads should honor the injected desktop fetch'
+  );
+  for (const rawFetchPattern of [
+    /await fetch\(`\$\{authSnapshot\.authBaseUrl/,
+    /await fetch\(`\$\{orgBaseUrl/,
+    /await fetch\(`\$\{gatewayBaseUrl/,
+    /await fetch\(url,\s*\{/,
+    /await fetch\(`\$\{baseUrl(?:\.replace\([^)]*\))?\}\/api\/v1\/privacy\/events\/mirror`/
+  ]) {
+    assert.doesNotMatch(
+      desktopMainSource,
+      rawFetchPattern,
+      'main-process business service requests must not use raw Node fetch'
+    );
+  }
 });
 
 test('login proxy settings are pre-auth and drive login diagnostics', () => {

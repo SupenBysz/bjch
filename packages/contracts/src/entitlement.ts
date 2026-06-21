@@ -92,13 +92,17 @@ export interface Kt4EntitlementSnapshotV1 {
 
 export interface DesktopConsumptionModePolicyV1 {
   institutionId: string;
+  teamId?: string;
+  memberId?: string;
   availableModes: Kt4ConsumptionModeCodeV1[];
   memberAvailableModes?: Kt4ConsumptionModeCodeV1[];
-  defaultMode: Kt4ConsumptionModeCodeV1;
+  defaultMode?: Kt4ConsumptionModeCodeV1;
   memberCanSwitch: boolean;
   selectedMode?: Kt4ConsumptionModeCodeV1;
   effectiveOrder?: Kt4ConsumptionModeCodeV1[];
   configuredOrder?: Kt4ConsumptionModeCodeV1[];
+  usableModes?: Kt4ConsumptionModeCodeV1[];
+  configurableModes?: Kt4ConsumptionModeCodeV1[];
   effectiveMode?: Kt4ConsumptionModeCodeV1;
   editable: boolean;
   lockedReason?: string;

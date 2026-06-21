@@ -310,36 +310,42 @@ export function createRuntimeControlRuntime(
     );
   }
 
-  function isAuthSessionInvalidError(error: unknown) {
-    const text = `${error instanceof Error ? error.message : error ?? ''}`.toLowerCase();
+  function isExplicitSessionReplacedText(input: unknown) {
+    const text = `${input ?? ''}`.trim().toLowerCase();
+    if (!text) {
+      return false;
+    }
     return (
-      text.includes('401') ||
-      text.includes('auth_invalid_token') ||
-      text.includes('auth_session_expired') ||
-      text.includes('auth_refresh_expired') ||
       text.includes('auth_session_replaced') ||
+      text.includes('session_replaced') ||
       text.includes('session replaced') ||
       text.includes('replaced_by_new_login') ||
-      text.includes('authorization token is invalid') ||
-      text.includes('inactive session') ||
-      text.includes('inactive token') ||
-      text.includes('unauthorized') ||
-      text.includes('令牌无效')
+      text.includes('replaced_by_session') ||
+      text.includes('kicked_by_new_login') ||
+      text.includes('new_login') ||
+      text.includes('账号已在其他位置登录') ||
+      text.includes('其他终端登录') ||
+      text.includes('其他设备登录') ||
+      text.includes('被挤下线')
     );
   }
 
   function resolveAuthSessionInvalidReason(error: unknown) {
-    const text = `${error instanceof Error ? error.message : error ?? ''}`.toLowerCase();
-    if (
-      text.includes('auth_session_replaced') ||
-      text.includes('session replaced') ||
-      text.includes('replaced_by_new_login') ||
-      text.includes('new_login') ||
-      text.includes('账号已在其他位置登录')
-    ) {
-      return 'auth_session_replaced';
-    }
-    return 'auth_session_expired';
+    return isExplicitSessionReplacedText(error instanceof Error ? error.message : error)
+      ? 'auth_session_replaced'
+      : undefined;
+  }
+
+  function setDegradedState(lastError: string, currentSessionId?: string, currentSessionPresent?: boolean) {
+    state = {
+      status: 'degraded',
+      currentSessionId,
+      currentSessionPresent,
+      lastSyncAt: new Date().toISOString(),
+      lastError,
+      lastForcedLogoutReason: state.lastForcedLogoutReason
+    };
+    return state;
   }
 
   async function processRuntimeCommand(
@@ -442,15 +448,20 @@ export function createRuntimeControlRuntime(
       try {
         const verification = await options.verifyAuthSession(`${correlationId}-auth-session-state`);
         if (!verification.active) {
-          await triggerForcedLogout(
-            verification.reason || 'auth_session_expired',
-            verification.sessionId || currentSessionId
+          const forcedLogoutReason = resolveAuthSessionInvalidReason(
+            `${verification.reason ?? ''} ${verification.message ?? ''}`
           );
+          if (forcedLogoutReason) {
+            await triggerForcedLogout(forcedLogoutReason, verification.sessionId || currentSessionId);
+            return state;
+          }
+          setDegradedState(verification.reason || 'kt4_auth_session_state_degraded', currentSessionId);
           return state;
         }
       } catch (error) {
-        if (isAuthSessionInvalidError(error)) {
-          await triggerForcedLogout(resolveAuthSessionInvalidReason(error), currentSessionId);
+        const forcedLogoutReason = resolveAuthSessionInvalidReason(error);
+        if (forcedLogoutReason) {
+          await triggerForcedLogout(forcedLogoutReason, currentSessionId);
           return state;
         }
         throw error;
@@ -488,7 +499,12 @@ export function createRuntimeControlRuntime(
 
     if (heartbeat.session.status === 'kicked') {
       const forcedLogoutReason = heartbeat.session.kick_reason || 'kt4_runtime_session_not_active';
-      await triggerForcedLogout(forcedLogoutReason, currentSessionId);
+      const resolvedForcedLogoutReason = resolveAuthSessionInvalidReason(forcedLogoutReason);
+      if (resolvedForcedLogoutReason) {
+        await triggerForcedLogout(resolvedForcedLogoutReason, currentSessionId);
+        return state;
+      }
+      setDegradedState(forcedLogoutReason, currentSessionId, false);
       return state;
     }
 
@@ -503,7 +519,7 @@ export function createRuntimeControlRuntime(
     const currentSessionPresent = clients.clients.some((client) => client.id === currentSessionId);
 
     if (!currentSessionPresent) {
-      await triggerForcedLogout('kt4_runtime_session_not_active', currentSessionId);
+      setDegradedState('kt4_runtime_session_not_active', currentSessionId, false);
       return state;
     }
 
@@ -533,18 +549,29 @@ export function createRuntimeControlRuntime(
       try {
         await options.authRuntime.refreshDeviceToken();
       } catch (refreshError) {
-        if (isAuthSessionInvalidError(refreshError)) {
-          await triggerForcedLogout('auth_session_expired', sessionId);
+        const forcedLogoutReason = resolveAuthSessionInvalidReason(refreshError);
+        if (forcedLogoutReason) {
+          await triggerForcedLogout(forcedLogoutReason, sessionId);
           return state;
         }
-        throw refreshError;
+        return setDegradedState(
+          refreshError instanceof Error ? refreshError.message : 'kt4_device_token_refresh_failed',
+          sessionId
+        );
       }
       try {
         return await doSync(`${correlationId}-retry`);
       } catch (retryError) {
         if (isUnauthorizedRuntimeError(retryError)) {
-          await triggerForcedLogout('auth_session_expired', sessionId);
-          return state;
+          const forcedLogoutReason = resolveAuthSessionInvalidReason(retryError);
+          if (forcedLogoutReason) {
+            await triggerForcedLogout(forcedLogoutReason, sessionId);
+            return state;
+          }
+          return setDegradedState(
+            retryError instanceof Error ? retryError.message : 'kt4_device_runtime_auth_degraded',
+            sessionId
+          );
         }
         throw retryError;
       }

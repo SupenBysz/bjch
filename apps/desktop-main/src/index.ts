@@ -39,6 +39,7 @@ import {
   businessDnsFetch,
   clearBusinessDnsAddressFamilyPreferences,
   getBusinessDnsRuntimePreference,
+  markNetworkLogSkipHostFetch,
   probeBusinessDnsProviders,
   sanitizeHttpHeaders,
   setBusinessDnsAddressFamilyPreference,
@@ -136,6 +137,7 @@ import type {
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
   DesktopRuntimePerformanceSnapshotV1,
+  DesktopWorkspaceStatusBarRuntimeSnapshotV1,
   DesktopSystemInfoV1,
   DesktopSystemNetworkTypeV1,
   DesktopPlatformInstanceV1,
@@ -437,31 +439,33 @@ function normalizeIpcAuthErrorText(error: unknown) {
     .toLowerCase();
 }
 
-function isIpcAuthInvalidError(error: unknown) {
-  const candidate = error as { status?: unknown };
-  const status = Number(candidate?.status);
-  const text = normalizeIpcAuthErrorText(error);
+function isExplicitSessionReplacedText(text: string) {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized) {
+    return false;
+  }
   return (
-    status === 401 ||
-    text.includes('401') ||
-    text.includes('auth_required') ||
-    text.includes('auth_invalid_token') ||
-    text.includes('auth_session_expired') ||
-    text.includes('auth_refresh_expired') ||
-    text.includes('auth_session_replaced') ||
-    text.includes('gateway_auth_invalid') ||
-    text.includes('org_service_auth_failed') ||
-    text.includes('support_auth_required') ||
-    text.includes('authorization token is invalid') ||
-    text.includes('invalid token') ||
-    text.includes('token is invalid') ||
-    text.includes('inactive session') ||
-    text.includes('inactive token') ||
-    text.includes('session replaced') ||
-    text.includes('replaced_by_new_login') ||
-    text.includes('账号已在其他位置登录') ||
-    text.includes('unauthorized')
+    normalized.includes('auth_session_replaced') ||
+    normalized.includes('session_replaced') ||
+    normalized.includes('session replaced') ||
+    normalized.includes('replaced_by_new_login') ||
+    normalized.includes('replaced_by_session') ||
+    normalized.includes('kicked_by_new_login') ||
+    normalized.includes('new_login') ||
+    normalized.includes('账号已在其他位置登录') ||
+    normalized.includes('其他终端登录') ||
+    normalized.includes('其他设备登录') ||
+    normalized.includes('被挤下线')
   );
+}
+
+function resolveForcedLogoutReasonFromText(text: string) {
+  return isExplicitSessionReplacedText(text) ? 'auth_session_replaced' : undefined;
+}
+
+function isIpcAuthInvalidError(error: unknown) {
+  const text = normalizeIpcAuthErrorText(error);
+  return Boolean(resolveForcedLogoutReasonFromText(text));
 }
 
 function shouldForceLogoutForIpcAuthError(channel: string, error: unknown) {
@@ -488,13 +492,10 @@ async function forceLogoutForIpcAuthError(channel: string, error: unknown) {
   }
   const snapshot = authRuntime.snapshot();
   const text = normalizeIpcAuthErrorText(error);
-  const reason =
-    text.includes('replaced') ||
-    text.includes('kicked') ||
-    text.includes('new_login') ||
-    text.includes('账号已在其他位置登录')
-      ? 'auth_session_replaced'
-      : 'auth_session_expired';
+  const reason = resolveForcedLogoutReasonFromText(text);
+  if (!reason) {
+    return;
+  }
   console.warn('[auth] ipc auth invalid detected', {
     channel,
     reason,
@@ -884,8 +885,21 @@ interface WorkspaceBrowserBinding {
   runtimeSelectionSignature?: string | null;
 }
 
+type WorkspaceBrowserWarmStatus = 'ready' | 'unconfirmed' | 'failed' | 'skipped';
+type WorkspaceBrowserNavigationStatus = 'idle' | 'loading' | 'ready' | 'unconfirmed' | 'failed' | 'crashed' | 'stale';
+type WorkspaceBrowserNavigationResultStatus = 'ready' | 'unconfirmed' | 'failed';
+
+interface WorkspaceBrowserNavigationResult {
+  status: WorkspaceBrowserNavigationResultStatus;
+  platform: string;
+  instanceId: string;
+  url?: string | null;
+  reason?: string;
+  error?: string;
+}
+
 interface WorkspaceBrowserWarmResult {
-  status: 'ready' | 'skipped';
+  status: WorkspaceBrowserWarmStatus;
   platform: string;
   instanceId: string;
   message?: string;
@@ -914,9 +928,16 @@ interface WorkspaceBrowserViewHandle {
   binding: WorkspaceBrowserBinding;
   view: BrowserView;
   generation: number;
-  currentUrl: string;
+  currentUrl: string | null;
   attached: boolean;
   lastActivatedAt: number;
+  navigationStatus: WorkspaceBrowserNavigationStatus;
+  lastSuccessfulUrl?: string | null;
+  lastNavigationStartedAt?: number | null;
+  lastNavigationFinishedAt?: number | null;
+  lastNavigationFailedAt?: number | null;
+  lastNavigationError?: string | null;
+  consecutiveNavigationFailures: number;
   runtimeController?: RuntimeInjectionController;
   runtimeControllerKey?: string;
   runtimeSelectionSignature?: string | null;
@@ -926,7 +947,7 @@ interface WorkspaceBrowserViewHandle {
   runtimeInjectionTargetKey?: string | null;
   runtimeInjectionPendingForce?: boolean;
   navigationTargetUrl?: string | null;
-  navigationPromise?: Promise<void> | null;
+  navigationPromise?: Promise<WorkspaceBrowserNavigationResult> | null;
   runtimeThemeApplyPromise?: Promise<void> | null;
   runtimeThemeApplyTarget?: DesktopWindowTheme | null;
   runtimeThemePendingTarget?: DesktopWindowTheme | null;
@@ -1554,6 +1575,14 @@ const desktopBusinessFetch: BusinessDnsBaseFetch = (input, init) =>
     init as Parameters<Session['fetch']>[1]
   ) as unknown as Promise<Response>;
 
+function desktopBusinessRequest(input: RequestInfo | URL, init?: RequestInit) {
+  return businessDnsFetch(
+    input,
+    markNetworkLogSkipHostFetch(init ?? {}),
+    { baseFetch: desktopBusinessFetch }
+  );
+}
+
 const DEFAULT_LOGIN_PROXY_CONFIG: DesktopLoginProxyConfig = {
   enabled: false,
   protocol: 'http',
@@ -1758,7 +1787,8 @@ function installLoginProxyAuthenticationHandler() {
 
 const registryClient = createRegistryClient({
   baseUrl: pluginServiceBaseUrl,
-  contractMode: 'kt4'
+  contractMode: 'kt4',
+  fetchImpl: desktopBusinessFetch
 });
 
 const authClient = createAuthClient({
@@ -1774,46 +1804,56 @@ const authClient = createAuthClient({
 
 const entitlementClient = createEntitlementClient({
   baseUrl: entitlementBaseUrl,
-  contractMode: 'kt4'
+  contractMode: 'kt4',
+  fetchImpl: desktopBusinessFetch
 });
 
 const consumptionModeClient = createConsumptionModeClient({
-  baseUrl: billingServiceBaseUrl
+  baseUrl: billingServiceBaseUrl,
+  fetchImpl: desktopBusinessFetch
 });
 
 const translationUsageClient = createTranslationUsageClient({
-  baseUrl: translationUsageServiceBaseUrl
+  baseUrl: translationUsageServiceBaseUrl,
+  fetchImpl: desktopBusinessFetch
 });
 
 const pluginControlClient = createPluginControlClient({
   baseUrl: pluginServiceBaseUrl,
-  contractMode: 'kt4'
+  contractMode: 'kt4',
+  fetchImpl: desktopBusinessFetch
 });
 
 const assetClient = createAssetClient({
   baseUrl: assetServiceBaseUrl,
-  contractMode: 'kt4'
+  contractMode: 'kt4',
+  fetchImpl: desktopBusinessFetch
 });
 
 const contactProfileClient = createContactProfileClient({
   baseUrl: contactProfileServiceBaseUrl,
-  contractMode: 'kt4'
+  contractMode: 'kt4',
+  fetchImpl: desktopBusinessFetch
 });
 
 const quickPhraseClient = createQuickPhraseClient({
-  baseUrl: quickPhraseServiceBaseUrl
+  baseUrl: quickPhraseServiceBaseUrl,
+  fetchImpl: desktopBusinessFetch
 });
 
 const announcementClient = createAnnouncementClient({
-  baseUrl: announcementServiceBaseUrl
+  baseUrl: announcementServiceBaseUrl,
+  fetchImpl: desktopBusinessFetch
 });
 
 const supportClient = createSupportClient({
-  baseUrl: supportServiceBaseUrl
+  baseUrl: supportServiceBaseUrl,
+  fetchImpl: desktopBusinessFetch
 });
 
 const duplicateFanClient = createDuplicateFanClient({
-  baseUrl: duplicateFanServiceBaseUrl
+  baseUrl: duplicateFanServiceBaseUrl,
+  fetchImpl: desktopBusinessFetch
 });
 
 const privateServiceClients = new Map<string, PrivateServiceClient>();
@@ -1834,7 +1874,8 @@ function resolvePrivateServiceClient() {
   }
   const client = createPrivateServiceClient({
     baseUrl,
-    contractMode: 'kt4'
+    contractMode: 'kt4',
+    fetchImpl: desktopBusinessFetch
   });
   privateServiceClients.set(baseUrl, client);
   return client;
@@ -2080,7 +2121,8 @@ const runtimeControlClient = createDeviceRuntimeClient({
   baseUrl: deviceServiceBaseUrl ?? 'https://device-runtime.example.invalid',
   getDeviceToken: () => authRuntime.ensureDeviceToken(),
   getAccessToken: () => authRuntime.getAccessToken(),
-  getDeviceId: () => authRuntime.snapshot().deviceId
+  getDeviceId: () => authRuntime.snapshot().deviceId,
+  fetchImpl: desktopBusinessFetch
 });
 
 interface Kt4ApiEnvelope<T> {
@@ -2136,16 +2178,7 @@ function resolveAuthSessionStateInvalidReason(
   const failedByEnvelope = payload.success === false || Boolean(payload.code && payload.code !== 'OK');
 
   if (!response.ok || failedByEnvelope || inactiveByState || inactiveBySession) {
-    if (
-      text.includes('auth_session_replaced') ||
-      text.includes('replaced_by_new_login') ||
-      text.includes('replaced_by_session') ||
-      text.includes('new_login') ||
-      text.includes('账号已在其他位置登录')
-    ) {
-      return 'auth_session_replaced';
-    }
-    return 'auth_session_expired';
+    return resolveForcedLogoutReasonFromText(text);
   }
 
   return undefined;
@@ -2164,7 +2197,7 @@ async function verifyAuthSessionStateForRuntimeControl(
     };
   }
 
-  const response = await fetch(`${authSnapshot.authBaseUrl.replace(/\/$/, '')}/api/v1/auth/session-state`, {
+  const response = await desktopBusinessRequest(`${authSnapshot.authBaseUrl.replace(/\/$/, '')}/api/v1/auth/session-state`, {
     method: 'GET',
     headers: sanitizeHttpHeaders({
       Authorization: `Bearer ${accessToken}`,
@@ -2227,16 +2260,7 @@ function buildTeamOverviewFromTeamList(items: DesktopTeamSummaryV1[]): DesktopTe
 function isTeamGatewayAuthFailure(response: Response, payload: Kt4ApiEnvelope<unknown>) {
   const code = `${payload.code ?? ''}`.trim().toLowerCase();
   const message = `${payload.message ?? ''}`.trim().toLowerCase();
-  return (
-    response.status === 401 ||
-    code.includes('auth_invalid_token') ||
-    code.includes('invalid_token') ||
-    code.includes('unauthorized') ||
-    message.includes('authorization token is invalid') ||
-    message.includes('invalid token') ||
-    message.includes('token is invalid') ||
-    message.includes('unauthorized')
-  );
+  return Boolean(response.status && resolveForcedLogoutReasonFromText(`${response.status} ${code} ${message}`));
 }
 
 interface DesktopAuthSessionExpiredPayload {
@@ -2374,26 +2398,38 @@ function isTranslationGatewayAuthFailure(response: Response, payload: Kt4ApiEnve
   );
 }
 
+async function forceLogoutOnlyForExplicitSessionReplaced(event: {
+  reason?: string;
+  source: string;
+  message?: string;
+  expectedSessionId?: string;
+}) {
+  const forcedLogoutReason = resolveForcedLogoutReasonFromText(`${event.reason ?? ''} ${event.message ?? ''}`);
+  if (!forcedLogoutReason) {
+    console.warn('[auth] auth-like failure did not clear desktop session', {
+      source: event.source,
+      reason: event.reason,
+      message: event.message
+    });
+    return;
+  }
+  await forceLogoutForAuthSessionExpired(
+    forcedLogoutReason,
+    event.source,
+    event.message,
+    event.expectedSessionId ?? authRuntime.snapshot().session?.sessionId
+  );
+}
+
 async function refreshTranslationGatewayAccessToken(reason: string) {
   try {
     return normalizeRuntimeText(await authRuntime.refreshAccessToken());
   } catch (error) {
-    if (isIpcAuthInvalidError(error)) {
-      const text = normalizeIpcAuthErrorText(error);
-      const forcedLogoutReason =
-        text.includes('replaced') ||
-        text.includes('kicked') ||
-        text.includes('new_login') ||
-        text.includes('账号已在其他位置登录')
-          ? 'auth_session_replaced'
-          : 'auth_session_expired';
-      await forceLogoutForAuthSessionExpired(
-        forcedLogoutReason,
-        reason,
-        error instanceof Error ? error.message : String(error ?? ''),
-        authRuntime.snapshot().session?.sessionId
-      );
-    }
+    await forceLogoutOnlyForExplicitSessionReplaced({
+      reason,
+      source: reason,
+      message: error instanceof Error ? error.message : String(error ?? '')
+    });
     console.warn('[translation] gateway access token refresh failed', {
       reason,
       error: error instanceof Error ? error.message : String(error)
@@ -2439,7 +2475,7 @@ async function sendTeamGatewayRequest<T>(args: {
   const safeHeaders = sanitizeHttpHeaders(headers);
   let response: Response;
   try {
-    response = await fetch(`${orgBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
+    response = await desktopBusinessRequest(`${orgBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
       method: args.method ?? 'GET',
       headers: safeHeaders,
       body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
@@ -2456,12 +2492,12 @@ async function sendTeamGatewayRequest<T>(args: {
   }
   if (!response.ok || (payload.code && payload.code !== 'OK')) {
     if (isTeamGatewayAuthFailure(response, payload as Kt4ApiEnvelope<unknown>)) {
-      await forceLogoutForAuthSessionExpired(
-        'org_service_auth_failed',
-        'desktop-team',
-        payload.message || payload.code,
-        authSnapshot.session?.sessionId
-      );
+      await forceLogoutOnlyForExplicitSessionReplaced({
+        reason: 'org_service_auth_failed',
+        source: 'desktop-team',
+        message: payload.message || payload.code,
+        expectedSessionId: authSnapshot.session?.sessionId
+      });
       throw new Error('org_service_auth_failed');
     }
     const rawMessage = payload.message || payload.code || `${response.status} ${response.statusText}`;
@@ -2486,11 +2522,6 @@ async function sendTranslationGatewayRequest<T>(args: {
   const initialAccessToken = authRuntime.getAccessToken();
   const authSnapshot = authRuntime.snapshot();
   if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !initialAccessToken) {
-    await forceLogoutForAuthSessionExpired(
-      'translation_gateway_auth_unavailable',
-      args.tracePrefix ?? 'desktop-translation',
-      'translation_client_execution_auth_unavailable'
-    );
     throw new Error('auth_session_expired');
   }
   const authUserId = authSnapshot.userId;
@@ -2507,7 +2538,7 @@ async function sendTranslationGatewayRequest<T>(args: {
   });
 
   const perform = async (accessToken: string) => {
-    const response = await fetch(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
+    const response = await desktopBusinessRequest(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
       method: args.method ?? 'POST',
       headers: buildHeaders(accessToken),
       body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
@@ -2541,12 +2572,12 @@ async function sendTranslationGatewayRequest<T>(args: {
     ) {
       const code = `${result.payload.code ?? ''}`.trim();
       const message = result.payload.message || code || `${result.response.status} ${result.response.statusText}`;
-      await forceLogoutForAuthSessionExpired(
-        'translation_gateway_auth_expired',
-        args.tracePrefix ?? 'desktop-translation',
-        code ? `${code}:${message}` : message,
-        authSnapshot.session?.sessionId
-      );
+      await forceLogoutOnlyForExplicitSessionReplaced({
+        reason: 'translation_gateway_auth_expired',
+        source: args.tracePrefix ?? 'desktop-translation',
+        message: code ? `${code}:${message}` : message,
+        expectedSessionId: authSnapshot.session?.sessionId
+      });
       throw new Error('auth_session_expired');
     }
   }
@@ -2997,7 +3028,7 @@ async function sendCustomerInsightGatewayRequest<T>(args: {
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await desktopBusinessRequest(url, {
       method: args.method ?? 'GET',
       headers,
       body
@@ -3181,7 +3212,8 @@ function normalizeConsumptionModeCode(value?: string | null): Kt4ConsumptionMode
 }
 
 function resolveCurrentConsumptionMode(): Kt4ConsumptionModeCodeV1 | null {
-  return normalizeConsumptionModeCode(consumptionModeRuntime.snapshot().policy?.effectiveMode);
+  const snapshot = consumptionModeRuntime.snapshot();
+  return normalizeConsumptionModeCode(snapshot.effectiveMode ?? snapshot.policy?.effectiveMode);
 }
 
 function withCurrentTranslationConsumptionMode<T extends TranslationRequestV1>(request: T): T {
@@ -3206,9 +3238,51 @@ function withCurrentTranslationConsumptionMode<T extends TranslationRequestV1>(r
   return next;
 }
 
-function isConsumptionModeChangedError(error: unknown): boolean {
+function classifyConsumptionModePolicyError(error: unknown): 'retry' | 'refresh' | null {
   const message = error instanceof Error ? error.message : String(error ?? '');
-  return message.includes('translation consumption mode changed') || message.includes('translation_consumption_mode_changed');
+  if (
+    message.includes('translation consumption mode changed') ||
+    message.includes('translation_consumption_mode_changed') ||
+    message.includes('consumption_mode_changed') ||
+    message.includes('consumption mode mismatch') ||
+    message.includes('consumption_mode_mismatch') ||
+    message.includes('consumption mode unavailable') ||
+    message.includes('consumption_mode_unavailable')
+  ) {
+    return 'retry';
+  }
+  if (
+    message.includes('no_available_quota') ||
+    message.includes('billing_resource_unavailable') ||
+    message.includes('quota_unavailable') ||
+    message.includes('insufficient_quota')
+  ) {
+    return 'refresh';
+  }
+  return null;
+}
+
+function resolveConsumptionModeFromTranslationResult(result: TranslationResultV1): Kt4ConsumptionModeCodeV1 | null {
+  return normalizeConsumptionModeCode(
+    result.usage?.effectiveConsumptionMode ??
+    result.usage?.billingResourceType ??
+    result.usage?.observedConsumptionMode
+  );
+}
+
+function refreshConsumptionModeAfterTranslationResult(result: TranslationResultV1, reason: string) {
+  const resolvedMode = resolveConsumptionModeFromTranslationResult(result);
+  if (!resolvedMode || resolvedMode === resolveCurrentConsumptionMode()) {
+    return;
+  }
+  const correlationId = buildCorrelationId(`desktop-consumption-mode-result-${reason}`);
+  void refreshConsumptionModeRuntime(correlationId).catch((error) => {
+    console.warn('[consumption-mode] refresh after resolved mode failed', {
+      reason,
+      resolvedMode,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  });
 }
 
 async function translateWithCurrentConsumptionMode(
@@ -3216,20 +3290,28 @@ async function translateWithCurrentConsumptionMode(
   reason: string
 ): Promise<TranslationResultV1> {
   try {
-    return await translationOrchestrator.translate(withCurrentTranslationConsumptionMode(request));
+    const result = await translationOrchestrator.translate(withCurrentTranslationConsumptionMode(request));
+    refreshConsumptionModeAfterTranslationResult(result, reason);
+    return result;
   } catch (error) {
-    if (!isConsumptionModeChangedError(error)) {
+    const policyErrorAction = classifyConsumptionModePolicyError(error);
+    if (!policyErrorAction) {
       throw error;
     }
-    await consumptionModeRuntime.sync(buildCorrelationId(`desktop-consumption-mode-refresh-${reason}`)).catch((syncError) => {
+    await refreshConsumptionModeRuntime(buildCorrelationId(`desktop-consumption-mode-refresh-${reason}`)).catch((syncError) => {
       console.warn('[consumption-mode] refresh after mode change failed', {
         reason,
         error: syncError instanceof Error ? syncError.message : String(syncError)
       });
     });
+    if (policyErrorAction !== 'retry') {
+      throw error;
+    }
     const retryRequest = { ...request };
     delete retryRequest.observedConsumptionMode;
-    return await translationOrchestrator.translate(withCurrentTranslationConsumptionMode(retryRequest));
+    const result = await translationOrchestrator.translate(withCurrentTranslationConsumptionMode(retryRequest));
+    refreshConsumptionModeAfterTranslationResult(result, `${reason}-retry`);
+    return result;
   }
 }
 
@@ -3298,6 +3380,19 @@ const consumptionModeRuntime = createConsumptionModeRuntime({
   authRuntime,
   identityRuntime: runtimeIdentityRuntime
 });
+
+async function refreshConsumptionModeRuntime(correlationId: string) {
+  const snapshot = await consumptionModeRuntime.sync(correlationId).catch((error) => {
+    console.warn('[consumption-mode] refresh failed', {
+      correlationId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return consumptionModeRuntime.snapshot();
+  });
+  broadcastConsumptionModePolicyChanged(correlationId, snapshot.policy ?? null);
+  return snapshot;
+}
+
 const avatarCacheRuntime = createAvatarCacheRuntime({
   assetClient,
   authRuntime
@@ -4099,7 +4194,7 @@ async function measureBusinessDnsFetchLatency(
   const dnsProvider = resolveBusinessDnsProviderDiagnostic();
 
   try {
-    const response = await businessDnsFetch(targetUrl, {
+    const response = await desktopBusinessRequest(targetUrl, {
       method: 'GET',
       signal: controller.signal,
       redirect: 'follow',
@@ -4640,7 +4735,7 @@ async function measureNetworkHttpProbe(target: NetworkProbeHttpTarget): Promise<
   const timer = setTimeout(() => controller.abort(), NETWORK_PROBE_HTTP_TIMEOUT_MS);
 
   try {
-    await fetch(target.url, {
+    await desktopBusinessRequest(target.url, {
       method: 'GET',
       signal: controller.signal,
       redirect: 'follow',
@@ -5034,11 +5129,8 @@ async function measureLoginDiagnostics() {
 }
 
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
-const DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
+const DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 12;
 const MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 128;
-const WORKSPACE_BROWSER_LOW_MEMORY_FREE_MB = 768;
-const WORKSPACE_BROWSER_LOW_MEMORY_TOTAL_MB = 4096;
-const WORKSPACE_BROWSER_MEDIUM_MEMORY_FREE_MB = 1536;
 
 function resolveWorkspaceBrowserKeepaliveLimitFallback() {
   const configured = process.env.KT4_WORKSPACE_BROWSER_KEEPALIVE_LIMIT?.trim();
@@ -5053,37 +5145,13 @@ function resolveWorkspaceBrowserKeepaliveLimitFallback() {
 }
 
 let workspaceBrowserKeepaliveLimit = resolveWorkspaceBrowserKeepaliveLimitFallback();
-let workspaceBrowserMemoryWatermarkLimited = false;
-
-function isWorkspaceBrowserMemoryWatermarkEnabled() {
-  const configured = process.env.KT4_WORKSPACE_BROWSER_MEMORY_WATERMARK?.trim().toLowerCase();
-  return configured !== '0' && configured !== 'false' && configured !== 'off';
-}
 
 function resolveWorkspaceBrowserAvailableMemoryMb() {
   return Math.round(os.freemem() / 1024 / 1024);
 }
 
-function resolveWorkspaceBrowserMemoryAwareKeepaliveLimit(baseLimit: number) {
-  workspaceBrowserMemoryWatermarkLimited = false;
-  if (!isWorkspaceBrowserMemoryWatermarkEnabled()) {
-    return baseLimit;
-  }
-  const availableMemoryMb = resolveWorkspaceBrowserAvailableMemoryMb();
-  const totalMemoryMb = Math.round(os.totalmem() / 1024 / 1024);
-  let memoryLimit = baseLimit;
-  if (totalMemoryMb <= WORKSPACE_BROWSER_LOW_MEMORY_TOTAL_MB || availableMemoryMb <= WORKSPACE_BROWSER_LOW_MEMORY_FREE_MB) {
-    memoryLimit = 1;
-  } else if (availableMemoryMb <= WORKSPACE_BROWSER_MEDIUM_MEMORY_FREE_MB) {
-    memoryLimit = Math.min(baseLimit, 2);
-  }
-  workspaceBrowserMemoryWatermarkLimited = memoryLimit < baseLimit;
-  return memoryLimit;
-}
-
 function getWorkspaceBrowserKeepaliveLimit() {
-  const configuredLimit = Math.min(Math.max(workspaceBrowserKeepaliveLimit, 1), MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT);
-  return resolveWorkspaceBrowserMemoryAwareKeepaliveLimit(configuredLimit);
+  return Math.min(Math.max(workspaceBrowserKeepaliveLimit, 1), MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT);
 }
 
 function buildDesktopRuntimeResourceUsageSupplement() {
@@ -5115,7 +5183,6 @@ function applyWorkspaceBrowserKeepaliveConfig(config?: DeviceRuntimeEffectiveKee
       previousLimit,
       nextLimit,
       effectiveLimit: getWorkspaceBrowserKeepaliveLimit(),
-      memoryWatermarkLimited: workspaceBrowserMemoryWatermarkLimited,
       source: config?.config_source ?? 'local_fallback',
       sourceLabel: config?.config_source_label ?? null,
       matchedRule: config?.matched_rule_label ?? null,
@@ -5531,7 +5598,7 @@ const remoteRuntimeTranslationProvider: TranslationProvider = createRemoteRuntim
   getAccessToken: () => authRuntime.getAccessToken(),
   refreshAccessToken: () => authRuntime.refreshAccessToken(),
   onAuthSessionExpired: (event) => {
-    void forceLogoutForAuthSessionExpired(event.reason, event.source, event.message);
+    void forceLogoutOnlyForExplicitSessionReplaced(event);
   }
 });
 
@@ -5543,7 +5610,7 @@ const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTra
   getAccessToken: () => authRuntime.getAccessToken(),
   refreshAccessToken: () => authRuntime.refreshAccessToken(),
   onAuthSessionExpired: (event) => {
-    void forceLogoutForAuthSessionExpired(event.reason, event.source, event.message);
+    void forceLogoutOnlyForExplicitSessionReplaced(event);
   },
   providerHint: 'ai-context',
   modes: ['translate_with_context', 'refine_translate', 'reply_suggest'],
@@ -5558,7 +5625,7 @@ const remoteRuntimeVoiceTranslationClient = createRemoteRuntimeVoiceTranslationC
   getAccessToken: () => authRuntime.getAccessToken(),
   refreshAccessToken: () => authRuntime.refreshAccessToken(),
   onAuthSessionExpired: (event) => {
-    void forceLogoutForAuthSessionExpired(event.reason, event.source, event.message);
+    void forceLogoutOnlyForExplicitSessionReplaced(event);
   },
   timeoutMs: 90_000
 });
@@ -5700,7 +5767,7 @@ async function queryPrivateConfirmation(
   url.searchParams.set('memberId', identity.memberId);
   url.searchParams.set('tenantId', identity.tenantId);
 
-  const response = await fetch(url, {
+  const response = await desktopBusinessRequest(url, {
     method: 'GET',
     headers: sanitizeHttpHeaders({
       'X-Trace-ID': correlationId,
@@ -5743,7 +5810,7 @@ async function queryRiskMirrorConfirmation(
   url.searchParams.set('memberId', item.memberId);
   url.searchParams.set('tenantId', item.tenantId);
 
-  const response = await fetch(url, {
+  const response = await desktopBusinessRequest(url, {
     method: 'GET',
     headers: buildRiskMirrorRequestHeaders(correlationId, item.targetType === 'platform')
   });
@@ -5779,7 +5846,7 @@ async function dispatchPrivateConversationSyncOutboxItem(
   }
 
   const baseUrl = privateServiceClient.info().baseUrl.replace(/\/$/, '');
-  const response = await fetch(`${baseUrl}/api/v1/privacy/events/mirror`, {
+  const response = await desktopBusinessRequest(`${baseUrl}/api/v1/privacy/events/mirror`, {
     method: 'POST',
     headers: sanitizeHttpHeaders({
       'Content-Type': 'application/json',
@@ -5846,7 +5913,7 @@ async function dispatchRiskMirrorOutboxItem(
   }
 
   const baseUrl = resolveRiskMirrorDispatchBaseUrl(item);
-  const response = await fetch(`${baseUrl.replace(/\/$/, '')}/api/v1/privacy/events/mirror`, {
+  const response = await desktopBusinessRequest(`${baseUrl.replace(/\/$/, '')}/api/v1/privacy/events/mirror`, {
     method: 'POST',
     headers: buildRiskMirrorRequestHeaders(correlationId, item.targetType === 'platform'),
     body: JSON.stringify({
@@ -6246,14 +6313,98 @@ const runtimePerformanceMonitor = createDesktopRuntimePerformanceMonitor({
       ensureInFlightCount: workspaceBrowserViewEnsureInFlight.size,
       recoveryStateCount: workspaceBrowserRecoveryStates.size,
       navigationInFlightCount: handles.filter((handle) => Boolean(handle.navigationPromise)).length,
+      navigationReadyCount: handles.filter((handle) => handle.navigationStatus === 'ready').length,
+      navigationUnconfirmedCount: handles.filter((handle) => handle.navigationStatus === 'unconfirmed').length,
+      navigationFailedCount: handles.filter((handle) =>
+        handle.navigationStatus === 'failed' ||
+        handle.navigationStatus === 'crashed' ||
+        handle.navigationStatus === 'stale'
+      ).length,
       runtimeControllerCount: runtimeInjectionControllers.size,
       activeInstancePresent: Boolean(activeWorkspaceBrowserInstanceId),
       keepaliveLimit: getWorkspaceBrowserKeepaliveLimit(),
-      availableMemoryMb: resolveWorkspaceBrowserAvailableMemoryMb(),
-      memoryWatermarkLimited: workspaceBrowserMemoryWatermarkLimited
+      availableMemoryMb: resolveWorkspaceBrowserAvailableMemoryMb()
     };
   }
 });
+
+type WorkspaceStatusBarMemorySnapshot = DesktopWorkspaceStatusBarRuntimeSnapshotV1['memory'];
+
+function buildWorkspaceStatusBarMemorySnapshotFromAvailable(
+  totalBytes: number,
+  freeBytes: number,
+  availableBytes: number,
+  source: WorkspaceStatusBarMemorySnapshot['source']
+): WorkspaceStatusBarMemorySnapshot {
+  const normalizedTotalBytes = Math.max(0, totalBytes);
+  const normalizedFreeBytes = Math.min(normalizedTotalBytes, Math.max(0, freeBytes));
+  const normalizedAvailableBytes = Math.min(normalizedTotalBytes, Math.max(normalizedFreeBytes, availableBytes));
+  const usedBytes = Math.max(0, normalizedTotalBytes - normalizedAvailableBytes);
+  const usedPercent =
+    normalizedTotalBytes > 0 ? Math.min(100, Math.max(0, (usedBytes / normalizedTotalBytes) * 100)) : 0;
+
+  return {
+    totalBytes: normalizedTotalBytes,
+    freeBytes: normalizedFreeBytes,
+    availableBytes: normalizedAvailableBytes,
+    usedBytes,
+    usedPercent,
+    source
+  };
+}
+
+function parseDarwinMemoryPressureFreePercent(stdout: string) {
+  const match = /System-wide memory free percentage:\s*(\d+(?:\.\d+)?)%/i.exec(stdout);
+  if (!match) {
+    return null;
+  }
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : null;
+}
+
+async function resolveWorkspaceStatusBarMemorySnapshot(): Promise<WorkspaceStatusBarMemorySnapshot> {
+  const totalBytes = Math.max(0, os.totalmem());
+  const freeBytes = Math.max(0, os.freemem());
+
+  if (process.platform === 'darwin') {
+    try {
+      const { stdout } = await execFileAsync('/usr/bin/memory_pressure', [], {
+        timeout: 1500,
+        maxBuffer: 128 * 1024
+      });
+      const freePercent = parseDarwinMemoryPressureFreePercent(stdout);
+      if (freePercent !== null) {
+        return buildWorkspaceStatusBarMemorySnapshotFromAvailable(
+          totalBytes,
+          freeBytes,
+          Math.round((totalBytes * freePercent) / 100),
+          'darwin-memory-pressure'
+        );
+      }
+    } catch (error) {
+      console.warn('[workspace-statusbar] darwin memory pressure probe failed', error);
+    }
+  }
+
+  return buildWorkspaceStatusBarMemorySnapshotFromAvailable(totalBytes, freeBytes, freeBytes, 'node-os');
+}
+
+async function buildWorkspaceStatusBarRuntimeSnapshot(): Promise<DesktopWorkspaceStatusBarRuntimeSnapshotV1> {
+  const handles = listWorkspaceBrowserViewHandles();
+  const memory = await resolveWorkspaceStatusBarMemorySnapshot();
+
+  return {
+    version: 1,
+    sampledAt: new Date().toISOString(),
+	    workspaceBrowser: {
+	      activeCount: workspaceBrowserViewHandles.size,
+	      keepaliveLimit: getWorkspaceBrowserKeepaliveLimit(),
+	      attachedCount: handles.filter(isWorkspaceBrowserViewActuallyAttached).length,
+	      navigationInFlightCount: handles.filter((handle) => Boolean(handle.navigationPromise)).length
+	    },
+    memory
+  };
+}
 
 function redactDesktopRuntimeDiagnosticValue(key: string, value: unknown): unknown {
   if (value === null || value === undefined) {
@@ -6901,6 +7052,178 @@ function isWorkspaceMainFrameNavigationAllowed(url: string, binding: WorkspaceBr
     return true;
   }
   return isSameOriginWorkspaceNavigation(rawUrl, binding.sourceUrl);
+}
+
+function normalizeWorkspaceBrowserActualUrl(url: string | null | undefined) {
+  return `${url ?? ''}`.trim();
+}
+
+function isWorkspaceBrowserChromiumErrorUrl(url: string | null | undefined) {
+  const rawUrl = normalizeWorkspaceBrowserActualUrl(url).toLowerCase();
+  return (
+    rawUrl.startsWith('chrome-error://') ||
+    rawUrl === 'data:text/html,chromewebdata/' ||
+    rawUrl.startsWith('data:text/html,chromewebdata') ||
+    rawUrl.startsWith('data:text/html,')
+  );
+}
+
+function classifyWorkspaceBrowserActualUrl(url: string | null | undefined, binding: WorkspaceBrowserBinding) {
+  const actualUrl = normalizeWorkspaceBrowserActualUrl(url);
+  if (!actualUrl) {
+    return { healthy: false, reason: 'missing_url', url: null };
+  }
+  if (actualUrl === 'about:blank') {
+    return { healthy: false, reason: 'about_blank', url: actualUrl };
+  }
+  if (isWorkspaceBrowserChromiumErrorUrl(actualUrl)) {
+    return { healthy: false, reason: 'chromium_error_page', url: actualUrl };
+  }
+  if (!isWorkspaceMainFrameNavigationAllowed(actualUrl, binding)) {
+    return { healthy: false, reason: 'disallowed_url', url: actualUrl };
+  }
+  return { healthy: true, reason: 'healthy', url: actualUrl };
+}
+
+function readWorkspaceBrowserActualUrl(handle: WorkspaceBrowserViewHandle) {
+  if (handle.view.webContents.isDestroyed()) {
+    return null;
+  }
+  try {
+    return handle.view.webContents.getURL() || null;
+  } catch {
+    return null;
+  }
+}
+
+function isWorkspaceBrowserWebContentsCrashed(handle: WorkspaceBrowserViewHandle) {
+  if (handle.view.webContents.isDestroyed()) {
+    return false;
+  }
+  const maybeCrashed = handle.view.webContents as Electron.WebContents & {
+    isCrashed?: () => boolean;
+  };
+  try {
+    return typeof maybeCrashed.isCrashed === 'function' ? maybeCrashed.isCrashed() : false;
+  } catch {
+    return false;
+  }
+}
+
+function markWorkspaceBrowserNavigationLoading(
+  handle: WorkspaceBrowserViewHandle,
+  targetUrl: string,
+  reason: WorkspaceBrowserLifecycleReason
+) {
+  handle.navigationStatus = 'loading';
+  handle.navigationTargetUrl = targetUrl;
+  handle.lastNavigationStartedAt = Date.now();
+  handle.lastNavigationError = null;
+  logWorkspaceBrowserLifecycle('info', 'navigation-start', handle, reason, {
+    targetUrl: redactWorkspaceUrlForLog(targetUrl),
+    currentUrl: redactWorkspaceUrlForLog(handle.currentUrl),
+    lastSuccessfulUrl: redactWorkspaceUrlForLog(handle.lastSuccessfulUrl ?? null)
+  });
+}
+
+function markWorkspaceBrowserNavigationReady(
+  handle: WorkspaceBrowserViewHandle,
+  actualUrl: string | null | undefined,
+  status: Extract<WorkspaceBrowserNavigationStatus, 'ready' | 'unconfirmed'>,
+  reason: WorkspaceBrowserLifecycleReason
+) {
+  const normalizedUrl = normalizeWorkspaceBrowserActualUrl(actualUrl);
+  handle.currentUrl = normalizedUrl || null;
+  handle.lastSuccessfulUrl = normalizedUrl || null;
+  handle.navigationStatus = status;
+  handle.lastNavigationFinishedAt = Date.now();
+  handle.lastNavigationError = null;
+  handle.consecutiveNavigationFailures = 0;
+  logWorkspaceBrowserLifecycle('info', 'navigation-ready', handle, reason, {
+    status,
+    actualUrl: redactWorkspaceUrlForLog(normalizedUrl)
+  });
+}
+
+function markWorkspaceBrowserNavigationFailed(
+  handle: WorkspaceBrowserViewHandle,
+  status: Extract<WorkspaceBrowserNavigationStatus, 'failed' | 'crashed' | 'stale'>,
+  reason: WorkspaceBrowserLifecycleReason,
+  details: WorkspaceBrowserLifecycleDetails = {}
+) {
+  handle.navigationStatus = status;
+  handle.lastNavigationFailedAt = Date.now();
+  handle.lastNavigationError =
+    typeof details.error === 'string'
+      ? details.error
+      : typeof details.errorDescription === 'string'
+        ? details.errorDescription
+        : String(reason);
+  handle.consecutiveNavigationFailures += 1;
+  logWorkspaceBrowserLifecycle(status === 'crashed' ? 'error' : 'warn', 'navigation-failed', handle, reason, {
+    ...details,
+    status,
+    actualUrl: redactWorkspaceUrlForLog(readWorkspaceBrowserActualUrl(handle)),
+    consecutiveNavigationFailures: handle.consecutiveNavigationFailures
+  });
+}
+
+function resolveWorkspaceBrowserRecoveryNeed(
+  handle: WorkspaceBrowserViewHandle,
+  binding: WorkspaceBrowserBinding = handle.binding
+) {
+  if (handle.view.webContents.isDestroyed()) {
+    return {
+      recover: true,
+      rebuild: true,
+      reason: 'webcontents_destroyed',
+      actualUrl: null
+    };
+  }
+  const actualUrl = readWorkspaceBrowserActualUrl(handle);
+  if (isWorkspaceBrowserWebContentsCrashed(handle) || handle.navigationStatus === 'crashed') {
+    return {
+      recover: true,
+      rebuild: true,
+      reason: 'webcontents_crashed',
+      actualUrl
+    };
+  }
+
+  const health = classifyWorkspaceBrowserActualUrl(actualUrl, binding);
+  if (!health.healthy) {
+    return {
+      recover: true,
+      rebuild: handle.consecutiveNavigationFailures >= 2,
+      reason: health.reason,
+      actualUrl
+    };
+  }
+
+  if (handle.navigationStatus === 'failed' || handle.navigationStatus === 'stale') {
+    return {
+      recover: true,
+      rebuild: handle.consecutiveNavigationFailures >= 2,
+      reason: `navigation_status_${handle.navigationStatus}`,
+      actualUrl
+    };
+  }
+
+  if (!handle.currentUrl && !handle.lastSuccessfulUrl) {
+    return {
+      recover: true,
+      rebuild: false,
+      reason: 'never_successfully_loaded',
+      actualUrl
+    };
+  }
+
+  return {
+    recover: false,
+    rebuild: false,
+    reason: 'healthy',
+    actualUrl
+  };
 }
 
 function isSuppressedWorkspaceExternalNavigation(url: string, binding: WorkspaceBrowserBinding) {
@@ -9054,18 +9377,19 @@ function scheduleWorkspaceBrowserHardResync(
       return;
     }
 
-    const actualUrl = currentHandle.view.webContents.getURL();
-    const allowHardRebuild =
-      reason === 'webcontents_crashed' ||
-      reason === 'webcontents_unresponsive' ||
-      currentHandle.view.webContents.isDestroyed() ||
-      !actualUrl ||
-      actualUrl === 'about:blank' ||
-      actualUrl === 'data:text/html,chromewebdata/' ||
-      actualUrl.startsWith('data:text/html,');
+	    const actualUrl = currentHandle.view.webContents.getURL();
+	    const actualUrlHealth = classifyWorkspaceBrowserActualUrl(actualUrl, currentHandle.binding);
+	    const allowHardRebuild =
+	      reason === 'webcontents_crashed' ||
+	      reason === 'webcontents_unresponsive' ||
+	      currentHandle.view.webContents.isDestroyed() ||
+	      !actualUrlHealth.healthy ||
+	      currentHandle.navigationStatus === 'crashed' ||
+	      currentHandle.navigationStatus === 'stale' ||
+	      (currentHandle.navigationStatus === 'failed' && currentHandle.consecutiveNavigationFailures >= 2);
 
-    if (!allowHardRebuild) {
-      logWorkspaceBrowserRecovery('info', 'hard-resync-deferred', currentHandle, {
+	    if (!allowHardRebuild) {
+	      logWorkspaceBrowserRecovery('info', 'hard-resync-deferred', currentHandle, {
         reason,
         action: 'observe',
         level: 'L0',
@@ -9150,8 +9474,8 @@ function scheduleWorkspaceBrowserLoadWatch(handle: WorkspaceBrowserViewHandle, d
       return;
     }
 
-    const actualUrl = currentHandle.view.webContents.getURL();
-    const actuallyAttached = isWorkspaceBrowserViewActuallyAttached(currentHandle);
+	    const actualUrl = currentHandle.view.webContents.getURL();
+	    const actuallyAttached = isWorkspaceBrowserViewActuallyAttached(currentHandle);
     if (!actuallyAttached) {
       logWorkspaceBrowserLifecycle('warn', 'load-watchdog-resync', currentHandle, 'load_watchdog_detached_resync', {
         requestId: desiredState.requestId,
@@ -9164,10 +9488,14 @@ function scheduleWorkspaceBrowserLoadWatch(handle: WorkspaceBrowserViewHandle, d
       return;
     }
 
-    const shouldRecover =
-      !actualUrl || actualUrl === 'about:blank' || actualUrl === 'data:text/html,chromewebdata/';
-    if (!shouldRecover) {
-      console.info('[workspace-browser] load watchdog skipped', {
+	    const actualUrlHealth = classifyWorkspaceBrowserActualUrl(actualUrl, currentHandle.binding);
+	    const shouldRecover =
+	      !actualUrlHealth.healthy ||
+	      currentHandle.navigationStatus === 'failed' ||
+	      currentHandle.navigationStatus === 'crashed' ||
+	      currentHandle.navigationStatus === 'stale';
+	    if (!shouldRecover) {
+	      console.info('[workspace-browser] load watchdog skipped', {
         instanceId: currentHandle.binding.instanceId,
         platform: currentHandle.binding.platform,
         actualUrl,
@@ -10018,7 +10346,7 @@ async function hydrateAuthenticatedDesktopState(
   );
   await runStartupHydrationStep(
     '同步消费模式',
-    () => consumptionModeRuntime.sync(`desktop-consumption-mode-${phase}`),
+    () => refreshConsumptionModeRuntime(`desktop-consumption-mode-${phase}`),
     { timeoutMs: 2000 }
   );
   await runStartupHydrationStep(
@@ -10057,12 +10385,13 @@ async function clearSignedInDesktopState() {
   entitlementRuntime.clear();
   translationUsageRuntime.clear();
   consumptionModeRuntime.clear();
+  broadcastConsumptionModePolicyChanged('desktop-auth-clear-consumption-mode', null);
   conversationAssetRuntime.clear();
   runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
 }
 
 async function handleForcedLogout(reason: string, source = 'runtime-control', expectedSessionId?: string) {
-  await forceLogoutForAuthSessionExpired(reason, source, undefined, expectedSessionId);
+  await forceLogoutOnlyForExplicitSessionReplaced({ reason, source, expectedSessionId });
 }
 
 function normalizeRuntimeText(input: unknown) {
@@ -19326,10 +19655,13 @@ async function runWorkspaceDelayedReload(handle: WorkspaceBrowserViewHandle, rea
     inputSnapshot: snapshot.inputSnapshot
   });
 
-  try {
-    await handle.view.webContents.loadURL(handle.binding.sourceUrl);
-    await applyWorkspaceAutofix(handle.view, handle.binding);
-    maybeInjectWorkspacePageRuntime(handle);
+	  try {
+	    const navigationResult = await navigateWorkspaceBrowserView(handle, handle.binding);
+	    if (navigationResult?.status === 'failed') {
+	      throw new Error(navigationResult.error || navigationResult.reason || 'workspace_delayed_reload_failed');
+	    }
+	    await applyWorkspaceAutofix(handle.view, handle.binding);
+	    maybeInjectWorkspacePageRuntime(handle);
     void applyWorkspaceRuntimeThemeToHandle(handle);
     resetWorkspaceBrowserRecoveryStableCounts(state);
   } catch (error) {
@@ -19493,15 +19825,43 @@ function scheduleWorkspaceTakeoverRecoveryProbe(handle: WorkspaceBrowserViewHand
   });
 }
 
+function getWorkspaceBrowserPoolEvictionPriority(handle: WorkspaceBrowserViewHandle) {
+  if (handle.view.webContents.isDestroyed() || isWorkspaceBrowserWebContentsCrashed(handle)) {
+    return 0;
+  }
+  if (handle.navigationStatus === 'crashed') {
+    return 1;
+  }
+  if (handle.navigationStatus === 'failed' || handle.navigationStatus === 'stale') {
+    return 2;
+  }
+  const health = classifyWorkspaceBrowserActualUrl(readWorkspaceBrowserActualUrl(handle), handle.binding);
+  if (!health.healthy) {
+    return 3;
+  }
+  if (handle.navigationStatus === 'unconfirmed') {
+    return 4;
+  }
+  return 5;
+}
+
 function enforceWorkspaceBrowserPoolLimit(targetInstanceId: string) {
   while (workspaceBrowserViewHandles.size >= getWorkspaceBrowserKeepaliveLimit()) {
     const evictionCandidate = Array.from(workspaceBrowserViewHandles.values())
       .filter((handle) => handle.binding.instanceId !== targetInstanceId)
-      .sort((left, right) => left.lastActivatedAt - right.lastActivatedAt)[0];
+      .sort((left, right) => {
+        const priorityDelta = getWorkspaceBrowserPoolEvictionPriority(left) - getWorkspaceBrowserPoolEvictionPriority(right);
+        return priorityDelta || left.lastActivatedAt - right.lastActivatedAt;
+      })[0];
     if (!evictionCandidate) {
       break;
     }
-    destroyWorkspaceBrowserView(evictionCandidate, 'pool_limit_eviction', { targetInstanceId });
+    destroyWorkspaceBrowserView(evictionCandidate, 'pool_limit_eviction', {
+      targetInstanceId,
+      evictionPriority: getWorkspaceBrowserPoolEvictionPriority(evictionCandidate),
+      navigationStatus: evictionCandidate.navigationStatus,
+      actualUrl: redactWorkspaceUrlForLog(readWorkspaceBrowserActualUrl(evictionCandidate))
+    });
   }
 }
 
@@ -19690,17 +20050,52 @@ async function openWorkspaceWhatsAppDirectChatByPhone(args: {
 
   const targetUrl = buildWhatsAppDirectChatUrl(phone);
   if (handle.navigationPromise && handle.navigationTargetUrl === targetUrl) {
-    await handle.navigationPromise;
+    const result = await handle.navigationPromise;
+    if (result.status === 'failed') {
+      throw new Error(result.error || result.reason || 'whatsapp_direct_chat_failed');
+    }
     return { status: 'ok' };
   }
 
-  handle.navigationTargetUrl = targetUrl;
   console.info('[workspace-browser] whatsapp direct chat in-page open', {
     instanceId: handle.binding.instanceId,
     platform: handle.binding.platform
   });
 
-  const navigationPromise = openWorkspaceWhatsAppDirectChat(handle, phone, targetUrl)
+  markWorkspaceBrowserNavigationLoading(handle, targetUrl, 'whatsapp_direct_chat');
+  const navigationPromise: Promise<WorkspaceBrowserNavigationResult> = openWorkspaceWhatsAppDirectChat(handle, phone, targetUrl)
+    .then(() => {
+      const actualUrl = readWorkspaceBrowserActualUrl(handle);
+      const health = classifyWorkspaceBrowserActualUrl(actualUrl, handle.binding);
+      if (health.healthy) {
+        markWorkspaceBrowserNavigationReady(handle, health.url, 'ready', 'whatsapp_direct_chat');
+        return {
+          status: 'ready' as const,
+          platform: handle.binding.platform,
+          instanceId: handle.binding.instanceId,
+          url: health.url
+        };
+      }
+      markWorkspaceBrowserNavigationFailed(handle, 'failed', 'whatsapp_direct_chat_invalid_actual_url', {
+        targetUrl: redactWorkspaceUrlForLog(targetUrl),
+        actualUrl: redactWorkspaceUrlForLog(actualUrl),
+        invalidReason: health.reason
+      });
+      return {
+        status: 'failed' as const,
+        platform: handle.binding.platform,
+        instanceId: handle.binding.instanceId,
+        url: actualUrl,
+        reason: health.reason
+      };
+    })
+    .catch((error) => {
+      markWorkspaceBrowserNavigationFailed(handle, 'failed', 'whatsapp_direct_chat_failed', {
+        targetUrl: redactWorkspaceUrlForLog(targetUrl),
+        error: error instanceof Error ? error.message : String(error)
+      });
+      throw error;
+    })
     .finally(() => {
       if (handle.navigationPromise === navigationPromise) {
         handle.navigationPromise = null;
@@ -19708,7 +20103,10 @@ async function openWorkspaceWhatsAppDirectChatByPhone(args: {
       }
     });
   handle.navigationPromise = navigationPromise;
-  await navigationPromise;
+  const result = await navigationPromise;
+  if (result.status === 'failed') {
+    throw new Error(result.error || result.reason || 'whatsapp_direct_chat_failed');
+  }
   return { status: 'ok' };
 }
 
@@ -19844,7 +20242,10 @@ async function openWorkspaceWhatsAppDirectChatInPage(handle: WorkspaceBrowserVie
   };
 }
 
-function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, binding: WorkspaceBrowserBinding) {
+function navigateWorkspaceBrowserView(
+  handle: WorkspaceBrowserViewHandle,
+  binding: WorkspaceBrowserBinding
+): Promise<WorkspaceBrowserNavigationResult> | null {
   const targetUrl = binding.sourceUrl;
   if (handle.navigationPromise && handle.navigationTargetUrl === targetUrl) {
     console.info('[workspace-browser] loadURL skipped', {
@@ -19853,24 +20254,61 @@ function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, bindin
       sourceUrl: targetUrl,
       reason: 'navigation_in_flight'
     });
-    return;
+    return handle.navigationPromise;
   }
 
-  handle.currentUrl = targetUrl;
   resetWorkspaceRuntimeInjectedState(handle);
-  handle.navigationTargetUrl = targetUrl;
+  markWorkspaceBrowserNavigationLoading(handle, targetUrl, 'load_url');
   resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
   scheduleWorkspaceBrowserLoadWatch(handle);
   const navigationPromise = handle.view.webContents
     .loadURL(targetUrl)
-    .then(() => applyWorkspaceAutofix(handle.view, binding))
+    .then(async () => {
+      await applyWorkspaceAutofix(handle.view, binding);
+      const actualUrl = readWorkspaceBrowserActualUrl(handle);
+      const health = classifyWorkspaceBrowserActualUrl(actualUrl, binding);
+      if (!health.healthy) {
+        markWorkspaceBrowserNavigationFailed(handle, 'failed', 'load_url_invalid_actual_url', {
+          targetUrl: redactWorkspaceUrlForLog(targetUrl),
+          actualUrl: redactWorkspaceUrlForLog(actualUrl),
+          invalidReason: health.reason
+        });
+        return {
+          status: 'failed' as const,
+          platform: binding.platform,
+          instanceId: binding.instanceId,
+          url: actualUrl,
+          reason: health.reason
+        };
+      }
+      markWorkspaceBrowserNavigationReady(handle, health.url, 'ready', 'load_url_success');
+      return {
+        status: 'ready' as const,
+        platform: binding.platform,
+        instanceId: binding.instanceId,
+        url: health.url
+      };
+    })
     .catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      markWorkspaceBrowserNavigationFailed(handle, 'failed', 'load_url_failed', {
+        targetUrl: redactWorkspaceUrlForLog(targetUrl),
+        error: message
+      });
       console.error('[workspace-browser] loadURL failed', {
         instanceId: binding.instanceId,
         platform: binding.platform,
         sourceUrl: targetUrl,
-        error: error instanceof Error ? error.message : String(error)
+        error: message
       });
+      return {
+        status: 'failed' as const,
+        platform: binding.platform,
+        instanceId: binding.instanceId,
+        url: readWorkspaceBrowserActualUrl(handle),
+        reason: 'load_url_failed',
+        error: message
+      };
     })
     .finally(() => {
       if (handle.navigationPromise === navigationPromise) {
@@ -19879,6 +20317,7 @@ function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, bindin
       }
     });
   handle.navigationPromise = navigationPromise;
+  return navigationPromise;
 }
 
 async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding): Promise<WorkspaceBrowserViewHandle> {
@@ -19925,7 +20364,6 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      backgroundThrottling: false,
       partition: binding.partitionKey,
       additionalArguments: initialRuntimeController?.additionalArguments
     }
@@ -19936,14 +20374,21 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
   applyZoomFactorToWebContents(view.webContents, getCurrentWorkspaceZoomFactor());
   registerWorkspaceZoomShortcutHandler(view.webContents);
 
-  const handle: WorkspaceBrowserViewHandle = {
-    binding,
-    view,
-    generation: createWorkspaceBrowserGeneration(),
-    currentUrl: binding.sourceUrl,
-    attached: false,
-    lastActivatedAt: Date.now(),
-    runtimeController: initialRuntimeController,
+	  const handle: WorkspaceBrowserViewHandle = {
+	    binding,
+	    view,
+	    generation: createWorkspaceBrowserGeneration(),
+	    currentUrl: null,
+	    attached: false,
+	    lastActivatedAt: Date.now(),
+	    navigationStatus: 'idle',
+	    lastSuccessfulUrl: null,
+	    lastNavigationStartedAt: null,
+	    lastNavigationFinishedAt: null,
+	    lastNavigationFailedAt: null,
+	    lastNavigationError: null,
+	    consecutiveNavigationFailures: 0,
+	    runtimeController: initialRuntimeController,
     runtimeControllerKey: binding.runtimeBinding
       ? buildRuntimeControllerKey(binding.runtimeBinding)
       : undefined,
@@ -20004,35 +20449,42 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
     event.preventDefault();
     handleWorkspaceExternalNavigation(url, binding, 'will-redirect');
   });
-  view.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-    if (!isMainFrame) {
-      return;
-    }
-    clearWorkspaceBrowserNavigationInFlight(handle, 'did_fail_load');
-    clearWorkspaceBrowserLoadWatch(binding.instanceId);
-    console.error('[workspace-browser] did-fail-load', {
-      instanceId: binding.instanceId,
-      platform: binding.platform,
+	  view.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+	    if (!isMainFrame) {
+	      return;
+	    }
+	    clearWorkspaceBrowserNavigationInFlight(handle, 'did_fail_load');
+	    clearWorkspaceBrowserLoadWatch(binding.instanceId);
+	    if (errorCode !== -3) {
+	      markWorkspaceBrowserNavigationFailed(handle, 'failed', 'did_fail_load', {
+	        errorCode,
+	        errorDescription,
+	        validatedURL: redactWorkspaceUrlForLog(validatedURL)
+	      });
+	    }
+	    console.error('[workspace-browser] did-fail-load', {
+	      instanceId: binding.instanceId,
+	      platform: binding.platform,
       errorCode,
       errorDescription,
       validatedURL: redactWorkspaceUrlForLog(validatedURL),
       userAgent: binding.userAgent
     });
     if (errorCode !== -3) {
-      const actualUrl = view.webContents.isDestroyed() ? null : view.webContents.getURL();
-      const shouldHardRecover =
-        !actualUrl ||
-        actualUrl === 'about:blank' ||
-        actualUrl === 'data:text/html,chromewebdata/' ||
-        actualUrl.startsWith('data:text/html,');
-      if (shouldHardRecover) {
-        scheduleWorkspaceBrowserHardResync(binding.instanceId, [160, 620, 1400], 'hard_load_failure', {
-          errorCode,
-          errorDescription,
-          validatedURL: redactWorkspaceUrlForLog(validatedURL),
-          actualUrl: redactWorkspaceUrlForLog(actualUrl),
-          userAgent: binding.userAgent ?? null
-        });
+	      const actualUrl = view.webContents.isDestroyed() ? null : view.webContents.getURL();
+	      const actualUrlHealth = classifyWorkspaceBrowserActualUrl(actualUrl, handle.binding);
+	      const shouldHardRecover =
+	        !actualUrlHealth.healthy ||
+	        handle.consecutiveNavigationFailures >= 2;
+	      if (shouldHardRecover) {
+	        scheduleWorkspaceBrowserHardResync(binding.instanceId, [160, 620, 1400], 'hard_load_failure', {
+	          errorCode,
+	          errorDescription,
+	          validatedURL: redactWorkspaceUrlForLog(validatedURL),
+	          actualUrl: redactWorkspaceUrlForLog(actualUrl),
+	          invalidReason: actualUrlHealth.reason,
+	          userAgent: binding.userAgent ?? null
+	        });
         return;
       }
       void maybeRecoverWorkspacePlatformError(handle, 'did_fail_load');
@@ -20041,13 +20493,23 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
   });
   view.webContents.on('did-start-loading', () => {
     scheduleWorkspaceBrowserLoadWatch(handle);
-  });
-  view.webContents.on('did-finish-load', () => {
-    clearWorkspaceBrowserNavigationInFlight(handle, 'did_finish_load');
-    clearWorkspaceBrowserLoadWatch(binding.instanceId);
-    if (binding.runtimeBinding) {
-      clearRuntimeTemporaryTranslationChannelPreferences({
-        userId: authRuntime.snapshot().userId,
+	  });
+	  view.webContents.on('did-finish-load', () => {
+	    clearWorkspaceBrowserNavigationInFlight(handle, 'did_finish_load');
+	    clearWorkspaceBrowserLoadWatch(binding.instanceId);
+	    const actualUrl = view.webContents.isDestroyed() ? null : view.webContents.getURL();
+	    const health = classifyWorkspaceBrowserActualUrl(actualUrl, handle.binding);
+	    if (health.healthy) {
+	      markWorkspaceBrowserNavigationReady(handle, health.url, 'ready', 'did_finish_load');
+	    } else {
+	      markWorkspaceBrowserNavigationFailed(handle, 'failed', 'did_finish_load_invalid_actual_url', {
+	        actualUrl: redactWorkspaceUrlForLog(actualUrl),
+	        invalidReason: health.reason
+	      });
+	    }
+	    if (binding.runtimeBinding) {
+	      clearRuntimeTemporaryTranslationChannelPreferences({
+	        userId: authRuntime.snapshot().userId,
         platform: binding.runtimeBinding.platform,
         accountId: binding.runtimeBinding.accountId
       });
@@ -20087,12 +20549,16 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
     scheduleWorkspacePlatformErrorRecoveryProbe(handle);
     scheduleWorkspaceTakeoverRecoveryProbe(handle);
   });
-  view.webContents.on('render-process-gone', (_event, details) => {
-    clearWorkspaceBrowserNavigationInFlight(handle, 'render_process_gone');
-    clearWorkspaceBrowserLoadWatch(binding.instanceId);
-    recordDesktopRuntimeDiagnosticEvent('workspace-render-process-gone', {
-      instanceId: binding.instanceId,
-      platform: binding.platform,
+	  view.webContents.on('render-process-gone', (_event, details) => {
+	    clearWorkspaceBrowserNavigationInFlight(handle, 'render_process_gone');
+	    clearWorkspaceBrowserLoadWatch(binding.instanceId);
+	    markWorkspaceBrowserNavigationFailed(handle, 'crashed', 'render_process_gone', {
+	      crashReason: details.reason,
+	      exitCode: details.exitCode
+	    });
+	    recordDesktopRuntimeDiagnosticEvent('workspace-render-process-gone', {
+	      instanceId: binding.instanceId,
+	      platform: binding.platform,
       reason: details.reason,
       exitCode: details.exitCode
     });
@@ -20107,10 +20573,13 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
       exitCode: details.exitCode
     });
   });
-  view.webContents.on('unresponsive', () => {
-    clearWorkspaceBrowserLoadWatch(binding.instanceId);
-    const actualUrl = view.webContents.isDestroyed() ? null : view.webContents.getURL();
-    recordDesktopRuntimeDiagnosticEvent('workspace-webcontents-unresponsive', {
+	  view.webContents.on('unresponsive', () => {
+	    clearWorkspaceBrowserLoadWatch(binding.instanceId);
+	    const actualUrl = view.webContents.isDestroyed() ? null : view.webContents.getURL();
+	    markWorkspaceBrowserNavigationFailed(handle, 'stale', 'webcontents_unresponsive', {
+	      actualUrl: redactWorkspaceUrlForLog(actualUrl)
+	    });
+	    recordDesktopRuntimeDiagnosticEvent('workspace-webcontents-unresponsive', {
       instanceId: binding.instanceId,
       platform: binding.platform,
       url: redactWorkspaceUrlForLog(actualUrl)
@@ -20262,7 +20731,17 @@ async function syncWorkspaceBrowserView(args: {
     userId: args.userId,
     instance
   });
-  const nextHandle = await ensureWorkspaceBrowserView(binding);
+  let nextHandle = await ensureWorkspaceBrowserView(binding);
+
+  const initialRecoveryNeed = resolveWorkspaceBrowserRecoveryNeed(nextHandle, binding);
+  if (initialRecoveryNeed.rebuild) {
+    destroyWorkspaceBrowserView(nextHandle, 'visible_activation_rebuild_unhealthy_handle', {
+      requestId: args.requestId,
+      recoveryReason: initialRecoveryNeed.reason,
+      actualUrl: redactWorkspaceUrlForLog(initialRecoveryNeed.actualUrl)
+    });
+    nextHandle = await ensureWorkspaceBrowserView(binding);
+  }
 
   if (args.requestId !== latestWorkspaceBrowserStateRequestId) {
     return;
@@ -20312,9 +20791,32 @@ async function syncWorkspaceBrowserView(args: {
   }
   nextHandle.lastActivatedAt = Date.now();
   const actualUrl = nextHandle.view.webContents.getURL();
-  const shouldNavigate = nextHandle.currentUrl !== binding.sourceUrl || !actualUrl || actualUrl === 'about:blank';
+  const recoveryNeed = resolveWorkspaceBrowserRecoveryNeed(nextHandle, binding);
+  const shouldNavigate = recoveryNeed.recover && !recoveryNeed.rebuild;
+  if (recoveryNeed.rebuild) {
+    destroyWorkspaceBrowserView(nextHandle, 'visible_activation_rebuild_unhealthy_handle', {
+      requestId: args.requestId,
+      recoveryReason: recoveryNeed.reason,
+      actualUrl: redactWorkspaceUrlForLog(recoveryNeed.actualUrl)
+    });
+    scheduleWorkspaceBrowserViewRetry(args, [0, 180, 620]);
+    return;
+  }
   if (shouldNavigate) {
-    navigateWorkspaceBrowserView(nextHandle, binding);
+    const navigationPromise = navigateWorkspaceBrowserView(nextHandle, binding);
+    if (navigationPromise) {
+      void navigationPromise.then((result) => {
+        if (result.status !== 'failed') {
+          return;
+        }
+        scheduleWorkspaceBrowserHardResync(nextHandle.binding.instanceId, [0, 620, 1400], 'visible_activation_navigation_failed', {
+          requestId: args.requestId,
+          navigationReason: result.reason ?? 'unknown',
+          actualUrl: redactWorkspaceUrlForLog(result.url ?? null),
+          error: result.error
+        });
+      });
+    }
   } else {
     maybeInjectWorkspacePageRuntime(nextHandle);
     if (!wasActive || boundsChanged) {
@@ -20327,6 +20829,7 @@ async function syncWorkspaceBrowserView(args: {
       requestId: args.requestId,
       bounds,
       actualUrl,
+      recoveryReason: recoveryNeed.reason,
       boundsChanged,
       wasActive,
       actuallyAttachedBeforeAttach: actuallyAttached
@@ -20338,6 +20841,132 @@ async function syncWorkspaceBrowserView(args: {
     scheduleWorkspaceTelegramConversationProbe(nextHandle);
   }
   activeWorkspaceBrowserInstanceId = nextHandle.binding.instanceId;
+}
+
+async function resolveWorkspaceBrowserWarmReadiness(handle: WorkspaceBrowserViewHandle): Promise<WorkspaceBrowserWarmResult> {
+  const warmedAt = new Date().toISOString();
+  const actualUrl = readWorkspaceBrowserActualUrl(handle);
+  if (handle.view.webContents.isDestroyed() || isWorkspaceBrowserWebContentsCrashed(handle)) {
+    return {
+      status: 'failed',
+      platform: handle.binding.platform,
+      instanceId: handle.binding.instanceId,
+      message: 'webcontents_unavailable',
+      url: actualUrl,
+      warmedAt
+    };
+  }
+
+  const health = classifyWorkspaceBrowserActualUrl(actualUrl, handle.binding);
+  if (!health.healthy) {
+    return {
+      status: 'failed',
+      platform: handle.binding.platform,
+      instanceId: handle.binding.instanceId,
+      message: health.reason,
+      url: actualUrl,
+      warmedAt
+    };
+  }
+
+  if (handle.navigationStatus === 'failed' || handle.navigationStatus === 'crashed' || handle.navigationStatus === 'stale') {
+    return {
+      status: 'failed',
+      platform: handle.binding.platform,
+      instanceId: handle.binding.instanceId,
+      message: handle.lastNavigationError || `navigation_status_${handle.navigationStatus}`,
+      url: actualUrl,
+      warmedAt
+    };
+  }
+
+  if (handle.view.webContents.isLoading()) {
+    markWorkspaceBrowserNavigationReady(handle, health.url, 'unconfirmed', 'warm_still_loading');
+    return {
+      status: 'unconfirmed',
+      platform: handle.binding.platform,
+      instanceId: handle.binding.instanceId,
+      message: 'page_still_loading',
+      url: actualUrl,
+      warmedAt
+    };
+  }
+
+  if (handle.binding.platform === 'whatsapp') {
+    const snapshot = await readWorkspaceRecoverySnapshot(handle).catch((error) => {
+      console.warn('[workspace-browser] warm whatsapp readiness snapshot failed', {
+        instanceId: handle.binding.instanceId,
+        platform: handle.binding.platform,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    });
+    const detector = snapshot?.detectorSnapshot;
+    if (detector?.hasError || detector?.hasBrokenLogin || detector?.hasQr) {
+      markWorkspaceBrowserNavigationFailed(handle, 'failed', 'warm_whatsapp_not_ready', {
+        actualUrl: redactWorkspaceUrlForLog(actualUrl),
+        hasError: Boolean(detector.hasError),
+        hasBrokenLogin: Boolean(detector.hasBrokenLogin),
+        hasQr: Boolean(detector.hasQr)
+      });
+      return {
+        status: 'failed',
+        platform: handle.binding.platform,
+        instanceId: handle.binding.instanceId,
+        message: detector.hasQr ? 'whatsapp_qr_visible' : 'whatsapp_not_ready',
+        url: actualUrl,
+        warmedAt
+      };
+    }
+    if (detector?.hasRealBusinessSignal) {
+      markWorkspaceBrowserNavigationReady(handle, health.url, 'ready', 'warm_whatsapp_ready');
+      return {
+        status: 'ready',
+        platform: handle.binding.platform,
+        instanceId: handle.binding.instanceId,
+        url: actualUrl,
+        warmedAt
+      };
+    }
+    markWorkspaceBrowserNavigationReady(handle, health.url, 'unconfirmed', 'warm_whatsapp_unconfirmed');
+    return {
+      status: 'unconfirmed',
+      platform: handle.binding.platform,
+      instanceId: handle.binding.instanceId,
+      message: detector?.looksLikeSyncLoading ? 'whatsapp_sync_loading' : 'whatsapp_ready_signal_missing',
+      url: actualUrl,
+      warmedAt
+    };
+  }
+
+  const genericReady = await handle.view.webContents.executeJavaScript(
+    `(() => ({
+      readyState: document.readyState,
+      textLength: ((document.body && (document.body.innerText || document.body.textContent)) || '').trim().length
+    }))();`,
+    true
+  ).catch(() => null) as { readyState?: string; textLength?: number } | null;
+
+  if (genericReady?.readyState === 'complete' && Number(genericReady.textLength ?? 0) > 0) {
+    markWorkspaceBrowserNavigationReady(handle, health.url, 'ready', 'warm_generic_ready');
+    return {
+      status: 'ready',
+      platform: handle.binding.platform,
+      instanceId: handle.binding.instanceId,
+      url: actualUrl,
+      warmedAt
+    };
+  }
+
+  markWorkspaceBrowserNavigationReady(handle, health.url, 'unconfirmed', 'warm_generic_unconfirmed');
+  return {
+    status: 'unconfirmed',
+    platform: handle.binding.platform,
+    instanceId: handle.binding.instanceId,
+    message: 'platform_ready_signal_missing',
+    url: actualUrl,
+    warmedAt
+  };
 }
 
 async function warmWorkspaceBrowserView(args: {
@@ -20390,18 +21019,28 @@ async function warmWorkspaceBrowserView(args: {
     userId: args.userId,
     instance
   });
-  const handle = await ensureWorkspaceBrowserView(binding);
+  let handle = await ensureWorkspaceBrowserView(binding);
+  const recoveryNeed = resolveWorkspaceBrowserRecoveryNeed(handle, binding);
+  if (recoveryNeed.rebuild) {
+    destroyWorkspaceBrowserView(handle, 'warm_rebuild_unhealthy_handle', {
+      recoveryReason: recoveryNeed.reason,
+      actualUrl: redactWorkspaceUrlForLog(recoveryNeed.actualUrl)
+    });
+    handle = await ensureWorkspaceBrowserView(binding);
+  }
   const actualUrl = handle.view.webContents.isDestroyed() ? null : handle.view.webContents.getURL();
   const shouldNavigate =
-    !actualUrl ||
-    actualUrl === 'about:blank' ||
-    handle.currentUrl !== binding.sourceUrl ||
-    !isWorkspaceMainFrameNavigationAllowed(actualUrl, binding);
+    resolveWorkspaceBrowserRecoveryNeed(handle, binding).recover ||
+    !classifyWorkspaceBrowserActualUrl(actualUrl, binding).healthy;
 
   if (shouldNavigate) {
-    navigateWorkspaceBrowserView(handle, binding);
-    if (handle.navigationPromise) {
-      await handle.navigationPromise;
+    const navigationResult = await navigateWorkspaceBrowserView(handle, binding);
+    if (navigationResult?.status === 'failed') {
+      scheduleWorkspaceBrowserHardResync(handle.binding.instanceId, [620, 1400], 'warm_navigation_failed', {
+        navigationReason: navigationResult.reason ?? 'unknown',
+        actualUrl: redactWorkspaceUrlForLog(navigationResult.url ?? null),
+        error: navigationResult.error
+      });
     }
   } else {
     await applyWorkspaceAutofix(handle.view, binding).catch((error) => {
@@ -20420,22 +21059,16 @@ async function warmWorkspaceBrowserView(args: {
   scheduleWorkspaceTelegramConversationProbe(handle);
   scheduleWorkspacePlatformErrorRecoveryProbe(handle, [1200, 2800]);
   scheduleWorkspaceTakeoverRecoveryProbe(handle);
-  logWorkspaceBrowserLifecycle('info', 'warm', handle, 'warm_workspace_browser', {
-    actualUrl: redactWorkspaceUrlForLog(actualUrl),
-    sourceUrl: binding.sourceUrl,
-    attached: handle.attached,
-    poolSize: workspaceBrowserViewHandles.size,
-    keepaliveLimit: getWorkspaceBrowserKeepaliveLimit()
-  });
+	  logWorkspaceBrowserLifecycle('info', 'warm', handle, 'warm_workspace_browser', {
+	    actualUrl: redactWorkspaceUrlForLog(actualUrl),
+	    sourceUrl: binding.sourceUrl,
+	    attached: handle.attached,
+	    poolSize: workspaceBrowserViewHandles.size,
+	    keepaliveLimit: getWorkspaceBrowserKeepaliveLimit()
+	  });
 
-  return {
-    status: 'ready',
-    platform: instance.platform,
-    instanceId: instance.instanceId,
-    url: handle.view.webContents.isDestroyed() ? null : handle.view.webContents.getURL(),
-    warmedAt: new Date().toISOString()
-  };
-}
+	  return resolveWorkspaceBrowserWarmReadiness(handle);
+	}
 
 function findRuntimeInjectionController(target: { platform: string; viewId: string; accountId: string }) {
   return runtimeInjectionControllers.get(buildRuntimeControllerKey(target));
@@ -23924,17 +24557,33 @@ async function runPlatformAutoRestoreWorker(
       if (!isPlatformAutoRestoreRunActive(runId)) {
         return;
       }
-      if (result.status === 'skipped') {
-        updatePlatformAutoRestoreAccount(runId, account.instanceId, {
-          status: 'skipped',
-          progress: 100,
-          message: result.message
-        });
-        continue;
-      }
-      updatePlatformAutoRestoreAccount(runId, account.instanceId, {
-        status: 'checking',
-        progress: 88
+	      if (result.status === 'skipped') {
+	        updatePlatformAutoRestoreAccount(runId, account.instanceId, {
+	          status: 'skipped',
+	          progress: 100,
+	          message: result.message
+	        });
+	        continue;
+	      }
+	      if (result.status === 'failed') {
+	        updatePlatformAutoRestoreAccount(runId, account.instanceId, {
+	          status: 'failed',
+	          progress: 100,
+	          message: result.message || 'workspace_restore_failed'
+	        });
+	        continue;
+	      }
+	      if (result.status === 'unconfirmed') {
+	        updatePlatformAutoRestoreAccount(runId, account.instanceId, {
+	          status: 'unconfirmed',
+	          progress: 100,
+	          message: result.message || 'workspace_restore_unconfirmed'
+	        });
+	        continue;
+	      }
+	      updatePlatformAutoRestoreAccount(runId, account.instanceId, {
+	        status: 'checking',
+	        progress: 88
       });
       await waitForPlatformAutoRestoreStage(120);
       if (!isPlatformAutoRestoreRunActive(runId)) {
@@ -28052,7 +28701,10 @@ async function buildDesktopRuntimeSummary(args?: {
   await syncPrivateServiceContext();
   if (!args?.skipEntitlementRefresh) {
     if (args?.forceEntitlementRefresh) {
-      await refreshEntitlementRuntime('desktop-entitlement-statusbar-manual-refresh');
+      await Promise.all([
+        refreshEntitlementRuntime('desktop-entitlement-statusbar-manual-refresh'),
+        refreshConsumptionModeRuntime('desktop-consumption-mode-manual-refresh')
+      ]);
     } else {
       await entitlementRuntime.syncIfStale('desktop-entitlement-statusbar-summary', 30_000);
     }
@@ -28220,6 +28872,9 @@ ipcMain.handle(
       };
       entitlementRuntime.clear();
       broadcastEntitlementStatusBarChanged('desktop-context-switch-entitlement-reset', entitlementRuntime.snapshot());
+      consumptionModeRuntime.clear();
+      broadcastConsumptionModePolicyChanged('desktop-context-switch-consumption-mode-reset', null);
+      void refreshConsumptionModeRuntime('desktop-context-switch-consumption-mode');
     }
     return snapshot;
   }
@@ -29836,6 +30491,7 @@ ipcMain.handle(
     }
 
     void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-dialog');
+    void refreshConsumptionModeRuntime('desktop-consumption-mode-after-platform-port-dialog');
     settlePlatformPortDialogWindow({
       localPersistence,
       selectedSection: 'platform',
@@ -29904,6 +30560,7 @@ ipcMain.handle(
     });
 
     void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-create');
+    void refreshConsumptionModeRuntime('desktop-consumption-mode-after-platform-port-create');
     return localPersistenceRuntime.snapshot();
   }
 );
@@ -30039,6 +30696,7 @@ ipcMain.handle('kt4-desktop:release-platform-instance', async (_event, args: { i
     instanceId: args.instanceId
   });
   void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-release');
+  void refreshConsumptionModeRuntime('desktop-consumption-mode-after-platform-port-release');
   return snapshot;
 });
 
@@ -30067,6 +30725,7 @@ ipcMain.handle('kt4-desktop:archive-platform-instance', async (_event, args: { i
     instanceId: args.instanceId
   });
   void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-archive');
+  void refreshConsumptionModeRuntime('desktop-consumption-mode-after-platform-port-archive');
   return snapshot;
 });
 
@@ -30117,6 +30776,7 @@ ipcMain.handle('kt4-desktop:delete-platform-instance', async (event, args: { ins
     instanceId: instance.instanceId
   });
   void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-delete');
+  void refreshConsumptionModeRuntime('desktop-consumption-mode-after-platform-port-delete');
   return snapshot;
 });
 
@@ -30314,6 +30974,10 @@ ipcMain.handle('kt4-desktop:set-login-proxy-config', async (_event, args: Deskto
 
 ipcMain.handle('kt4-desktop:get-runtime-performance-snapshot', async (): Promise<DesktopRuntimePerformanceSnapshotV1> => {
   return runtimePerformanceMonitor.collectSnapshot('ipc');
+});
+
+ipcMain.handle('kt4-desktop:get-workspace-statusbar-runtime-snapshot', async (): Promise<DesktopWorkspaceStatusBarRuntimeSnapshotV1> => {
+  return buildWorkspaceStatusBarRuntimeSnapshot();
 });
 
 ipcMain.handle(

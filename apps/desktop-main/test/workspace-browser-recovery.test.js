@@ -120,7 +120,8 @@ test('workspace did-fail-load enters tiered recovery instead of unconditional ha
   );
 
   assert.match(eventSection, /const shouldHardRecover =/);
-  assert.match(eventSection, /actualUrl === 'about:blank'/);
+  assert.match(eventSection, /const actualUrlHealth = classifyWorkspaceBrowserActualUrl\(actualUrl, handle\.binding\)/);
+  assert.match(eventSection, /!actualUrlHealth\.healthy/);
   assert.match(eventSection, /clearWorkspaceBrowserNavigationInFlight\(handle, 'did_fail_load'\)/);
   assert.match(eventSection, /scheduleWorkspaceBrowserHardResync/);
   assert.match(eventSection, /maybeRecoverWorkspacePlatformError\(handle, 'did_fail_load'\)/);
@@ -141,13 +142,59 @@ test('workspace navigation skips duplicate in-flight loadURL calls for the same 
   );
 
   assert.match(handleSection, /navigationTargetUrl\?: string \| null/);
-  assert.match(handleSection, /navigationPromise\?: Promise<void> \| null/);
+  assert.match(handleSection, /navigationStatus: WorkspaceBrowserNavigationStatus/);
+  assert.match(handleSection, /currentUrl: string \| null/);
+  assert.match(handleSection, /lastSuccessfulUrl\?: string \| null/);
+  assert.match(handleSection, /consecutiveNavigationFailures: number/);
+  assert.match(handleSection, /navigationPromise\?: Promise<WorkspaceBrowserNavigationResult> \| null/);
   assert.match(navigationSection, /handle\.navigationPromise && handle\.navigationTargetUrl === targetUrl/);
   assert.match(navigationSection, /reason: 'navigation_in_flight'/);
   assert.match(source, /function clearWorkspaceBrowserNavigationInFlight/);
   assert.match(source, /navigation in-flight cleared/);
+  assert.match(navigationSection, /markWorkspaceBrowserNavigationLoading\(handle, targetUrl, 'load_url'\)/);
+  assert.match(navigationSection, /markWorkspaceBrowserNavigationReady\(handle, health\.url, 'ready', 'load_url_success'\)/);
+  assert.match(navigationSection, /markWorkspaceBrowserNavigationFailed\(handle, 'failed', 'load_url_failed'/);
+  assert.doesNotMatch(navigationSection, /handle\.currentUrl = targetUrl/);
   assert.match(navigationSection, /handle\.navigationPromise = navigationPromise/);
   assert.match(navigationSection, /handle\.navigationPromise === navigationPromise/);
+});
+
+test('workspace browser white-screen recovery treats actual URL and warm readiness as the source of truth', () => {
+  const source = readMainSource();
+  const healthSection = sourceSection(
+    source,
+    'function isWorkspaceBrowserChromiumErrorUrl',
+    'function isSuppressedWorkspaceExternalNavigation'
+  );
+  const syncSection = sourceSection(
+    source,
+    'async function syncWorkspaceBrowserView',
+    'async function resolveWorkspaceBrowserWarmReadiness'
+  );
+  const warmSection = sourceSection(
+    source,
+    'async function resolveWorkspaceBrowserWarmReadiness',
+    'function findRuntimeInjectionController'
+  );
+  const workerSection = sourceSection(
+    source,
+    'async function runPlatformAutoRestoreWorker',
+    'async function runPlatformAutoRestoreCoordinator'
+  );
+
+  assert.match(healthSection, /chrome-error:\/\//);
+  assert.match(healthSection, /data:text\/html,chromewebdata/);
+  assert.match(healthSection, /function resolveWorkspaceBrowserRecoveryNeed/);
+  assert.match(syncSection, /resolveWorkspaceBrowserRecoveryNeed\(nextHandle, binding\)/);
+  assert.match(syncSection, /visible_activation_rebuild_unhealthy_handle/);
+  assert.match(syncSection, /visible_activation_navigation_failed/);
+  assert.match(warmSection, /status: 'unconfirmed'/);
+  assert.match(warmSection, /status: 'failed'/);
+  assert.match(warmSection, /warm_whatsapp_ready/);
+  assert.match(warmSection, /warm_whatsapp_unconfirmed/);
+  assert.match(workerSection, /result\.status === 'failed'/);
+  assert.match(workerSection, /result\.status === 'unconfirmed'/);
+  assert.match(workerSection, /status: 'ready'/);
 });
 
 test('workspace runtime theme application is single-flight per BrowserView handle', () => {
@@ -302,6 +349,8 @@ test('workspace browser activation skips duplicate bounds and probe work', () =>
   assert.match(syncSection, /const shouldRaiseView = !wasActive \|\| !actuallyAttached/);
   assert.match(syncSection, /const shouldFocusView = !wasActive \|\| !nextHandle\.view\.webContents\.isFocused\(\)/);
   assert.match(syncSection, /if \(boundsChanged\) \{\n\s+nextHandle\.view\.setBounds\(bounds\);/);
+  assert.match(syncSection, /const recoveryNeed = resolveWorkspaceBrowserRecoveryNeed\(nextHandle, binding\)/);
+  assert.match(syncSection, /const shouldNavigate = recoveryNeed\.recover && !recoveryNeed\.rebuild/);
   assert.match(syncSection, /const shouldRunActivationProbes = shouldNavigate \|\| !wasActive \|\| !actuallyAttached/);
   assert.match(syncSection, /if \(shouldRunActivationProbes\) \{\n\s+scheduleWorkspacePageRuntimeValidation/);
 });

@@ -12,7 +12,7 @@ import {
   headersToRecord,
   markNetworkLogSkipHostFetch
 } from './network-log';
-import { businessDnsFetch } from './business-dns';
+import { businessDnsFetch, type BusinessDnsBaseFetch } from './business-dns';
 
 export interface AssetServiceAuthContext {
   accessToken?: string;
@@ -214,7 +214,8 @@ async function uploadObjectViaProxy(
   uploadSessionId: string,
   payload: AssetUploadObjectRequest,
   auth: AssetServiceAuthContext,
-  correlationId: string
+  correlationId: string,
+  fetchImpl?: BusinessDnsBaseFetch
 ): Promise<AssetUploadObjectResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), payload.timeoutMs ?? 30_000);
@@ -235,7 +236,7 @@ async function uploadObjectViaProxy(
       headers,
       body: payload.content,
       signal: controller.signal
-    }));
+    }), { baseFetch: fetchImpl });
     const text = await response.text();
     emitCommunicationNetworkLog({
       serviceName: 'kt4-asset-service',
@@ -281,7 +282,10 @@ async function uploadObjectViaProxy(
   }
 }
 
-async function uploadObjectViaDirect(payload: AssetUploadObjectRequest): Promise<AssetUploadObjectResult> {
+async function uploadObjectViaDirect(
+  payload: AssetUploadObjectRequest,
+  fetchImpl?: BusinessDnsBaseFetch
+): Promise<AssetUploadObjectResult> {
   if (!payload.uploadUrl) {
     throw new Error('asset_direct_upload_url_missing');
   }
@@ -292,12 +296,12 @@ async function uploadObjectViaDirect(payload: AssetUploadObjectRequest): Promise
     'Content-Type': payload.contentType
   });
   try {
-    const response = await fetch(payload.uploadUrl, markNetworkLogSkipHostFetch({
+    const response = await businessDnsFetch(payload.uploadUrl, markNetworkLogSkipHostFetch({
       method: 'PUT',
       headers,
       body: payload.content,
       signal: controller.signal
-    }));
+    }), { baseFetch: fetchImpl });
     if (!response.ok) {
       const text = await response.text().catch(() => '');
       throw new Error(text.trim() || `asset_direct_upload_http_${response.status}`);
@@ -318,7 +322,8 @@ export function createAssetClient(options: AssetClientOptions): AssetClient {
   const kt4Gateway = createKt4Gateway({
     baseUrl: options.baseUrl,
     serviceName: 'kt4-asset-service',
-    defaultHeaders: options.defaultHeaders
+    defaultHeaders: options.defaultHeaders,
+    fetchImpl: options.fetchImpl
   });
   const kt4Info = {
     serviceName: 'kt4-asset-service',
@@ -394,9 +399,9 @@ export function createAssetClient(options: AssetClientOptions): AssetClient {
       }
       const uploadMode = normalizeUploadMode(payload.uploadMode);
       if (uploadMode === 'direct') {
-        return uploadObjectViaDirect(payload);
+        return uploadObjectViaDirect(payload, options.fetchImpl);
       }
-      return uploadObjectViaProxy(options.baseUrl, uploadSessionId, { ...payload, uploadMode }, auth, correlationId);
+      return uploadObjectViaProxy(options.baseUrl, uploadSessionId, { ...payload, uploadMode }, auth, correlationId, options.fetchImpl);
     },
     async completeUploadSession(uploadSessionId, payload, auth, correlationId) {
       if (contractMode !== 'kt4') {

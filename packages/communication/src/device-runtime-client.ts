@@ -4,7 +4,7 @@ import {
   headersToRecord,
   markNetworkLogSkipHostFetch
 } from './network-log';
-import { businessDnsFetch } from './business-dns';
+import { businessDnsFetch, type BusinessDnsBaseFetch } from './business-dns';
 
 export interface DeviceRuntimeHeartbeatRequest {
   sessionId: string;
@@ -308,6 +308,7 @@ export interface DeviceRuntimeClientOptions {
   getDeviceToken?: () => string | Promise<string | undefined> | undefined;
   getAccessToken?: () => string | Promise<string | undefined> | undefined;
   getDeviceId?: () => string | Promise<string | undefined> | undefined;
+  fetchImpl?: BusinessDnsBaseFetch;
 }
 
 interface Kt4Envelope<T> {
@@ -383,6 +384,7 @@ async function sendDeviceRuntimeRequest<TPayload, TResponse>(args: {
   getAccessToken?: () => string | Promise<string | undefined> | undefined;
   getDeviceId?: () => string | Promise<string | undefined> | undefined;
   deviceId?: string;
+  fetchImpl?: BusinessDnsBaseFetch;
 }): Promise<TResponse> {
   const authorization = await resolveRuntimeAuthorization(args);
   const deviceId = args.deviceId ?? (args.getDeviceId ? await args.getDeviceId() : undefined);
@@ -403,11 +405,15 @@ async function sendDeviceRuntimeRequest<TPayload, TResponse>(args: {
   const startedAt = Date.now();
   const body = args.method === 'GET' || args.payload === undefined ? undefined : JSON.stringify(args.payload);
 
-  const response = await businessDnsFetch(url, markNetworkLogSkipHostFetch({
-    method: args.method,
-    headers,
-    body
-  }));
+  const response = await businessDnsFetch(
+    url,
+    markNetworkLogSkipHostFetch({
+      method: args.method,
+      headers,
+      body
+    }),
+    { baseFetch: args.fetchImpl }
+  );
   const text = await response.text();
   emitCommunicationNetworkLog({
     serviceName: 'kt4-device-service',
@@ -485,7 +491,8 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
         getDeviceToken: options.getDeviceToken,
         getAccessToken: options.getAccessToken,
         getDeviceId: options.getDeviceId,
-        deviceId: request.deviceId
+        deviceId: request.deviceId,
+        fetchImpl: options.fetchImpl
       });
     },
     async listUserClients(userId, correlationId) {
@@ -496,7 +503,8 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
         correlationId,
         getDeviceToken: options.getDeviceToken,
         getAccessToken: options.getAccessToken,
-        getDeviceId: options.getDeviceId
+        getDeviceId: options.getDeviceId,
+        fetchImpl: options.fetchImpl
       });
     },
     async listPendingCommands(request, correlationId) {
@@ -519,7 +527,8 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
         getDeviceToken: options.getDeviceToken,
         getAccessToken: options.getAccessToken,
         getDeviceId: options.getDeviceId,
-        deviceId: request.deviceId
+        deviceId: request.deviceId,
+        fetchImpl: options.fetchImpl
       });
     },
     async reportCommandStatus(commandId, request, correlationId) {
@@ -553,7 +562,8 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
         getDeviceToken: options.getDeviceToken,
         getAccessToken: options.getAccessToken,
         getDeviceId: options.getDeviceId,
-        deviceId: request.deviceId
+        deviceId: request.deviceId,
+        fetchImpl: options.fetchImpl
       });
     },
     async reportDiagnostic(request, correlationId) {
@@ -697,7 +707,8 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
         getDeviceToken: options.getDeviceToken,
         getAccessToken: options.getAccessToken,
         getDeviceId: options.getDeviceId,
-        deviceId: request.deviceId
+        deviceId: request.deviceId,
+        fetchImpl: options.fetchImpl
       });
     }
   };

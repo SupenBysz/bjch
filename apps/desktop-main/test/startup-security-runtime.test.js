@@ -1,15 +1,26 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   calculateStartupSecurityManifestDigest,
   createStartupSecurityPendingChecks,
   createStartupSecurityRuntime
 } from '../dist/startup-security-runtime.js';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+
+function createStartupSecurityTempDir(prefix) {
+  const baseDir = process.platform === 'win32'
+    ? path.join(process.env.LOCALAPPDATA || os.homedir(), 'KT4DesktopTestArtifacts')
+    : os.tmpdir();
+  return path.join(baseDir, `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+}
 
 function createAppStub(tmpDir, packaged = false) {
   return {
@@ -24,54 +35,35 @@ function createAppStub(tmpDir, packaged = false) {
   };
 }
 
-const WINDOWS_SYSTEM_FILES = [
-  'ntdll.dll',
-  'kernel32.dll',
-  'kernelbase.dll',
-  'user32.dll',
-  'advapi32.dll',
-  'crypt32.dll',
-  'wintrust.dll',
-  'bcrypt.dll',
-  'schannel.dll',
-  'ws2_32.dll',
-  'dnsapi.dll',
-  'winhttp.dll'
-];
-
 async function prepareWindowsSystemRoot(tmpDir, hostsContent = '') {
   const system32 = path.join(tmpDir, 'System32');
   await mkdir(system32, { recursive: true });
-  for (const fileName of WINDOWS_SYSTEM_FILES) {
-    await writeFile(path.join(system32, fileName), `${fileName}-test`);
-  }
   const hostsDir = path.join(system32, 'drivers', 'etc');
   await mkdir(hostsDir, { recursive: true });
   await writeFile(path.join(hostsDir, 'hosts'), hostsContent);
 }
 
-function createWindowsSecurityExecStub(options = {}) {
-  return async (_command, args) => {
-    const joined = args.join(' ');
-    if (joined.includes('Get-MpComputerStatus')) {
-      return { stdout: options.defenderStdout ?? 'enabled\n', stderr: '' };
-    }
-    if (joined.includes('Get-AuthenticodeSignature')) {
-      const commandIndex = args.indexOf('-Command');
-      const fileArgs = commandIndex >= 0 ? args.slice(commandIndex + 2) : [];
-      if (options.batchSignatureStdout != null && fileArgs.length > 1) {
-        return { stdout: options.batchSignatureStdout, stderr: '' };
-      }
-      if (fileArgs.length > 1) {
-        return {
-          stdout: fileArgs.map((filePath) => `${filePath}\tvalid`).join('\n'),
-          stderr: ''
-        };
-      }
-      return { stdout: options.singleSignatureStdout ?? 'valid\n', stderr: '' };
-    }
-    return { stdout: '', stderr: '' };
+async function writePackagedStartupSecurityManifest(appRoot, resourcesDir, relativePaths) {
+  const files = [];
+  for (const relativePath of relativePaths) {
+    const filePath = path.join(appRoot, relativePath);
+    const buffer = await readFile(filePath);
+    files.push({
+      path: relativePath.split(path.sep).join('/'),
+      sha256: createHash('sha256').update(buffer).digest('hex'),
+      size: buffer.length
+    });
+  }
+  files.sort((left, right) => left.path.localeCompare(right.path));
+  const manifest = {
+    schemaVersion: 1,
+    appVersion: '4.2.6-test',
+    generatedAt: new Date().toISOString(),
+    root: path.relative(resourcesDir, appRoot).split(path.sep).join('/') || '.',
+    digest: calculateStartupSecurityManifestDigest(files),
+    files
   };
+  await writeFile(path.join(resourcesDir, 'startup-security-manifest.json'), `${JSON.stringify(manifest)}\n`);
 }
 
 test('startup security pending checks hide Windows trust on macOS', () => {
@@ -83,6 +75,25 @@ test('startup security pending checks hide Windows trust on macOS', () => {
     'network-configuration',
     'local-data'
   ]);
+});
+
+test('startup security pending checks do not run Windows system trust in the startup gate', () => {
+  const checks = createStartupSecurityPendingChecks('win32').map((item) => item.id);
+  assert.deepEqual(checks, [
+    'program-integrity',
+    'anti-injection',
+    'runtime-environment',
+    'network-configuration',
+    'local-data'
+  ]);
+});
+
+test('startup security runtime does not contain Windows Authenticode or system DLL trust checks', async () => {
+  const source = await readFile(path.join(repoRoot, 'apps', 'desktop-main', 'src', 'startup-security-runtime.ts'), 'utf8');
+  assert.doesNotMatch(source, /Get-AuthenticodeSignature/);
+  assert.doesNotMatch(source, /Get-MpComputerStatus/);
+  assert.doesNotMatch(source, /WINDOWS_SYSTEM_FILES/);
+  assert.doesNotMatch(source, /windows-system-trust/);
 });
 
 test('startup security manifest digest is stable', () => {
@@ -209,8 +220,7 @@ test('startup security detects protected hosts mappings without reading unrelate
     },
     execPath: path.join(tmpDir, 'bjch.exe'),
     appRoot: tmpDir,
-    resourcesPath: tmpDir,
-    execFile: createWindowsSecurityExecStub()
+    resourcesPath: tmpDir
   });
 
   const report = await runtime.runStartupSecurityChecks();
@@ -220,27 +230,192 @@ test('startup security detects protected hosts mappings without reading unrelate
   assert.doesNotMatch(networkCheck?.detail ?? '', /harmless\.example/);
 });
 
-test('startup security retries Windows system signatures after empty batch output', async () => {
-  const tmpDir = path.join(os.tmpdir(), `kt4-startup-security-wintrust-${Date.now()}`);
-  await prepareWindowsSystemRoot(tmpDir);
+test('startup security uses packaged hashes instead of Windows Authenticode status for startup trust', async () => {
+  const tmpDir = createStartupSecurityTempDir('kt4-startup-security-win-hash');
+  const appRoot = path.join(tmpDir, 'Programs', 'BJCH');
+  const resourcesDir = path.join(appRoot, 'resources');
+  const systemRoot = path.join(tmpDir, 'Windows');
+  await mkdir(resourcesDir, { recursive: true });
+  await writeFile(path.join(appRoot, 'bjch.exe'), 'signed-or-self-signed-binary');
+  await writeFile(path.join(resourcesDir, 'app.asar'), 'asar-content');
+  await writeFile(path.join(resourcesDir, '.env.defaults'), 'channel=stable');
+  await prepareWindowsSystemRoot(systemRoot);
+  await writePackagedStartupSecurityManifest(appRoot, resourcesDir, [
+    'bjch.exe',
+    path.join('resources', 'app.asar'),
+    path.join('resources', '.env.defaults')
+  ]);
 
   const runtime = createStartupSecurityRuntime({
-    app: createAppStub(tmpDir, false),
+    app: createAppStub(tmpDir, true),
     platform: 'win32',
     argv: ['bjch'],
     execArgv: [],
     env: {
-      SystemRoot: tmpDir
+      LOCALAPPDATA: tmpDir,
+      SystemRoot: systemRoot
     },
-    execPath: path.join(tmpDir, 'bjch.exe'),
-    appRoot: tmpDir,
-    resourcesPath: tmpDir,
-    execFile: createWindowsSecurityExecStub({
-      batchSignatureStdout: ''
-    })
+    execPath: path.join(appRoot, 'bjch.exe'),
+    appRoot,
+    resourcesPath: resourcesDir,
+    execFile: async () => {
+      throw new Error('startup gate must not invoke Windows signature checks');
+    }
   });
 
   const report = await runtime.runStartupSecurityChecks();
-  const systemTrustCheck = report.checks.find((item) => item.id === 'system-trust');
-  assert.equal(systemTrustCheck?.status, 'passed');
+  assert.equal(report.status, 'passed');
+  assert.equal(report.checks.find((item) => item.id === 'program-integrity')?.status, 'passed');
+  assert.equal(report.checks.some((item) => item.id === 'system-trust'), false);
+});
+
+test('startup security blocks packaged Windows app when a manifest hash is changed', async () => {
+  const tmpDir = path.join(os.tmpdir(), `kt4-startup-security-win-hash-mismatch-${Date.now()}`);
+  const appRoot = path.join(tmpDir, 'Programs', 'BJCH');
+  const resourcesDir = path.join(appRoot, 'resources');
+  const systemRoot = path.join(tmpDir, 'Windows');
+  await mkdir(resourcesDir, { recursive: true });
+  await writeFile(path.join(appRoot, 'bjch.exe'), 'original-binary');
+  await writeFile(path.join(resourcesDir, 'app.asar'), 'asar-content');
+  await prepareWindowsSystemRoot(systemRoot);
+  await writePackagedStartupSecurityManifest(appRoot, resourcesDir, [
+    'bjch.exe',
+    path.join('resources', 'app.asar')
+  ]);
+  await writeFile(path.join(appRoot, 'bjch.exe'), 'tampered-binary');
+
+  const runtime = createStartupSecurityRuntime({
+    app: createAppStub(tmpDir, true),
+    platform: 'win32',
+    argv: ['bjch'],
+    execArgv: [],
+    env: {
+      LOCALAPPDATA: tmpDir,
+      SystemRoot: systemRoot
+    },
+    execPath: path.join(appRoot, 'bjch.exe'),
+    appRoot,
+    resourcesPath: resourcesDir,
+    execFile: async () => {
+      throw new Error('startup gate must not invoke Windows signature checks');
+    }
+  });
+
+  const report = await runtime.runStartupSecurityChecks();
+  const integrityCheck = report.checks.find((item) => item.id === 'program-integrity');
+  assert.equal(report.status, 'blocked');
+  assert.equal(integrityCheck?.riskLevel, 'blocking');
+  assert.match(integrityCheck?.detail ?? '', /bjch\.exe/);
+});
+
+test('startup security blocks packaged Windows app when critical app asar content is changed', async () => {
+  const tmpDir = createStartupSecurityTempDir('kt4-startup-security-win-app-asar-mismatch');
+  const appRoot = path.join(tmpDir, 'Programs', 'BJCH');
+  const resourcesDir = path.join(appRoot, 'resources');
+  const systemRoot = path.join(tmpDir, 'Windows');
+  await mkdir(resourcesDir, { recursive: true });
+  await writeFile(path.join(appRoot, 'bjch.exe'), 'main-binary');
+  await writeFile(path.join(resourcesDir, 'app.asar'), 'asar-content');
+  await prepareWindowsSystemRoot(systemRoot);
+  await writePackagedStartupSecurityManifest(appRoot, resourcesDir, [
+    'bjch.exe',
+    path.join('resources', 'app.asar')
+  ]);
+  await writeFile(path.join(resourcesDir, 'app.asar'), 'zzzz-content');
+
+  const runtime = createStartupSecurityRuntime({
+    app: createAppStub(tmpDir, true),
+    platform: 'win32',
+    argv: ['bjch'],
+    execArgv: [],
+    env: {
+      LOCALAPPDATA: tmpDir,
+      SystemRoot: systemRoot
+    },
+    execPath: path.join(appRoot, 'bjch.exe'),
+    appRoot,
+    resourcesPath: resourcesDir,
+    execFile: async () => {
+      throw new Error('startup gate must not invoke Windows signature checks');
+    }
+  });
+
+  const report = await runtime.runStartupSecurityChecks();
+  const integrityCheck = report.checks.find((item) => item.id === 'program-integrity');
+  assert.equal(report.status, 'blocked');
+  assert.equal(integrityCheck?.riskLevel, 'blocking');
+  assert.match(integrityCheck?.detail ?? '', /resources[\\/]app\.asar/);
+});
+
+test('startup security blocks unlisted executable files in the packaged app directory', async () => {
+  const tmpDir = path.join(os.tmpdir(), `kt4-startup-security-win-unlisted-${Date.now()}`);
+  const appRoot = path.join(tmpDir, 'Programs', 'BJCH');
+  const resourcesDir = path.join(appRoot, 'resources');
+  const systemRoot = path.join(tmpDir, 'Windows');
+  await mkdir(resourcesDir, { recursive: true });
+  await writeFile(path.join(appRoot, 'bjch.exe'), 'main-binary');
+  await writeFile(path.join(resourcesDir, 'app.asar'), 'asar-content');
+  await prepareWindowsSystemRoot(systemRoot);
+  await writePackagedStartupSecurityManifest(appRoot, resourcesDir, [
+    'bjch.exe',
+    path.join('resources', 'app.asar')
+  ]);
+  await writeFile(path.join(appRoot, 'rogue.dll'), 'unexpected dll');
+
+  const runtime = createStartupSecurityRuntime({
+    app: createAppStub(tmpDir, true),
+    platform: 'win32',
+    argv: ['bjch'],
+    execArgv: [],
+    env: {
+      LOCALAPPDATA: tmpDir,
+      SystemRoot: systemRoot
+    },
+    execPath: path.join(appRoot, 'bjch.exe'),
+    appRoot,
+    resourcesPath: resourcesDir,
+    execFile: async () => {
+      throw new Error('startup gate must not invoke Windows signature checks');
+    }
+  });
+
+  const report = await runtime.runStartupSecurityChecks();
+  const integrityCheck = report.checks.find((item) => item.id === 'program-integrity');
+  assert.equal(report.status, 'blocked');
+  assert.equal(integrityCheck?.riskLevel, 'blocking');
+  assert.match(integrityCheck?.message ?? '', /未登记的可执行文件/);
+  assert.match(integrityCheck?.detail ?? '', /rogue\.dll/);
+});
+
+test('startup security manifest generator includes packaged Windows app root files', async () => {
+  const tmpDir = path.join(os.tmpdir(), `kt4-startup-security-generator-win-${Date.now()}`);
+  const appRoot = path.join(tmpDir, 'BJCH');
+  const resourcesDir = path.join(appRoot, 'resources');
+  await mkdir(resourcesDir, { recursive: true });
+  await writeFile(path.join(appRoot, 'bjch.exe'), 'main executable');
+  await writeFile(path.join(appRoot, 'ffmpeg.dll'), 'runtime dll');
+  await writeFile(path.join(resourcesDir, 'app.asar'), 'asar content');
+  await writeFile(path.join(resourcesDir, '.env.defaults'), 'channel=stable');
+  await writeFile(path.join(resourcesDir, 'startup-security-manifest.json'), 'stale manifest');
+
+  execFileSync(process.execPath, [
+    path.join(repoRoot, 'scripts', 'generate-desktop-startup-security-manifest.mjs'),
+    'win32',
+    appRoot,
+    resourcesDir,
+    '4.2.6-test'
+  ], {
+    cwd: repoRoot,
+    stdio: 'pipe'
+  });
+
+  const manifest = JSON.parse(await readFile(path.join(resourcesDir, 'startup-security-manifest.json'), 'utf8'));
+  const paths = manifest.files.map((file) => file.path).sort();
+  assert.equal(manifest.root, '..');
+  assert.deepEqual(paths, [
+    'bjch.exe',
+    'ffmpeg.dll',
+    'resources/.env.defaults',
+    'resources/app.asar'
+  ]);
 });

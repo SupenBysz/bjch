@@ -50,11 +50,11 @@ function copyPackagedEnvDefaults(destinationDir) {
   fs.copyFileSync(source, path.join(destinationDir, '.env.defaults'));
 }
 
-function writeStartupSecurityManifest(outputResourcesDir) {
+function writeStartupSecurityManifest(outputAppDir, outputResourcesDir) {
   execFileSync(process.execPath, [
     path.join(rootDir, 'scripts', 'generate-desktop-startup-security-manifest.mjs'),
     'win32',
-    outputResourcesDir,
+    outputAppDir,
     outputResourcesDir,
     rootPackage.version ?? '0.0.0'
   ], {
@@ -168,4 +168,4 @@ const outputAppDir = path.join(rootDir, 'release', `bjch-win32-${arch}`);
 await signWindowsAppDirectory({ appDir: outputAppDir });
 await verifyWindowsSignatureForRelease(path.join(outputAppDir, 'bjch.exe'), 'Windows app executable');
 copyPackagedEnvDefaults(outputResourcesDir);
-writeStartupSecurityManifest(outputResourcesDir);
+writeStartupSecurityManifest(outputAppDir, outputResourcesDir);

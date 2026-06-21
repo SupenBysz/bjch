@@ -101,31 +101,24 @@ function buildSnapshot(
   };
 }
 
-function shouldClearPersistedAuthStateOnRestoreFailure(error: unknown) {
+function isExplicitSessionReplacedRestoreFailure(error: unknown) {
   const message = `${error instanceof Error ? error.message : error ?? ''}`.trim().toLowerCase();
   if (!message) {
     return false;
   }
 
   return [
-    'auth_invalid_credentials',
-    'invalid credential',
-    'invalid_credentials',
-    'invalid token',
-    'token invalid',
-    'token expired',
-    'refresh token expired',
-    'refresh token invalid',
-    'auth_invalid_token',
-    'auth_refresh_expired',
-    'auth_session_expired',
-    'auth_invalid_credentials',
-    'revoked',
-    'unauthorized',
-    'forbidden',
-    'session not found',
-    'inactive session',
-    'inactive token'
+    'auth_session_replaced',
+    'session_replaced',
+    'session replaced',
+    'replaced_by_new_login',
+    'replaced_by_session',
+    'kicked_by_new_login',
+    'new_login',
+    '账号已在其他位置登录',
+    '其他终端登录',
+    '其他设备登录',
+    '被挤下线'
   ].some((pattern) => message.includes(pattern));
 }
 
@@ -495,13 +488,16 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
           }
 
           if (!restored) {
-            if (lastError && shouldClearPersistedAuthStateOnRestoreFailure(lastError)) {
+            if (lastError && isExplicitSessionReplacedRestoreFailure(lastError)) {
               invalidateAuthStateAsyncWork();
               state = {
                 deviceId: state.deviceId
               };
               await persist();
               return buildSnapshot(state, options, { status: 'failed', lastError });
+            }
+            if (state.accessToken && state.session) {
+              return buildSnapshot(state, options, lastError ? { status: 'authenticated', lastError } : { status: 'authenticated' });
             }
             return buildSnapshot(state, options, lastError ? { status: 'failed', lastError } : { status: 'anonymous' });
           }

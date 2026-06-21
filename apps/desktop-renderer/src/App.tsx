@@ -159,6 +159,7 @@ import type {
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
   DesktopRuntimePerformanceSnapshotV1,
+  DesktopWorkspaceStatusBarRuntimeSnapshotV1,
   DesktopTranslationDailyUsageRequestV1,
   DesktopTranslationDailyUsageResultV1,
   DesktopTranslationDailyUsageV1,
@@ -1005,6 +1006,7 @@ type DesktopBridgeApi = {
   ): Promise<ConversationArchiveQueryConversationContextResultV1>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   getRuntimePerformanceSnapshot?(): Promise<DesktopRuntimePerformanceSnapshotV1>;
+  getWorkspaceStatusBarRuntimeSnapshot?(): Promise<DesktopWorkspaceStatusBarRuntimeSnapshotV1>;
   getTranslationDailyUsage?(args?: DesktopTranslationDailyUsageRequestV1): Promise<DesktopTranslationDailyUsageResultV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   switchActiveContext?(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
@@ -1490,6 +1492,8 @@ type QuotaStatusBarRefreshReason = 'auto' | 'manual' | 'retry' | 'event' | 'tran
 const QUOTA_STATUS_BAR_FOREGROUND_REFRESH_MS = 30_000;
 const QUOTA_STATUS_BAR_BACKGROUND_REFRESH_MS = 90_000;
 const QUOTA_STATUS_BAR_RETRY_MS = 15_000;
+const WORKSPACE_STATUS_BAR_RUNTIME_REFRESH_MS = 30_000;
+const WORKSPACE_STATUS_BAR_RUNTIME_SWITCH_SETTLE_MS = 800;
 
 type DesktopConversationArchiveSnapshot = ConversationArchiveRuntimeSnapshotV1 & {
   schemaVersion?: number;
@@ -7013,6 +7017,19 @@ const STATUS_QUOTA_TEXT = {
 'es-ES': 'Sin cuota disponible',
     'pt-BR': 'Sem cota disponível'
   },
+  consumptionPolicyUnavailable: {
+    'zh-CN': '消费策略暂不可用',
+    'en-US': 'Consumption policy unavailable',
+    'zh-TW': '消費策略暫不可用',
+    'ja-JP': '利用ポリシーを一時的に取得できません',
+    'ko-KR': '소비 정책을 일시적으로 사용할 수 없습니다',
+    'th-TH': 'ยังไม่สามารถใช้แนวทางการใช้งานได้',
+    'vi-VN': 'Chính sách sử dụng tạm thời chưa khả dụng',
+    'id-ID': 'Kebijakan konsumsi belum tersedia',
+        'my': 'စားသုံးမှုမူဝါဒကို ယာယီအသုံးမပြုနိုင်ပါ',
+'es-ES': 'Política de consumo no disponible',
+    'pt-BR': 'Política de consumo indisponível'
+  },
   unitPort: {
     'zh-CN': '个端口',
     'en-US': 'ports',
@@ -7838,7 +7855,7 @@ type PlatformAutoRestorePromptWindowResult = {
 };
 
 type DesktopPlatformInstanceWarmResult = {
-  status: 'ready' | 'skipped';
+  status: 'ready' | 'unconfirmed' | 'failed' | 'skipped';
   platform: string;
   instanceId: string;
   message?: string;
@@ -11637,19 +11654,6 @@ function buildRuntimeProbeKey(input: {
   return `${platform}:${instanceId}`;
 }
 
-function resolveConsumptionModeCodeFromSnapshot(consumeMode?: number | null): Kt4ConsumptionModeCodeV1 | null {
-  switch (consumeMode) {
-    case 1:
-      return 'day';
-    case 2:
-      return 'character';
-    case 3:
-      return 'port';
-    default:
-      return null;
-  }
-}
-
 function formatConsumptionModeLabel(mode: Kt4ConsumptionModeCodeV1 | null | undefined, locale: Locale) {
   switch (mode) {
     case 'day':
@@ -11671,6 +11675,8 @@ function formatConsumptionModeLockedReason(reason: string | undefined, locale: L
       return statusQuotaText(locale, 'singleModeOnly');
     case 'no_available_quota':
       return statusQuotaText(locale, 'noAvailableQuota');
+    case 'consumption_policy_unavailable':
+      return statusQuotaText(locale, 'consumptionPolicyUnavailable');
     default:
       return statusQuotaText(locale, 'switchingUnavailable');
   }
@@ -11714,6 +11720,24 @@ function formatSystemBytes(value: number | null | undefined, locale: Locale) {
   return `${new Intl.NumberFormat(locale, {
     maximumFractionDigits: amount >= 10 || unitIndex === 0 ? 0 : 1
   }).format(amount)} ${units[unitIndex]}`;
+}
+
+function formatStatusBarRuntimeNumber(value: number | null | undefined, locale: Locale) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return '-';
+  }
+  return new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 0
+  }).format(Math.max(0, Math.floor(value)));
+}
+
+function formatStatusBarRuntimePercent(value: number | null | undefined, locale: Locale) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return '-';
+  }
+  return `${new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 0
+  }).format(Math.min(100, Math.max(0, value)))}%`;
 }
 
 function formatPlatformLabel(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
@@ -12266,7 +12290,7 @@ function resolvePlatformAutoRestoreStatusLabel(status: PlatformAutoRestoreStatus
     case 'ready':
       return resolveDesktopUiBinaryValue(locale, '已恢复', 'Ready');
     case 'unconfirmed':
-      return resolveDesktopUiBinaryValue(locale, '已恢复', 'Restored');
+      return resolveDesktopUiBinaryValue(locale, '待打开确认', 'Needs check');
     case 'skipped':
       return resolveDesktopUiBinaryValue(locale, '已跳过', 'Skipped');
     default:
@@ -12519,6 +12543,8 @@ export function App() {
   const [homeTranslationUsageRefreshState, setHomeTranslationUsageRefreshState] = useState<'idle' | 'loading' | 'refreshing'>('idle');
   const [homeTranslationUsageChartType, setHomeTranslationUsageChartType] =
     useState<HomeTranslationUsageChartType>(() => readHomeTranslationUsageChartType());
+  const [workspaceStatusBarRuntimeSnapshot, setWorkspaceStatusBarRuntimeSnapshot] =
+    useState<DesktopWorkspaceStatusBarRuntimeSnapshotV1 | null>(null);
   const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
   const [pluginResolutionSnapshot, setPluginResolutionSnapshot] = useState<HostPluginResolutionSnapshot | null>(null);
   const authRenderSignatureRef = useRef('');
@@ -12529,6 +12555,8 @@ export function App() {
   const homeTranslationUsageRequestSeqRef = useRef(0);
   const homeTranslationUsageLoginRefreshKeyRef = useRef<string | null>(null);
   const homeTranslationUsageHomeActiveRef = useRef(false);
+  const workspaceStatusBarRuntimeRefreshInFlightRef = useRef(false);
+  const workspaceStatusBarRuntimeSwitchTimerRef = useRef<number | null>(null);
   const refreshingPlatformInstanceIdsRef = useRef<Set<string>>(new Set());
   const refreshingPlatformInstanceClearTimersRef = useRef<Map<string, number>>(new Map());
   const [autoRestorePromptOpen, setAutoRestorePromptOpen] = useState(false);
@@ -13013,6 +13041,53 @@ export function App() {
   }, [bridge]);
 
   const isAuthenticated = auth?.status === 'authenticated';
+  const refreshWorkspaceStatusBarRuntime = useCallback(async () => {
+    if (!bridge?.getWorkspaceStatusBarRuntimeSnapshot || !isAuthenticated) {
+      workspaceStatusBarRuntimeRefreshInFlightRef.current = false;
+      setWorkspaceStatusBarRuntimeSnapshot(null);
+      return;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
+    if (workspaceStatusBarRuntimeRefreshInFlightRef.current) {
+      return;
+    }
+    workspaceStatusBarRuntimeRefreshInFlightRef.current = true;
+    try {
+      const snapshot = await bridge.getWorkspaceStatusBarRuntimeSnapshot();
+      setWorkspaceStatusBarRuntimeSnapshot(snapshot);
+    } catch (error) {
+      console.warn('[workspace-statusbar] runtime snapshot refresh failed', error);
+    } finally {
+      workspaceStatusBarRuntimeRefreshInFlightRef.current = false;
+    }
+  }, [bridge, isAuthenticated]);
+
+  useEffect(() => {
+    if (!bridge?.getWorkspaceStatusBarRuntimeSnapshot || !isAuthenticated) {
+      workspaceStatusBarRuntimeRefreshInFlightRef.current = false;
+      setWorkspaceStatusBarRuntimeSnapshot(null);
+      return undefined;
+    }
+
+    void refreshWorkspaceStatusBarRuntime();
+    const refreshTimer = window.setInterval(() => {
+      void refreshWorkspaceStatusBarRuntime();
+    }, WORKSPACE_STATUS_BAR_RUNTIME_REFRESH_MS);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshWorkspaceStatusBarRuntime();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(refreshTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [bridge, isAuthenticated, refreshWorkspaceStatusBarRuntime]);
+
   const refreshHomeTranslationUsage = useCallback(
     async (reason: 'login' | 'home' | 'manual', force = false) => {
       if (!bridge?.getTranslationDailyUsage || !isAuthenticated) {
@@ -13680,17 +13755,26 @@ export function App() {
       !autoRestorePromptOpenRef.current
     ) {
       autoRestoreCompletedToastRunIdRef.current = snapshot.runId;
-      if (snapshot.failedCount > 0) {
-        showAppMessage(
-          resolveDesktopUiBinaryValue(
-            locale,
-            `已恢复 ${snapshot.successCount} 个账号，${snapshot.failedCount} 个需要手动打开。`,
-            `${snapshot.successCount} account(s) restored; ${snapshot.failedCount} need manual opening.`
-          ),
-          'error'
-        );
-      } else {
-        showAppMessage(
+	      if (snapshot.failedCount > 0) {
+	        showAppMessage(
+	          resolveDesktopUiBinaryValue(
+	            locale,
+	            `已恢复 ${snapshot.successCount} 个账号，${snapshot.failedCount} 个需要手动打开。`,
+	            `${snapshot.successCount} account(s) restored; ${snapshot.failedCount} need manual opening.`
+	          ),
+	          'error'
+	        );
+	      } else if (snapshot.unconfirmedCount > 0) {
+	        showAppMessage(
+	          resolveDesktopUiBinaryValue(
+	            locale,
+	            `已恢复 ${snapshot.successCount} 个账号，${snapshot.unconfirmedCount} 个待打开确认。`,
+	            `${snapshot.successCount} account(s) restored; ${snapshot.unconfirmedCount} need checking.`
+	          ),
+	          'info'
+	        );
+	      } else {
+	        showAppMessage(
           resolveDesktopUiBinaryValue(
             locale,
             `已恢复 ${snapshot.successCount} 个社交账号${snapshot.skippedCount > 0 ? `，跳过 ${snapshot.skippedCount} 个` : ''}。`,
@@ -15018,7 +15102,11 @@ export function App() {
       }
 
       try {
-        const policy = await bridge.getMyConsumptionModePolicy();
+        const shouldRefreshPolicy = selectedSection === 'home' || selectedSection === 'settings';
+        const policy =
+          shouldRefreshPolicy && typeof bridge.applyAutoConsumptionMode === 'function'
+            ? await bridge.applyAutoConsumptionMode({})
+            : await bridge.getMyConsumptionModePolicy();
         if (active) {
           setConsumptionModePolicy(policy);
         }
@@ -15034,7 +15122,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [bridge, auth?.status, auth?.userId]);
+  }, [bridge, auth?.status, auth?.userId, selectedSection]);
 
   function resolveNetworkText() {
     const probes = diagnostics?.probes ?? [];
@@ -15172,7 +15260,7 @@ export function App() {
     if (consumptionModeActionState === 'switching') {
       return;
     }
-    if (!consumptionModePolicy?.editable || (consumptionModePolicy.availableModes?.length ?? 0) <= 1) {
+    if (!canSwitchConsumptionMode) {
       showAppError(formatConsumptionModeLockedReason(consumptionModeLockReason, locale));
       return;
     }
@@ -15184,10 +15272,11 @@ export function App() {
       resolveDesktopUiBinaryValue(locale, `正在保存消费模式：${formatConsumptionModeLabel(selectedMode, locale)}`, `Saving consumption mode: ${formatConsumptionModeLabel(selectedMode, locale)}`),
       'info'
     );
-    try {
-      const result = await bridge.switchMyConsumptionMode({ selectedMode });
-      setConsumptionModePolicy(result.policy);
-      commitSummary(result.runtimeSummary);
+      try {
+        const result = await bridge.switchMyConsumptionMode({ selectedMode });
+        setConsumptionModePolicy(result.policy);
+        const confirmedMode = result.policy.effectiveMode ?? selectedMode;
+        commitSummary(result.runtimeSummary);
       quotaStatusBarRefreshInFlightRef.current = false;
       setQuotaStatusBarRefreshState('idle');
       if (result.status === 'policy-saved-entitlement-refresh-failed') {
@@ -15205,7 +15294,7 @@ export function App() {
       setQuotaStatusBarLastRefreshError(null);
       scheduleQuotaStatusBarRefresh();
       showAppMessage(
-        resolveDesktopUiBinaryValue(locale, `消费模式已切换为${formatConsumptionModeLabel(selectedMode, locale)}`, `Consumption mode switched to ${formatConsumptionModeLabel(selectedMode, locale)}`),
+        resolveDesktopUiBinaryValue(locale, `消费模式已切换为${formatConsumptionModeLabel(confirmedMode, locale)}`, `Consumption mode switched to ${formatConsumptionModeLabel(confirmedMode, locale)}`),
         'success'
       );
     } catch (error) {
@@ -15329,10 +15418,22 @@ export function App() {
     if (!bridge || isAuthSessionExpiredSubmitting) {
       return;
     }
+    const forcedSignOutSignal = `${authSessionExpiredPayload?.reason ?? ''} ${authSessionExpiredPayload?.message ?? ''}`;
+    if (!isAuthSessionExpiredError(forcedSignOutSignal)) {
+      setIsAuthSessionExpiredOpen(false);
+      setAuthSessionExpiredPayload(null);
+      authSessionExpiredPromptedRef.current = false;
+      showAppMessage(
+        resolveDesktopUiBinaryValue(locale, '登录状态暂时不可确认，已保留当前登录态。', 'Sign-in status is temporarily unavailable. The current session was kept.'),
+        'info'
+      );
+      return;
+    }
     setIsAuthSessionExpiredSubmitting(true);
     try {
+      const forcedLogoutReason = authSessionExpiredPayload?.reason ?? 'auth_session_replaced';
       const snapshot = bridge.forceLogout
-        ? await bridge.forceLogout({ reason: authSessionExpiredPayload?.reason ?? 'auth_session_expired' })
+        ? await bridge.forceLogout({ reason: forcedLogoutReason })
         : await bridge.logout();
       commitAuth(snapshot);
       commitSummary(null);
@@ -16146,13 +16247,25 @@ export function App() {
         instanceId: instance.instanceId
       });
       window.clearTimeout(stagedTimer);
-      if (result.status === 'skipped') {
-        applyProgress('skipped', 100, result.message);
-        clearPlatformAutoRestoreVisualReady(instance.instanceId);
-        schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
-        return 'skipped' as const;
-      }
-      applyProgress('checking', 88);
+	      if (result.status === 'skipped') {
+	        applyProgress('skipped', 100, result.message);
+	        clearPlatformAutoRestoreVisualReady(instance.instanceId);
+	        schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
+	        return 'skipped' as const;
+	      }
+	      if (result.status === 'failed') {
+	        applyProgress('failed', 100, result.message);
+	        clearPlatformAutoRestoreVisualReady(instance.instanceId);
+	        schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS);
+	        return 'failed' as const;
+	      }
+	      if (result.status === 'unconfirmed') {
+	        applyProgress('unconfirmed', 100, result.message);
+	        clearPlatformAutoRestoreVisualReady(instance.instanceId);
+	        schedulePlatformAutoRestoreProgressClear(instance.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
+	        return 'unconfirmed' as const;
+	      }
+	      applyProgress('checking', 88);
       await waitForPlatformAutoRestoreStage(120);
       void refreshRuntimeSummaryForAutoRestore();
       applyProgress('ready', 100);
@@ -16200,9 +16313,10 @@ export function App() {
       });
     }
 
-    let successCount = 0;
-    let failedCount = 0;
-    let skippedCount = 0;
+	    let successCount = 0;
+	    let failedCount = 0;
+	    let skippedCount = 0;
+	    let unconfirmedCount = 0;
     const queue = [...candidates];
     const workerCount = Math.min(PLATFORM_AUTO_RESTORE_CONCURRENCY, queue.length);
 
@@ -16214,11 +16328,15 @@ export function App() {
         }
         try {
           const outcome = await warmOnePlatformInstanceForAutoRestore(instance, runId);
-          if (outcome === 'skipped') {
-            skippedCount += 1;
-          } else {
-            successCount += 1;
-          }
+	          if (outcome === 'skipped') {
+	            skippedCount += 1;
+	          } else if (outcome === 'failed') {
+	            failedCount += 1;
+	          } else if (outcome === 'unconfirmed') {
+	            unconfirmedCount += 1;
+	          } else {
+	            successCount += 1;
+	          }
         } catch {
           failedCount += 1;
         }
@@ -16231,14 +16349,21 @@ export function App() {
     }
 
     setAutoRestoreRunning(false);
-    if (failedCount > 0) {
-      showAppMessage(
-        resolveDesktopUiBinaryValue(locale, `已恢复 ${successCount} 个账号，${failedCount} 个需要手动打开。`, `${successCount} account(s) restored; ${failedCount} need manual opening.`),
-        'error'
-      );
-      return;
-    }
-    showAppMessage(
+	    if (failedCount > 0) {
+	      showAppMessage(
+	        resolveDesktopUiBinaryValue(locale, `已恢复 ${successCount} 个账号，${failedCount} 个需要手动打开。`, `${successCount} account(s) restored; ${failedCount} need manual opening.`),
+	        'error'
+	      );
+	      return;
+	    }
+	    if (unconfirmedCount > 0) {
+	      showAppMessage(
+	        resolveDesktopUiBinaryValue(locale, `已恢复 ${successCount} 个账号，${unconfirmedCount} 个待打开确认。`, `${successCount} account(s) restored; ${unconfirmedCount} need checking.`),
+	        'info'
+	      );
+	      return;
+	    }
+	    showAppMessage(
       resolveDesktopUiBinaryValue(locale, `已恢复 ${successCount} 个社交账号${skippedCount > 0 ? `，跳过 ${skippedCount} 个` : ''}。`, `${successCount} social account(s) restored${skippedCount > 0 ? `; ${skippedCount} skipped` : ''}.`),
       'success'
     );
@@ -16247,13 +16372,17 @@ export function App() {
   function isAuthSessionExpiredError(error: unknown) {
     const message = normalizeDesktopBridgeError(error).toLowerCase();
     return (
-      message.includes('auth_session_expired') ||
-      message.includes('auth_required') ||
-      message.includes('auth_invalid_token') ||
-      message.includes('authorization token is invalid') ||
-      message.includes('invalid token') ||
-      message.includes('token is invalid') ||
-      message.includes('unauthorized')
+      message.includes('auth_session_replaced') ||
+      message.includes('session_replaced') ||
+      message.includes('session replaced') ||
+      message.includes('replaced_by_new_login') ||
+      message.includes('replaced_by_session') ||
+      message.includes('kicked_by_new_login') ||
+      message.includes('new_login') ||
+      message.includes('账号已在其他位置登录') ||
+      message.includes('其他终端登录') ||
+      message.includes('其他设备登录') ||
+      message.includes('被挤下线')
     );
   }
 
@@ -16338,7 +16467,7 @@ export function App() {
     setPluginActionResult(null);
 
     openAuthSessionExpiredPrompt({
-      reason: 'org_service_auth_failed',
+      reason: 'auth_session_replaced',
       source: 'desktop-team',
       occurredAt: new Date().toISOString()
     });
@@ -16984,6 +17113,35 @@ export function App() {
   const selectedInstance =
     selectedPlatformVisibleInstances.find((instance) => instance.instanceId === selectedInstanceId) ??
     null;
+
+  useEffect(() => {
+    if (!isAuthenticated || !bridge?.getWorkspaceStatusBarRuntimeSnapshot) {
+      return undefined;
+    }
+    if (workspaceStatusBarRuntimeSwitchTimerRef.current !== null) {
+      window.clearTimeout(workspaceStatusBarRuntimeSwitchTimerRef.current);
+      workspaceStatusBarRuntimeSwitchTimerRef.current = null;
+    }
+    workspaceStatusBarRuntimeSwitchTimerRef.current = window.setTimeout(() => {
+      workspaceStatusBarRuntimeSwitchTimerRef.current = null;
+      void refreshWorkspaceStatusBarRuntime();
+    }, WORKSPACE_STATUS_BAR_RUNTIME_SWITCH_SETTLE_MS);
+
+    return () => {
+      if (workspaceStatusBarRuntimeSwitchTimerRef.current !== null) {
+        window.clearTimeout(workspaceStatusBarRuntimeSwitchTimerRef.current);
+        workspaceStatusBarRuntimeSwitchTimerRef.current = null;
+      }
+    };
+  }, [
+    bridge,
+    isAuthenticated,
+    refreshWorkspaceStatusBarRuntime,
+    selectedInstance?.instanceId,
+    selectedPlatform,
+    selectedSection
+  ]);
+
   const socialQuickPhrasePlatformActive =
     selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp';
   const canUseContactProfileTool =
@@ -18191,24 +18349,29 @@ export function App() {
   const entitlementSnapshot = entitlementState?.snapshot;
   const entitlementResource = entitlementState?.resource ?? null;
   const quotaStatusBarSnapshot = entitlementState?.statusBar ?? null;
-  const effectiveConsumptionMode = consumptionModePolicy
-    ? consumptionModePolicy.effectiveMode ?? null
-    : resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
+  const consumptionModePolicyUnavailable = Boolean(isAuthenticated && !consumptionModePolicy);
+  const effectiveConsumptionMode = consumptionModePolicy?.effectiveMode ?? null;
   const hasNoAvailableConsumptionQuota = Boolean(consumptionModePolicy && !consumptionModePolicy.effectiveMode);
   const consumptionModeUnavailableReason = hasNoAvailableConsumptionQuota
     ? formatConsumptionModePolicyUnavailableReason(consumptionModePolicy, locale)
+    : consumptionModePolicyUnavailable
+    ? statusQuotaText(locale, 'consumptionPolicyUnavailable')
     : null;
   const availableConsumptionModes =
-    consumptionModePolicy?.memberAvailableModes ?? consumptionModePolicy?.availableModes ?? [];
+    consumptionModePolicy?.configurableModes ?? [];
   const canSwitchConsumptionMode = Boolean(consumptionModePolicy?.editable && availableConsumptionModes.length > 1);
   const consumptionModeLockReason =
-    hasNoAvailableConsumptionQuota
+    consumptionModePolicyUnavailable
+      ? 'consumption_policy_unavailable'
+      : hasNoAvailableConsumptionQuota
       ? consumptionModePolicy?.lockedReason ?? consumptionModePolicy?.resolution?.reason ?? 'no_available_quota'
       : availableConsumptionModes.length === 1
       ? 'single_mode_only'
       : consumptionModePolicy?.lockedReason;
   const quotaStatusBarText = isAuthenticated
-    ? hasNoAvailableConsumptionQuota
+    ? consumptionModePolicyUnavailable
+      ? statusQuotaText(locale, 'consumptionPolicyUnavailable')
+      : hasNoAvailableConsumptionQuota
       ? statusQuotaText(locale, 'noAvailableQuota')
       : resolveQuotaStatusBarTextForConsumptionMode(
         quotaStatusBarSnapshot,
@@ -18230,10 +18393,13 @@ export function App() {
     entitlementResource
   );
   const effectiveQuotaStatusBarDisplayValue = hasNoAvailableConsumptionQuota
+    || consumptionModePolicyUnavailable
     ? quotaStatusBarText
     : quotaStatusBarDisplayValue;
   const quotaStatusBarTone = isAuthenticated
-    ? hasNoAvailableConsumptionQuota
+    ? consumptionModePolicyUnavailable
+      ? 'degraded'
+      : hasNoAvailableConsumptionQuota
       ? 'blocked'
       : resolveQuotaStatusBarTone(quotaStatusBarSnapshot)
     : 'degraded';
@@ -18246,7 +18412,9 @@ export function App() {
       <IconActivity size={15} stroke={1.85} />
     );
   const quotaStatusBarTooltip = isAuthenticated
-    ? hasNoAvailableConsumptionQuota
+    ? consumptionModePolicyUnavailable
+      ? statusQuotaText(locale, 'consumptionPolicyUnavailable')
+      : hasNoAvailableConsumptionQuota
       ? consumptionModeUnavailableReason ?? statusQuotaText(locale, 'noAvailableQuota')
       : resolveQuotaStatusBarTooltip(quotaStatusBarSnapshot, locale, quotaStatusBarText)
     : statusQuotaText(locale, 'quotaTooltipAfterSignIn');
@@ -18353,9 +18521,11 @@ export function App() {
   const pluginUpdateHasError = Boolean(pluginUpdateState?.lastError);
   const entitlementModeLabel = hasNoAvailableConsumptionQuota
     ? statusQuotaText(locale, 'noAvailableQuota')
+    : consumptionModePolicyUnavailable
+    ? statusQuotaText(locale, 'consumptionPolicyUnavailable')
     : formatConsumptionModeLabel(effectiveConsumptionMode, locale);
   const entitlementPrimaryLabel = resolveQuotaPrimaryLabel(
-    effectiveConsumptionMode ?? quotaStatusBarSnapshot?.displayResourceType,
+    effectiveConsumptionMode,
     locale
   );
   const networkProbe =
@@ -18776,6 +18946,81 @@ export function App() {
     : '-';
   const currentStatusBarTeamTooltip =
     resolveDesktopUiBinaryValue(locale, `所属团队：${currentStatusBarTeamName}`, `Team: ${currentStatusBarTeamName}`);
+  const workspaceRuntimeBrowserSnapshot = workspaceStatusBarRuntimeSnapshot?.workspaceBrowser ?? null;
+  const workspaceRuntimeMemorySnapshot = workspaceStatusBarRuntimeSnapshot?.memory ?? null;
+  const workspaceRuntimeActiveText = formatStatusBarRuntimeNumber(
+    workspaceRuntimeBrowserSnapshot?.activeCount,
+    locale
+  );
+  const workspaceRuntimeKeepaliveText = formatStatusBarRuntimeNumber(
+    workspaceRuntimeBrowserSnapshot?.keepaliveLimit,
+    locale
+  );
+  const workspaceRuntimeAttachedText = formatStatusBarRuntimeNumber(
+    workspaceRuntimeBrowserSnapshot?.attachedCount,
+    locale
+  );
+  const workspaceRuntimeNavigatingText = formatStatusBarRuntimeNumber(
+    workspaceRuntimeBrowserSnapshot?.navigationInFlightCount,
+    locale
+  );
+  const workspaceRuntimeMemoryPercentText = formatStatusBarRuntimePercent(
+    workspaceRuntimeMemorySnapshot?.usedPercent,
+    locale
+  );
+  const workspaceRuntimeMemoryTotalText = formatSystemBytes(
+    workspaceRuntimeMemorySnapshot?.totalBytes,
+    locale
+  );
+  const workspaceRuntimeMemoryUsedText = formatSystemBytes(
+    workspaceRuntimeMemorySnapshot?.usedBytes,
+    locale
+  );
+  const workspaceRuntimeMemoryAvailableText = formatSystemBytes(
+    workspaceRuntimeMemorySnapshot?.availableBytes ?? workspaceRuntimeMemorySnapshot?.freeBytes,
+    locale
+  );
+  const workspaceRuntimeMemoryRawFreeText = formatSystemBytes(
+    workspaceRuntimeMemorySnapshot?.freeBytes,
+    locale
+  );
+  const workspaceRuntimeStatusText = resolveDesktopUiBinaryValue(
+    locale,
+    `活跃 ${workspaceRuntimeActiveText} / 保活 ${workspaceRuntimeKeepaliveText}`,
+    `Active ${workspaceRuntimeActiveText} / Keepalive ${workspaceRuntimeKeepaliveText}`
+  );
+  const workspaceRuntimeMemoryText = resolveDesktopUiBinaryValue(
+    locale,
+    `内存 ${workspaceRuntimeMemoryPercentText} / ${workspaceRuntimeMemoryTotalText}`,
+    `Memory ${workspaceRuntimeMemoryPercentText} / ${workspaceRuntimeMemoryTotalText}`
+  );
+  const workspaceRuntimeStatusBarText = `${workspaceRuntimeStatusText} | ${workspaceRuntimeMemoryText}`;
+  const workspaceRuntimeSampledAtText =
+    workspaceStatusBarRuntimeSnapshot?.sampledAt
+      ? formatAuthLastLoginAt(workspaceStatusBarRuntimeSnapshot.sampledAt, locale)
+      : '-';
+  const workspaceRuntimeStatusTooltip = (
+    <Stack gap={2}>
+      <Text size="xs">{workspaceRuntimeStatusText}</Text>
+      <Text size="xs">
+        {resolveDesktopUiBinaryValue(
+          locale,
+          `已附着 ${workspaceRuntimeAttachedText}，导航中 ${workspaceRuntimeNavigatingText}`,
+          `Attached ${workspaceRuntimeAttachedText}, navigating ${workspaceRuntimeNavigatingText}`
+        )}
+      </Text>
+      <Text size="xs">
+        {resolveDesktopUiBinaryValue(
+          locale,
+          `内存已用 ${workspaceRuntimeMemoryUsedText}，可用 ${workspaceRuntimeMemoryAvailableText}，空闲 ${workspaceRuntimeMemoryRawFreeText}，总量 ${workspaceRuntimeMemoryTotalText}`,
+          `Memory used ${workspaceRuntimeMemoryUsedText}, available ${workspaceRuntimeMemoryAvailableText}, free ${workspaceRuntimeMemoryRawFreeText}, total ${workspaceRuntimeMemoryTotalText}`
+        )}
+      </Text>
+      <Text size="xs" c="dimmed">
+        {resolveDesktopUiBinaryValue(locale, `采样：${workspaceRuntimeSampledAtText}`, `Sampled: ${workspaceRuntimeSampledAtText}`)}
+      </Text>
+    </Stack>
+  );
   const currentAccountLastLoginText = formatAuthLastLoginAt(auth?.lastLoginAt ?? summary?.auth?.lastLoginAt, locale);
   const resolveInstanceStatusLabel = (status: DesktopPlatformInstanceV1['status']) => {
     if (isChineseDesktopUiLocale(locale)) {
@@ -18944,6 +19189,7 @@ export function App() {
             const successCount = typeof result.successCount === 'number' ? result.successCount : 0;
             const failedCount = typeof result.failedCount === 'number' ? result.failedCount : 0;
             const skippedCount = typeof result.skippedCount === 'number' ? result.skippedCount : 0;
+            const unconfirmedCount = typeof result.unconfirmedCount === 'number' ? result.unconfirmedCount : 0;
             setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
             if (bridge?.getRuntimeSummary) {
               void bridge.getRuntimeSummary()
@@ -18955,8 +19201,10 @@ export function App() {
             showAppMessage(
               failedCount > 0
                 ? resolveDesktopUiBinaryValue(locale, `已恢复 ${successCount} 个账号，${failedCount} 个需要手动打开。`, `${successCount} account(s) restored; ${failedCount} need manual opening.`)
-                : resolveDesktopUiBinaryValue(locale, `已恢复 ${successCount} 个社交账号${skippedCount > 0 ? `，跳过 ${skippedCount} 个` : ''}。`, `${successCount} social account(s) restored${skippedCount > 0 ? `; ${skippedCount} skipped` : ''}.`),
-              failedCount > 0 ? 'error' : 'success'
+                : unconfirmedCount > 0
+                  ? resolveDesktopUiBinaryValue(locale, `已恢复 ${successCount} 个账号，${unconfirmedCount} 个待打开确认。`, `${successCount} account(s) restored; ${unconfirmedCount} need checking.`)
+                  : resolveDesktopUiBinaryValue(locale, `已恢复 ${successCount} 个社交账号${skippedCount > 0 ? `，跳过 ${skippedCount} 个` : ''}。`, `${successCount} social account(s) restored${skippedCount > 0 ? `; ${skippedCount} skipped` : ''}.`),
+              failedCount > 0 ? 'error' : unconfirmedCount > 0 ? 'info' : 'success'
             );
             return;
           }
@@ -27063,7 +27311,7 @@ export function App() {
                                               </UnstyledButton>
                                             );
                                           })}
-                                          {!consumptionModePolicy?.availableModes?.length ? (
+                                          {!availableConsumptionModes.length ? (
                                             <Text size="sm" c="dimmed">
                                               {workspaceText(locale, 'settings.consumption.unavailable')}
                                             </Text>
@@ -27872,7 +28120,7 @@ export function App() {
                                           </Button>
                                         );
                                       })}
-                                      {!consumptionModePolicy?.availableModes?.length ? (
+                                      {!availableConsumptionModes.length ? (
                                         <Text size="sm" c="dimmed">
                                           {workspaceText(locale, 'settings.consumption.unavailable')}
                                         </Text>
@@ -29862,7 +30110,7 @@ export function App() {
 
           <Box className="workspace-bottom-shell">
             <Box className="workspace-bottom-scroll">
-              <Group className="workspace-statusbar" h="100%" wrap="nowrap" style={{ minWidth: 940 }}>
+              <Group className="workspace-statusbar" h="100%" wrap="nowrap" style={{ minWidth: 1120 }}>
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
                   <Tooltip label={networkTooltipLabel} withArrow openDelay={120}>
                     <Box className="workspace-statusbar__network" style={{ color: visibleLatencyColor }}>
@@ -30019,6 +30267,20 @@ export function App() {
                       </Tooltip>
                     </>
                   ) : null}
+                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                  <Tooltip label={workspaceRuntimeStatusTooltip} withArrow openDelay={120} disabled={suppressStatusBarNonNetworkTooltips}>
+                    <Box
+                      className="workspace-statusbar__item workspace-statusbar__runtime"
+                      aria-label={workspaceRuntimeStatusBarText}
+                    >
+                      <span className="workspace-statusbar__meta-icon workspace-statusbar__runtime-icon" aria-hidden="true">
+                        <IconActivity size={16} stroke={1.85} />
+                      </span>
+                      <Text span className="workspace-statusbar__value workspace-statusbar__runtime-value">
+                        {workspaceRuntimeStatusBarText}
+                      </Text>
+                    </Box>
+                  </Tooltip>
                 </Group>
 
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">

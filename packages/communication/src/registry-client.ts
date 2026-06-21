@@ -27,6 +27,7 @@ import {
   createKt4ConfiguredGateway,
   type Kt4ContractMode
 } from './kt4-client';
+import { businessDnsFetch } from './business-dns';
 
 export interface RegistryClient extends ServiceClient {
   resolve(request: RegistryResolveRequestV1, correlationId: string): Promise<RegistryResolveResponseV1>;
@@ -627,18 +628,22 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryCl
 
     try {
       const baseUrl = contractMode === 'kt4' ? kt4Info.baseUrl : info.baseUrl;
-      const response = await fetch(new URL(url, baseUrl), {
-        method: 'GET',
-        headers: sanitizeHttpHeaders({
-          'X-Correlation-Id': correlationId,
-          ...(contractMode === 'kt4'
-            ? {
-                'X-Trace-ID': correlationId
-              }
-            : {})
-        }),
-        signal: controller.signal
-      });
+      const response = await businessDnsFetch(
+        new URL(url, baseUrl),
+        {
+          method: 'GET',
+          headers: sanitizeHttpHeaders({
+            'X-Correlation-Id': correlationId,
+            ...(contractMode === 'kt4'
+              ? {
+                  'X-Trace-ID': correlationId
+                }
+              : {})
+          }),
+          signal: controller.signal
+        },
+        { baseFetch: options.fetchImpl }
+      );
 
       if (!response.ok) {
         throw new Error(`registry_artifact_fetch_failed:${response.status}`);

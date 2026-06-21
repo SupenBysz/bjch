@@ -86,6 +86,7 @@ const RUNTIME_DIAGNOSTICS_MIN_INTERVAL_MS = 10_000;
 const RUNTIME_DIAGNOSTICS_DEFAULT_MAX_SAMPLES = 240;
 const RUNTIME_DIAGNOSTICS_MIN_MAX_SAMPLES = 5;
 const RUNTIME_DIAGNOSTICS_MAX_MAX_SAMPLES = 1440;
+const RUNTIME_DIAGNOSTICS_ENABLED_VALUES = new Set(['1', 'true', 'yes', 'on']);
 
 function positiveInteger(value: string | undefined, fallback: number) {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -103,6 +104,10 @@ function normalizeMaxSamples(value: number | undefined) {
     Math.max(maxSamples, RUNTIME_DIAGNOSTICS_MIN_MAX_SAMPLES),
     RUNTIME_DIAGNOSTICS_MAX_MAX_SAMPLES
   );
+}
+
+function isRuntimeDiagnosticsEnabled(value: string | undefined) {
+  return RUNTIME_DIAGNOSTICS_ENABLED_VALUES.has(`${value ?? ''}`.trim().toLowerCase());
 }
 
 function metricKilobytesToBytes(value: number | undefined) {
@@ -299,8 +304,7 @@ export function createDesktopRuntimePerformanceMonitor(adapter: DesktopRuntimePe
   }
 
   function startFromEnvironment() {
-    const enabled = process.env.KT4_DESKTOP_RUNTIME_DIAGNOSTICS;
-    if (enabled === '0' || enabled === 'false' || enabled === 'off') {
+    if (!isRuntimeDiagnosticsEnabled(process.env.KT4_DESKTOP_RUNTIME_DIAGNOSTICS)) {
       return;
     }
     start({

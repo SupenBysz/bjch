@@ -660,7 +660,7 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   const displayPayloadStart = source.indexOf('function buildWhatsAppMessageDisplayPayload(root, sessionSnapshot) {', runtimeStart);
   const candidateStart = source.indexOf('function collectWhatsAppMessageDisplayTranslationCandidates(sessionSnapshot) {', runtimeStart);
   const warmupStart = source.indexOf('function scheduleWhatsAppMessageDisplayTranslationWarmup(reason) {', runtimeStart);
-  const observeStart = source.indexOf('async function observeMessages(snapshot) {', runtimeStart);
+  const observeStart = source.indexOf('async function observeMessages(snapshot, candidateRoots) {', runtimeStart);
   const mutationStart = source.indexOf('function isWhatsAppMessageAreaMutationRecord(record) {', runtimeStart);
   assert.notEqual(pendingStart, -1);
   assert.notEqual(resolveStart, -1);
@@ -737,7 +737,8 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   assert.match(mutationSnippet, /node\.querySelector\?\.\('\[data-id\]/);
   assert.match(source, /records\.some\(isWhatsAppMessageAreaMutationRecord\)/);
   assert.match(source, /scheduleWhatsAppReceiveObservation\('message_area_mutation'\)/);
-  assert.match(source, /scheduleWhatsAppMessageDisplayTranslationOverlay\(420, 'message_area_mutation'\)/);
+  assert.match(source, /dirtyRootCount > 0 \? 80 : 420/);
+  assert.match(source, /dirtyRootCount > 0 \? 'message_area_dirty_mutation' : 'message_area_mutation'/);
   assert.doesNotMatch(source, /scheduleWhatsAppMessageDisplayTranslationWarmup\('message_area_mutation'\)/);
 });
 
@@ -2841,7 +2842,7 @@ test('local whatsapp runtime preserves ready message display while resolver is p
   assert.notEqual(refreshStart, -1);
 
   const renderSnippet = source.slice(renderStart, renderStart + 5200);
-  const collectSnippet = source.slice(collectStart, collectStart + 6200);
+  const collectSnippet = source.slice(collectStart, collectStart + 10000);
   const applySnippet = source.slice(applyStart, applyStart + 6200);
   const runtimeSnippet = source.slice(runtimeStart);
   const refreshSnippet = source.slice(refreshStart, refreshStart + 3600);
@@ -2887,7 +2888,7 @@ test('local whatsapp runtime preserves ready message display while resolver is p
   assert.match(collectSnippet, /isMessageRootNearDisplayRestoreViewport\(root\)/);
   assert.match(source, /messageDisplayTranslationState\.restoreViewportSkippedCount = restoreViewportSkippedCount/);
   assert.match(source, /function buildWhatsAppMessageDisplayVisibleBatchKey\(sessionSnapshot\)/);
-  assert.match(source, /function resolveWhatsAppMessageDisplayVisibleBatchLimit\(\)/);
+  assert.match(source, /function resolveWhatsAppMessageDisplayVisibleBatchLimit\(options\)/);
   assert.match(source, /messageDisplayTranslationState\.visibleBatchProcessedCount = processedVisibleRootCount/);
   assert.match(source, /scheduleWhatsAppMessageDisplayVisibleBatchContinuation\('visible_batch_continue'\)/);
   assert.match(source, /messageDisplayTranslationState\.staleConversationIgnoredCount/);
@@ -2935,7 +2936,7 @@ test('local whatsapp runtime resolves message direction from the real bubble whe
   const rawIdStart = source.indexOf('function readWhatsAppMessageRawId(root)');
   const directionStart = source.indexOf('function readMessageDirection(root)');
   const displayStart = source.indexOf('function collectWhatsAppMessageDisplayTranslationCandidates(sessionSnapshot)');
-  const observeStart = source.indexOf('async function observeMessages(snapshot)');
+  const observeStart = source.indexOf('async function observeMessages(snapshot, candidateRoots)');
   assert.notEqual(collectStart, -1);
   assert.notEqual(rootStart, -1);
   assert.notEqual(identityStart, -1);
@@ -2949,7 +2950,7 @@ test('local whatsapp runtime resolves message direction from the real bubble whe
   const identitySnippet = source.slice(identityStart, identityStart + 600);
   const rawIdSnippet = source.slice(rawIdStart, rawIdStart + 1100);
   const directionSnippet = source.slice(directionStart, directionStart + 1100);
-  const displaySnippet = source.slice(displayStart, displayStart + 4200);
+  const displaySnippet = source.slice(displayStart, displayStart + 9000);
   const observeSnippet = source.slice(observeStart, observeStart + 2600);
 
   assert.match(collectSnippet, /const root = resolveWhatsAppMessageRoot\(node\)/);
@@ -2970,9 +2971,47 @@ test('local whatsapp runtime resolves message direction from the real bubble whe
   assert.match(observeSnippet, /readWhatsAppMessagePrePlainText\(root\)/);
 });
 
+test('local whatsapp runtime drives history display translation from dirty message roots', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const dirtyStart = source.indexOf('function markWhatsAppDirtyMessageRootsFromMutationRecords(records, reason)');
+  const candidateStart = source.indexOf('function collectWhatsAppDirtyMessageCandidateNodes(node)');
+  const collectDisplayStart = source.indexOf('function collectWhatsAppMessageDisplayTranslationCandidates(sessionSnapshot)');
+  const observeStart = source.indexOf('async function observeMessages(snapshot, candidateRoots)');
+  const receiveStart = source.indexOf('async function runWhatsAppReceiveObservation(reason)');
+  const mutationStart = source.indexOf('function handleWhatsAppMessageMutationRecords(records)');
+  assert.notEqual(dirtyStart, -1);
+  assert.notEqual(candidateStart, -1);
+  assert.notEqual(collectDisplayStart, -1);
+  assert.notEqual(observeStart, -1);
+  assert.notEqual(receiveStart, -1);
+  assert.notEqual(mutationStart, -1);
+
+  const dirtySnippet = source.slice(dirtyStart, dirtyStart + 2200);
+  const candidateSnippet = source.slice(candidateStart, candidateStart + 1200);
+  const collectDisplaySnippet = source.slice(collectDisplayStart, collectDisplayStart + 9000);
+  const observeSnippet = source.slice(observeStart, observeStart + 900);
+  const receiveSnippet = source.slice(receiveStart, receiveStart + 1300);
+  const mutationSnippet = source.slice(mutationStart, mutationStart + 1100);
+
+  assert.match(source, /const WHATSAPP_MESSAGE_DISPLAY_INITIAL_BATCH_MAX = 10/);
+  assert.match(source, /const WHATSAPP_MESSAGE_DIRTY_ROOT_MAX = 96/);
+  assert.match(source, /const whatsAppMessageDisplayRootFingerprints = new WeakMap\(\)/);
+  assert.match(candidateSnippet, /\.copyable-area div\[tabindex="0"\]/);
+  assert.match(dirtySnippet, /const root = resolveWhatsAppDirtyMessageRoot\(node\)/);
+  assert.match(source, /function resolveWhatsAppDirtyMessageRoot\(node\)[\s\S]*resolveWhatsAppMessageRoot\(node\)/);
+  assert.match(collectDisplaySnippet, /collectValidWhatsAppDirtyRoots\(whatsAppMessageDisplayDirtyRoots/);
+  assert.match(collectDisplaySnippet, /initialBatch: !usedDirtyRoots && batchStartIndex === 0/);
+  assert.match(collectDisplaySnippet, /whatsAppMessageDisplayDirtyRoots\.delete\(root\)/);
+  assert.match(collectDisplaySnippet, /whatsAppMessageDisplayRootFingerprints\.get\(root\) === fingerprint/);
+  assert.match(observeSnippet, /Array\.isArray\(candidateRoots\) && candidateRoots\.length/);
+  assert.match(receiveSnippet, /collectValidWhatsAppDirtyRoots\(whatsAppReceiveObservationDirtyRoots/);
+  assert.match(mutationSnippet, /markWhatsAppDirtyMessageRootsFromMutationRecords\(records, 'message_area_mutation'\)/);
+  assert.match(mutationSnippet, /message_area_dirty_mutation/);
+});
+
 test('local whatsapp runtime keeps receive observation ahead of heavy whatsapp page work', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
-  const observeStart = source.indexOf('async function observeMessages(snapshot) {');
+  const observeStart = source.indexOf('async function observeMessages(snapshot, candidateRoots) {');
   const runProbeStart = source.indexOf('async function runProbe(reason) {');
   const messageObserverStart = source.indexOf('function collectWhatsAppMessageMutationObservationRoots()');
   const listObserverStart = source.indexOf('function collectWhatsAppListMutationObservationRoots()');
@@ -3204,9 +3243,11 @@ test('message display translation delays pending UI so cache hits render without
   assert.match(source, /MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS = 260/);
   assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_PENDING_RENDER_DELAY_MS = 120/);
   assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_VISIBLE_BATCH_MIN = 10/);
-  assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_VISIBLE_BATCH_DEFAULT = 20/);
-  assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_VISIBLE_BATCH_MAX = 30/);
+  assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_VISIBLE_BATCH_MAX = 50/);
   assert.match(source, /WHATSAPP_MESSAGE_DISPLAY_VISIBLE_BATCH_FRAME_BUDGET_MS = 8/);
+  assert.match(source, /Math\.max\(WHATSAPP_MESSAGE_DISPLAY_VISIBLE_BATCH_MIN, logicalCoreCount\)/);
+  assert.match(source, /isWhatsAppConversationListPointerActive\(\) \|\|\n\s*isWhatsAppConversationListContextMenuActive\(\) \|\|/);
+  assert.match(source, /return cpuBoundBatchLimit/);
   assert.match(source, /function scheduleMessageDisplayTranslationPendingRender\(record\)/);
   assert.match(source, /function scheduleWhatsAppMessageDisplayTranslationPendingRender\(record\)/);
   assert.match(source, /scheduleMessageDisplayTranslationPendingRender\(record\);\n\s*records\.push\(record\);/);

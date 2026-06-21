@@ -16,12 +16,18 @@ const appRoot = path.resolve(appRootArg);
 const resourcesDir = path.resolve(resourcesDirArg);
 
 const packagedAsarPath = path.join(appRoot, 'app.asar');
+const packagedResourcesAsarPath = path.join(appRoot, 'resources', 'app.asar');
 const isPackagedResourceRoot = fs.existsSync(packagedAsarPath);
+const isPackagedAppRoot = fs.existsSync(packagedResourcesAsarPath);
 const includeRoots = isPackagedResourceRoot
   ? [
       'app.asar',
       '.env.defaults'
     ]
+  : isPackagedAppRoot
+    ? [
+        '.'
+      ]
   : [
       'package.json',
       'apps/desktop-main/dist',
@@ -56,9 +62,21 @@ function normalizeFilePath(filePath) {
   return path.relative(appRoot, filePath).split(path.sep).join('/');
 }
 
+function shouldIncludeFile(filePath) {
+  const normalized = normalizeFilePath(filePath);
+  if (normalized === 'resources/startup-security-manifest.json') {
+    return false;
+  }
+  if (path.basename(filePath) === '.DS_Store') {
+    return false;
+  }
+  return true;
+}
+
 const files = includeRoots
   .flatMap((relativePath) => walkFiles(path.join(appRoot, relativePath)))
   .filter((filePath) => fs.statSync(filePath).isFile())
+  .filter(shouldIncludeFile)
   .map((filePath) => {
     const stats = fs.statSync(filePath);
     return {
@@ -87,7 +105,7 @@ const manifest = {
   appVersion: version,
   platform,
   generatedAt: new Date().toISOString(),
-  root: isPackagedResourceRoot ? '.' : 'app',
+  root: isPackagedResourceRoot ? '.' : path.relative(resourcesDir, appRoot).split(path.sep).join('/') || '.',
   digest,
   files
 };

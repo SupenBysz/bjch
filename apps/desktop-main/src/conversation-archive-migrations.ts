@@ -386,5 +386,15 @@ export const conversationArchiveMigrations: ConversationArchiveMigration[] = [
       ON conversation_risk_mirror_backfill_run (user_id, status, created_at DESC)
       `
     ]
+  },
+  {
+    version: 8,
+    description: 'conversation translation content reuse lookup index',
+    statements: [
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_translation_content_reuse
+      ON conversation_translation (user_id, platform, instance_id, account_id, conversation_id, purpose, source_text_hash, target_lang, mode, created_at DESC)
+      `
+    ]
   }
 ];

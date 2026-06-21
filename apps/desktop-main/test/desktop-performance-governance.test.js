@@ -144,15 +144,19 @@ test('desktop runtime performance snapshot records process counts without sensit
   });
 });
 
-test('desktop runtime diagnostics are default-on ring snapshots with crash event hooks', () => {
+test('desktop runtime diagnostics are opt-in ring snapshots with crash event hooks', () => {
   const runtimeSource = fs.readFileSync(path.join(__dirname, '../src/diagnostics/runtime-performance.ts'), 'utf8');
   const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const diagnosticsRunSource = fs.readFileSync(path.join(__dirname, '../../../scripts/desktop-runtime-diagnostics-run.mjs'), 'utf8');
 
   assert.match(runtimeSource, /RUNTIME_DIAGNOSTICS_DEFAULT_MAX_SAMPLES = 240/);
+  assert.match(runtimeSource, /RUNTIME_DIAGNOSTICS_ENABLED_VALUES = new Set\(\['1', 'true', 'yes', 'on'\]\)/);
+  assert.match(runtimeSource, /function isRuntimeDiagnosticsEnabled/);
   assert.match(runtimeSource, /recentSnapshots\.push\(serializedSnapshot\)/);
   assert.match(runtimeSource, /while \(recentSnapshots\.length > maxSamples\)/);
   assert.match(runtimeSource, /writeFile\(outputPath as string/);
-  assert.match(runtimeSource, /enabled === '0' \|\| enabled === 'false' \|\| enabled === 'off'/);
+  assert.match(runtimeSource, /if \(!isRuntimeDiagnosticsEnabled\(process\.env\.KT4_DESKTOP_RUNTIME_DIAGNOSTICS\)\)/);
+  assert.match(diagnosticsRunSource, /KT4_DESKTOP_RUNTIME_DIAGNOSTICS: '1'/);
 
   assert.match(mainSource, /recordDesktopRuntimeDiagnosticEvent\('workspace-render-process-gone'/);
   assert.match(mainSource, /recordDesktopRuntimeDiagnosticEvent\('workspace-webcontents-unresponsive'/);
@@ -163,17 +167,54 @@ test('desktop runtime diagnostics are default-on ring snapshots with crash event
   assert.match(mainSource, /app\.on\('child-process-gone'/);
 });
 
-test('workspace browser keepalive is constrained by memory watermarks without touching port data', () => {
+test('workspace browser keepalive is configurable without touching port data', () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
 
-  assert.match(mainSource, /WORKSPACE_BROWSER_LOW_MEMORY_FREE_MB = 768/);
-  assert.match(mainSource, /WORKSPACE_BROWSER_LOW_MEMORY_TOTAL_MB = 4096/);
-  assert.match(mainSource, /KT4_WORKSPACE_BROWSER_MEMORY_WATERMARK/);
-  assert.match(mainSource, /resolveWorkspaceBrowserMemoryAwareKeepaliveLimit\(configuredLimit\)/);
-  assert.match(mainSource, /workspaceBrowserMemoryWatermarkLimited = memoryLimit < baseLimit/);
+  assert.match(mainSource, /DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 12/);
+  assert.match(mainSource, /KT4_WORKSPACE_BROWSER_KEEPALIVE_LIMIT/);
+  assert.match(mainSource, /Math\.min\(Math\.max\(workspaceBrowserKeepaliveLimit, 1\), MAX_WORKSPACE_BROWSER_KEEPALIVE_LIMIT\)/);
+  assert.doesNotMatch(mainSource, /WORKSPACE_BROWSER_LOW_MEMORY_FREE_MB/);
+  assert.doesNotMatch(mainSource, /WORKSPACE_BROWSER_MEDIUM_MEMORY_FREE_MB/);
+  assert.doesNotMatch(mainSource, /KT4_WORKSPACE_BROWSER_MEMORY_WATERMARK/);
   assert.match(mainSource, /resourceUsageProvider: buildDesktopRuntimeResourceUsageSupplement/);
   assert.match(mainSource, /app_process_memory: appProcessMemory/);
   assert.match(mainSource, /renderer_process_count: processMetrics\.filter/);
+});
+
+test('workspace status bar runtime metrics use lightweight snapshot polling', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../../desktop-preload/src/index.ts'), 'utf8');
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+
+  assert.match(mainSource, /function buildWorkspaceStatusBarRuntimeSnapshot/);
+  assert.match(mainSource, /os\.totalmem\(\)/);
+  assert.match(mainSource, /os\.freemem\(\)/);
+  assert.match(mainSource, /execFileAsync\('\/usr\/bin\/memory_pressure'/);
+  assert.match(mainSource, /parseDarwinMemoryPressureFreePercent/);
+  assert.match(mainSource, /availableBytes/);
+  assert.match(mainSource, /get-workspace-statusbar-runtime-snapshot/);
+  assert.doesNotMatch(mainSource, /collectSnapshot\('statusbar'/);
+
+  assert.match(preloadSource, /getWorkspaceStatusBarRuntimeSnapshot/);
+  assert.match(rendererSource, /WORKSPACE_STATUS_BAR_RUNTIME_REFRESH_MS = 30_000/);
+  assert.match(rendererSource, /getWorkspaceStatusBarRuntimeSnapshot/);
+  assert.match(rendererSource, /document\.visibilityState === 'hidden'/);
+  assert.match(rendererSource, /workspace-statusbar__runtime/);
+  assert.ok(
+    rendererSource.indexOf('quotaStatusBarInteractiveTooltip') < rendererSource.indexOf('workspaceRuntimeStatusTooltip'),
+    'quota status should render before runtime keepalive status'
+  );
+});
+
+test('workspace browser views keep background throttling enabled for inactive ports', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const start = mainSource.indexOf('const view = new BrowserView({');
+  const end = mainSource.indexOf('applyManagedBrowserUserAgentToWebContents', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+
+  const workspaceBrowserViewCreation = mainSource.slice(start, end);
+  assert.doesNotMatch(workspaceBrowserViewCreation, /backgroundThrottling:\s*false/);
 });
 
 test('top bar unread indicators remain static to avoid idle GPU animation', () => {
