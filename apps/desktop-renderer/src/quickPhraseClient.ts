@@ -13,7 +13,11 @@ import type {
   QuickPhraseListRequestV1,
   QuickPhraseListResponseV1,
   QuickPhraseMediaUploadResultV1,
+  MoveQuickPhraseRequestV1,
+  MoveQuickPhraseResponseV1,
   QuickPhraseReplyTypeV1,
+  SetQuickPhrasePinnedRequestV1,
+  SetQuickPhrasePinnedResponseV1,
   QuickPhraseTitleGenerateRequestV1,
   QuickPhraseTitleGenerateResultV1,
   QuickPhraseV1,
@@ -42,6 +46,11 @@ export interface QuickPhraseDesktopBridge {
   previewQuickPhraseBatchDelete(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   batchDeleteQuickPhrase(args: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
+  moveQuickPhrase(args: { phraseId: string; payload: MoveQuickPhraseRequestV1 }): Promise<MoveQuickPhraseResponseV1>;
+  setQuickPhrasePinned(args: {
+    phraseId: string;
+    payload: SetQuickPhrasePinnedRequestV1;
+  }): Promise<SetQuickPhrasePinnedResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
   selectQuickPhraseMedia(args?: {
     replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>;
@@ -75,6 +84,18 @@ export function isQuickPhraseReadable(snapshot: QuickPhraseCapabilitySnapshotV1 
 
 export function isQuickPhraseWritable(snapshot: QuickPhraseCapabilitySnapshotV1 | null | undefined) {
   return snapshot?.status === 'enabled' && !snapshot.readOnly;
+}
+
+export function supportsQuickPhraseReorder(snapshot: QuickPhraseCapabilitySnapshotV1 | null | undefined) {
+  return snapshot?.supportsReorder !== false;
+}
+
+export function supportsQuickPhrasePinned(snapshot: QuickPhraseCapabilitySnapshotV1 | null | undefined) {
+  return snapshot?.supportsPinned !== false;
+}
+
+export function supportsQuickPhraseAnchorMove(snapshot: QuickPhraseCapabilitySnapshotV1 | null | undefined) {
+  return snapshot?.supportsAnchorMove === true;
 }
 
 export function shouldUseQuickPhraseCachedView(snapshot: QuickPhraseCapabilitySnapshotV1 | null | undefined) {
@@ -174,6 +195,12 @@ export const quickPhraseClient = {
   },
   reorderPhrases(payload: ReorderQuickPhrasesRequestV1) {
     return getQuickPhraseBridge().reorderQuickPhrases(payload);
+  },
+  movePhrase(phraseId: string, payload: MoveQuickPhraseRequestV1) {
+    return getQuickPhraseBridge().moveQuickPhrase({ phraseId, payload });
+  },
+  setPinned(phraseId: string, payload: SetQuickPhrasePinnedRequestV1) {
+    return getQuickPhraseBridge().setQuickPhrasePinned({ phraseId, payload });
   },
   selectMedia(replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice' | 'video'>) {
     return getQuickPhraseBridge().selectQuickPhraseMedia(replyType ? { replyType } : undefined);

@@ -17,7 +17,11 @@ import type {
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
   QuickPhraseListResponseV1,
+  MoveQuickPhraseRequestV1,
+  MoveQuickPhraseResponseV1,
   QuickPhraseV1,
+  SetQuickPhrasePinnedRequestV1,
+  SetQuickPhrasePinnedResponseV1,
   QuickPhraseTitleGenerateRequestV1,
   QuickPhraseTitleGenerateResultV1,
   ReorderQuickPhrasesRequestV1,
@@ -51,6 +55,8 @@ export interface QuickPhraseRuntime {
   previewBatchDelete(payload: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   batchDelete(payload: QuickPhraseBatchDeleteRequestV1): Promise<QuickPhraseBatchDeleteResultV1>;
   reorderPhrases(payload: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
+  movePhrase(phraseId: string, payload: MoveQuickPhraseRequestV1): Promise<MoveQuickPhraseResponseV1>;
+  setPinned(phraseId: string, payload: SetQuickPhrasePinnedRequestV1): Promise<SetQuickPhrasePinnedResponseV1>;
   markUsage(phraseId: string): Promise<QuickPhraseV1>;
   previewImport(payload: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   previewImportFile(payload: QuickPhraseImportPreviewFileRequestV1): Promise<QuickPhraseImportPreviewV1>;
@@ -116,6 +122,10 @@ function buildCapabilitySnapshot(
     status,
     enabled: status === 'enabled' || status === 'read_only' || status === 'degraded',
     readOnly: status === 'read_only' || status === 'degraded',
+    supportsSortOrder: true,
+    supportsReorder: true,
+    supportsPinned: true,
+    supportsAnchorMove: true,
     version,
     reason,
     retryable,
@@ -149,13 +159,49 @@ function buildPhraseListCacheKey(args: QuickPhraseListRequestV1) {
     args.replyType ?? '',
     args.tag?.trim() ?? '',
     args.ownerQuery?.trim() ?? '',
+    args.sortBy ?? '',
+    args.sortDirection ?? '',
+    typeof args.pinnedFirst === 'boolean' ? String(args.pinnedFirst) : '',
     String(args.limit ?? 50),
     String(args.offset ?? 0)
   ].join('|');
 }
 
+function normalizeQuickPhraseListSortBy(value: unknown): QuickPhraseListRequestV1['sortBy'] {
+  return value === 'createdAt' || value === 'sortOrder' || value === 'pinnedSortOrder' ? value : undefined;
+}
+
+function normalizeQuickPhraseListSortDirection(value: unknown): QuickPhraseListRequestV1['sortDirection'] {
+  return value === 'asc' || value === 'desc' ? value : undefined;
+}
+
 function normalizeErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error ?? '');
+}
+
+function isQuickPhraseEndpointUnsupported(error: unknown) {
+  const status = error instanceof QuickPhraseClientError ? error.status : undefined;
+  const code = error instanceof QuickPhraseClientError ? `${error.code ?? ''}`.toLowerCase() : '';
+  const message = normalizeErrorMessage(error).toLowerCase();
+  return (
+    status === 404 ||
+    status === 405 ||
+    code.includes('not_found') ||
+    code.includes('route_not_found') ||
+    code.includes('method_not_allowed') ||
+    message.includes('not found') ||
+    message.includes('route not found') ||
+    message.includes('method not allowed')
+  );
+}
+
+function assertQuickPhrasePinnedPersisted(
+  item: QuickPhraseV1 | null | undefined,
+  pinned: boolean
+) {
+  if (!item || item.pinned !== pinned) {
+    throw new Error('quick_phrase_pin_requires_server_support');
+  }
 }
 
 function inferMediaMimeType(filePath: string, replyType: QuickPhraseMediaReplyType) {
@@ -615,6 +661,9 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
         replyType: args.replyType,
         tag: args.tag?.trim() || undefined,
         ownerQuery: args.ownerQuery?.trim() || undefined,
+        sortBy: normalizeQuickPhraseListSortBy(args.sortBy),
+        sortDirection: normalizeQuickPhraseListSortDirection(args.sortDirection),
+        pinnedFirst: typeof args.pinnedFirst === 'boolean' ? args.pinnedFirst : undefined,
         limit: args.limit ?? 50,
         offset: args.offset ?? 0
       };
@@ -694,6 +743,51 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
         );
         invalidatePhraseListCache();
         return reordered;
+      });
+    },
+    async movePhrase(phraseId, payload) {
+      return requestWrite(async () => {
+        const auth = await buildAuthContext();
+        const moved = await options.client.movePhrase(
+          phraseId,
+          payload,
+          auth,
+          buildCorrelationId('quick-phrase-move')
+        );
+        invalidatePhraseListCache();
+        return moved;
+      });
+    },
+    async setPinned(phraseId, payload) {
+      return requestWrite(async () => {
+        const auth = await buildAuthContext();
+        try {
+          const result = await options.client.setPinned(
+            phraseId,
+            payload,
+            auth,
+            buildCorrelationId('quick-phrase-pin')
+          );
+          assertQuickPhrasePinnedPersisted(result.item, payload.pinned);
+          invalidatePhraseListCache();
+          return result;
+        } catch (error) {
+          if (!isQuickPhraseEndpointUnsupported(error)) {
+            throw error;
+          }
+          const updated = await options.client.updatePhrase(
+            phraseId,
+            {
+              pinned: payload.pinned,
+              pinnedSortOrder: payload.pinnedSortOrder
+            },
+            auth,
+            buildCorrelationId('quick-phrase-pin-update-fallback')
+          );
+          assertQuickPhrasePinnedPersisted(updated, payload.pinned);
+          invalidatePhraseListCache();
+          return { item: updated };
+        }
       });
     },
     async markUsage(phraseId) {

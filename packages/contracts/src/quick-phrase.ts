@@ -10,6 +10,10 @@ export interface QuickPhraseCapabilitySnapshotV1 {
   status: QuickPhraseCapabilityStatusV1;
   enabled: boolean;
   readOnly: boolean;
+  supportsSortOrder?: boolean;
+  supportsReorder?: boolean;
+  supportsPinned?: boolean;
+  supportsAnchorMove?: boolean;
   apiBase?: string;
   version?: string;
   reason?: string;
@@ -77,6 +81,9 @@ export interface QuickPhraseV1 {
   platformScope: string[];
   variables: string[];
   status: QuickPhraseStatusV1;
+  pinned?: boolean;
+  pinnedAt?: string;
+  pinnedSortOrder?: number;
   sortOrder: number;
   usedCount: number;
   lastUsedAt?: string;
@@ -92,6 +99,9 @@ export interface QuickPhraseListRequestV1 {
   replyType?: QuickPhraseReplyTypeV1;
   tag?: string;
   ownerQuery?: string;
+  sortBy?: 'createdAt' | 'sortOrder' | 'pinnedSortOrder';
+  sortDirection?: 'asc' | 'desc';
+  pinnedFirst?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -137,6 +147,8 @@ export interface CreateQuickPhraseRequestV1 {
   platformScope?: string[];
   variables?: string[];
   status?: QuickPhraseStatusV1;
+  pinned?: boolean;
+  pinnedSortOrder?: number;
   sortOrder?: number;
 }
 
@@ -156,6 +168,8 @@ export interface UpdateQuickPhraseRequestV1 {
   platformScope?: string[];
   variables?: string[];
   status?: QuickPhraseStatusV1;
+  pinned?: boolean;
+  pinnedSortOrder?: number;
   sortOrder?: number;
 }
 
@@ -216,10 +230,32 @@ export interface QuickPhraseBatchDeleteResultV1 {
 
 export interface ReorderQuickPhrasesRequestV1 {
   phraseIds: string[];
+  scope?: 'global' | 'category' | 'pinned' | 'unpinned';
+  categoryId?: string;
 }
 
 export interface ReorderQuickPhrasesResponseV1 {
   items: QuickPhraseV1[];
+}
+
+export interface MoveQuickPhraseRequestV1 {
+  beforeId?: string;
+  afterId?: string;
+  scope?: 'global' | 'category' | 'pinned' | 'unpinned';
+  categoryId?: string;
+}
+
+export interface MoveQuickPhraseResponseV1 {
+  items: QuickPhraseV1[];
+}
+
+export interface SetQuickPhrasePinnedRequestV1 {
+  pinned: boolean;
+  pinnedSortOrder?: number;
+}
+
+export interface SetQuickPhrasePinnedResponseV1 {
+  item: QuickPhraseV1;
 }
 
 export type QuickPhraseImportRowStatusV1 = 'valid' | 'duplicate' | 'error' | 'ignored' | 'committed';

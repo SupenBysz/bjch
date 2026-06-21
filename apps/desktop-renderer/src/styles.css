@@ -3850,6 +3850,7 @@ select {
 }
 
 .quick-phrase-tree-phrase-row {
+  position: relative;
   display: grid;
   grid-template-columns: 28px minmax(260px, 1.55fr) 116px minmax(110px, 0.5fr) minmax(110px, 0.5fr) 82px 150px;
   gap: 12px;
@@ -3864,6 +3865,31 @@ select {
     transform 140ms ease,
     border-color 140ms ease,
     background 140ms ease;
+}
+
+.quick-phrase-tree-phrase-row[data-draggable='true'] {
+  cursor: grab;
+}
+
+.quick-phrase-tree-phrase-row[data-dragging='true'] {
+  opacity: 0.58;
+}
+
+.quick-phrase-tree-phrase-row[data-pinned='true'] {
+  border-bottom-color: color-mix(in srgb, var(--kt4-window-accent) 30%, var(--kt4-window-divider));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--kt4-window-accent-soft) 70%, transparent), transparent 82%);
+}
+
+.quick-phrase-tree-phrase-row[data-drag-over='true']::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--kt4-window-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--kt4-window-accent) 24%, transparent);
 }
 
 .quick-phrase-tree-phrase-row:hover {
@@ -3888,6 +3914,26 @@ select {
 .quick-phrase-tree-select-cell {
   display: flex;
   justify-content: center;
+}
+
+.quick-phrase-tree-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--kt4-window-muted);
+}
+
+.quick-phrase-tree-phrase-row[data-draggable='true'] .quick-phrase-tree-drag-handle {
+  cursor: grab;
+  color: var(--kt4-window-accent);
+}
+
+.quick-phrase-tree-drag-handle[data-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.46;
 }
 
 .quick-phrase-tree-phrase-copy {
@@ -10952,7 +10998,8 @@ textarea.kt4-themed-field__input {
 }
 
 .platform-quick-phrase-dock__sort-toggle[data-direction='desc'],
-.platform-quick-phrase-dock__sort-toggle[data-direction='asc'] {
+.platform-quick-phrase-dock__sort-toggle[data-direction='asc'],
+.platform-quick-phrase-dock__sort-toggle[data-direction='custom'] {
   color: var(--home-toolbar-active, #f5c77e);
 }
 
@@ -10962,6 +11009,7 @@ textarea.kt4-themed-field__input {
 }
 
 .platform-quick-phrase-dock__item {
+  position: relative;
   width: 100%;
   min-width: 0;
   display: block;
@@ -10972,6 +11020,31 @@ textarea.kt4-themed-field__input {
   background: transparent;
   color: inherit;
   text-align: left;
+}
+
+.platform-quick-phrase-dock__item[data-draggable='true'] {
+  cursor: grab;
+}
+
+.platform-quick-phrase-dock__item[data-dragging='true'] {
+  opacity: 0.56;
+}
+
+.platform-quick-phrase-dock__item[data-pinned='true'] {
+  border-bottom-color: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 32%, var(--inner-divider, rgba(148, 163, 184, 0.14)));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 11%, transparent), transparent 84%);
+}
+
+.platform-quick-phrase-dock__item[data-drag-over='true']::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--home-toolbar-active, #f5c77e);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 24%, transparent);
 }
 
 .platform-quick-phrase-dock__item:hover:not(:disabled),
@@ -10995,6 +11068,21 @@ textarea.kt4-themed-field__input {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.platform-quick-phrase-dock__item-title-wrap {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.platform-quick-phrase-dock__drag-handle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 72%, var(--inner-text-muted, rgba(226, 232, 240, 0.68)));
+  opacity: 0.76;
 }
 
 .platform-quick-phrase-dock__item-category {
@@ -11033,6 +11121,16 @@ textarea.kt4-themed-field__input {
 }
 
 .platform-quick-phrase-dock__item-edit:hover {
+  color: var(--home-toolbar-active, #f5c77e);
+  background: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 14%, transparent);
+}
+
+.platform-quick-phrase-dock__item-pin {
+  flex: 0 0 auto;
+  color: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 80%, var(--inner-text-muted, rgba(226, 232, 240, 0.68)));
+}
+
+.platform-quick-phrase-dock__item-pin:hover {
   color: var(--home-toolbar-active, #f5c77e);
   background: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 14%, transparent);
 }

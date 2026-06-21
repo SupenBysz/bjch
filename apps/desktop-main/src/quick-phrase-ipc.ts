@@ -14,8 +14,12 @@ import type {
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
   QuickPhraseListResponseV1,
+  MoveQuickPhraseRequestV1,
+  MoveQuickPhraseResponseV1,
   QuickPhraseMediaUploadResultV1,
   QuickPhraseReplyTypeV1,
+  SetQuickPhrasePinnedRequestV1,
+  SetQuickPhrasePinnedResponseV1,
   QuickPhraseTitleGenerateRequestV1,
   QuickPhraseTitleGenerateResultV1,
   QuickPhraseV1,
@@ -142,6 +146,28 @@ export function registerQuickPhraseIpcHandlers(
     'kt4-desktop:quick-phrase-reorder',
     async (_event, args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1> => {
       return runtime.reorderPhrases(args);
+    }
+  );
+
+  registerQuickPhraseHandle(
+    ipcMain,
+    'kt4-desktop:quick-phrase-move',
+    async (
+      _event,
+      args: { phraseId: string; payload: MoveQuickPhraseRequestV1 }
+    ): Promise<MoveQuickPhraseResponseV1> => {
+      return runtime.movePhrase(args.phraseId, args.payload);
+    }
+  );
+
+  registerQuickPhraseHandle(
+    ipcMain,
+    'kt4-desktop:quick-phrase-set-pinned',
+    async (
+      _event,
+      args: { phraseId: string; payload: SetQuickPhrasePinnedRequestV1 }
+    ): Promise<SetQuickPhrasePinnedResponseV1> => {
+      return runtime.setPinned(args.phraseId, args.payload);
     }
   );
 

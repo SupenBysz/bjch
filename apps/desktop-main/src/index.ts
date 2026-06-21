@@ -28265,6 +28265,12 @@ ipcMain.handle(
       replyType: request.replyType,
       tag: request.tag?.trim() || undefined,
       ownerQuery: request.ownerQuery?.trim() || undefined,
+      sortBy:
+        request.sortBy === 'createdAt' || request.sortBy === 'sortOrder' || request.sortBy === 'pinnedSortOrder'
+          ? request.sortBy
+          : undefined,
+      sortDirection: request.sortDirection === 'asc' || request.sortDirection === 'desc' ? request.sortDirection : undefined,
+      pinnedFirst: typeof request.pinnedFirst === 'boolean' ? request.pinnedFirst : undefined,
       limit,
       offset
     });

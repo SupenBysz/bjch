@@ -1,5 +1,5 @@
 import { resolveDesktopUiBinaryValue, resolveDesktopUiLocalizedText } from './i18n/locales';
-import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
+import { type Dispatch, type DragEvent as ReactDragEvent, type SetStateAction, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
   Badge,
@@ -26,13 +26,15 @@ import {
 import {
   IconChevronDown,
   IconChevronRight,
-  IconChevronUp,
   IconEdit,
   IconFileExport,
   IconFileImport,
   IconFolderPlus,
+  IconGripVertical,
   IconHelpCircle,
   IconMessageCircle,
+  IconPinned,
+  IconPinnedOff,
   IconPhoto,
   IconPlayerPlay,
   IconPlayerStop,
@@ -67,6 +69,8 @@ import {
   isQuickPhraseWritable,
   normalizeQuickPhraseError,
   quickPhraseClient,
+  supportsQuickPhrasePinned,
+  supportsQuickPhraseReorder,
   shouldUseQuickPhraseCachedView
 } from './quickPhraseClient';
 
@@ -1789,6 +1793,46 @@ function importRowStatusColor(status: string) {
   return 'red';
 }
 
+function getQuickPhrasePinnedOrder(phrase: QuickPhraseV1) {
+  if (Number.isFinite(phrase.pinnedSortOrder)) {
+    return phrase.pinnedSortOrder as number;
+  }
+  if (Number.isFinite(phrase.sortOrder)) {
+    return phrase.sortOrder;
+  }
+  return Number.MAX_SAFE_INTEGER;
+}
+
+function compareQuickPhrasePinnedPriority(left: QuickPhraseV1, right: QuickPhraseV1) {
+  const leftPinned = left.pinned === true;
+  const rightPinned = right.pinned === true;
+  if (leftPinned !== rightPinned) {
+    return leftPinned ? -1 : 1;
+  }
+  if (!leftPinned || !rightPinned) {
+    return 0;
+  }
+  const leftOrder = getQuickPhrasePinnedOrder(left);
+  const rightOrder = getQuickPhrasePinnedOrder(right);
+  if (leftOrder !== rightOrder) {
+    return leftOrder - rightOrder;
+  }
+  return `${left.id ?? ''}`.localeCompare(`${right.id ?? ''}`);
+}
+
+function compareQuickPhrasesByPinnedAndSortOrder(left: QuickPhraseV1, right: QuickPhraseV1) {
+  const pinnedCompare = compareQuickPhrasePinnedPriority(left, right);
+  if (pinnedCompare !== 0) {
+    return pinnedCompare;
+  }
+  const leftSortOrder = Number.isFinite(left.sortOrder) ? left.sortOrder : Number.MAX_SAFE_INTEGER;
+  const rightSortOrder = Number.isFinite(right.sortOrder) ? right.sortOrder : Number.MAX_SAFE_INTEGER;
+  if (leftSortOrder !== rightSortOrder) {
+    return leftSortOrder - rightSortOrder;
+  }
+  return `${left.id ?? ''}`.localeCompare(`${right.id ?? ''}`);
+}
+
 function buildTreeSections(
   categories: QuickPhraseCategoryV1[],
   phrases: QuickPhraseV1[],
@@ -1806,12 +1850,12 @@ function buildTreeSections(
       key: category.id,
       category,
       label: category.name,
-      phrases: phraseMap.get(category.id) ?? [],
+      phrases: [...(phraseMap.get(category.id) ?? [])].sort(compareQuickPhrasesByPinnedAndSortOrder),
       sortOrder: category.sortOrder
     }))
     .filter((section) => !options.searching || section.phrases.length > 0);
 
-  const uncategorized = phraseMap.get(UNCATEGORIZED_KEY) ?? [];
+  const uncategorized = [...(phraseMap.get(UNCATEGORIZED_KEY) ?? [])].sort(compareQuickPhrasesByPinnedAndSortOrder);
   if (uncategorized.length || !options.searching) {
     sections.push({
       key: UNCATEGORIZED_KEY,
@@ -1830,7 +1874,7 @@ function buildTreeSections(
       key,
       category: null,
       label: items[0]?.categoryName || quickPhraseText(locale, 'unknownCategory'),
-      phrases: items,
+      phrases: [...items].sort(compareQuickPhrasesByPinnedAndSortOrder),
       sortOrder: Number.MAX_SAFE_INTEGER - 1
     });
   }
@@ -2213,6 +2257,7 @@ export function QuickPhraseWorkspace({
   const cachedView = shouldUseQuickPhraseCachedView(capability);
   const writeActionsDisabled = !writable || saving;
   const phrases = phraseList?.items ?? [];
+  const phraseListFullyLoaded = !phraseList || phraseList.items.length >= phraseList.total;
   const visiblePhraseIds = useMemo(() => phrases.map((phrase) => phrase.id), [phrases]);
   const visiblePhraseIdSet = useMemo(() => new Set(visiblePhraseIds), [visiblePhraseIds]);
   const visibleSelectedCount = visiblePhraseIds.filter((phraseId) => selectedPhraseIds.has(phraseId)).length;
@@ -2224,7 +2269,19 @@ export function QuickPhraseWorkspace({
     [categories, locale, phrases, searchQuery]
   );
   const treeCategoryIds = treeSections.map((section) => section.key);
-  const canReorder = writable && !searchQuery && statusFilter === 'all' && replyTypeFilter === 'all' && !tagFilter && !platformFilter && phrases.length > 1;
+  const canReorder =
+    writable &&
+    supportsQuickPhraseReorder(capability) &&
+    phraseListFullyLoaded &&
+    !searchQuery &&
+    replyTypeFilter === 'all' &&
+    !tagFilter &&
+    !platformFilter &&
+    phrases.length > 1;
+  const canPin = writable && supportsQuickPhrasePinned(capability);
+  const phraseDragSourceIdRef = useRef<string | null>(null);
+  const [draggingPhraseId, setDraggingPhraseId] = useState<string | null>(null);
+  const [dragOverPhraseId, setDragOverPhraseId] = useState<string | null>(null);
 
   useEffect(() => {
     if (outerCapability) {
@@ -2330,6 +2387,9 @@ export function QuickPhraseWorkspace({
           replyType: replyTypeFilter === 'all' ? undefined : replyTypeFilter,
           tag: tagFilter.trim() || undefined,
           platform: platformFilter || undefined,
+          sortBy: 'sortOrder',
+          sortDirection: 'asc',
+          pinnedFirst: true,
           limit: QUICK_PHRASE_PAGE_LIMIT,
           offset: 0
         })
@@ -2692,22 +2752,17 @@ export function QuickPhraseWorkspace({
     }
   }
 
-  async function handleMovePhrase(section: TreeSection, phrase: QuickPhraseV1, delta: -1 | 1) {
+  async function persistPhraseSectionOrder(section: TreeSection, reorderedGroupItems: QuickPhraseV1[]) {
     if (!canReorder || !phraseList) {
       return;
     }
-    const groupItems = section.phrases;
-    const index = groupItems.findIndex((item) => item.id === phrase.id);
-    const targetIndex = index + delta;
-    if (index < 0 || targetIndex < 0 || targetIndex >= groupItems.length) {
-      return;
-    }
-    const reorderedGroupItems = [...groupItems];
-    const [moved] = reorderedGroupItems.splice(index, 1);
-    reorderedGroupItems.splice(targetIndex, 0, moved);
     const reorderedGroupIds = reorderedGroupItems.map((item) => item.id);
     const reorderedGroupIdSet = new Set(reorderedGroupIds);
-    const replacementItems = [...reorderedGroupItems];
+    const replacementItems = reorderedGroupItems.map((item, index) => ({
+      ...item,
+      sortOrder: index + 1,
+      pinnedSortOrder: item.pinned === true ? index + 1 : item.pinnedSortOrder
+    }));
     const nextItems = phraseList.items.map((item) => (
       reorderedGroupIdSet.has(item.id) ? replacementItems.shift() ?? item : item
     ));
@@ -2715,7 +2770,16 @@ export function QuickPhraseWorkspace({
     setSaving(true);
     setError(null);
     try {
-      await quickPhraseClient.reorderPhrases({ phraseIds: reorderedGroupIds });
+      const scope = reorderedGroupItems.every((item) => item.pinned === true)
+        ? 'pinned'
+        : section.category
+          ? 'category'
+          : 'global';
+      await quickPhraseClient.reorderPhrases({
+        phraseIds: reorderedGroupIds,
+        scope,
+        categoryId: section.category?.id
+      });
       await loadData('reorder');
     } catch (moveError) {
       setError(normalizeQuickPhraseError(moveError));
@@ -2723,6 +2787,96 @@ export function QuickPhraseWorkspace({
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleTogglePhrasePinned(phrase: QuickPhraseV1) {
+    if (!canPin || !phraseList) {
+      return;
+    }
+    const nextPinned = phrase.pinned !== true;
+    const now = new Date().toISOString();
+    setPhraseList({
+      ...phraseList,
+      items: phraseList.items.map((item) => (
+        item.id === phrase.id
+          ? {
+              ...item,
+              pinned: nextPinned,
+              pinnedAt: nextPinned ? (item.pinnedAt ?? now) : undefined,
+              pinnedSortOrder: nextPinned ? (Number.isFinite(item.pinnedSortOrder) ? item.pinnedSortOrder : 0) : undefined
+            }
+          : item
+      ))
+    });
+    setSaving(true);
+    setError(null);
+    try {
+      const result = await quickPhraseClient.setPinned(phrase.id, { pinned: nextPinned });
+      if (result.item) {
+        setPhraseList((current) => current
+          ? {
+              ...current,
+              items: current.items.map((item) => (item.id === result.item.id ? result.item : item))
+            }
+          : current);
+      }
+      await loadData(nextPinned ? 'pin' : 'unpin');
+    } catch (pinError) {
+      setError(normalizeQuickPhraseError(pinError));
+      await loadData('pin-rollback');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function clearPhraseDragState() {
+    phraseDragSourceIdRef.current = null;
+    setDraggingPhraseId(null);
+    setDragOverPhraseId(null);
+  }
+
+  function handlePhraseDragStart(event: ReactDragEvent<HTMLElement>, phrase: QuickPhraseV1) {
+    if (!canReorder || saving || !phrase.id) {
+      event.preventDefault();
+      return;
+    }
+    phraseDragSourceIdRef.current = phrase.id;
+    setDraggingPhraseId(phrase.id);
+    setDragOverPhraseId(null);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', phrase.id);
+  }
+
+  function handlePhraseDragOver(event: ReactDragEvent<HTMLElement>, phrase: QuickPhraseV1) {
+    const sourceId = phraseDragSourceIdRef.current;
+    if (!canReorder || !sourceId || !phrase.id || phrase.id === sourceId) {
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDragOverPhraseId(phrase.id);
+  }
+
+  async function handlePhraseDrop(event: ReactDragEvent<HTMLElement>, section: TreeSection, targetPhrase: QuickPhraseV1) {
+    event.preventDefault();
+    const sourceId = phraseDragSourceIdRef.current;
+    clearPhraseDragState();
+    if (!canReorder || !sourceId || !targetPhrase.id || sourceId === targetPhrase.id) {
+      return;
+    }
+    const sourceIndex = section.phrases.findIndex((item) => item.id === sourceId);
+    const targetIndex = section.phrases.findIndex((item) => item.id === targetPhrase.id);
+    if (sourceIndex < 0 || targetIndex < 0) {
+      return;
+    }
+    const sourcePhrase = section.phrases[sourceIndex];
+    if ((sourcePhrase?.pinned === true) !== (targetPhrase.pinned === true)) {
+      return;
+    }
+    const reorderedGroupItems = [...section.phrases];
+    const [moved] = reorderedGroupItems.splice(sourceIndex, 1);
+    reorderedGroupItems.splice(targetIndex, 0, moved);
+    await persistPhraseSectionOrder(section, reorderedGroupItems);
   }
 
   async function handleImportFile(file: File | null | undefined) {
@@ -3087,8 +3241,20 @@ export function QuickPhraseWorkspace({
                       {expanded ? (
                         <Stack gap={4} className="quick-phrase-tree-children">
                           {section.phrases.length ? (
-                            section.phrases.map((phrase, index) => (
-                              <Box key={phrase.id} className="quick-phrase-tree-phrase-row">
+                            section.phrases.map((phrase) => (
+                              <Box
+                                key={phrase.id}
+                                className="quick-phrase-tree-phrase-row"
+                                draggable={canReorder && !saving}
+                                data-draggable={canReorder ? 'true' : 'false'}
+                                data-dragging={draggingPhraseId === phrase.id ? 'true' : 'false'}
+                                data-drag-over={dragOverPhraseId === phrase.id ? 'true' : 'false'}
+                                data-pinned={phrase.pinned === true ? 'true' : 'false'}
+                                onDragStart={(event) => handlePhraseDragStart(event, phrase)}
+                                onDragOver={(event) => handlePhraseDragOver(event, phrase)}
+                                onDrop={(event) => void handlePhraseDrop(event, section, phrase)}
+                                onDragEnd={clearPhraseDragState}
+                              >
                                 <Box className="quick-phrase-tree-select-cell">
                                   <Checkbox
                                     size="xs"
@@ -3170,22 +3336,29 @@ export function QuickPhraseWorkspace({
                                   </Badge>
                                 </Box>
                                 <Group gap={2} justify="flex-end" wrap="nowrap" className="quick-phrase-tree-actions">
-                                  <ActionIcon
-                                    size="sm"
-                                    variant="subtle"
-                                    disabled={!canReorder || index === 0 || saving}
-                                    onClick={() => void handleMovePhrase(section, phrase, -1)}
+                                  {canPin ? (
+                                    <ActionIcon
+                                      size="sm"
+                                      variant={phrase.pinned === true ? 'light' : 'subtle'}
+                                      color={phrase.pinned === true ? 'yellow' : 'gray'}
+                                      disabled={saving}
+                                      onClick={() => void handleTogglePhrasePinned(phrase)}
+                                      aria-label={
+                                        phrase.pinned === true
+                                          ? resolveDesktopUiBinaryValue(locale, '取消置顶快捷话术', 'Unpin quick phrase')
+                                          : resolveDesktopUiBinaryValue(locale, '置顶快捷话术', 'Pin quick phrase')
+                                      }
+                                    >
+                                      {phrase.pinned === true ? <IconPinnedOff size={14} /> : <IconPinned size={14} />}
+                                    </ActionIcon>
+                                  ) : null}
+                                  <Box
+                                    className="quick-phrase-tree-drag-handle"
+                                    aria-label="拖拽排序"
+                                    data-disabled={!canReorder || saving ? 'true' : 'false'}
                                   >
-                                    <IconChevronUp size={14} />
-                                  </ActionIcon>
-                                  <ActionIcon
-                                    size="sm"
-                                    variant="subtle"
-                                    disabled={!canReorder || index === section.phrases.length - 1 || saving}
-                                    onClick={() => void handleMovePhrase(section, phrase, 1)}
-                                  >
-                                    <IconChevronDown size={14} />
-                                  </ActionIcon>
+                                    <IconGripVertical size={14} />
+                                  </Box>
                                   <Button
                                     size="compact-xs"
                                     variant="subtle"

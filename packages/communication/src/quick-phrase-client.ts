@@ -13,6 +13,10 @@ import type {
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
   QuickPhraseListResponseV1,
+  MoveQuickPhraseRequestV1,
+  MoveQuickPhraseResponseV1,
+  SetQuickPhrasePinnedRequestV1,
+  SetQuickPhrasePinnedResponseV1,
   QuickPhraseTitleGenerateRequestV1,
   QuickPhraseTitleGenerateResultV1,
   QuickPhraseV1,
@@ -113,6 +117,18 @@ export interface QuickPhraseClient extends ServiceClient {
     auth: QuickPhraseAuthContext,
     correlationId: string
   ): Promise<ReorderQuickPhrasesResponseV1>;
+  movePhrase(
+    phraseId: string,
+    payload: MoveQuickPhraseRequestV1,
+    auth: QuickPhraseAuthContext,
+    correlationId: string
+  ): Promise<MoveQuickPhraseResponseV1>;
+  setPinned(
+    phraseId: string,
+    payload: SetQuickPhrasePinnedRequestV1,
+    auth: QuickPhraseAuthContext,
+    correlationId: string
+  ): Promise<SetQuickPhrasePinnedResponseV1>;
   markUsage(
     phraseId: string,
     auth: QuickPhraseAuthContext,
@@ -187,6 +203,9 @@ function normalizeQuickPhraseListQuery(args: QuickPhraseListRequestV1) {
     replyType: args.replyType,
     tag: args.tag?.trim() || undefined,
     ownerQuery: args.ownerQuery?.trim() || undefined,
+    sortBy: args.sortBy === 'createdAt' || args.sortBy === 'sortOrder' || args.sortBy === 'pinnedSortOrder' ? args.sortBy : undefined,
+    sortDirection: args.sortDirection === 'asc' || args.sortDirection === 'desc' ? args.sortDirection : undefined,
+    pinnedFirst: typeof args.pinnedFirst === 'boolean' ? args.pinnedFirst : undefined,
     limit: args.limit,
     offset: args.offset
   };
@@ -368,6 +387,26 @@ export function createQuickPhraseClient(options: QuickPhraseClientOptions): Quic
         correlationId
       });
       return ensureQuickPhraseData<ReorderQuickPhrasesResponseV1>(response, 'quick_phrase_reorder_failed');
+    },
+    async movePhrase(phraseId, payload, auth, correlationId) {
+      const response = await send<MoveQuickPhraseRequestV1, MoveQuickPhraseResponseV1>({
+        method: 'POST',
+        endpoint: `${QUICK_PHRASE_API_PREFIX}/${encodeURIComponent(phraseId)}/move`,
+        payload,
+        auth,
+        correlationId
+      });
+      return ensureQuickPhraseData<MoveQuickPhraseResponseV1>(response, 'quick_phrase_move_failed');
+    },
+    async setPinned(phraseId, payload, auth, correlationId) {
+      const response = await send<SetQuickPhrasePinnedRequestV1, SetQuickPhrasePinnedResponseV1>({
+        method: 'PATCH',
+        endpoint: `${QUICK_PHRASE_API_PREFIX}/${encodeURIComponent(phraseId)}/pin`,
+        payload,
+        auth,
+        correlationId
+      });
+      return ensureQuickPhraseData<SetQuickPhrasePinnedResponseV1>(response, 'quick_phrase_pin_failed');
     },
     async markUsage(phraseId, auth, correlationId) {
       const response = await send<never, QuickPhraseV1>({
