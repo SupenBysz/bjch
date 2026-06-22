@@ -25847,24 +25847,42 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
 
 .kt4-telegram-message-display-translation [data-kt4-message-display-text="true"] {
   display: block !important;
+  height: auto !important;
+  max-height: none !important;
   max-width: 100% !important;
   min-width: 0 !important;
   white-space: pre-wrap !important;
+  overflow: visible !important;
   overflow-wrap: anywhere !important;
+  text-overflow: clip !important;
   word-break: break-word !important;
+  -webkit-line-clamp: unset !important;
+  -webkit-box-orient: unset !important;
   user-select: text !important;
   -webkit-user-select: text !important;
   cursor: text !important;
 }
 
+.kt4-telegram-message-display-translation [data-kt4-message-display-text="true"] * {
+  max-height: none !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  -webkit-line-clamp: unset !important;
+}
+
 .kt4-telegram-message-display-translation .kt4-telegram-message-display-part {
   display: block !important;
+  height: auto !important;
+  max-height: none !important;
   width: 100% !important;
   min-width: 0 !important;
   line-height: 1.38 !important;
   white-space: pre-wrap !important;
+  overflow: visible !important;
   overflow-wrap: anywhere !important;
+  text-overflow: clip !important;
   word-break: break-word !important;
+  -webkit-line-clamp: unset !important;
   color: inherit !important;
   user-select: text !important;
   -webkit-user-select: text !important;
@@ -58228,23 +58246,41 @@ html.kt4-whatsapp-conversation-theme-mixed--light-parent #side [role="tablist"] 
 
 .kt4-whatsapp-message-display-translation [data-kt4-message-display-text="true"] {
   display: block !important;
+  height: auto !important;
+  max-height: none !important;
   white-space: pre-wrap !important;
+  overflow: visible !important;
   overflow-wrap: anywhere !important;
+  text-overflow: clip !important;
   word-break: break-word !important;
+  -webkit-line-clamp: unset !important;
+  -webkit-box-orient: unset !important;
   color: inherit !important;
   user-select: text !important;
   -webkit-user-select: text !important;
   cursor: text !important;
 }
 
+.kt4-whatsapp-message-display-translation [data-kt4-message-display-text="true"] * {
+  max-height: none !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  -webkit-line-clamp: unset !important;
+}
+
 .kt4-whatsapp-message-display-translation .kt4-whatsapp-message-display-part {
   display: block !important;
+  height: auto !important;
+  max-height: none !important;
   width: 100% !important;
   min-width: 0 !important;
   line-height: 1.38 !important;
   white-space: pre-wrap !important;
+  overflow: visible !important;
   overflow-wrap: anywhere !important;
+  text-overflow: clip !important;
   word-break: break-word !important;
+  -webkit-line-clamp: unset !important;
   color: inherit !important;
   user-select: text !important;
   -webkit-user-select: text !important;

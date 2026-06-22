@@ -1957,6 +1957,9 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[^}]*user-select: text !important;/);
   assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[^}]*-webkit-user-select: text !important;/);
   assert.match(source, /\.kt4-telegram-message-display-translation \[data-kt4-message-display-text="true"\] \{[^}]*user-select: text !important;/);
+  assert.match(source, /\.kt4-telegram-message-display-translation \[data-kt4-message-display-text="true"\] \{[^}]*max-height: none !important;[\s\S]*overflow: visible !important;[\s\S]*text-overflow: clip !important;[\s\S]*-webkit-line-clamp: unset !important;/);
+  assert.match(source, /\.kt4-telegram-message-display-translation \[data-kt4-message-display-text="true"\] \* \{[^}]*max-height: none !important;[\s\S]*overflow: visible !important;[\s\S]*-webkit-line-clamp: unset !important;/);
+  assert.match(source, /\.kt4-telegram-message-display-translation \.kt4-telegram-message-display-part \{[^}]*max-height: none !important;[\s\S]*overflow: visible !important;[\s\S]*text-overflow: clip !important;[\s\S]*-webkit-line-clamp: unset !important;/);
   assert.match(source, /function ensureTelegramMessageDisplayCopyButton\(host, source, readText\)/);
   assert.match(source, /readTelegramMessageDisplayNativeCopyText\(nativeMessage\)/);
   assert.match(source, /bridge\.copyText\(\{/);

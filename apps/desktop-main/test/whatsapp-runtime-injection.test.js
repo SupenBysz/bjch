@@ -1580,6 +1580,9 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /\.kt4-whatsapp-message-display-translation \{[^}]*user-select: text !important;/);
   assert.match(source, /\.kt4-whatsapp-message-display-translation \{[^}]*-webkit-user-select: text !important;/);
   assert.match(source, /\.kt4-whatsapp-message-display-translation \[data-kt4-message-display-text="true"\] \{[^}]*user-select: text !important;/);
+  assert.match(source, /\.kt4-whatsapp-message-display-translation \[data-kt4-message-display-text="true"\] \{[^}]*max-height: none !important;[\s\S]*overflow: visible !important;[\s\S]*text-overflow: clip !important;[\s\S]*-webkit-line-clamp: unset !important;/);
+  assert.match(source, /\.kt4-whatsapp-message-display-translation \[data-kt4-message-display-text="true"\] \* \{[^}]*max-height: none !important;[\s\S]*overflow: visible !important;[\s\S]*-webkit-line-clamp: unset !important;/);
+  assert.match(source, /\.kt4-whatsapp-message-display-translation \.kt4-whatsapp-message-display-part \{[^}]*max-height: none !important;[\s\S]*overflow: visible !important;[\s\S]*text-overflow: clip !important;[\s\S]*-webkit-line-clamp: unset !important;/);
   assert.match(source, /function ensureWhatsAppMessageDisplayCopyButton\(host, source, readText\)/);
   assert.match(source, /readWhatsAppMessageDisplayNativeCopyText\(nativeBlock\)/);
   assert.match(source, /bridge\.copyText\(\{/);
