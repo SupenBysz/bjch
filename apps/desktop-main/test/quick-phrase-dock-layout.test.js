@@ -21,10 +21,19 @@ test('social quick phrase filters are configured from settings and rendered as c
   const cssSource = await fs.readFile(cssPath, 'utf8');
 
   assert.match(appSource, /SOCIAL_QUICK_PHRASE_DOCK_PREFERENCES_STORAGE_PREFIX/);
+  assert.match(appSource, /SOCIAL_QUICK_PHRASE_CONVERSATION_FILTER_STORAGE_PREFIX/);
+  assert.match(appSource, /MAX_SOCIAL_QUICK_PHRASE_CONVERSATION_FILTER_RECORDS = 300/);
   assert.match(appSource, /socialQuickPhraseVisibleFilterChips/);
   assert.match(appSource, /platform-quick-phrase-dock__settings-menu/);
   assert.match(appSource, /platform-quick-phrase-dock__filter-chip-grid/);
   assert.match(appSource, /platform-quick-phrase-dock__filter-chip/);
+  assert.match(appSource, /buildSocialQuickPhraseConversationFilterScopeKey/);
+  assert.match(appSource, /readSocialQuickPhraseConversationFilterPreferences/);
+  assert.match(appSource, /writeSocialQuickPhraseConversationFilterPreferences/);
+  assert.match(appSource, /socialQuickPhraseSelectedTags/);
+  assert.match(appSource, /quickPhraseMatchesSelectedTags/);
+  assert.match(appSource, /selectedTags\.every/);
+  assert.match(appSource, /selectPrimarySocialQuickPhraseTag/);
   assert.match(appSource, /showTagFilters/);
   assert.match(appSource, /showCategoryFilters/);
   assert.match(appSource, /hiddenTags/);
@@ -32,7 +41,23 @@ test('social quick phrase filters are configured from settings and rendered as c
   assert.match(appSource, /socialQuickPhraseSettingsView/);
   assert.match(appSource, /setSocialQuickPhraseSettingsView\('tags'\)/);
   assert.match(appSource, /setSocialQuickPhraseSettingsView\('categories'\)/);
+  const chipsStart = appSource.indexOf('const socialQuickPhraseVisibleFilterChips');
+  assert.notEqual(chipsStart, -1);
+  const chipsSnippet = appSource.slice(chipsStart, appSource.indexOf('return chips;', chipsStart));
+  assert.ok(
+    chipsSnippet.indexOf('showCategoryFilters') < chipsSnippet.indexOf('showTagFilters'),
+    'category filter chips should be rendered before tag chips'
+  );
+  const settingsRootStart = appSource.indexOf("socialQuickPhraseSettingsView === 'root'");
+  assert.notEqual(settingsRootStart, -1);
+  const settingsRootSnippet = appSource.slice(settingsRootStart, appSource.indexOf('</>', settingsRootStart));
+  assert.ok(
+    settingsRootSnippet.indexOf("setSocialQuickPhraseSettingsView('categories')") <
+      settingsRootSnippet.indexOf("setSocialQuickPhraseSettingsView('tags')"),
+    'category settings should appear before tag settings'
+  );
   assert.match(appSource, /data-kind=\{chip\.kind\}/);
+  assert.doesNotMatch(appSource, /const \[socialQuickPhraseTag,/);
   assert.doesNotMatch(appSource, /<Menu\.Sub|Menu\.Sub\.Dropdown/);
   assert.doesNotMatch(appSource, /socialQuickPhraseCategoryPanelExpanded/);
   assert.doesNotMatch(appSource, /setSocialQuickPhraseReplaceExisting/);
@@ -46,6 +71,7 @@ test('social quick phrase filters are configured from settings and rendered as c
   assert.match(cssSource, /grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(96px,\s*1fr\)\)/);
   assert.match(cssSource, /platform-quick-phrase-dock__filter-chip\[data-kind='tag'\]/);
   assert.match(cssSource, /platform-quick-phrase-dock__filter-chip\[data-kind='category'\]/);
+  assert.match(cssSource, /platform-quick-phrase-dock__settings-menu \.mantine-Menu-item\[data-selected='true'\]/);
   assert.match(cssSource, /text-overflow:\s*ellipsis/);
   assert.match(cssSource, /--kt4-window-surface/);
   assert.match(cssSource, /--kt4-window-text/);
@@ -133,6 +159,31 @@ test('social quick phrase sorting is global and custom reorder is guarded', asyn
   assert.match(appSource, /supportsQuickPhraseReorder\(quickPhraseCapability\)/);
   assert.match(appSource, /socialQuickPhraseItems\.length >= socialQuickPhraseTotal/);
   assert.match(appSource, /closest\('\[data-quick-phrase-drag-handle="true"\]'\)/);
+  assert.match(appSource, /socialQuickPhraseSelectedTags\.length === 0/);
+  assert.match(appSource, /socialQuickPhraseDragReorderDisabledReason/);
+  assert.match(appSource, /socialQuickPhraseDragReorderTooltip/);
+  assert.match(appSource, /可用条件：切换到自定义排序、清空搜索、取消标签筛选、等待列表完整加载/);
+  assert.match(appSource, /<Tooltip[\s\S]{0,500}socialQuickPhraseDragReorderTooltip/);
+  assert.match(appSource, /interface SocialQuickPhraseSendStateSnapshot/);
+  assert.match(appSource, /interface SocialQuickPhraseSendingState/);
+  assert.match(appSource, /buildSocialQuickPhraseSendScopeKey/);
+  assert.match(appSource, /quickPhraseSendStateMatchesScope/);
+  assert.match(appSource, /const \[socialQuickPhraseSendingState, setSocialQuickPhraseSendingState\] = useState<SocialQuickPhraseSendingState \| null>\(null\)/);
+  assert.doesNotMatch(appSource, /const \[socialQuickPhraseSendingId,/);
+  assert.match(appSource, /const \[socialQuickPhraseSentStateSnapshot, setSocialQuickPhraseSentStateSnapshot\]/);
+  assert.doesNotMatch(appSource, /const \[socialQuickPhraseSentStates,/);
+  assert.match(appSource, /socialQuickPhraseSendScopeKeyRef\.current !== requestScopeKey/);
+  assert.match(appSource, /quickPhraseSendStateMatchesScope\(state/);
+  assert.match(appSource, /setSocialQuickPhraseSentStateSnapshot\(\{ scopeKey: requestScopeKey, states: nextStates \}\)/);
+  assert.match(appSource, /setSocialQuickPhraseSendingState\(\{ scopeKey: sendingScopeKey, phraseId: phrase\.id \}\)/);
+  assert.match(appSource, /current\?\.scopeKey === sendingScopeKey && current\.phraseId === phrase\.id/);
+  assert.match(appSource, /const socialQuickPhraseCurrentScopeSending/);
+  assert.match(appSource, /socialQuickPhraseSendingState\?\.scopeKey === socialQuickPhraseSendScopeKey/);
+  assert.match(appSource, /const sending = socialQuickPhraseCurrentScopeSending\?\.phraseId === phrase\.id/);
+  assert.match(appSource, /socialQuickPhraseCurrentScopeSending \|\| socialQuickPhraseReordering/);
+  assert.match(appSource, /socialQuickPhraseSentStateSnapshot\.scopeKey === socialQuickPhraseSendScopeKey/);
+  assert.match(appSource, /quickPhraseSendStateMatchesScope\(candidateSendState/);
+  assert.match(appSource, /data-selected=\{socialQuickPhraseSortMode === 'created_desc' \? 'true' : 'false'\}/);
   const dockItemStart = appSource.indexOf('className="platform-quick-phrase-dock__item"');
   assert.notEqual(dockItemStart, -1);
   const dockItemSnippet = appSource.slice(dockItemStart, appSource.indexOf('onDragOver=', dockItemStart));
@@ -140,9 +191,12 @@ test('social quick phrase sorting is global and custom reorder is guarded', asyn
   assert.doesNotMatch(dockItemSnippet, /onDragStart=/);
   const dockHandleStart = appSource.indexOf('className="platform-quick-phrase-dock__drag-handle"');
   assert.notEqual(dockHandleStart, -1);
+  const beforeDockHandleSnippet = appSource.slice(Math.max(0, dockHandleStart - 180), dockHandleStart);
+  assert.doesNotMatch(beforeDockHandleSnippet, /socialQuickPhraseCanDragReorder \? \(/);
   const dockHandleSnippet = appSource.slice(dockHandleStart, appSource.indexOf('<IconGripVertical', dockHandleStart));
   assert.match(dockHandleSnippet, /draggable=\{socialQuickPhraseCanDragReorder\}/);
   assert.match(dockHandleSnippet, /data-quick-phrase-drag-handle="true"/);
+  assert.match(dockHandleSnippet, /title=\{socialQuickPhraseDragReorderTooltip\}/);
   assert.match(dockHandleSnippet, /onDragStart=\{\(event\) => handleSocialQuickPhraseDragStart\(event, phrase\)\}/);
   assert.match(appSource, /scope: sourceScope/);
   assert.match(appSource, /pinned_global/);
@@ -157,15 +211,26 @@ test('social quick phrase sorting is global and custom reorder is guarded', asyn
   assert.match(workspaceSource, /data-pinned=\{phrase\.pinned === true \? 'true' : 'false'\}/);
   assert.match(workspaceSource, /IconPinned/);
   assert.match(workspaceSource, /categoryId: scope === 'category' \|\| scope === 'pinned_category'/);
+  assert.match(workspaceSource, /closest\('\[data-quick-phrase-tree-drag-handle="true"\]'\)/);
+  assert.match(workspaceSource, /className="quick-phrase-tree-phrase-row"[\s\S]{0,180}draggable=\{false\}/);
+  assert.match(workspaceSource, /data-quick-phrase-tree-drag-handle="true"/);
+  assert.match(workspaceSource, /draggable=\{canReorder && !saving\}/);
   assert.doesNotMatch(workspaceSource, /canReorder[\s\S]{0,500}statusFilter === 'all'/);
   assert.doesNotMatch(workspaceSource, /handleMovePhrase/);
   assert.doesNotMatch(workspaceSource, /IconChevronUp/);
+  assert.match(cssSource, /platform-quick-phrase-dock__sort-toggle[\s\S]{0,360}--kt4-window-surface-soft/);
+  assert.match(cssSource, /platform-quick-phrase-dock__sort-toggle[\s\S]{0,520}--kt4-window-text-muted/);
+  assert.match(cssSource, /platform-quick-phrase-dock__sort-toggle\[data-direction='desc'\]/);
+  assert.match(cssSource, /platform-quick-phrase-dock__sort-toggle\[data-direction='desc'\][\s\S]{0,260}--kt4-window-accent/);
   assert.match(cssSource, /platform-quick-phrase-dock__drag-handle/);
   assert.doesNotMatch(cssSource, /platform-quick-phrase-dock__item\[data-draggable='true'\][\s\S]{0,120}cursor: grab/);
   assert.match(cssSource, /platform-quick-phrase-dock__drag-handle\[data-disabled='false'\][\s\S]{0,120}cursor: grab/);
+  assert.match(cssSource, /platform-quick-phrase-dock__drag-handle\[data-disabled='true'\]/);
   assert.match(cssSource, /platform-quick-phrase-dock__item\[data-drag-over='true'\]::before/);
   assert.match(cssSource, /platform-quick-phrase-dock__item\[data-pinned='true'\]/);
   assert.match(cssSource, /platform-quick-phrase-dock__item-pin/);
   assert.match(cssSource, /quick-phrase-tree-phrase-row\[data-pinned='true'\]/);
+  assert.doesNotMatch(cssSource, /quick-phrase-tree-phrase-row\[data-draggable='true'\][\s\S]{0,120}cursor: grab/);
+  assert.match(cssSource, /quick-phrase-tree-drag-handle\[data-disabled='false'\][\s\S]{0,120}cursor: grab/);
   assert.match(cssSource, /quick-phrase-tree-drag-handle\[data-disabled='true'\]/);
 });

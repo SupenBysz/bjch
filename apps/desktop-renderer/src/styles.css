@@ -3867,10 +3867,6 @@ select {
     background 140ms ease;
 }
 
-.quick-phrase-tree-phrase-row[data-draggable='true'] {
-  cursor: grab;
-}
-
 .quick-phrase-tree-phrase-row[data-dragging='true'] {
   opacity: 0.58;
 }
@@ -3926,9 +3922,13 @@ select {
   color: var(--kt4-window-muted);
 }
 
-.quick-phrase-tree-phrase-row[data-draggable='true'] .quick-phrase-tree-drag-handle {
+.quick-phrase-tree-drag-handle[data-disabled='false'] {
   cursor: grab;
   color: var(--kt4-window-accent);
+}
+
+.quick-phrase-tree-drag-handle[data-disabled='false']:active {
+  cursor: grabbing;
 }
 
 .quick-phrase-tree-drag-handle[data-disabled='true'] {
@@ -10873,6 +10873,15 @@ textarea.kt4-themed-field__input {
   color: var(--kt4-window-text, #ffffff) !important;
 }
 
+.platform-quick-phrase-dock__settings-menu .mantine-Menu-item[data-selected='true'] {
+  background: color-mix(in srgb, var(--kt4-window-accent-soft, rgba(255, 212, 125, 0.12)) 92%, transparent) !important;
+  color: var(--kt4-window-text, #ffffff) !important;
+}
+
+.platform-quick-phrase-dock__settings-menu .mantine-Menu-item[data-selected='true'] svg {
+  color: var(--kt4-window-accent, #ffd47d) !important;
+}
+
 .platform-quick-phrase-dock__controls {
   display: grid;
   gap: 6px;
@@ -10998,22 +11007,25 @@ textarea.kt4-themed-field__input {
   width: 32px;
   min-width: 32px;
   height: 32px;
-  border: 1px solid var(--inner-border, rgba(148, 163, 184, 0.18));
-  background: color-mix(in srgb, var(--inner-panel-elevated, #111827) 78%, transparent);
-  color: var(--inner-text-muted, rgba(226, 232, 240, 0.68));
+  border: 1px solid color-mix(in srgb, var(--kt4-window-border, rgba(148, 163, 184, 0.22)) 86%, transparent) !important;
+  background: color-mix(in srgb, var(--kt4-window-surface-soft, rgba(32, 32, 32, 0.96)) 88%, transparent) !important;
+  color: var(--kt4-window-text-muted, rgba(255, 255, 255, 0.72)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kt4-window-surface, #171717) 44%, transparent);
 }
 
 .platform-quick-phrase-dock__sort-toggle:hover,
 .platform-quick-phrase-dock__sort-toggle:focus-visible {
-  border-color: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 52%, transparent);
-  background: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 18%, var(--inner-panel-elevated, #111827));
-  color: var(--inner-text, #f8fafc);
+  border-color: var(--kt4-window-accent-border, rgba(255, 212, 125, 0.26)) !important;
+  background: color-mix(in srgb, var(--kt4-window-accent-soft, rgba(255, 212, 125, 0.12)) 76%, var(--kt4-window-surface, #171717) 24%) !important;
+  color: var(--kt4-window-text, #ffffff) !important;
 }
 
 .platform-quick-phrase-dock__sort-toggle[data-direction='desc'],
 .platform-quick-phrase-dock__sort-toggle[data-direction='asc'],
 .platform-quick-phrase-dock__sort-toggle[data-direction='custom'] {
-  color: var(--home-toolbar-active, #f5c77e);
+  border-color: var(--kt4-window-accent-border, rgba(255, 212, 125, 0.26)) !important;
+  background: color-mix(in srgb, var(--kt4-window-accent-soft, rgba(255, 212, 125, 0.12)) 84%, var(--kt4-window-surface-soft, #202020) 16%) !important;
+  color: var(--kt4-window-accent, #ffd47d) !important;
 }
 
 .platform-quick-phrase-dock__sort-toggle:disabled {
@@ -11098,6 +11110,12 @@ textarea.kt4-themed-field__input {
 
 .platform-quick-phrase-dock__drag-handle[data-disabled='false'] {
   cursor: grab;
+}
+
+.platform-quick-phrase-dock__drag-handle[data-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.34;
+  color: var(--inner-text-muted, rgba(226, 232, 240, 0.52));
 }
 
 .platform-quick-phrase-dock__drag-handle[data-disabled='false']:hover,

@@ -2893,7 +2893,10 @@ export function QuickPhraseWorkspace({
   }
 
   function handlePhraseDragStart(event: ReactDragEvent<HTMLElement>, phrase: QuickPhraseV1) {
-    if (!canReorder || saving || !phrase.id) {
+    const startedFromHandle =
+      event.target instanceof Element &&
+      event.target.closest('[data-quick-phrase-tree-drag-handle="true"]') !== null;
+    if (!startedFromHandle || !canReorder || saving || !phrase.id) {
       event.preventDefault();
       return;
     }
@@ -3310,15 +3313,13 @@ export function QuickPhraseWorkspace({
                               <Box
                                 key={phrase.id}
                                 className="quick-phrase-tree-phrase-row"
-                                draggable={canReorder && !saving}
+                                draggable={false}
                                 data-draggable={canReorder ? 'true' : 'false'}
                                 data-dragging={draggingPhraseId === phrase.id ? 'true' : 'false'}
                                 data-drag-over={dragOverPhraseId === phrase.id ? 'true' : 'false'}
                                 data-pinned={phrase.pinned === true ? 'true' : 'false'}
-                                onDragStart={(event) => handlePhraseDragStart(event, phrase)}
                                 onDragOver={(event) => handlePhraseDragOver(event, phrase)}
                                 onDrop={(event) => void handlePhraseDrop(event, section, phrase)}
-                                onDragEnd={clearPhraseDragState}
                               >
                                 <Box className="quick-phrase-tree-select-cell">
                                   <Checkbox
@@ -3450,7 +3451,17 @@ export function QuickPhraseWorkspace({
                                   <Box
                                     className="quick-phrase-tree-drag-handle"
                                     aria-label="拖拽排序"
+                                    draggable={canReorder && !saving}
+                                    data-quick-phrase-tree-drag-handle="true"
                                     data-disabled={!canReorder || saving ? 'true' : 'false'}
+                                    title={
+                                      canReorder && !saving
+                                        ? resolveDesktopUiBinaryValue(locale, '拖拽调整排序', 'Drag to reorder')
+                                        : resolveDesktopUiBinaryValue(locale, '当前不可拖拽排序', 'Drag reorder is unavailable')
+                                    }
+                                    onDragStart={(event) => handlePhraseDragStart(event, phrase)}
+                                    onDragEnd={clearPhraseDragState}
+                                    onClick={(event) => event.stopPropagation()}
                                   >
                                     <IconGripVertical size={14} />
                                   </Box>
