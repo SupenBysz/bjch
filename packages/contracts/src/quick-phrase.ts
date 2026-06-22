@@ -39,6 +39,13 @@ export interface QuickPhraseCategoryV1 {
 
 export type QuickPhraseStatusV1 = 'enabled' | 'disabled';
 export type QuickPhraseReplyTypeV1 = 'text' | 'image' | 'voice' | 'video';
+export type QuickPhrasePinScopeV1 = 'global' | 'category';
+export type QuickPhraseReorderScopeV1 =
+  | 'pinned_global'
+  | 'pinned_category'
+  | 'category'
+  | 'global'
+  | 'unpinned';
 
 export interface QuickPhraseMediaV1 {
   assetId?: string;
@@ -82,6 +89,7 @@ export interface QuickPhraseV1 {
   variables: string[];
   status: QuickPhraseStatusV1;
   pinned?: boolean;
+  pinScope?: QuickPhrasePinScopeV1;
   pinnedAt?: string;
   pinnedSortOrder?: number;
   sortOrder: number;
@@ -148,6 +156,7 @@ export interface CreateQuickPhraseRequestV1 {
   variables?: string[];
   status?: QuickPhraseStatusV1;
   pinned?: boolean;
+  pinScope?: QuickPhrasePinScopeV1;
   pinnedSortOrder?: number;
   sortOrder?: number;
 }
@@ -169,6 +178,7 @@ export interface UpdateQuickPhraseRequestV1 {
   variables?: string[];
   status?: QuickPhraseStatusV1;
   pinned?: boolean;
+  pinScope?: QuickPhrasePinScopeV1;
   pinnedSortOrder?: number;
   sortOrder?: number;
 }
@@ -230,7 +240,7 @@ export interface QuickPhraseBatchDeleteResultV1 {
 
 export interface ReorderQuickPhrasesRequestV1 {
   phraseIds: string[];
-  scope?: 'global' | 'category' | 'pinned' | 'unpinned';
+  scope?: QuickPhraseReorderScopeV1;
   categoryId?: string;
 }
 
@@ -241,7 +251,7 @@ export interface ReorderQuickPhrasesResponseV1 {
 export interface MoveQuickPhraseRequestV1 {
   beforeId?: string;
   afterId?: string;
-  scope?: 'global' | 'category' | 'pinned' | 'unpinned';
+  scope?: QuickPhraseReorderScopeV1;
   categoryId?: string;
 }
 
@@ -251,6 +261,7 @@ export interface MoveQuickPhraseResponseV1 {
 
 export interface SetQuickPhrasePinnedRequestV1 {
   pinned: boolean;
+  pinScope?: QuickPhrasePinScopeV1;
   pinnedSortOrder?: number;
 }
 

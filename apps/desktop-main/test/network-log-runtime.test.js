@@ -128,3 +128,22 @@ test('webcontents pending requests are bounded by ttl and capacity cleanup', () 
   assert.match(source, /pendingWebRequestPruneTimer\.unref\?\.\(\)/);
   assert.match(source, /prunePendingWebRequests\(\);\s*return \{/);
 });
+
+test('network log detail copy uses host clipboard bridge', () => {
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/NetworkLogWindowApp.tsx'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../../desktop-preload/src/index.ts'), 'utf8');
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+
+  assert.match(rendererSource, /copyTextToClipboard\?\(args: \{ text: string/);
+  assert.match(rendererSource, /source: 'network_log_detail'/);
+  assert.match(rendererSource, /function copyTextWithBrowserApi\(text: string\)/);
+  assert.match(rendererSource, /let browserCopyError: unknown = null/);
+  assert.match(rendererSource, /browserCopyError = error/);
+  assert.match(rendererSource, /let hostCopyError: unknown = null/);
+  assert.match(rendererSource, /await copyTextWithBrowserApi\(text\)/);
+  assert.match(rendererSource, /await copyText\(text, bridge\)/);
+  assert.match(preloadSource, /copyTextToClipboard\(args: DesktopClipboardCopyTextRequest\)/);
+  assert.match(preloadSource, /invokeDesktopChannel\('desktop-copy-text'/);
+  assert.match(mainSource, /'kt4-desktop:desktop-copy-text'/);
+  assert.match(mainSource, /clipboard\.writeText\(text\)/);
+});

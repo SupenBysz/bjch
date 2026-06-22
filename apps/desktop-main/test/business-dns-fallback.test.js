@@ -242,6 +242,137 @@ test('desktop post-login business clients share the Electron business network st
   }
 });
 
+test('asset uploads use fetch-safe headers for Electron session fetch', () => {
+  const clientSource = readSource(clientSourcePath);
+  const assetClientSource = readSource(assetClientSourcePath);
+  const proxyUploadSection = sourceSection(
+    assetClientSource,
+    'async function uploadObjectViaProxy',
+    'async function uploadObjectViaDirect'
+  );
+  const directUploadSection = sourceSection(
+    assetClientSource,
+    'async function uploadObjectViaDirect',
+    'export function createAssetClient'
+  );
+
+  assert.match(
+    clientSource,
+    /FETCH_FORBIDDEN_HEADER_NAMES[\s\S]*'content-length'[\s\S]*'host'[\s\S]*'transfer-encoding'/,
+    'communication clients should expose a shared forbidden-header filter for browser/Electron fetch'
+  );
+  assert.match(
+    clientSource,
+    /function\s+filterFetchForbiddenHeaders[\s\S]*isFetchForbiddenHeaderName/,
+    'forbidden fetch headers should be removed before Electron session fetch'
+  );
+  assert.match(
+    assetClientSource,
+    /filterFetchForbiddenHeaders,\s*\n\s*sanitizeHttpHeaders/,
+    'asset uploads should import the fetch-safe header filter'
+  );
+  assert.match(
+    proxyUploadSection,
+    /const\s+headers\s*=\s*buildFetchSafeHeaders\(/,
+    'proxied asset upload headers should be filtered before fetch'
+  );
+  assert.doesNotMatch(
+    proxyUploadSection,
+    /['"]Content-Length['"]\s*:/,
+    'proxied asset uploads must not set Content-Length manually'
+  );
+  assert.match(
+    proxyUploadSection,
+    /['"]X-KT4-Content-Length['"]:\s*String\(payload\.contentLength\)/,
+    'proxied asset uploads can keep the size as an application header'
+  );
+  assert.match(
+    proxyUploadSection,
+    /const\s+body\s*=\s*normalizeUploadBody\(payload\.content\)/,
+    'proxied asset uploads should normalize Node Buffer bodies before Electron fetch'
+  );
+  assert.match(
+    directUploadSection,
+    /const\s+uploadHeaders\s*=\s*buildFetchSafeHeaders\(payload\.uploadHeaders\s*\?\?\s*\{\}\)/,
+    'direct upload headers from the server should be filtered before fetch'
+  );
+  assert.match(
+    directUploadSection,
+    /hasHttpHeader\(uploadHeaders,\s*'content-type'\)/,
+    'direct upload should preserve server-provided signed Content-Type headers'
+  );
+  assert.match(
+    directUploadSection,
+    /const\s+body\s*=\s*normalizeUploadBody\(payload\.content\)/,
+    'direct asset uploads should normalize Node Buffer bodies before Electron fetch'
+  );
+});
+
+test('business DNS does not enter fallback after request abort', () => {
+  const businessDnsSource = readSource();
+  const baseFetchFirstSection = sourceSection(
+    businessDnsSource,
+    'if (options?.baseFetch)',
+    'const providerId = resolveEffectiveProviderId();'
+  );
+  const fallbackSection = sourceSection(
+    businessDnsSource,
+    'async function tryBusinessDnsHttpsFallbacks',
+    'export async function businessDnsFetch'
+  );
+  const gatewaySystemSection = sourceSection(
+    businessDnsSource,
+    "if (!provider || provider.id === 'system')",
+    'try {\n    return await businessDnsHttpsFetch(url, requestInit, provider);'
+  );
+
+  assert.match(
+    businessDnsSource,
+    /function\s+throwIfBusinessRequestAborted\(init:\s*RequestInit,\s*cause\?:\s*unknown\)/,
+    'business DNS should have one explicit abort gate'
+  );
+  assert.match(
+    businessDnsSource,
+    /function\s+isAbortLikeError\(error:\s*Error\)/,
+    'business DNS should preserve real AbortError messages while avoiding stale non-abort causes'
+  );
+  assert.match(
+    baseFetchFirstSection,
+    /catch\s*\(error\)\s*\{[\s\S]*throwIfBusinessRequestAborted\(requestInit,\s*error\)/,
+    'desktop Electron fetch aborts must stop before DNS fallback'
+  );
+  assert.match(
+    fallbackSection,
+    /catch\s*\(error\)\s*\{[\s\S]*throwIfBusinessRequestAborted\(init,\s*error\)/,
+    'DNS fallback provider loop must stop when the request is aborted'
+  );
+  assert.match(
+    gatewaySystemSection,
+    /catch\s*\(error\)\s*\{[\s\S]*throwIfBusinessRequestAborted\(requestInit,\s*error\)[\s\S]*tryBusinessDnsHttpsFallbacks/,
+    'system/base fetch failures should not run fallback after AbortController timeout'
+  );
+});
+
+test('startup client language request has a practical timeout window', () => {
+  const authClientSource = readSource(authClientSourcePath);
+  const clientLanguagesSection = sourceSection(
+    authClientSource,
+    'async getClientLanguages(correlationId)',
+    'async getClientLanguageMessagesManifest(locale, correlationId)'
+  );
+
+  assert.match(
+    clientLanguagesSection,
+    /timeoutMs:\s*10_000/,
+    'startup language configuration should not fail on normal 3s network jitter'
+  );
+  assert.doesNotMatch(
+    clientLanguagesSection,
+    /timeoutMs:\s*3000/,
+    'startup language configuration should not keep the previous aggressive 3s timeout'
+  );
+});
+
 test('login proxy settings are pre-auth and drive login diagnostics', () => {
   const desktopMainSource = readSource(desktopMainSourcePath);
   const desktopPreloadSource = readSource(desktopPreloadSourcePath);

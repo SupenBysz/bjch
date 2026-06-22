@@ -459,6 +459,31 @@ function bodyToRequestPayload(body: BodyInit | null | undefined): string | Buffe
   return undefined;
 }
 
+function isAbortLikeError(error: Error) {
+  const message = `${error.name ?? ''}:${error.message ?? ''}`.toLowerCase();
+  return message.includes('abort') || message.includes('aborted');
+}
+
+function createBusinessRequestAbortedError(init: RequestInit, cause?: unknown) {
+  if (cause instanceof Error && isAbortLikeError(cause)) {
+    return cause;
+  }
+  const reason = init.signal?.reason;
+  if (reason instanceof Error) {
+    return reason;
+  }
+  if (typeof reason === 'string' && reason.trim()) {
+    return new Error(reason.trim());
+  }
+  return new Error('business_request_aborted');
+}
+
+function throwIfBusinessRequestAborted(init: RequestInit, cause?: unknown) {
+  if (init.signal?.aborted) {
+    throw createBusinessRequestAbortedError(init, cause);
+  }
+}
+
 function responseHeadersToRecord(headers: Record<string, string | string[] | undefined>) {
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
@@ -541,15 +566,14 @@ async function businessDnsHttpsFetch(
   let lastError: unknown;
 
   for (const address of addresses) {
-    if (init.signal?.aborted) {
-      throw new Error('business_dns_request_aborted');
-    }
+    throwIfBusinessRequestAborted(init);
 
     try {
       const response = await businessDnsHttpsFetchAddress(url, init, address);
       forgetFailedAddress(provider, url.hostname, family, address);
       return response;
     } catch (error) {
+      throwIfBusinessRequestAborted(init, error);
       lastError = error;
       rememberFailedAddress(provider, url.hostname, family, address);
     }
@@ -581,6 +605,7 @@ async function tryBusinessDnsHttpsFallbacks(
     try {
       return await businessDnsHttpsFetch(url, init, provider, 4);
     } catch (error) {
+      throwIfBusinessRequestAborted(init, error);
       lastError = error;
     }
   }
@@ -609,7 +634,8 @@ export async function businessDnsFetch(
   if (options?.baseFetch) {
     try {
       return await baseFetch(input, init);
-    } catch {
+    } catch (error) {
+      throwIfBusinessRequestAborted(requestInit, error);
       // Desktop injects Electron session fetch here. It mirrors Chromium/browser networking
       // and must be tried before direct-IP Node HTTPS fallbacks.
     }
@@ -623,7 +649,8 @@ export async function businessDnsFetch(
     if (preferredProvider) {
       try {
         return await businessDnsHttpsFetch(url, requestInit, preferredProvider, preferredAddressFamily);
-      } catch {
+      } catch (error) {
+        throwIfBusinessRequestAborted(requestInit, error);
         // Continue with the normal DNS strategy below if the cached address-family preference is stale.
       }
     }
@@ -632,9 +659,11 @@ export async function businessDnsFetch(
     try {
       return await baseFetch(input, init);
     } catch (error) {
+      throwIfBusinessRequestAborted(requestInit, error);
       const fallbackProviders: Array<BusinessDnsProvider | null | undefined> = [providerById('system')];
       if (state.preference.mode === 'auto') {
         const refreshed = await probeBusinessDnsProviders({ force: true });
+        throwIfBusinessRequestAborted(requestInit, error);
         const recommended = providerById(refreshed.recommendedProviderId);
         fallbackProviders.push(recommended);
       }
@@ -642,6 +671,7 @@ export async function businessDnsFetch(
       try {
         return await tryBusinessDnsHttpsFallbacks(url, requestInit, fallbackProviders);
       } catch (fallbackError) {
+        throwIfBusinessRequestAborted(requestInit, fallbackError);
         const originalMessage = error instanceof Error ? error.message : 'fetch_failed';
         const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : 'business_dns_fallback_failed';
         throw new Error(`business_dns_fallback_failed:${originalMessage}:${fallbackMessage}`);
@@ -652,13 +682,16 @@ export async function businessDnsFetch(
   try {
     return await businessDnsHttpsFetch(url, requestInit, provider);
   } catch (error) {
+    throwIfBusinessRequestAborted(requestInit, error);
     if (state.preference.mode === 'auto') {
       const refreshed = await probeBusinessDnsProviders({ force: true });
+      throwIfBusinessRequestAborted(requestInit, error);
       const recommended = providerById(refreshed.recommendedProviderId);
       if (recommended && recommended.id !== provider.id && recommended.id !== 'system') {
         try {
           return await businessDnsHttpsFetch(url, requestInit, recommended);
-        } catch {
+        } catch (recommendedError) {
+          throwIfBusinessRequestAborted(requestInit, recommendedError);
           // fall through to system fetch below
         }
       }
@@ -668,7 +701,8 @@ export async function businessDnsFetch(
       if (recommended && recommended.id !== provider.id && recommended.id !== 'system') {
         try {
           return await businessDnsHttpsFetch(url, requestInit, recommended);
-        } catch {
+        } catch (recommendedError) {
+          throwIfBusinessRequestAborted(requestInit, recommendedError);
           // fall through to system fetch below
         }
       }
@@ -681,7 +715,9 @@ export async function businessDnsFetch(
         providerById('tencent'),
         providerById('google')
       ]);
-    } catch {
+    } catch (fallbackError) {
+      throwIfBusinessRequestAborted(requestInit, fallbackError);
+      throwIfBusinessRequestAborted(requestInit, error);
       return baseFetch(input, init);
     }
   }

@@ -1429,7 +1429,17 @@ test('local whatsapp runtime requests conversation decorations and paints all ch
   assert.match(runtimeSnippet, /const rows = collectVisibleWhatsAppConversationRows\(80\);\s*const activeConversation = readConversationSnapshot\(\);\s*const listDomPaused = isWhatsAppConversationListDomMutationPaused\('refresh-decorations'\)/);
   assert.match(runtimeSnippet, /if \(listDomPaused\) \{\s*deferWhatsAppConversationListDomMutation\('refresh-decorations', \{\s*force: conversationListDecorationForceRefresh,\s*preview: true\s*\}\);\s*\}/);
   assert.match(runtimeSnippet, /if \(rows\.length > 0 && !listDomPaused\) \{\s*renderWhatsAppConversationEditButtons\(\);\s*\}/);
-  assert.match(runtimeSnippet, /if \(!listDomPaused\) \{\s*applyWhatsAppConversationDecorationsFromCache\(rows, activeConversation\);\s*\}/);
+  assert.match(runtimeSnippet, /function emitWhatsAppConversationListVisualReady\(reason, rows, fingerprint, renderStats\)/);
+  assert.match(runtimeSnippet, /void emitRuntimeSignal\('platform_visual_ready', \{\s*readyKind: 'conversation_list_decoration_ready'/);
+  assert.match(runtimeSnippet, /visibleRowCount: visibleRows\.length/);
+  assert.match(runtimeSnippet, /decoratedRowCount: decoratedRowCount \|\| Math\.max\(0, Number\(renderStats && renderStats\.patchedRows\) \|\| 0\)/);
+  assert.match(runtimeSnippet, /return \{\s*renderedRows,\s*skippedRows,\s*patchedRows\s*\};/);
+  assert.match(runtimeSnippet, /const initialRenderStats = !listDomPaused\s*\?\s*applyWhatsAppConversationDecorationsFromCache\(rows, activeConversation\)\s*:\s*null/);
+  assert.match(runtimeSnippet, /emitWhatsAppConversationListVisualReady\('conversation-list-decoration-cache-hit', rows, requestFingerprint, initialRenderStats\)/);
+  assert.match(runtimeSnippet, /emitWhatsAppConversationListVisualReady\('conversation-list-decoration-cache-ready', rows, requestFingerprint, initialRenderStats\)/);
+  assert.match(runtimeSnippet, /const responseDomPaused = isWhatsAppConversationListDomMutationPaused\('refresh-decorations-response'\)/);
+  assert.match(runtimeSnippet, /responseRenderStats = applyWhatsAppConversationDecorationsFromCache\(rows, activeConversation\)/);
+  assert.match(runtimeSnippet, /if \(!responseStale && !responseDomPaused\) \{\s*emitWhatsAppConversationListVisualReady\('conversation-list-decoration-refreshed', rows, requestFingerprint, responseRenderStats\);\s*\}/);
   assert.match(source, /function refreshCurrentConversationDecorationNow\(\)/);
   assert.match(source, /function buildImmediateConversationDecorationFromPanelState\(\)/);
   assert.match(source, /function applyImmediateConversationDecorationFromPanelState\(\)/);
@@ -1585,12 +1595,15 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.doesNotMatch(runtimeSnippet, /textNode\.nodeValue = nextText/);
   assert.match(runtimeSnippet, /statusNode\.setAttribute\('aria-busy', 'true'\)/);
   assert.match(runtimeSnippet, /statusNode\.removeAttribute\('aria-busy'\)/);
-  assert.match(runtimeSnippet, /function restoreStaleWhatsAppConversationPreviewPendingNodes\(maxAgeMs\)/);
-  assert.match(runtimeSnippet, /restoreStaleWhatsAppConversationPreviewPendingNodes\(8000\)/);
+  assert.match(runtimeSnippet, /const WHATSAPP_CONVERSATION_PREVIEW_MAX_ROWS = 24/);
+  assert.match(runtimeSnippet, /const WHATSAPP_CONVERSATION_PREVIEW_RENDER_DELAY_MS = 620/);
+  assert.match(runtimeSnippet, /function restoreStaleWhatsAppConversationPreviewPendingNodes\(maxAgeMs, rows\)/);
+  assert.match(runtimeSnippet, /restoreStaleWhatsAppConversationPreviewPendingNodes\(8000, rows\)/);
   assert.match(runtimeSnippet, /function isSupportedWhatsAppConversationPreviewRow\(kind, chatId\)/);
   assert.match(runtimeSnippet, /return kind === 'user' \|\| kind === 'group'/);
   assert.match(runtimeSnippet, /function collectVisibleWhatsAppConversationPreviewRows\(maxRows\)/);
-  assert.match(runtimeSnippet, /collectVisibleWhatsAppConversationRowsWithFilter\(maxRows/);
+  assert.match(runtimeSnippet, /collectVisibleWhatsAppConversationRowsWithFilter\(limit/);
+  assert.match(runtimeSnippet, /whatsAppConversationPreviewRowsCache/);
   assert.match(runtimeSnippet, /function resolveWhatsAppConversationPreviewTranslationSource\(row, sourceText\)/);
   assert.match(runtimeSnippet, /row\.kind !== 'group'/);
   assert.match(runtimeSnippet, /requestText: body/);
@@ -1610,7 +1623,7 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(runtimeSnippet, /displayPrefix: translationSource\.displayPrefix/);
   assert.match(runtimeSnippet, /direction: 'incoming',[\s\S]*observedText: requestText/);
   assert.match(runtimeSnippet, /bridge\.resolveMessageDisplayTranslations\(\{[\s\S]*conversationId,[\s\S]*targetLang,[\s\S]*mode: 'translate'/);
-  assert.match(runtimeSnippet, /const rows = collectVisibleWhatsAppConversationPreviewRows\(80\)/);
+  assert.match(runtimeSnippet, /const rows = collectVisibleWhatsAppConversationPreviewRows\(WHATSAPP_CONVERSATION_PREVIEW_MAX_ROWS\)/);
   assert.match(runtimeSnippet, /applyWhatsAppConversationPreviewTranslationsFromCache\(previewRows\)/);
   assert.match(runtimeSnippet, /function getWhatsAppConversationPreviewStatusNodeObserverId\(statusNode\)/);
   assert.match(runtimeSnippet, /whatsAppConversationPreviewStatusNodeIdentityMap\.set\(statusNode, observerId\)/);
@@ -1620,7 +1633,7 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(runtimeSnippet, /scheduleWhatsAppConversationPreviewTextObserverRefresh\('conversation_rows_rendered'\)/);
   assert.match(runtimeSnippet, /localeRefreshCount/);
   assert.match(runtimeSnippet, /renderVisibleWhatsAppConversationDecorationsFromCache\(\);[\s\S]*scheduleWhatsAppConversationPreviewTranslationUpdate\('ui_locale_changed', 0\)/);
-  assert.match(runtimeSnippet, /scheduleWhatsAppConversationPreviewTranslationUpdate\('conversation_rows_rendered', 220\)/);
+  assert.match(runtimeSnippet, /scheduleWhatsAppConversationPreviewTranslationUpdate\([\s\S]*'conversation_rows_rendered',[\s\S]*WHATSAPP_CONVERSATION_PREVIEW_RENDER_DELAY_MS/);
 });
 
 test('local whatsapp outgoing send queue popover follows desktop theme and uses compact divider list', () => {
@@ -3404,6 +3417,38 @@ test('whatsapp current conversation duplicate fan status bar sync is event drive
   assert.match(statusBarSnippet, /: EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE/);
   assert.doesNotMatch(statusBarSnippet, /baseStatusBarCurrentConversationDuplicateFan/);
   assert.doesNotMatch(statusBarSnippet, /listSyncedStatusBarCurrentConversationDuplicateFan/);
+});
+
+test('whatsapp platform visual ready clears restore progress through host event bridge', () => {
+  const contractSource = fs.readFileSync(path.join(__dirname, '../../../packages/contracts/src/runtime-bridge.ts'), 'utf8');
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const artifactSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../../desktop-preload/src/index.ts'), 'utf8');
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+  const applyVisualReadyStart = rendererSource.indexOf('const applyPlatformVisualReady = (payload: DesktopPlatformVisualReadyPayload | null | undefined) => {');
+  const applyVisualReadyEnd = rendererSource.indexOf('useEffect(() => {\n    autoRestoreProgressByInstanceIdRef.current = autoRestoreProgressByInstanceId;', applyVisualReadyStart);
+  const applyVisualReadySnippet = rendererSource.slice(applyVisualReadyStart, applyVisualReadyEnd);
+
+  assert.match(contractSource, /interface RuntimePlatformVisualReadyPayloadV1/);
+  assert.match(contractSource, /readyKind: 'conversation_list_decoration_ready'/);
+  assert.match(contractSource, /type: 'platform_visual_ready'/);
+  assert.match(artifactSource, /function emitWhatsAppConversationListVisualReady\(reason, rows, fingerprint, renderStats\)/);
+  assert.match(artifactSource, /void emitRuntimeSignal\('platform_visual_ready'/);
+  assert.match(artifactSource, /whatsAppConversationListVisualReadyLastEmitAt < 1000/);
+  assert.match(mainSource, /function normalizeRuntimePlatformVisualReadyPayload\(signal: RuntimeInjectionSignalV1\)/);
+  assert.match(mainSource, /signal\.payload\?\.readyKind === 'conversation_list_decoration_ready'/);
+  assert.match(mainSource, /sendDesktopChannel\(primaryWindow\.webContents, 'kt4-desktop:platform-visual-ready', payload\)/);
+  assert.match(preloadSource, /interface DesktopPlatformVisualReadyPayload extends RuntimePlatformVisualReadyPayloadV1/);
+  assert.match(preloadSource, /onPlatformVisualReady\(listener\)/);
+  assert.match(preloadSource, /onDesktopChannel\('platform-visual-ready', handler\)/);
+  assert.match(rendererSource, /const autoRestoreProgressByInstanceIdRef = useRef/);
+  assert.match(rendererSource, /const applyPlatformVisualReady = \(payload: DesktopPlatformVisualReadyPayload \| null \| undefined\) =>/);
+  assert.match(rendererSource, /payload\?\.readyKind !== 'conversation_list_decoration_ready'/);
+  assert.match(rendererSource, /currentProgress\?\.status === 'failed'/);
+  assert.match(rendererSource, /setPlatformAutoRestoreProgress\(instanceId, \{\s*status: 'ready',\s*progress: 100/);
+  assert.match(rendererSource, /setPlatformAutoRestoreVisualReady\(instanceId, autoRestoreRunIdRef\.current, readyAt\)/);
+  assert.doesNotMatch(applyVisualReadySnippet, /setWorkspaceBrowserStateRefreshNonce/);
+  assert.match(rendererSource, /bridge\.onPlatformVisualReady\(\(payload\) => \{\s*applyPlatformVisualReady\(payload\);/);
 });
 
 test('local whatsapp current conversation snapshot prefers selected stable chat id over title fallback', () => {

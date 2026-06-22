@@ -157,6 +157,7 @@ import type {
   RuntimeCurrentConversationDecorationChangedPayloadV1,
   RuntimeExternalLinkOpenResultV1,
   RuntimeInjectionSignalTypeV1,
+  RuntimePlatformVisualReadyPayloadV1,
   WhatsAppDuplicateFanDetailWindowPayloadV1,
   RuntimeMessageDisplayTranslationResolveRequestV1,
   RuntimeMessageDisplayTranslationResolveResultV1,
@@ -379,6 +380,13 @@ export interface DesktopContactProfileFocusRequest {
 
 export interface DesktopCurrentConversationDecorationChangedPayload
   extends RuntimeCurrentConversationDecorationChangedPayloadV1 {
+  platform: 'telegram' | 'whatsapp';
+  instanceId: string;
+  viewId?: string;
+  occurredAt?: string;
+}
+
+export interface DesktopPlatformVisualReadyPayload extends RuntimePlatformVisualReadyPayloadV1 {
   platform: 'telegram' | 'whatsapp';
   instanceId: string;
   viewId?: string;
@@ -815,9 +823,22 @@ export interface DesktopUiLanguageMessagesSnapshot {
   source: 'local' | 'cache' | 'remote';
 }
 
+export interface DesktopClipboardCopyTextRequest {
+  text: string;
+  source?: string;
+  occurredAt?: string;
+}
+
+export interface DesktopClipboardCopyTextResult {
+  ok: boolean;
+  copiedCharCount: number;
+  error?: string;
+}
+
 export interface DesktopBridgeApi {
   version: string;
   ping(): string;
+  copyTextToClipboard(args: DesktopClipboardCopyTextRequest): Promise<DesktopClipboardCopyTextResult>;
   getStartupStatus(): Promise<DesktopStartupStatusPayload>;
   retryStartup(): Promise<void>;
   continueStartupSecurityWarning(): Promise<void>;
@@ -1446,6 +1467,9 @@ export interface DesktopBridgeApi {
   onCurrentConversationDecorationChanged(
     listener: (payload: DesktopCurrentConversationDecorationChangedPayload) => void
   ): () => void;
+  onPlatformVisualReady(
+    listener: (payload: DesktopPlatformVisualReadyPayload) => void
+  ): () => void;
   onContactProfileRefreshRequest(
     listener: (request: DesktopContactProfileRefreshRequest) => void
   ): () => void;
@@ -1702,6 +1726,13 @@ const bridgeApi: DesktopBridgeApi = {
   version: GENERATED_APP_VERSION,
   ping() {
     return 'kt4-desktop-preload-ok';
+  },
+  async copyTextToClipboard(args) {
+    return invokeDesktopChannel('desktop-copy-text', {
+      text: String(args?.text ?? ''),
+      source: args?.source,
+      occurredAt: args?.occurredAt ?? new Date().toISOString()
+    });
   },
   async getStartupStatus() {
     return invokeDesktopChannel('get-startup-status');
@@ -2655,6 +2686,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(payload);
     };
     return onDesktopChannel('current-conversation-decoration-changed', handler);
+  },
+  onPlatformVisualReady(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: DesktopPlatformVisualReadyPayload
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('platform-visual-ready', handler);
   },
   onContactProfileRefreshRequest(listener) {
     const handler = (

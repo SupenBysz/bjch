@@ -175,6 +175,7 @@ import type {
   RuntimeExternalLinkOpenRequestV1,
   RuntimeExternalLinkOpenResultV1,
   RuntimeInjectionSignalV1,
+  RuntimePlatformVisualReadyPayloadV1,
   RuntimeBridgeTargetMetaV1,
   WhatsAppDuplicateFanDetailRecordV1,
   WhatsAppDuplicateFanDetailWindowPayloadV1,
@@ -14346,7 +14347,7 @@ async function createStartupWindow(): Promise<BrowserWindow | null> {
     maxHeight: 520,
     show: false,
     frame: false,
-    transparent: true,
+    transparent: false,
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -14355,6 +14356,7 @@ async function createStartupWindow(): Promise<BrowserWindow | null> {
     skipTaskbar: true,
     hasShadow: true,
     roundedCorners: true,
+    backgroundColor: '#0f172a',
     title: resolveDesktopAppTitle(),
     ...(iconPath ? { icon: iconPath } : {}),
     webPreferences: {
@@ -17505,6 +17507,49 @@ function normalizeRuntimeCurrentConversationDecorationPayload(signal: RuntimeInj
     generation,
     version,
     updatedAt: normalizeRuntimeCurrentConversationDecorationString(signal.payload.updatedAt) || new Date().toISOString()
+  };
+}
+
+function normalizeRuntimePlatformVisualReadyPayload(signal: RuntimeInjectionSignalV1) {
+  if (
+    signal.type !== 'platform_visual_ready' ||
+    (signal.platform !== 'telegram' && signal.platform !== 'whatsapp')
+  ) {
+    return null;
+  }
+
+  const readyKind = signal.payload?.readyKind === 'conversation_list_decoration_ready'
+    ? signal.payload.readyKind
+    : null;
+  if (!readyKind) {
+    return null;
+  }
+
+  const normalizeCount = (value: unknown) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(0, Math.floor(number)) : undefined;
+  };
+  const visibleRowCount = normalizeCount(signal.payload.visibleRowCount);
+  const decoratedRowCount = normalizeCount(signal.payload.decoratedRowCount);
+  const viewId = normalizeRuntimeCurrentConversationDecorationString(signal.viewId);
+  const fingerprint = normalizeRuntimeCurrentConversationDecorationString(signal.payload.fingerprint);
+  const reason = normalizeRuntimeCurrentConversationDecorationString(signal.payload.reason);
+
+  return {
+    platform: signal.platform,
+    instanceId: normalizeRuntimeCurrentConversationDecorationString(signal.accountId),
+    occurredAt: normalizeRuntimeCurrentConversationDecorationString(signal.occurredAt) || new Date().toISOString(),
+    readyKind,
+    ...(viewId ? { viewId } : {}),
+    ...(visibleRowCount !== undefined ? { visibleRowCount } : {}),
+    ...(decoratedRowCount !== undefined ? { decoratedRowCount } : {}),
+    ...(fingerprint ? { fingerprint } : {}),
+    ...(reason ? { reason } : {})
+  } satisfies RuntimePlatformVisualReadyPayloadV1 & {
+    platform: 'telegram' | 'whatsapp';
+    instanceId: string;
+    viewId?: string;
+    occurredAt: string;
   };
 }
 
@@ -26789,6 +26834,14 @@ ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
     return;
   }
 
+  if (signal.type === 'platform_visual_ready' && (signal.platform === 'telegram' || signal.platform === 'whatsapp')) {
+    const payload = normalizeRuntimePlatformVisualReadyPayload(signal);
+    if (payload && primaryWindow && !primaryWindow.isDestroyed()) {
+      sendDesktopChannel(primaryWindow.webContents, 'kt4-desktop:platform-visual-ready', payload);
+    }
+    return;
+  }
+
   await controller.handleSignal(signal);
 });
 
@@ -28288,6 +28341,25 @@ ipcMain.handle(
       throw new Error('quick_phrase_id_required');
     }
     return quickPhraseRuntime.markUsage(phraseId);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:desktop-copy-text',
+  async (_event, request: {
+    text?: unknown;
+    source?: unknown;
+    occurredAt?: unknown;
+  }): Promise<{ ok: boolean; copiedCharCount: number; error?: string }> => {
+    const text = String(request?.text ?? '')
+      .replace(/[\u200b\u200c\u200d\ufeff]/g, '')
+      .replace(/\u00a0/g, ' ')
+      .replace(/\r\n?/g, '\n');
+    if (!text.trim()) {
+      return { ok: false, copiedCharCount: 0, error: 'empty_text' };
+    }
+    clipboard.writeText(text);
+    return { ok: true, copiedCharCount: text.length };
   }
 );
 

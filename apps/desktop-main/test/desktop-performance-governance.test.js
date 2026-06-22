@@ -169,6 +169,7 @@ test('desktop runtime diagnostics are opt-in ring snapshots with crash event hoo
 
 test('workspace browser keepalive is configurable without touching port data', () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const runtimeSource = fs.readFileSync(path.join(__dirname, '../src/runtime-control-runtime.ts'), 'utf8');
 
   assert.match(mainSource, /DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 12/);
   assert.match(mainSource, /KT4_WORKSPACE_BROWSER_KEEPALIVE_LIMIT/);
@@ -179,6 +180,15 @@ test('workspace browser keepalive is configurable without touching port data', (
   assert.match(mainSource, /resourceUsageProvider: buildDesktopRuntimeResourceUsageSupplement/);
   assert.match(mainSource, /app_process_memory: appProcessMemory/);
   assert.match(mainSource, /renderer_process_count: processMetrics\.filter/);
+  assert.match(runtimeSource, /function sanitizeDeviceRuntimeResourceUsageForHeartbeat/);
+  assert.match(runtimeSource, /resourceUsage = sanitizeDeviceRuntimeResourceUsageForHeartbeat/);
+  assert.match(runtimeSource, /app_process_memory: normalizeNonNegativeFiniteNumber\(input\.app_process_memory\)/);
+  assert.match(runtimeSource, /app_process_count: normalizeNonNegativeInteger\(input\.app_process_count\)/);
+  assert.match(runtimeSource, /renderer_process_count: normalizeNonNegativeInteger\(input\.renderer_process_count\)/);
+  assert.match(runtimeSource, /function stripDeviceRuntimeExtendedResourceUsage/);
+  assert.match(runtimeSource, /function isDeviceRuntimeHeartbeatResourceUsageBadRequest/);
+  assert.match(runtimeSource, /error\.status !== 400/);
+  assert.match(runtimeSource, /\$\{correlationId\}-compat/);
 });
 
 test('workspace status bar runtime metrics use lightweight snapshot polling', () => {
@@ -200,6 +210,12 @@ test('workspace status bar runtime metrics use lightweight snapshot polling', ()
   assert.match(rendererSource, /getWorkspaceStatusBarRuntimeSnapshot/);
   assert.match(rendererSource, /document\.visibilityState === 'hidden'/);
   assert.match(rendererSource, /workspace-statusbar__runtime/);
+  assert.match(rendererSource, /const isQuotaStatusBarCountdownMode = \(mode: unknown\) => mode === 'character'/);
+  assert.match(rendererSource, /mode === 'character'/);
+  assert.match(rendererSource, /!isQuotaStatusBarCountdownMode\(consumptionModePolicy\?\.effectiveMode\)/);
+  assert.match(rendererSource, /const shouldShowQuotaStatusBarCountdown = isAuthenticated && isQuotaStatusBarCountdownMode\(effectiveConsumptionMode\)/);
+  assert.match(rendererSource, /workspace-statusbar__memory-icon/);
+  assert.match(rendererSource, /IconCpu size=\{16\}/);
   assert.ok(
     rendererSource.indexOf('quotaStatusBarInteractiveTooltip') < rendererSource.indexOf('workspaceRuntimeStatusTooltip'),
     'quota status should render before runtime keepalive status'
@@ -230,6 +246,17 @@ test('top bar unread indicators remain static to avoid idle GPU animation', () =
   assert.doesNotMatch(controlsSnippet, /\bprocessing=/);
 });
 
+test('primary platform navigation defaults to expanded after login', () => {
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+
+  assert.match(rendererSource, /primaryPlatformExpansionInitializedForUserRef/);
+  assert.match(rendererSource, /primaryNavPlatformIdsKey = primaryNavPlatformIds\.join\('\|'\)/);
+  assert.match(rendererSource, /next\[platformId\] = true/);
+  assert.match(rendererSource, /primaryPlatformExpansionInitializedForUserRef\.current = currentWorkspaceUserId/);
+  assert.match(rendererSource, /setExpandedPrimaryPlatformMap\(\(current\) =>/);
+  assert.match(rendererSource, /const isPlatformBranchExpanded = expandedPrimaryPlatformMap\[platform\.id\] \?\? active/);
+});
+
 test('announcement detail surfaces use desktop windows instead of main-page modals', () => {
   const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
   const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
@@ -245,4 +272,37 @@ test('announcement detail surfaces use desktop windows instead of main-page moda
   assert.ok(mainSource.includes('sendDesktopChannel(primaryWindow.webContents, \'kt4-desktop:open-workbench-tool-requested\''));
   assert.ok(detailSource.includes('source: openSource'));
   assert.ok(detailSource.includes("requestOpenWorkbenchTool?.({ tool: 'quick-phrase' })"));
+});
+
+test('startup splash window uses a stable opaque bordered frame', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const stylesSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/styles.css'), 'utf8');
+  const createStartupWindowStart = mainSource.indexOf('async function createStartupWindow');
+  const createStartupWindowEnd = mainSource.indexOf('function focusStartupWindow', createStartupWindowStart);
+
+  assert.notEqual(createStartupWindowStart, -1);
+  assert.notEqual(createStartupWindowEnd, -1);
+
+  const createStartupWindowSource = mainSource.slice(createStartupWindowStart, createStartupWindowEnd);
+
+  assert.match(createStartupWindowSource, /width:\s*420/);
+  assert.match(createStartupWindowSource, /height:\s*520/);
+  assert.match(createStartupWindowSource, /minWidth:\s*420/);
+  assert.match(createStartupWindowSource, /maxWidth:\s*420/);
+  assert.match(createStartupWindowSource, /minHeight:\s*520/);
+  assert.match(createStartupWindowSource, /maxHeight:\s*520/);
+  assert.match(createStartupWindowSource, /transparent:\s*false/);
+  assert.match(createStartupWindowSource, /backgroundColor:\s*'#0f172a'/);
+  assert.match(
+    stylesSource,
+    /\.startup-splash-window\s*\{[\s\S]*min-width:\s*420px;[\s\S]*max-width:\s*420px;[\s\S]*min-height:\s*520px;[\s\S]*max-height:\s*520px;/
+  );
+  assert.match(
+    stylesSource,
+    /\.startup-splash-window\s*\{[\s\S]*padding:\s*1px;[\s\S]*background:\s*var\(--startup-splash-window-border\);/
+  );
+  assert.match(
+    stylesSource,
+    /\.startup-splash-window__panel\s*\{[\s\S]*height:\s*100%;[\s\S]*box-sizing:\s*border-box;[\s\S]*border-radius:\s*15px;[\s\S]*border:\s*1px solid/
+  );
 });

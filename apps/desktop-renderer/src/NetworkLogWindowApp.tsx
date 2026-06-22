@@ -8,6 +8,11 @@ type NetworkLogFilter = 'host' | 'webcontents' | 'failed' | 'kt4' | 'private' | 
 type NetworkLogDetailTab = 'overview' | 'request' | 'response' | 'trace' | 'raw';
 
 type NetworkLogBridge = {
+  copyTextToClipboard?(args: { text: string; source?: string; occurredAt?: string }): Promise<{
+    ok: boolean;
+    copiedCharCount: number;
+    error?: string;
+  }>;
   getNetworkLogSnapshot(): Promise<NetworkLogSnapshotV1>;
   clearNetworkLogs(): Promise<NetworkLogSnapshotV1>;
   setNetworkLogEnabled(args: { enabled: boolean }): Promise<NetworkLogSnapshotV1>;
@@ -372,20 +377,57 @@ function buildCopyText(tab: NetworkLogDetailTab, entry: NetworkLogEntryV1 | null
   return buildNetworkLogDetailJson(entry, locale);
 }
 
-async function copyText(text: string) {
+async function copyTextWithBrowserApi(text: string) {
+  let browserCopyError: unknown = null;
   if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch (error) {
+      browserCopyError = error;
+    }
   }
+
   const textarea = document.createElement('textarea');
   textarea.value = text;
   textarea.setAttribute('readonly', 'true');
   textarea.style.position = 'fixed';
   textarea.style.left = '-9999px';
-  document.body.appendChild(textarea);
-  textarea.select();
-  document.execCommand('copy');
-  document.body.removeChild(textarea);
+  try {
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    if (!document.execCommand('copy')) {
+      throw browserCopyError instanceof Error ? browserCopyError : new Error('browser_copy_failed');
+    }
+  } finally {
+    textarea.parentNode?.removeChild(textarea);
+  }
+}
+
+async function copyText(text: string, bridge?: NetworkLogBridge) {
+  let hostCopyError: unknown = null;
+  if (bridge?.copyTextToClipboard) {
+    try {
+      const result = await bridge.copyTextToClipboard({
+        text,
+        source: 'network_log_detail',
+        occurredAt: new Date().toISOString()
+      });
+      if (result?.ok) {
+        return;
+      }
+      hostCopyError = new Error(result?.error || 'copy_failed');
+    } catch (error) {
+      hostCopyError = error;
+    }
+  }
+
+  try {
+    await copyTextWithBrowserApi(text);
+  } catch (error) {
+    throw hostCopyError instanceof Error ? hostCopyError : error;
+  }
 }
 
 function KeyValueRows({ rows, locale }: { rows: NetworkLogDetailRow[]; locale: Locale }) {
@@ -470,7 +512,7 @@ export function NetworkLogWindowApp() {
       return;
     }
     try {
-      await copyText(text);
+      await copyText(text, bridge);
       setCopyState('copied');
       window.setTimeout(() => setCopyState('idle'), 1600);
     } catch {

@@ -634,7 +634,7 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         method: 'GET',
         endpoint: '/api/v1/client/languages',
         correlationId,
-        timeoutMs: 3000
+        timeoutMs: 10_000
       });
 
       if (!response.success || !response.data) {

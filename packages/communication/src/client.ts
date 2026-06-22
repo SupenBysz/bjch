@@ -80,6 +80,44 @@ export function sanitizeHttpHeaders(headers: Record<string, string>) {
   );
 }
 
+const FETCH_FORBIDDEN_HEADER_NAMES = new Set([
+  'accept-charset',
+  'accept-encoding',
+  'access-control-request-headers',
+  'access-control-request-method',
+  'connection',
+  'content-length',
+  'cookie',
+  'cookie2',
+  'date',
+  'dnt',
+  'expect',
+  'host',
+  'keep-alive',
+  'origin',
+  'referer',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'via'
+]);
+
+export function isFetchForbiddenHeaderName(name: string) {
+  const normalized = `${name ?? ''}`.trim().toLowerCase();
+  return (
+    FETCH_FORBIDDEN_HEADER_NAMES.has(normalized) ||
+    normalized.startsWith('proxy-') ||
+    normalized.startsWith('sec-')
+  );
+}
+
+export function filterFetchForbiddenHeaders(headers: Record<string, string>) {
+  return Object.fromEntries(
+    Object.entries(headers).filter(([key]) => !isFetchForbiddenHeaderName(key))
+  );
+}
+
 function buildUrl(baseUrl: string, endpoint: string, query?: Record<string, string | number | boolean | undefined>) {
   const url = new URL(endpoint, baseUrl);
   if (query) {

@@ -2,6 +2,7 @@ import type { AssetDownloadURLRequestV1, AssetDownloadURLResponseV1 } from '@kt4
 import {
   createConfiguredGateway,
   createRequestContext,
+  filterFetchForbiddenHeaders,
   sanitizeHttpHeaders,
   type ServiceClient,
   type ServiceClientFactoryOptions
@@ -209,6 +210,22 @@ function buildKt4ProxyUploadUrl(baseUrl: string, uploadSessionId: string) {
   return new URL(`/api/v1/assets/upload-sessions/${encodeURIComponent(uploadSessionId)}/object`, baseUrl).toString();
 }
 
+function buildFetchSafeHeaders(headers: Record<string, string>) {
+  return filterFetchForbiddenHeaders(sanitizeHttpHeaders(headers));
+}
+
+function hasHttpHeader(headers: Record<string, string>, name: string) {
+  const normalized = name.trim().toLowerCase();
+  return Object.keys(headers).some((key) => key.trim().toLowerCase() === normalized);
+}
+
+function normalizeUploadBody(content: BodyInit): BodyInit {
+  if (ArrayBuffer.isView(content)) {
+    return new Uint8Array(content.buffer, content.byteOffset, content.byteLength) as unknown as BodyInit;
+  }
+  return content;
+}
+
 async function uploadObjectViaProxy(
   baseUrl: string,
   uploadSessionId: string,
@@ -220,21 +237,22 @@ async function uploadObjectViaProxy(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), payload.timeoutMs ?? 30_000);
   const url = buildKt4ProxyUploadUrl(baseUrl, uploadSessionId);
-  const headers = sanitizeHttpHeaders({
+  const headers = buildFetchSafeHeaders({
     ...buildKt4AuthHeaders(auth),
     'Content-Type': payload.contentType,
-    'Content-Length': String(payload.contentLength),
+    'X-KT4-Content-Length': String(payload.contentLength),
     'X-Trace-ID': correlationId,
     'X-Correlation-Id': correlationId,
     ...(payload.sha256 ? { 'X-KT4-Content-Sha256': payload.sha256 } : {})
   });
+  const body = normalizeUploadBody(payload.content);
   const startedAt = Date.now();
 
   try {
     const response = await businessDnsFetch(url, markNetworkLogSkipHostFetch({
       method: 'PUT',
       headers,
-      body: payload.content,
+      body,
       signal: controller.signal
     }), { baseFetch: fetchImpl });
     const text = await response.text();
@@ -291,15 +309,19 @@ async function uploadObjectViaDirect(
   }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), payload.timeoutMs ?? 60_000);
-  const headers = sanitizeHttpHeaders({
-    ...(payload.uploadHeaders ?? {}),
-    'Content-Type': payload.contentType
-  });
+  const uploadHeaders = buildFetchSafeHeaders(payload.uploadHeaders ?? {});
+  const headers = hasHttpHeader(uploadHeaders, 'content-type')
+    ? uploadHeaders
+    : buildFetchSafeHeaders({
+        ...uploadHeaders,
+        'Content-Type': payload.contentType
+      });
+  const body = normalizeUploadBody(payload.content);
   try {
     const response = await businessDnsFetch(payload.uploadUrl, markNetworkLogSkipHostFetch({
       method: 'PUT',
       headers,
-      body: payload.content,
+      body,
       signal: controller.signal
     }), { baseFetch: fetchImpl });
     if (!response.ok) {

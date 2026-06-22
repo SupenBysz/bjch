@@ -9,6 +9,7 @@ import {
   Divider,
   Group,
   Loader,
+  Menu,
   MultiSelect,
   Paper,
   ScrollArea,
@@ -52,7 +53,9 @@ import type {
   QuickPhraseImportPreviewV1,
   QuickPhraseImportRowInputV1,
   QuickPhraseListResponseV1,
+  QuickPhrasePinScopeV1,
   QuickPhraseReplyTypeV1,
+  QuickPhraseReorderScopeV1,
   QuickPhraseStatusV1,
   QuickPhraseV1
 } from '@kt4/contracts';
@@ -1793,6 +1796,44 @@ function importRowStatusColor(status: string) {
   return 'red';
 }
 
+function resolveQuickPhrasePinScope(phrase: QuickPhraseV1): QuickPhrasePinScopeV1 {
+  return phrase.pinScope === 'category' ? 'category' : 'global';
+}
+
+function resolveQuickPhrasePinnedPriority(phrase: QuickPhraseV1, categoryContextKey: TreeCategoryKey | null) {
+  if (phrase.pinned !== true) {
+    return 2;
+  }
+  const pinScope = resolveQuickPhrasePinScope(phrase);
+  if (pinScope === 'global') {
+    return 0;
+  }
+  if (categoryContextKey && resolveTreeKey(phrase.categoryId) === categoryContextKey) {
+    return 1;
+  }
+  return 2;
+}
+
+function isQuickPhrasePinnedInContext(phrase: QuickPhraseV1, categoryContextKey: TreeCategoryKey | null) {
+  return resolveQuickPhrasePinnedPriority(phrase, categoryContextKey) < 2;
+}
+
+function resolveQuickPhraseReorderScope(
+  phrase: QuickPhraseV1,
+  categoryContextKey: TreeCategoryKey | null
+): QuickPhraseReorderScopeV1 {
+  if (phrase.pinned === true) {
+    const pinScope = resolveQuickPhrasePinScope(phrase);
+    if (pinScope === 'global') {
+      return 'pinned_global';
+    }
+    if (categoryContextKey && resolveTreeKey(phrase.categoryId) === categoryContextKey) {
+      return 'pinned_category';
+    }
+  }
+  return categoryContextKey && categoryContextKey !== UNCATEGORIZED_KEY ? 'category' : 'unpinned';
+}
+
 function getQuickPhrasePinnedOrder(phrase: QuickPhraseV1) {
   if (Number.isFinite(phrase.pinnedSortOrder)) {
     return phrase.pinnedSortOrder as number;
@@ -1803,13 +1844,17 @@ function getQuickPhrasePinnedOrder(phrase: QuickPhraseV1) {
   return Number.MAX_SAFE_INTEGER;
 }
 
-function compareQuickPhrasePinnedPriority(left: QuickPhraseV1, right: QuickPhraseV1) {
-  const leftPinned = left.pinned === true;
-  const rightPinned = right.pinned === true;
-  if (leftPinned !== rightPinned) {
-    return leftPinned ? -1 : 1;
+function compareQuickPhrasePinnedPriority(
+  left: QuickPhraseV1,
+  right: QuickPhraseV1,
+  categoryContextKey: TreeCategoryKey | null = null
+) {
+  const leftPriority = resolveQuickPhrasePinnedPriority(left, categoryContextKey);
+  const rightPriority = resolveQuickPhrasePinnedPriority(right, categoryContextKey);
+  if (leftPriority !== rightPriority) {
+    return leftPriority - rightPriority;
   }
-  if (!leftPinned || !rightPinned) {
+  if (leftPriority >= 2) {
     return 0;
   }
   const leftOrder = getQuickPhrasePinnedOrder(left);
@@ -1820,8 +1865,12 @@ function compareQuickPhrasePinnedPriority(left: QuickPhraseV1, right: QuickPhras
   return `${left.id ?? ''}`.localeCompare(`${right.id ?? ''}`);
 }
 
-function compareQuickPhrasesByPinnedAndSortOrder(left: QuickPhraseV1, right: QuickPhraseV1) {
-  const pinnedCompare = compareQuickPhrasePinnedPriority(left, right);
+function compareQuickPhrasesByPinnedAndSortOrder(
+  left: QuickPhraseV1,
+  right: QuickPhraseV1,
+  categoryContextKey: TreeCategoryKey | null = null
+) {
+  const pinnedCompare = compareQuickPhrasePinnedPriority(left, right, categoryContextKey);
   if (pinnedCompare !== 0) {
     return pinnedCompare;
   }
@@ -1850,12 +1899,16 @@ function buildTreeSections(
       key: category.id,
       category,
       label: category.name,
-      phrases: [...(phraseMap.get(category.id) ?? [])].sort(compareQuickPhrasesByPinnedAndSortOrder),
+      phrases: [...(phraseMap.get(category.id) ?? [])].sort((left, right) =>
+        compareQuickPhrasesByPinnedAndSortOrder(left, right, category.id)
+      ),
       sortOrder: category.sortOrder
     }))
     .filter((section) => !options.searching || section.phrases.length > 0);
 
-  const uncategorized = [...(phraseMap.get(UNCATEGORIZED_KEY) ?? [])].sort(compareQuickPhrasesByPinnedAndSortOrder);
+  const uncategorized = [...(phraseMap.get(UNCATEGORIZED_KEY) ?? [])].sort((left, right) =>
+    compareQuickPhrasesByPinnedAndSortOrder(left, right, UNCATEGORIZED_KEY)
+  );
   if (uncategorized.length || !options.searching) {
     sections.push({
       key: UNCATEGORIZED_KEY,
@@ -1874,7 +1927,7 @@ function buildTreeSections(
       key,
       category: null,
       label: items[0]?.categoryName || quickPhraseText(locale, 'unknownCategory'),
-      phrases: [...items].sort(compareQuickPhrasesByPinnedAndSortOrder),
+      phrases: [...items].sort((left, right) => compareQuickPhrasesByPinnedAndSortOrder(left, right, key)),
       sortOrder: Number.MAX_SAFE_INTEGER - 1
     });
   }
@@ -2756,12 +2809,18 @@ export function QuickPhraseWorkspace({
     if (!canReorder || !phraseList) {
       return;
     }
+    const categoryContextKey = section.key;
+    const firstItem = reorderedGroupItems[0] ?? null;
+    if (!firstItem) {
+      return;
+    }
+    const scope = resolveQuickPhraseReorderScope(firstItem, categoryContextKey);
     const reorderedGroupIds = reorderedGroupItems.map((item) => item.id);
     const reorderedGroupIdSet = new Set(reorderedGroupIds);
     const replacementItems = reorderedGroupItems.map((item, index) => ({
       ...item,
       sortOrder: index + 1,
-      pinnedSortOrder: item.pinned === true ? index + 1 : item.pinnedSortOrder
+      pinnedSortOrder: isQuickPhrasePinnedInContext(item, categoryContextKey) ? index + 1 : item.pinnedSortOrder
     }));
     const nextItems = phraseList.items.map((item) => (
       reorderedGroupIdSet.has(item.id) ? replacementItems.shift() ?? item : item
@@ -2770,15 +2829,12 @@ export function QuickPhraseWorkspace({
     setSaving(true);
     setError(null);
     try {
-      const scope = reorderedGroupItems.every((item) => item.pinned === true)
-        ? 'pinned'
-        : section.category
-          ? 'category'
-          : 'global';
       await quickPhraseClient.reorderPhrases({
         phraseIds: reorderedGroupIds,
         scope,
-        categoryId: section.category?.id
+        categoryId: scope === 'category' || scope === 'pinned_category'
+          ? section.category?.id ?? (section.key !== UNCATEGORIZED_KEY ? section.key : undefined)
+          : undefined
       });
       await loadData('reorder');
     } catch (moveError) {
@@ -2789,11 +2845,11 @@ export function QuickPhraseWorkspace({
     }
   }
 
-  async function handleTogglePhrasePinned(phrase: QuickPhraseV1) {
+  async function handleSetPhrasePinned(phrase: QuickPhraseV1, pinScope?: QuickPhrasePinScopeV1) {
     if (!canPin || !phraseList) {
       return;
     }
-    const nextPinned = phrase.pinned !== true;
+    const nextPinned = Boolean(pinScope);
     const now = new Date().toISOString();
     setPhraseList({
       ...phraseList,
@@ -2802,6 +2858,7 @@ export function QuickPhraseWorkspace({
           ? {
               ...item,
               pinned: nextPinned,
+              pinScope: nextPinned ? pinScope : undefined,
               pinnedAt: nextPinned ? (item.pinnedAt ?? now) : undefined,
               pinnedSortOrder: nextPinned ? (Number.isFinite(item.pinnedSortOrder) ? item.pinnedSortOrder : 0) : undefined
             }
@@ -2811,7 +2868,7 @@ export function QuickPhraseWorkspace({
     setSaving(true);
     setError(null);
     try {
-      const result = await quickPhraseClient.setPinned(phrase.id, { pinned: nextPinned });
+      const result = await quickPhraseClient.setPinned(phrase.id, nextPinned ? { pinned: true, pinScope } : { pinned: false });
       if (result.item) {
         setPhraseList((current) => current
           ? {
@@ -2870,7 +2927,12 @@ export function QuickPhraseWorkspace({
       return;
     }
     const sourcePhrase = section.phrases[sourceIndex];
-    if ((sourcePhrase?.pinned === true) !== (targetPhrase.pinned === true)) {
+    const categoryContextKey = section.key;
+    if (
+      !sourcePhrase ||
+      resolveQuickPhraseReorderScope(sourcePhrase, categoryContextKey) !==
+        resolveQuickPhraseReorderScope(targetPhrase, categoryContextKey)
+    ) {
       return;
     }
     const reorderedGroupItems = [...section.phrases];
@@ -3241,7 +3303,10 @@ export function QuickPhraseWorkspace({
                       {expanded ? (
                         <Stack gap={4} className="quick-phrase-tree-children">
                           {section.phrases.length ? (
-                            section.phrases.map((phrase) => (
+                            section.phrases.map((phrase) => {
+                              const phrasePinScope = resolveQuickPhrasePinScope(phrase);
+                              const phraseHasCategoryScope = resolveTreeKey(phrase.categoryId) !== UNCATEGORIZED_KEY;
+                              return (
                               <Box
                                 key={phrase.id}
                                 className="quick-phrase-tree-phrase-row"
@@ -3337,20 +3402,50 @@ export function QuickPhraseWorkspace({
                                 </Box>
                                 <Group gap={2} justify="flex-end" wrap="nowrap" className="quick-phrase-tree-actions">
                                   {canPin ? (
-                                    <ActionIcon
-                                      size="sm"
-                                      variant={phrase.pinned === true ? 'light' : 'subtle'}
-                                      color={phrase.pinned === true ? 'yellow' : 'gray'}
-                                      disabled={saving}
-                                      onClick={() => void handleTogglePhrasePinned(phrase)}
-                                      aria-label={
-                                        phrase.pinned === true
-                                          ? resolveDesktopUiBinaryValue(locale, '取消置顶快捷话术', 'Unpin quick phrase')
-                                          : resolveDesktopUiBinaryValue(locale, '置顶快捷话术', 'Pin quick phrase')
-                                      }
-                                    >
-                                      {phrase.pinned === true ? <IconPinnedOff size={14} /> : <IconPinned size={14} />}
-                                    </ActionIcon>
+                                    <Menu withinPortal position="bottom-end" shadow="md">
+                                      <Menu.Target>
+                                        <ActionIcon
+                                          size="sm"
+                                          variant={phrase.pinned === true ? 'light' : 'subtle'}
+                                          color={phrase.pinned === true ? 'yellow' : 'gray'}
+                                          disabled={saving}
+                                          aria-label={
+                                            phrase.pinned === true
+                                              ? resolveDesktopUiBinaryValue(locale, '调整置顶快捷话术', 'Adjust quick phrase pin')
+                                              : resolveDesktopUiBinaryValue(locale, '置顶快捷话术', 'Pin quick phrase')
+                                          }
+                                        >
+                                          {phrase.pinned === true ? <IconPinnedOff size={14} /> : <IconPinned size={14} />}
+                                        </ActionIcon>
+                                      </Menu.Target>
+                                      <Menu.Dropdown>
+                                        <Menu.Item
+                                          leftSection={phrase.pinned === true && phrasePinScope === 'global' ? <IconPinned size={14} /> : undefined}
+                                          onClick={() => void handleSetPhrasePinned(phrase, 'global')}
+                                        >
+                                          {resolveDesktopUiBinaryValue(locale, '全局置顶', 'Pin globally')}
+                                        </Menu.Item>
+                                        <Menu.Item
+                                          leftSection={phrase.pinned === true && phrasePinScope === 'category' ? <IconPinned size={14} /> : undefined}
+                                          disabled={!phraseHasCategoryScope}
+                                          onClick={() => void handleSetPhrasePinned(phrase, 'category')}
+                                        >
+                                          {resolveDesktopUiBinaryValue(locale, '分组置顶', 'Pin in category')}
+                                        </Menu.Item>
+                                        {phrase.pinned === true ? (
+                                          <>
+                                            <Menu.Divider />
+                                            <Menu.Item
+                                              color="gray"
+                                              leftSection={<IconPinnedOff size={14} />}
+                                              onClick={() => void handleSetPhrasePinned(phrase)}
+                                            >
+                                              {resolveDesktopUiBinaryValue(locale, '取消置顶', 'Unpin')}
+                                            </Menu.Item>
+                                          </>
+                                        ) : null}
+                                      </Menu.Dropdown>
+                                    </Menu>
                                   ) : null}
                                   <Box
                                     className="quick-phrase-tree-drag-handle"
@@ -3372,7 +3467,8 @@ export function QuickPhraseWorkspace({
                                   </ActionIcon>
                                 </Group>
                               </Box>
-                            ))
+                              );
+                            })
                           ) : (
                             <Box className="quick-phrase-tree-empty-child">
                               <Text size="sm" c="dimmed">

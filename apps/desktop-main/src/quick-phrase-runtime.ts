@@ -197,10 +197,14 @@ function isQuickPhraseEndpointUnsupported(error: unknown) {
 
 function assertQuickPhrasePinnedPersisted(
   item: QuickPhraseV1 | null | undefined,
-  pinned: boolean
+  pinned: boolean,
+  pinScope?: SetQuickPhrasePinnedRequestV1['pinScope']
 ) {
   if (!item || item.pinned !== pinned) {
     throw new Error('quick_phrase_pin_requires_server_support');
+  }
+  if (pinned && pinScope && item.pinScope !== pinScope) {
+    throw new Error('quick_phrase_pin_scope_requires_server_support');
   }
 }
 
@@ -768,7 +772,7 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
             auth,
             buildCorrelationId('quick-phrase-pin')
           );
-          assertQuickPhrasePinnedPersisted(result.item, payload.pinned);
+          assertQuickPhrasePinnedPersisted(result.item, payload.pinned, payload.pinScope);
           invalidatePhraseListCache();
           return result;
         } catch (error) {
@@ -779,12 +783,13 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
             phraseId,
             {
               pinned: payload.pinned,
+              pinScope: payload.pinScope,
               pinnedSortOrder: payload.pinnedSortOrder
             },
             auth,
             buildCorrelationId('quick-phrase-pin-update-fallback')
           );
-          assertQuickPhrasePinnedPersisted(updated, payload.pinned);
+          assertQuickPhrasePinnedPersisted(updated, payload.pinned, payload.pinScope);
           invalidatePhraseListCache();
           return { item: updated };
         }

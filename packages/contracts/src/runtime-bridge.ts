@@ -80,6 +80,14 @@ export interface RuntimeCurrentConversationDecorationChangedPayloadV1 {
   updatedAt?: string;
 }
 
+export interface RuntimePlatformVisualReadyPayloadV1 {
+  readyKind: 'conversation_list_decoration_ready';
+  visibleRowCount?: number;
+  decoratedRowCount?: number;
+  fingerprint?: string;
+  reason?: string;
+}
+
 export type RuntimeInjectionSignalV1 =
   | {
       platform: 'telegram';
@@ -249,6 +257,14 @@ export type RuntimeInjectionSignalV1 =
       occurredAt: string;
       type: 'current_conversation_decoration_changed';
       payload: RuntimeCurrentConversationDecorationChangedPayloadV1;
+    }
+  | {
+      platform: 'whatsapp' | 'telegram';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
+      type: 'platform_visual_ready';
+      payload: RuntimePlatformVisualReadyPayloadV1;
     }
   | {
       platform: 'whatsapp';

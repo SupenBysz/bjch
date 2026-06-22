@@ -8,6 +8,8 @@ import {
   type DeviceRuntimeCommandView,
   type DeviceRuntimeDeviceInfo,
   type DeviceRuntimeEffectiveKeepAliveConfig,
+  type DeviceRuntimeHeartbeatRequest,
+  type DeviceRuntimeHeartbeatResult,
   type DeviceRuntimeNetworkInfo,
   type DeviceRuntimeResourceUsage,
   type DeviceRuntimeSummary
@@ -120,6 +122,92 @@ function computeProcessCpuPercent(previous: ProcessCpuSnapshot | undefined, curr
     current.usage.user + current.usage.system - previous.usage.user - previous.usage.system;
   const coreCount = Math.max(1, os.cpus().length);
   return Math.max(0, Math.min(100, (usageDelta / elapsedMicros / coreCount) * 100));
+}
+
+function normalizeNonNegativeFiniteNumber(value: unknown) {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  const numericValue = Number(value);
+  if (!Number.isFinite(numericValue)) {
+    return undefined;
+  }
+  return Math.max(0, numericValue);
+}
+
+function normalizeNonNegativeInteger(value: unknown) {
+  const numericValue = normalizeNonNegativeFiniteNumber(value);
+  if (numericValue === undefined) {
+    return undefined;
+  }
+  return Math.floor(numericValue);
+}
+
+function sanitizeDeviceRuntimeResourceUsageForHeartbeat(
+  input: DeviceRuntimeResourceUsage | undefined
+): DeviceRuntimeResourceUsage | undefined {
+  if (!input) {
+    return undefined;
+  }
+  return {
+    cpu_percent: input.cpu_percent,
+    process_cpu_percent: input.process_cpu_percent,
+    memory_used: input.memory_used,
+    memory_total: input.memory_total,
+    memory_percent: input.memory_percent,
+    process_memory: input.process_memory,
+    app_process_memory: normalizeNonNegativeFiniteNumber(input.app_process_memory),
+    app_process_count: normalizeNonNegativeInteger(input.app_process_count),
+    renderer_process_count: normalizeNonNegativeInteger(input.renderer_process_count),
+    disk_free: input.disk_free,
+    disk_total: input.disk_total,
+    disk_percent: input.disk_percent,
+    collected_at: input.collected_at,
+    collection_error: input.collection_error
+  };
+}
+
+function stripDeviceRuntimeExtendedResourceUsage(
+  input: DeviceRuntimeResourceUsage | undefined
+): DeviceRuntimeResourceUsage | undefined {
+  if (!input) {
+    return undefined;
+  }
+  return {
+    cpu_percent: input.cpu_percent,
+    process_cpu_percent: input.process_cpu_percent,
+    memory_used: input.memory_used,
+    memory_total: input.memory_total,
+    memory_percent: input.memory_percent,
+    process_memory: input.process_memory,
+    disk_free: input.disk_free,
+    disk_total: input.disk_total,
+    disk_percent: input.disk_percent,
+    collected_at: input.collected_at,
+    collection_error: input.collection_error
+  };
+}
+
+function hasDeviceRuntimeExtendedResourceUsage(input: DeviceRuntimeResourceUsage | undefined) {
+  return (
+    input?.app_process_memory !== undefined ||
+    input?.app_process_count !== undefined ||
+    input?.renderer_process_count !== undefined
+  );
+}
+
+function isDeviceRuntimeHeartbeatResourceUsageBadRequest(error: unknown) {
+  if (!(error instanceof DeviceRuntimeRequestError) || error.status !== 400) {
+    return false;
+  }
+  const text = `${error.code ?? ''} ${error.message ?? ''}`.toLowerCase();
+  return (
+    text.includes('runtime_bad_request') ||
+    text.includes('request body') ||
+    text.includes('bad request') ||
+    text.includes('请求体') ||
+    text.includes('格式错误')
+  );
 }
 
 async function readDiskUsage() {
@@ -257,6 +345,19 @@ export function createRuntimeControlRuntime(
     const diskTotal = disk?.total ?? 0;
     const diskFree = disk?.free ?? 0;
     const resourceUsageSupplement = options.resourceUsageProvider?.();
+    const resourceUsage = sanitizeDeviceRuntimeResourceUsageForHeartbeat({
+      cpu_percent: cpuPercent,
+      process_cpu_percent: processCpuPercent,
+      memory_used: memoryUsed,
+      memory_total: memoryTotal,
+      memory_percent: memoryTotal > 0 ? (memoryUsed / memoryTotal) * 100 : undefined,
+      process_memory: processMemory,
+      disk_free: diskFree || undefined,
+      disk_total: diskTotal || undefined,
+      disk_percent: diskTotal > 0 ? ((diskTotal - diskFree) / diskTotal) * 100 : undefined,
+      ...resourceUsageSupplement,
+      collected_at: new Date(now).toISOString()
+    });
 
     return {
       deviceInfo,
@@ -266,19 +367,7 @@ export function createRuntimeControlRuntime(
         network_latency_ms: lastDeviceServiceLatencyMs || undefined,
         collected_at: new Date(now).toISOString()
       },
-      resourceUsage: {
-        cpu_percent: cpuPercent,
-        process_cpu_percent: processCpuPercent,
-        memory_used: memoryUsed,
-        memory_total: memoryTotal,
-        memory_percent: memoryTotal > 0 ? (memoryUsed / memoryTotal) * 100 : undefined,
-        process_memory: processMemory,
-        disk_free: diskFree || undefined,
-        disk_total: diskTotal || undefined,
-        disk_percent: diskTotal > 0 ? ((diskTotal - diskFree) / diskTotal) * 100 : undefined,
-        ...resourceUsageSupplement,
-        collected_at: new Date(now).toISOString()
-      }
+      resourceUsage
     };
   }
 
@@ -477,23 +566,38 @@ export function createRuntimeControlRuntime(
       }
     }));
     const heartbeatStartedAt = Date.now();
-    const heartbeat = await options.client.heartbeat(
-      {
-        sessionId: currentSessionId,
-        userId: authSnapshot.userId,
-        username: authSnapshot.username,
-        clientId: `desktop:${authSnapshot.deviceId}`,
-        clientType: 'desktop',
-        deviceId: authSnapshot.deviceId,
-        clientVersion: options.clientVersion,
-        platform: options.platform,
-        deviceInfo: telemetry.deviceInfo,
-        networkInfo: telemetry.networkInfo,
-        resourceUsage: telemetry.resourceUsage,
-        runtimeSummary: options.runtimeSummaryProvider?.()
-      },
-      correlationId
-    );
+    const heartbeatRequest: DeviceRuntimeHeartbeatRequest = {
+      sessionId: currentSessionId,
+      userId: authSnapshot.userId,
+      username: authSnapshot.username,
+      clientId: `desktop:${authSnapshot.deviceId}`,
+      clientType: 'desktop',
+      deviceId: authSnapshot.deviceId,
+      clientVersion: options.clientVersion,
+      platform: options.platform,
+      deviceInfo: telemetry.deviceInfo,
+      networkInfo: telemetry.networkInfo,
+      resourceUsage: telemetry.resourceUsage,
+      runtimeSummary: options.runtimeSummaryProvider?.()
+    };
+    let heartbeat: DeviceRuntimeHeartbeatResult;
+    try {
+      heartbeat = await options.client.heartbeat(heartbeatRequest, correlationId);
+    } catch (error) {
+      if (
+        !hasDeviceRuntimeExtendedResourceUsage(heartbeatRequest.resourceUsage) ||
+        !isDeviceRuntimeHeartbeatResourceUsageBadRequest(error)
+      ) {
+        throw error;
+      }
+      heartbeat = await options.client.heartbeat(
+        {
+          ...heartbeatRequest,
+          resourceUsage: stripDeviceRuntimeExtendedResourceUsage(heartbeatRequest.resourceUsage)
+        },
+        `${correlationId}-compat`
+      );
+    }
     lastDeviceServiceLatencyMs = Date.now() - heartbeatStartedAt;
     await options.onRuntimeConfig?.(heartbeat.social_keep_alive);
 
