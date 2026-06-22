@@ -2129,6 +2129,7 @@ type SettingsSection =
   | 'about'
   | 'plugins'
   | 'engineering';
+type SettingsNavSection = Exclude<SettingsSection, 'notifications' | 'account' | 'engineering'>;
 type TeamSection = 'joined' | 'created' | 'manageable';
 type SecondaryNavMode = 'fixed' | 'floating';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
@@ -4760,17 +4761,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Veja o modo efetivo do servidor e os modos disponíveis; só muda quando o servidor permite.'
   },
   'settings.desc.general': {
-    'zh-CN': '查看当前界面语言，并调整工作区显示比例。',
-    'en-US': 'View the current interface language and adjust workspace zoom.',
-    'zh-TW': '查看目前介面語言，並調整工作區縮放。',
-    'ja-JP': '現在の表示言語を確認し、作業エリアのズームを調整します。',
-    'ko-KR': '현재 UI 언어를 확인하고 작업 영역 확대율을 조정합니다.',
-    'th-TH': 'ดูภาษาหน้าจอและปรับขนาดพื้นที่ทำงาน',
-    'vi-VN': 'Xem ngôn ngữ giao diện và chỉnh tỷ lệ vùng làm việc.',
-    'id-ID': 'Lihat bahasa antarmuka dan atur zoom ruang kerja.',
-        'my': 'လက်ရှိအင်တာဖေ့စ်ဘာသာစကားကို ကြည့်ရှုပြီး အလုပ်ခွင်ပြသမှုအချိုးကို ချိန်ညှိပါ။',
-'es-ES': 'Ver idioma de interfaz y ajustar zoom del área de trabajo.',
-    'pt-BR': 'Ver idioma da interface e ajustar zoom da área.'
+    'zh-CN': '管理界面语言、工作区显示比例、声音提醒和本机登陆偏好。',
+    'en-US': 'Manage interface language, workspace zoom, sound alerts, and local sign-in preferences.',
+    'zh-TW': '管理介面語言、工作區縮放、聲音提醒與本機登入偏好。',
+    'ja-JP': '表示言語、作業エリアのズーム、音声通知、端末のログイン設定を管理します。',
+    'ko-KR': 'UI 언어, 작업 영역 확대율, 소리 알림, 로컬 로그인 설정을 관리합니다.',
+    'th-TH': 'จัดการภาษาอินเทอร์เฟซ ขนาดพื้นที่ทำงาน เสียงแจ้งเตือน และการเข้าสู่ระบบในเครื่อง',
+    'vi-VN': 'Quản lý ngôn ngữ giao diện, tỷ lệ vùng làm việc, âm báo và tùy chọn đăng nhập cục bộ.',
+    'id-ID': 'Kelola bahasa antarmuka, zoom ruang kerja, suara, dan preferensi masuk lokal.',
+        'my': 'အင်တာဖေ့စ်ဘာသာစကား၊ အလုပ်ခွင်အချိုး၊ အသံသတိပေးချက်နှင့် စက်တွင်းဝင်ရောက်မှုစိတ်ကြိုက်များကို စီမံပါ။',
+'es-ES': 'Gestiona idioma, zoom del área, sonidos y preferencias locales de acceso.',
+    'pt-BR': 'Gerencie idioma, zoom da área, sons e preferências locais de login.'
   },
   'settings.desc.network': {
     'zh-CN': '查看当前网络状态、连接延时和业务 DNS 生效情况。',
@@ -9759,7 +9760,7 @@ function PlatformGlyph({
 
 const SHOW_TRANSLATION_SETTINGS = true;
 
-const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engineeringOnly?: boolean }> = [
+const SETTINGS_NAV: Array<{ id: SettingsNavSection; label: AppLocalizedText; engineeringOnly?: boolean }> = [
   {
     id: 'general',
     label: {
@@ -9825,22 +9826,6 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
     }
   },
   {
-    id: 'notifications',
-    label: {
-      'zh-CN': '通知与声音',
-      'en-US': 'Notifications & Audio',
-      'zh-TW': '通知與聲音',
-      'ja-JP': '通知と音声',
-      'ko-KR': '알림 및 소리',
-      'th-TH': 'การแจ้งเตือนและเสียง',
-      'vi-VN': 'Thông báo và âm thanh',
-      'id-ID': 'Notifikasi & audio',
-            'my': 'အကြောင်းကြားချက်များနှင့် အသံများ',
-'es-ES': 'Notificaciones y sonido',
-      'pt-BR': 'Notificações e áudio'
-    }
-  },
-  {
     id: 'shortcuts',
     label: {
       'zh-CN': '快捷键',
@@ -9854,22 +9839,6 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engine
             'my': 'ဖြတ်လမ်းခလုတ်',
 'es-ES': 'Atajos',
       'pt-BR': 'Atalhos'
-    }
-  },
-  {
-    id: 'account',
-    label: {
-      'zh-CN': '账号与安全',
-      'en-US': 'Account & Security',
-      'zh-TW': '帳號與安全',
-      'ja-JP': 'アカウントと安全',
-      'ko-KR': '계정 및 보안',
-      'th-TH': 'บัญชีและความปลอดภัย',
-      'vi-VN': 'Tài khoản và bảo mật',
-      'id-ID': 'Akun & keamanan',
-            'my': 'အကောင့်နှင့်လုံခြုံရေး',
-'es-ES': 'Cuenta y seguridad',
-      'pt-BR': 'Conta e segurança'
     }
   },
   {
@@ -10114,12 +10083,8 @@ function resolveSettingsDescription(locale: Locale, section: SettingsSection) {
       return workspaceText(locale, 'settings.desc.network');
     case 'translation':
       return workspaceText(locale, 'settings.desc.translation');
-    case 'notifications':
-      return workspaceText(locale, 'settings.desc.notifications');
     case 'shortcuts':
       return workspaceText(locale, 'settings.desc.shortcuts');
-    case 'account':
-      return workspaceText(locale, 'settings.desc.account');
     case 'about':
       return workspaceText(locale, 'settings.desc.about');
     case 'plugins':
@@ -14068,6 +14033,8 @@ export function App() {
         : 'general'
       : selectedSettingsSection === 'translation' && !SHOW_TRANSLATION_SETTINGS
       ? 'general'
+      : selectedSettingsSection === 'notifications' || selectedSettingsSection === 'account'
+      ? 'general'
       : selectedSettingsSection;
   const isNetworkSettingsActive =
     effectiveSelectedSettingsSection === 'network' &&
@@ -15678,6 +15645,8 @@ export function App() {
   useEffect(() => {
     if (selectedSettingsSection === 'engineering') {
       setSelectedSettingsSection(isEngineeringModeEnabled ? 'plugins' : 'general');
+    } else if (selectedSettingsSection === 'notifications' || selectedSettingsSection === 'account') {
+      setSelectedSettingsSection('general');
     }
   }, [isEngineeringModeEnabled, selectedSettingsSection]);
 
@@ -29280,7 +29249,7 @@ export function App() {
                                     </Card>
                                   </Stack>
                                 ) : effectiveSelectedSettingsSection === 'general' ? (
-                                  <SimpleGrid cols={2} spacing="md">
+                                  <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
                                       <Text fw={800}>{workspaceText(locale, 'settings.general.language')}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
@@ -29298,6 +29267,71 @@ export function App() {
                                           {workspaceText(locale, 'settings.general.reset')}
                                         </Button>
                                         <Button size="compact-sm" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(0.1)}>+</Button>
+                                      </Group>
+                                    </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Group justify="space-between" align="center" gap="md" wrap="nowrap">
+                                        <Box>
+                                          <Text fw={800}>{workspaceText(locale, 'settings.notifications.soundAlerts')}</Text>
+                                          <Text size="sm" c="dimmed" mt={4}>
+                                            {isMuted
+                                              ? workspaceText(locale, 'settings.notifications.muted')
+                                              : workspaceText(locale, 'settings.notifications.enabled')}
+                                          </Text>
+                                        </Box>
+                                        <Switch
+                                          className="home-settings-theme-switch"
+                                          checked={!isMuted}
+                                          onChange={(event) => setIsMuted(!event.currentTarget.checked)}
+                                        />
+                                      </Group>
+                                    </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                        <Box className="home-settings-account-security-copy">
+                                          <Text fw={800}>{autoLoginLabel}</Text>
+                                          <Text size="sm" c="dimmed" mt={4}>
+                                            {autoLoginLead}
+                                          </Text>
+                                        </Box>
+                                        <Switch
+                                          className="home-settings-theme-switch home-settings-account-security-action"
+                                          checked={loginPreference?.autoLogin === true}
+                                          disabled={!bridge?.setLoginPreference || loginPreferenceSaving}
+                                          onChange={(event) => void updateAutoLoginPreference(event.currentTarget.checked)}
+                                        />
+                                      </Group>
+                                    </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                        <Box className="home-settings-account-security-copy">
+                                          <Text fw={800}>{rememberLoginInfoLabel}</Text>
+                                          <Text size="sm" c="dimmed" mt={4}>
+                                            {rememberedLoginInfoStatusText}
+                                          </Text>
+                                        </Box>
+                                        <Button
+                                          className="home-settings-account-security-action"
+                                          size="compact-sm"
+                                          variant="light"
+                                          disabled={!bridge?.clearRememberedLoginInfo || loginPreferenceSaving || !loginPreference?.rememberLoginInfo}
+                                          onClick={() => void clearRememberedLoginInfo()}
+                                        >
+                                          {clearRememberedLoginLabel}
+                                        </Button>
+                                      </Group>
+                                    </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                        <Box className="home-settings-account-security-copy">
+                                          <Text fw={800}>{workspaceText(locale, 'settings.account.loginPassword')}</Text>
+                                          <Text size="sm" c="dimmed" mt={4}>
+                                            {workspaceText(locale, 'settings.account.passwordLead')}
+                                          </Text>
+                                        </Box>
+                                        <Button className="home-settings-account-security-action" size="compact-sm" variant="light" onClick={() => void openChangePasswordWindow()}>
+                                          {workspaceText(locale, 'settings.account.changePassword')}
+                                        </Button>
                                       </Group>
                                     </Card>
                                   </SimpleGrid>
@@ -29356,24 +29390,6 @@ export function App() {
                                       </Tooltip>
                                     </Card>
                                   </SimpleGrid>
-                                ) : effectiveSelectedSettingsSection === 'notifications' ? (
-                                  <Card withBorder className="home-settings-action-card">
-                                    <Group justify="space-between" align="center">
-                                      <Box>
-                                        <Text fw={800}>{workspaceText(locale, 'settings.notifications.soundAlerts')}</Text>
-                                        <Text size="sm" c="dimmed" mt={4}>
-                                          {isMuted
-                                            ? workspaceText(locale, 'settings.notifications.muted')
-                                            : workspaceText(locale, 'settings.notifications.enabled')}
-                                        </Text>
-                                      </Box>
-                                      <Switch
-                                        className="home-settings-theme-switch"
-                                        checked={!isMuted}
-                                        onChange={(event) => setIsMuted(!event.currentTarget.checked)}
-                                      />
-                                    </Group>
-                                  </Card>
                                 ) : effectiveSelectedSettingsSection === 'shortcuts' ? (
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
@@ -29387,72 +29403,6 @@ export function App() {
                                       <Text size="sm" c="dimmed">⌘ / Ctrl + -：{workspaceText(locale, 'settings.shortcuts.zoomOut')}</Text>
                                     </Card>
                                   </SimpleGrid>
-                                ) : effectiveSelectedSettingsSection === 'account' ? (
-                                  <Card withBorder className="home-settings-action-card home-settings-account-security-card">
-                                    <Stack gap={0}>
-                                      <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
-                                        <Box className="home-settings-account-security-copy">
-                                          <Text fw={800}>{workspaceText(locale, 'settings.account.loginPassword')}</Text>
-                                          <Text size="sm" c="dimmed" mt={4}>
-                                            {workspaceText(locale, 'settings.account.passwordLead')}
-                                          </Text>
-                                        </Box>
-                                        <Button className="home-settings-account-security-action" size="compact-sm" variant="light" onClick={() => void openChangePasswordWindow()}>
-                                          {workspaceText(locale, 'settings.account.changePassword')}
-                                        </Button>
-                                      </Group>
-                                      <Divider className="home-settings-account-security-divider" />
-                                      <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
-                                        <Box className="home-settings-account-security-copy">
-                                          <Text fw={800}>{autoLoginLabel}</Text>
-                                          <Text size="sm" c="dimmed" mt={4}>
-                                            {autoLoginLead}
-                                          </Text>
-                                        </Box>
-                                        <Switch
-                                          className="home-settings-theme-switch home-settings-account-security-action"
-                                          checked={loginPreference?.autoLogin === true}
-                                          disabled={!bridge?.setLoginPreference || loginPreferenceSaving}
-                                          onChange={(event) => void updateAutoLoginPreference(event.currentTarget.checked)}
-                                        />
-                                      </Group>
-                                      <Divider className="home-settings-account-security-divider" />
-                                      <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
-                                        <Box className="home-settings-account-security-copy">
-                                          <Text fw={800}>{rememberLoginInfoLabel}</Text>
-                                          <Text size="sm" c="dimmed" mt={4}>
-                                            {rememberedLoginInfoStatusText}
-                                          </Text>
-                                        </Box>
-                                        <Button
-                                          className="home-settings-account-security-action"
-                                          size="compact-sm"
-                                          variant="light"
-                                          disabled={!bridge?.clearRememberedLoginInfo || loginPreferenceSaving || !loginPreference?.rememberLoginInfo}
-                                          onClick={() => void clearRememberedLoginInfo()}
-                                        >
-                                          {clearRememberedLoginLabel}
-                                        </Button>
-                                      </Group>
-                                      <Divider className="home-settings-account-security-divider" />
-                                      <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
-                                        <Box className="home-settings-account-security-copy">
-                                          <Text fw={800}>{workspaceText(locale, 'settings.account.signOut')}</Text>
-                                          <Text size="sm" c="dimmed" mt={4}>
-                                            {workspaceText(locale, 'settings.account.signOutLead')}
-                                          </Text>
-                                        </Box>
-                                        <Button
-                                          className="home-settings-account-security-action home-settings-logout-button"
-                                          size="compact-sm"
-                                          variant="light"
-                                          onClick={() => void requestLogoutAndQuit()}
-                                        >
-                                          {workspaceCopy.logout}
-                                        </Button>
-                                      </Group>
-                                    </Stack>
-                                  </Card>
                                 ) : effectiveSelectedSettingsSection === 'about' ? (
                                   <Card withBorder className="home-settings-action-card">
                                     <Stack gap="sm">
@@ -30129,8 +30079,8 @@ export function App() {
                               </Stack>
                             ) : null}
                             {effectiveSelectedSettingsSection === 'general' ? (
-                              <SimpleGrid cols={2} spacing="md">
-                                <Card withBorder>
+                              <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+                                <Card withBorder className="home-settings-action-card">
                                   <Stack gap="xs">
                                     <Text fw={700}>{workspaceText(locale, 'settings.general.language')}</Text>
                                     <Text size="sm" c="dimmed">
@@ -30138,7 +30088,7 @@ export function App() {
                                     </Text>
                                   </Stack>
                                 </Card>
-                                <Card withBorder>
+                                <Card withBorder className="home-settings-action-card">
                                   <Stack gap="xs">
                                     <Text fw={700}>{workspaceText(locale, 'settings.general.workspaceZoom')}</Text>
                                     <Text size="sm" c="dimmed">
@@ -30156,6 +30106,71 @@ export function App() {
                                       </Button>
                                     </Group>
                                   </Stack>
+                                </Card>
+                                <Card withBorder className="home-settings-action-card">
+                                  <Group justify="space-between" align="center" gap="md" wrap="nowrap">
+                                    <Box>
+                                      <Text fw={700}>{workspaceText(locale, 'settings.notifications.soundAlerts')}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {isMuted
+                                          ? workspaceText(locale, 'settings.notifications.muted')
+                                          : workspaceText(locale, 'settings.notifications.enabled')}
+                                      </Text>
+                                    </Box>
+                                    <Switch
+                                      className="home-settings-theme-switch"
+                                      checked={!isMuted}
+                                      onChange={(event) => setIsMuted(!event.currentTarget.checked)}
+                                    />
+                                  </Group>
+                                </Card>
+                                <Card withBorder className="home-settings-action-card">
+                                  <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                    <Box className="home-settings-account-security-copy">
+                                      <Text fw={700}>{autoLoginLabel}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {autoLoginLead}
+                                      </Text>
+                                    </Box>
+                                    <Switch
+                                      className="home-settings-theme-switch home-settings-account-security-action"
+                                      checked={loginPreference?.autoLogin === true}
+                                      disabled={!bridge?.setLoginPreference || loginPreferenceSaving}
+                                      onChange={(event) => void updateAutoLoginPreference(event.currentTarget.checked)}
+                                    />
+                                  </Group>
+                                </Card>
+                                <Card withBorder className="home-settings-action-card">
+                                  <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                    <Box className="home-settings-account-security-copy">
+                                      <Text fw={700}>{rememberLoginInfoLabel}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {rememberedLoginInfoStatusText}
+                                      </Text>
+                                    </Box>
+                                    <Button
+                                      className="home-settings-account-security-action"
+                                      size="xs"
+                                      variant="light"
+                                      disabled={!bridge?.clearRememberedLoginInfo || loginPreferenceSaving || !loginPreference?.rememberLoginInfo}
+                                      onClick={() => void clearRememberedLoginInfo()}
+                                    >
+                                      {clearRememberedLoginLabel}
+                                    </Button>
+                                  </Group>
+                                </Card>
+                                <Card withBorder className="home-settings-action-card">
+                                  <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                    <Box className="home-settings-account-security-copy">
+                                      <Text fw={700}>{workspaceText(locale, 'settings.account.loginPassword')}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {workspaceText(locale, 'settings.account.passwordLead')}
+                                      </Text>
+                                    </Box>
+                                    <Button className="home-settings-account-security-action" size="xs" variant="light" onClick={() => void openChangePasswordWindow()}>
+                                      {workspaceText(locale, 'settings.account.changePassword')}
+                                    </Button>
+                                  </Group>
                                 </Card>
                               </SimpleGrid>
                             ) : null}
@@ -30234,27 +30249,6 @@ export function App() {
                                 </Card>
                               </SimpleGrid>
                             ) : null}
-                            {effectiveSelectedSettingsSection === 'notifications' ? (
-                              <SimpleGrid cols={2} spacing="md">
-                                <Card withBorder>
-                                  <Group justify="space-between" align="center">
-                                    <Box>
-                                      <Text fw={700}>{workspaceText(locale, 'settings.notifications.soundAlerts')}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {isMuted
-                                          ? workspaceText(locale, 'settings.notifications.muted')
-                                          : workspaceText(locale, 'settings.notifications.enabled')}
-                                      </Text>
-                                    </Box>
-                                    <Switch
-                                      className="home-settings-theme-switch"
-                                      checked={!isMuted}
-                                      onChange={(event) => setIsMuted(!event.currentTarget.checked)}
-                                    />
-                                  </Group>
-                                </Card>
-                              </SimpleGrid>
-                            ) : null}
                             {effectiveSelectedSettingsSection === 'shortcuts' ? (
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
@@ -30272,73 +30266,6 @@ export function App() {
                                   </Stack>
                                 </Card>
                               </SimpleGrid>
-                            ) : null}
-                            {effectiveSelectedSettingsSection === 'account' ? (
-                              <Card withBorder className="home-settings-action-card home-settings-account-security-card">
-                                <Stack gap={0}>
-                                  <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
-                                    <Box className="home-settings-account-security-copy">
-                                      <Text fw={700}>{workspaceText(locale, 'settings.account.loginPassword')}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {workspaceText(locale, 'settings.account.passwordLead')}
-                                      </Text>
-                                    </Box>
-                                    <Button className="home-settings-account-security-action" size="xs" variant="light" onClick={() => void openChangePasswordWindow()}>
-                                      {workspaceText(locale, 'settings.account.changePassword')}
-                                    </Button>
-                                  </Group>
-                                  <Divider className="home-settings-account-security-divider" />
-                                  <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
-                                    <Box className="home-settings-account-security-copy">
-                                      <Text fw={700}>{autoLoginLabel}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {autoLoginLead}
-                                      </Text>
-                                    </Box>
-                                    <Switch
-                                      className="home-settings-theme-switch home-settings-account-security-action"
-                                      checked={loginPreference?.autoLogin === true}
-                                      disabled={!bridge?.setLoginPreference || loginPreferenceSaving}
-                                      onChange={(event) => void updateAutoLoginPreference(event.currentTarget.checked)}
-                                    />
-                                  </Group>
-                                  <Divider className="home-settings-account-security-divider" />
-                                  <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
-                                    <Box className="home-settings-account-security-copy">
-                                      <Text fw={700}>{rememberLoginInfoLabel}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {rememberedLoginInfoStatusText}
-                                      </Text>
-                                    </Box>
-                                    <Button
-                                      className="home-settings-account-security-action"
-                                      size="xs"
-                                      variant="light"
-                                      disabled={!bridge?.clearRememberedLoginInfo || loginPreferenceSaving || !loginPreference?.rememberLoginInfo}
-                                      onClick={() => void clearRememberedLoginInfo()}
-                                    >
-                                      {clearRememberedLoginLabel}
-                                    </Button>
-                                  </Group>
-                                  <Divider className="home-settings-account-security-divider" />
-                                  <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
-                                    <Box className="home-settings-account-security-copy">
-                                      <Text fw={700}>{workspaceText(locale, 'settings.account.signOut')}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {workspaceText(locale, 'settings.account.signOutLead')}
-                                      </Text>
-                                    </Box>
-                                    <Button
-                                      className="home-settings-account-security-action home-settings-logout-button"
-                                      size="xs"
-                                      variant="light"
-                                      onClick={() => void requestLogoutAndQuit()}
-                                    >
-                                      {workspaceCopy.logout}
-                                    </Button>
-                                  </Group>
-                                </Stack>
-                              </Card>
                             ) : null}
                             {effectiveSelectedSettingsSection === 'about' ? (
                               <Card withBorder>

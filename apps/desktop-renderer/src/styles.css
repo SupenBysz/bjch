@@ -12698,35 +12698,6 @@ textarea.kt4-themed-field__input {
   opacity: 1;
 }
 
-.home-settings-logout-button {
-  --button-bg:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, #ef4444 12%, transparent),
-      color-mix(in srgb, #ef4444 6%, transparent)
-    ),
-    var(--home-surface-soft);
-  --button-hover:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, #ef4444 18%, transparent),
-      color-mix(in srgb, #ef4444 10%, transparent)
-    ),
-    var(--home-surface-soft);
-  --button-color: color-mix(in srgb, #ef4444 82%, var(--home-text));
-  --button-bd: 1px solid color-mix(in srgb, #ef4444 34%, var(--home-border));
-  border: var(--button-bd);
-  background: var(--button-bg);
-  color: var(--button-color);
-  box-shadow: none;
-}
-
-.home-settings-logout-button:hover:not(:disabled) {
-  border-color: color-mix(in srgb, #ef4444 52%, var(--home-border));
-  background: var(--button-hover);
-  color: color-mix(in srgb, #ef4444 92%, var(--home-text));
-}
-
 .home-settings-theme-switch {
   --home-switch-off-track:
     linear-gradient(
