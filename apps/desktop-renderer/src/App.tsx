@@ -457,6 +457,53 @@ function normalizeWhatsAppDuplicateFanExternalUidLookup(value: unknown) {
   return normalized;
 }
 
+function buildWhatsAppDuplicateFanCanonicalLookupRow(input: {
+  conversationId?: unknown;
+  peerId?: unknown;
+  title?: unknown;
+  phone?: unknown;
+  titlePhone?: unknown;
+  externalUid?: unknown;
+}): ContactConversationListLookupV1 | null {
+  const phone =
+    normalizeWhatsAppDuplicateFanPhoneLookup(input.phone) ||
+    normalizeWhatsAppDuplicateFanPhoneLookup(input.titlePhone) ||
+    normalizeWhatsAppDuplicateFanPhoneLookup(input.peerId) ||
+    normalizeWhatsAppDuplicateFanPhoneLookup(input.conversationId);
+  const externalUid =
+    normalizeWhatsAppDuplicateFanExternalUidLookup(input.externalUid) ||
+    normalizeWhatsAppDuplicateFanExternalUidLookup(input.peerId) ||
+    normalizeWhatsAppDuplicateFanExternalUidLookup(input.conversationId) ||
+    (phone ? `${phone}@c.us` : '');
+  const conversationId =
+    normalizeCurrentConversationDecorationText(input.conversationId) ||
+    (externalUid ? `whatsapp:${externalUid}` : phone ? `whatsapp:${phone}@c.us` : '');
+  const peerId =
+    normalizeWhatsAppDuplicateFanLookupText(input.peerId) ||
+    externalUid ||
+    (phone ? `${phone}@c.us` : '');
+  const title =
+    normalizeCurrentConversationDecorationText(input.title) ||
+    phone ||
+    externalUid ||
+    peerId ||
+    conversationId;
+
+  if (!conversationId || !title || (!phone && !externalUid)) {
+    return null;
+  }
+
+  return {
+    conversationId,
+    peerId: peerId || undefined,
+    title,
+    phone: phone || undefined,
+    titlePhone: phone || undefined,
+    kind: 'user',
+    active: true
+  };
+}
+
 function normalizeTelegramDuplicateFanLookupText(value: unknown) {
   return typeof value === 'string'
     ? value.trim().replace(/^telegram:/i, '').replace(/^tg:/i, '').trim()
@@ -895,11 +942,10 @@ function formatWhatsAppDuplicateFanRecentTime(value: string) {
   return date.toLocaleString([], { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
-function buildWhatsAppDuplicateFanDetailRecords(
-  matches: DesktopDuplicateFanBatchMatchV1[] | null | undefined,
-  selfContext: WhatsAppDuplicateFanSelfContext
+function buildWhatsAppDuplicateFanDetailRecordsFromMatches(
+  matches: DesktopDuplicateFanBatchMatchV1[] | null | undefined
 ): WhatsAppDuplicateFanDetailRecord[] {
-  return filterWhatsAppDuplicateFanMatches(matches, selfContext).map((match, index) => {
+  return (Array.isArray(matches) ? matches : []).map((match, index) => {
     const rawBusinessAccount = normalizeWhatsAppDuplicateFanDetailText(match.businessAccountDisplayName) || '-';
     const businessAccount = maskWhatsAppDuplicateFanAccountDisplay(rawBusinessAccount) || '-';
     const rawPhone =
@@ -925,6 +971,13 @@ function buildWhatsAppDuplicateFanDetailRecords(
       lastContactedAtText: formatWhatsAppDuplicateFanRecentTime(lastContactedAt)
     };
   });
+}
+
+function buildWhatsAppDuplicateFanDetailRecords(
+  matches: DesktopDuplicateFanBatchMatchV1[] | null | undefined,
+  selfContext: WhatsAppDuplicateFanSelfContext
+): WhatsAppDuplicateFanDetailRecord[] {
+  return buildWhatsAppDuplicateFanDetailRecordsFromMatches(filterWhatsAppDuplicateFanMatches(matches, selfContext));
 }
 
 function WhatsAppDuplicateFanIcon({ size = 16 }: { size?: number }) {
@@ -12410,7 +12463,9 @@ function buildHomeWorkspaceToolTabId(tool: WorkbenchTool): HomeWorkspaceTabID {
 
 const PLATFORM_AUTO_RESTORE_CONCURRENCY = 2;
 const PLATFORM_AUTO_RESTORE_READY_CLEAR_MS = 1800;
+const PLATFORM_AUTO_RESTORE_UNCONFIRMED_CLEAR_MS = 3000;
 const PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS = 9000;
+const PLATFORM_AUTO_RESTORE_COMPLETED_SNAPSHOT_PROGRESS_TTL_MS = 2500;
 const PLATFORM_AUTO_RESTORE_VISUAL_READY_MS = 30_000;
 const PLATFORM_OBSERVED_LOGGED_OUT_GRACE_MS = 30_000;
 
@@ -12419,6 +12474,18 @@ function clampPlatformAutoRestoreProgress(value: number) {
     return 0;
   }
   return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+function isPlatformAutoRestoreActiveProgressStatus(status: PlatformAutoRestoreStatus | null | undefined) {
+  return status === 'waiting' || status === 'creating' || status === 'loading' || status === 'checking';
+}
+
+function shouldRetainPlatformAutoRestoreTerminalProgress(status: PlatformAutoRestoreStatus | null | undefined) {
+  return status === 'failed' || status === 'unconfirmed';
+}
+
+function isPlatformAutoRestoreVisibleProgressStatus(status: PlatformAutoRestoreStatus | null | undefined) {
+  return isPlatformAutoRestoreActiveProgressStatus(status) || shouldRetainPlatformAutoRestoreTerminalProgress(status);
 }
 
 function buildPlatformAutoRestorePromptKey(userId: string | null, instances: DesktopPlatformInstanceV1[]) {
@@ -12723,6 +12790,7 @@ export function App() {
     Record<string, PlatformAutoRestoreVisualReadyState>
   >({});
   const autoRestoreProgressByInstanceIdRef = useRef<Record<string, PlatformAutoRestoreProgressState>>({});
+  const autoRestoreVisualReadyByInstanceIdRef = useRef<Record<string, PlatformAutoRestoreVisualReadyState>>({});
   const autoRestorePromptedKeyRef = useRef<string | null>(null);
   const autoRestoreRunIdRef = useRef(0);
   const autoRestoreProgressClearTimersRef = useRef<Map<string, number>>(new Map());
@@ -13807,6 +13875,18 @@ export function App() {
     }
   };
 
+  const clearPlatformAutoRestoreProgress = (instanceId: string) => {
+    clearPlatformAutoRestoreProgressTimer(instanceId);
+    setAutoRestoreProgressByInstanceId((current) => {
+      if (!current[instanceId]) {
+        return current;
+      }
+      const next = { ...current };
+      delete next[instanceId];
+      return next;
+    });
+  };
+
   const clearPlatformAutoRestoreVisualReadyTimer = (instanceId: string) => {
     const timer = autoRestoreVisualReadyClearTimersRef.current.get(instanceId);
     if (timer) {
@@ -13834,14 +13914,7 @@ export function App() {
     clearPlatformAutoRestoreProgressTimer(instanceId);
     const timer = window.setTimeout(() => {
       autoRestoreProgressClearTimersRef.current.delete(instanceId);
-      setAutoRestoreProgressByInstanceId((current) => {
-        if (!current[instanceId]) {
-          return current;
-        }
-        const next = { ...current };
-        delete next[instanceId];
-        return next;
-      });
+      clearPlatformAutoRestoreProgress(instanceId);
     }, delayMs);
     autoRestoreProgressClearTimersRef.current.set(instanceId, timer);
   };
@@ -13854,6 +13927,7 @@ export function App() {
       }
       const next = { ...current };
       delete next[instanceId];
+      autoRestoreVisualReadyByInstanceIdRef.current = next;
       return next;
     });
   };
@@ -13861,6 +13935,7 @@ export function App() {
   const clearAllPlatformAutoRestoreVisualReady = () => {
     autoRestoreVisualReadyClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     autoRestoreVisualReadyClearTimersRef.current.clear();
+    autoRestoreVisualReadyByInstanceIdRef.current = {};
     setAutoRestoreVisualReadyByInstanceId({});
   };
 
@@ -13868,14 +13943,18 @@ export function App() {
     const safeReadyAt = Number.isFinite(readyAt) ? readyAt : Date.now();
     const expiresAt = safeReadyAt + PLATFORM_AUTO_RESTORE_VISUAL_READY_MS;
     clearPlatformAutoRestoreVisualReadyTimer(instanceId);
-    setAutoRestoreVisualReadyByInstanceId((current) => ({
-      ...current,
-      [instanceId]: {
-        runId,
-        readyAt: safeReadyAt,
-        expiresAt
-      }
-    }));
+    setAutoRestoreVisualReadyByInstanceId((current) => {
+      const next = {
+        ...current,
+        [instanceId]: {
+          runId,
+          readyAt: safeReadyAt,
+          expiresAt
+        }
+      };
+      autoRestoreVisualReadyByInstanceIdRef.current = next;
+      return next;
+    });
     const delayMs = Math.max(0, expiresAt - Date.now());
     const timer = window.setTimeout(() => {
       autoRestoreVisualReadyClearTimersRef.current.delete(instanceId);
@@ -13886,6 +13965,7 @@ export function App() {
         }
         const next = { ...current };
         delete next[instanceId];
+        autoRestoreVisualReadyByInstanceIdRef.current = next;
         return next;
       });
     }, delayMs);
@@ -13899,12 +13979,32 @@ export function App() {
 
     autoRestoreRunIdRef.current = Math.max(autoRestoreRunIdRef.current, snapshot.runId);
     setAutoRestoreRunning(snapshot.running);
+    const completedAtMs = Date.parse(snapshot.completedAt ?? snapshot.updatedAt);
+    const terminalProgressExpired =
+      !snapshot.running &&
+      Number.isFinite(completedAtMs) &&
+      Date.now() - completedAtMs > PLATFORM_AUTO_RESTORE_COMPLETED_SNAPSHOT_PROGRESS_TTL_MS;
     setAutoRestoreProgressByInstanceId((current) => {
       const next = { ...current };
       const snapshotInstanceIds = new Set<string>();
       for (const account of snapshot.accounts) {
         snapshotInstanceIds.add(account.instanceId);
-        if (account.status === 'waiting' || account.status === 'creating' || account.status === 'loading' || account.status === 'checking') {
+        const visualReady = autoRestoreVisualReadyByInstanceIdRef.current[account.instanceId] ?? null;
+        const visualReadyActive = Boolean(visualReady && visualReady.expiresAt > Date.now());
+        if (visualReadyActive) {
+          clearPlatformAutoRestoreProgressTimer(account.instanceId);
+          delete next[account.instanceId];
+          continue;
+        }
+        const shouldWriteProgress =
+          isPlatformAutoRestoreActiveProgressStatus(account.status) ||
+          (!terminalProgressExpired && shouldRetainPlatformAutoRestoreTerminalProgress(account.status));
+        if (!shouldWriteProgress) {
+          clearPlatformAutoRestoreProgressTimer(account.instanceId);
+          delete next[account.instanceId];
+          continue;
+        }
+        if (isPlatformAutoRestoreActiveProgressStatus(account.status)) {
           clearPlatformAutoRestoreProgressTimer(account.instanceId);
         }
         next[account.instanceId] = {
@@ -13915,7 +14015,8 @@ export function App() {
         };
       }
       for (const instanceId of Object.keys(next)) {
-        if (!snapshotInstanceIds.has(instanceId) && !current[instanceId]) {
+        if (!snapshotInstanceIds.has(instanceId)) {
+          clearPlatformAutoRestoreProgressTimer(instanceId);
           delete next[instanceId];
         }
       }
@@ -13924,9 +14025,7 @@ export function App() {
 
     for (const account of snapshot.accounts) {
       if (account.status === 'ready' || account.status === 'skipped') {
-        if (!autoRestoreProgressClearTimersRef.current.has(account.instanceId)) {
-          schedulePlatformAutoRestoreProgressClear(account.instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
-        }
+        clearPlatformAutoRestoreProgress(account.instanceId);
         if (account.status === 'ready') {
           const readyAt = Date.parse(account.completedAt ?? account.updatedAt) || Date.now();
           setPlatformAutoRestoreVisualReady(account.instanceId, snapshot.runId, readyAt);
@@ -13934,11 +14033,18 @@ export function App() {
           clearPlatformAutoRestoreVisualReady(account.instanceId);
         }
       } else if (account.status === 'failed') {
-        if (!autoRestoreProgressClearTimersRef.current.has(account.instanceId)) {
+        if (terminalProgressExpired) {
+          clearPlatformAutoRestoreProgress(account.instanceId);
+        } else if (!autoRestoreProgressClearTimersRef.current.has(account.instanceId)) {
           schedulePlatformAutoRestoreProgressClear(account.instanceId, PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS);
         }
         clearPlatformAutoRestoreVisualReady(account.instanceId);
       } else if (account.status === 'unconfirmed') {
+        if (terminalProgressExpired) {
+          clearPlatformAutoRestoreProgress(account.instanceId);
+        } else if (!autoRestoreProgressClearTimersRef.current.has(account.instanceId)) {
+          schedulePlatformAutoRestoreProgressClear(account.instanceId, PLATFORM_AUTO_RESTORE_UNCONFIRMED_CLEAR_MS);
+        }
         clearPlatformAutoRestoreVisualReady(account.instanceId);
       } else {
         clearPlatformAutoRestoreVisualReady(account.instanceId);
@@ -13952,26 +14058,26 @@ export function App() {
       !autoRestorePromptOpenRef.current
     ) {
       autoRestoreCompletedToastRunIdRef.current = snapshot.runId;
-	      if (snapshot.failedCount > 0) {
-	        showAppMessage(
-	          resolveDesktopUiBinaryValue(
-	            locale,
-	            `已恢复 ${snapshot.successCount} 个账号，${snapshot.failedCount} 个需要手动打开。`,
-	            `${snapshot.successCount} account(s) restored; ${snapshot.failedCount} need manual opening.`
-	          ),
-	          'error'
-	        );
-	      } else if (snapshot.unconfirmedCount > 0) {
-	        showAppMessage(
-	          resolveDesktopUiBinaryValue(
-	            locale,
-	            `已恢复 ${snapshot.successCount} 个账号，${snapshot.unconfirmedCount} 个待打开确认。`,
-	            `${snapshot.successCount} account(s) restored; ${snapshot.unconfirmedCount} need checking.`
-	          ),
-	          'info'
-	        );
-	      } else {
-	        showAppMessage(
+      if (snapshot.failedCount > 0) {
+        showAppMessage(
+          resolveDesktopUiBinaryValue(
+            locale,
+            `已恢复 ${snapshot.successCount} 个账号，${snapshot.failedCount} 个需要手动打开。`,
+            `${snapshot.successCount} account(s) restored; ${snapshot.failedCount} need manual opening.`
+          ),
+          'error'
+        );
+      } else if (snapshot.unconfirmedCount > 0) {
+        showAppMessage(
+          resolveDesktopUiBinaryValue(
+            locale,
+            `已恢复 ${snapshot.successCount} 个账号，${snapshot.unconfirmedCount} 个待打开确认。`,
+            `${snapshot.successCount} account(s) restored; ${snapshot.unconfirmedCount} need checking.`
+          ),
+          'info'
+        );
+      } else {
+        showAppMessage(
           resolveDesktopUiBinaryValue(
             locale,
             `已恢复 ${snapshot.successCount} 个社交账号${snapshot.skippedCount > 0 ? `，跳过 ${snapshot.skippedCount} 个` : ''}。`,
@@ -13998,23 +14104,10 @@ export function App() {
     }
 
     const currentProgress = autoRestoreProgressByInstanceIdRef.current[instanceId] ?? null;
-    if (currentProgress?.status === 'failed') {
-      return;
-    }
-
     const occurredAtMs = typeof payload.occurredAt === 'string' ? new Date(payload.occurredAt).getTime() : Number.NaN;
     const readyAt = Number.isFinite(occurredAtMs) ? occurredAtMs : Date.now();
-    const message = typeof payload.reason === 'string' && payload.reason.trim()
-      ? payload.reason.trim()
-      : currentProgress?.message;
-
     if (currentProgress) {
-      setPlatformAutoRestoreProgress(instanceId, {
-        status: 'ready',
-        progress: 100,
-        message
-      });
-      schedulePlatformAutoRestoreProgressClear(instanceId, PLATFORM_AUTO_RESTORE_READY_CLEAR_MS);
+      clearPlatformAutoRestoreProgress(instanceId);
     }
     setPlatformAutoRestoreVisualReady(instanceId, autoRestoreRunIdRef.current, readyAt);
   };
@@ -14022,6 +14115,10 @@ export function App() {
   useEffect(() => {
     autoRestoreProgressByInstanceIdRef.current = autoRestoreProgressByInstanceId;
   }, [autoRestoreProgressByInstanceId]);
+
+  useEffect(() => {
+    autoRestoreVisualReadyByInstanceIdRef.current = autoRestoreVisualReadyByInstanceId;
+  }, [autoRestoreVisualReadyByInstanceId]);
 
   useEffect(() => {
     if (!bridge?.onPlatformVisualReady) {
@@ -20138,6 +20235,14 @@ export function App() {
       return null;
     }
     const primaryValue = phone || externalUid;
+    const row = buildWhatsAppDuplicateFanCanonicalLookupRow({
+      conversationId,
+      peerId: rawPeer,
+      title: rawTitle,
+      phone,
+      titlePhone,
+      externalUid
+    });
     return {
       key: ['whatsapp:conversation', conversationId, externalUid, phone].filter(Boolean).join(':'),
       rawInput: primaryValue,
@@ -20146,7 +20251,8 @@ export function App() {
       matchedBy: phone ? 'phone' as const : 'whatsapp_id' as const,
       conversationId,
       externalUid,
-      phone
+      phone,
+      row
     };
   }, [
     contactProfileObservedConversation?.conversationId,
@@ -20395,31 +20501,140 @@ export function App() {
 
   const openWhatsAppDuplicateFanDetailWindow = useCallback((
     state: WhatsAppDuplicateFanBadgeState,
-    fallbackPhone?: string,
-    selfContext: WhatsAppDuplicateFanSelfContext = whatsappDuplicateFanSelfContext
+    options?: {
+      fallbackPhone?: string;
+      source?: WhatsAppDuplicateFanDetailWindowPayloadV1['source'];
+      selfContext?: WhatsAppDuplicateFanSelfContext;
+      lookupRow?: ContactConversationListLookupV1 | null;
+    }
   ) => {
     if (state.status !== 'hit') {
-      return;
-    }
-    const records = buildWhatsAppDuplicateFanDetailRecords(state.matches, selfContext);
-    if (!records.length) {
       return;
     }
     if (!bridge?.openWhatsAppDuplicateFanDetailWindow) {
       return;
     }
-    void bridge.openWhatsAppDuplicateFanDetailWindow({
-      locale,
-      theme: colorMode,
-      source: fallbackPhone ? 'top-search-badge' : 'statusbar-badge',
-      phone:
-        maskWhatsAppDuplicateFanDetailPhoneDisplay(fallbackPhone) ||
-        maskWhatsAppDuplicateFanDetailPhoneDisplay(state.normalizedValue) ||
-        maskWhatsAppDuplicateFanDetailPhoneDisplay(records[0]?.phone) ||
-        '-',
-      records
+    const source = options?.source ?? (options?.fallbackPhone ? 'top-search-badge' : 'statusbar-badge');
+    const selfContext = options?.selfContext ?? whatsappDuplicateFanSelfContext;
+    const fallbackRecords = buildWhatsAppDuplicateFanDetailRecords(state.matches, selfContext);
+    const resolvePhone = (records: WhatsAppDuplicateFanDetailRecord[]) =>
+      maskWhatsAppDuplicateFanDetailPhoneDisplay(options?.fallbackPhone) ||
+      maskWhatsAppDuplicateFanDetailPhoneDisplay(state.normalizedValue) ||
+      maskWhatsAppDuplicateFanDetailPhoneDisplay(records[0]?.phone) ||
+      '-';
+    const openPayload = (payload: Omit<WhatsAppDuplicateFanDetailWindowPayloadV1, 'locale' | 'theme' | 'source'>) =>
+      bridge.openWhatsAppDuplicateFanDetailWindow({
+        locale,
+        theme: colorMode,
+        source,
+        ...payload
+      });
+    const shouldUseCanonicalLookup =
+      selectedPlatform === 'whatsapp' &&
+      selectedInstance &&
+      options?.lookupRow &&
+      bridge.requestConversationListDecorations;
+    if (shouldUseCanonicalLookup) {
+      void (async () => {
+        await openPayload({
+          phone: resolvePhone(fallbackRecords),
+          loading: true,
+          records: []
+        });
+        try {
+          const response = await bridge.requestConversationListDecorations?.({
+            platform: 'whatsapp',
+            accountId: selectedInstance.instanceId,
+            rows: [options.lookupRow as ContactConversationListLookupV1],
+            currentAccountDisplayName: selfContext.accountDisplayName ?? undefined,
+            currentAccountUid: selfContext.accountUid ?? undefined,
+            currentAccountPhone: selfContext.accountPhone ?? undefined,
+            force: true,
+            decorationMode: 'duplicate_only'
+          });
+          const duplicateFan = Array.isArray(response?.decorations)
+            ? response.decorations[0]?.duplicateFan
+            : null;
+          const canonicalRecords = buildWhatsAppDuplicateFanDetailRecordsFromMatches(duplicateFan?.matches);
+          const normalizedValue =
+            normalizeCurrentConversationDecorationText(duplicateFan?.normalizedValue) ||
+            state.normalizedValue ||
+            options.fallbackPhone ||
+            '';
+          const nextState: WhatsAppDuplicateFanBadgeState = canonicalRecords.length > 0
+            ? {
+                status: 'hit',
+                key: state.key,
+                matchedBy: duplicateFan?.matchedBy ?? state.matchedBy,
+                matchCount: canonicalRecords.length,
+                normalizedValue,
+                externalUid: state.externalUid,
+                phone: normalizeWhatsAppDuplicateFanPhoneLookup(normalizedValue) || state.phone,
+                matches: Array.isArray(duplicateFan?.matches) ? duplicateFan.matches : [],
+                tooltip: duplicateFan?.tooltip || state.tooltip || '查看重粉记录'
+              }
+            : {
+                status: 'not_hit',
+                key: state.key,
+                matchedBy: duplicateFan?.matchedBy ?? state.matchedBy,
+                normalizedValue,
+                externalUid: state.externalUid,
+                phone: normalizeWhatsAppDuplicateFanPhoneLookup(normalizedValue) || state.phone,
+                matches: []
+              };
+          if (source === 'top-search-badge' && state.key) {
+            whatsappDuplicateFanLookupCacheRef.current.set(
+              buildWhatsAppDuplicateFanLookupCacheKey(state.key, whatsappDuplicateFanSelfFingerprint),
+              nextState
+            );
+            const currentPhoneKey = 'whatsapp:phone:' + normalizeWhatsAppDuplicateFanPhoneLookup(whatsappDirectChatPhoneInput);
+            if (currentPhoneKey === state.key) {
+              setWhatsappDirectChatDuplicateFan(nextState);
+            }
+          }
+          await openPayload({
+            phone: resolvePhone(canonicalRecords),
+            loading: false,
+            records: canonicalRecords
+          });
+          return;
+        } catch (error) {
+          console.warn('[workspace] whatsapp duplicate fan canonical detail refresh failed', error);
+        }
+        if (fallbackRecords.length) {
+          await openPayload({
+            phone: resolvePhone(fallbackRecords),
+            loading: false,
+            records: fallbackRecords
+          });
+          return;
+        }
+        await openPayload({
+          phone: resolvePhone([]),
+          loading: false,
+          errorMessage: '重粉详情加载失败，请重试',
+          records: []
+        });
+      })();
+      return;
+    }
+    if (!fallbackRecords.length) {
+      return;
+    }
+    void openPayload({
+      phone: resolvePhone(fallbackRecords),
+      records: fallbackRecords
     });
-  }, [bridge, colorMode, locale, whatsappDuplicateFanSelfContext]);
+  }, [
+    bridge,
+    colorMode,
+    locale,
+    selectedInstance,
+    selectedPlatform,
+    whatsappDirectChatPhoneInput,
+    whatsappDuplicateFanSelfContext,
+    whatsappDuplicateFanSelfFingerprint
+  ]);
   const statusBarCurrentConversationDuplicateFan =
     activeCurrentConversationDecorationDuplicateFan?.platform === selectedPlatform
       ? activeCurrentConversationDecorationDuplicateFan.badge
@@ -24284,7 +24499,13 @@ export function App() {
                 const autoRestoreVisualReady =
                   effectiveStatus === 'authenticated' &&
                   Boolean(resolvePlatformAutoRestoreVisualReadyState(instance.instanceId));
-                const autoRestoreProgressValue = autoRestoreProgress
+                const shouldShowAutoRestoreProgress = Boolean(
+                  autoRestoreProgress &&
+                  !autoRestoreVisualReady &&
+                  isPlatformAutoRestoreVisibleProgressStatus(autoRestoreProgress.status) &&
+                  (isPlatformAutoRestoreActiveProgressStatus(autoRestoreProgress.status) || effectiveStatus !== 'authenticated')
+                );
+                const autoRestoreProgressValue = shouldShowAutoRestoreProgress && autoRestoreProgress
                   ? clampPlatformAutoRestoreProgress(autoRestoreProgress.progress)
                   : 0;
                 const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
@@ -24345,17 +24566,17 @@ export function App() {
                       <Group gap="sm" wrap="nowrap" className="workspace-port-nav-item__main">
                         <Box
                           className={`workspace-port-nav-item__icon${isDimmed ? ' is-dimmed' : ''}${
-                            autoRestoreProgress ? ' workspace-platform-auto-restore-avatar' : ''
+                            shouldShowAutoRestoreProgress ? ' workspace-platform-auto-restore-avatar' : ''
                           }`}
-                          data-auto-restore-status={autoRestoreProgress?.status}
+                          data-auto-restore-status={shouldShowAutoRestoreProgress ? autoRestoreProgress?.status : undefined}
                           data-auto-restore-visual-ready={autoRestoreVisualReady ? 'true' : undefined}
                           title={
-                            autoRestoreProgress
+                            shouldShowAutoRestoreProgress && autoRestoreProgress
                               ? formatPlatformAutoRestoreTooltip(autoRestoreProgress, locale)
                               : undefined
                           }
                           style={
-                            autoRestoreProgress
+                            shouldShowAutoRestoreProgress
                               ? ({
                                   '--platform-auto-restore-progress': `${autoRestoreProgressValue}%`
                                 } as CSSProperties)
@@ -25102,9 +25323,14 @@ export function App() {
                           onClick={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
+                            const phone = normalizeWhatsAppDuplicateFanPhoneLookup(whatsappDirectChatPhoneInput);
                             openWhatsAppDuplicateFanDetailWindow(
                               whatsappDirectChatDuplicateFan,
-                              normalizeWhatsAppDuplicateFanPhoneLookup(whatsappDirectChatPhoneInput)
+                              {
+                                fallbackPhone: phone,
+                                source: 'top-search-badge',
+                                lookupRow: buildWhatsAppDuplicateFanCanonicalLookupRow({ phone })
+                              }
                             );
                           }}
                         >
@@ -25522,7 +25748,13 @@ export function App() {
                           const autoRestoreVisualReady =
                             effectiveStatus === 'authenticated' &&
                             Boolean(resolvePlatformAutoRestoreVisualReadyState(instance.instanceId));
-                          const autoRestoreProgressValue = autoRestoreProgress
+                          const shouldShowAutoRestoreProgress = Boolean(
+                            autoRestoreProgress &&
+                            !autoRestoreVisualReady &&
+                            isPlatformAutoRestoreVisibleProgressStatus(autoRestoreProgress.status) &&
+                            (isPlatformAutoRestoreActiveProgressStatus(autoRestoreProgress.status) || effectiveStatus !== 'authenticated')
+                          );
+                          const autoRestoreProgressValue = shouldShowAutoRestoreProgress && autoRestoreProgress
                             ? clampPlatformAutoRestoreProgress(autoRestoreProgress.progress)
                             : 0;
                           const portTitle = identityDisplay.title === instance.instanceId ? instance.displayName : identityDisplay.title;
@@ -25588,19 +25820,19 @@ export function App() {
                               </span>
                               <span
                                 className={`workspace-primary-platform-child__icon${
-                                  autoRestoreProgress ? ' workspace-platform-auto-restore-avatar' : ''
+                                  shouldShowAutoRestoreProgress ? ' workspace-platform-auto-restore-avatar' : ''
                                 }`}
-                                data-auto-restore-status={autoRestoreProgress?.status}
+                                data-auto-restore-status={shouldShowAutoRestoreProgress ? autoRestoreProgress?.status : undefined}
                                 data-auto-restore-visual-ready={autoRestoreVisualReady ? 'true' : undefined}
                                 title={
-                                  autoRestoreProgress
+                                  shouldShowAutoRestoreProgress && autoRestoreProgress
                                     ? formatPlatformAutoRestoreTooltip(autoRestoreProgress, locale)
                                     : undefined
                                 }
                                 style={
                                   {
                                     '--platform-avatar-border': platform.brandColor ?? navAccentColor,
-                                    ...(autoRestoreProgress
+                                    ...(shouldShowAutoRestoreProgress
                                       ? {
                                           '--platform-auto-restore-progress': `${autoRestoreProgressValue}%`
                                         }
@@ -30868,8 +31100,15 @@ export function App() {
                           aria-label={`查看 ${statusBarCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
                           onClick={() => openWhatsAppDuplicateFanDetailWindow(
                             statusBarCurrentConversationDuplicateFan,
-                            statusBarCurrentConversationDuplicateFanLookup?.normalizedValue,
-                            statusBarCurrentConversationDuplicateFanSelfContext
+                            {
+                              fallbackPhone: statusBarCurrentConversationDuplicateFanLookup?.normalizedValue,
+                              source: 'statusbar-badge',
+                              selfContext: statusBarCurrentConversationDuplicateFanSelfContext,
+                              lookupRow:
+                                selectedPlatform === 'whatsapp'
+                                  ? whatsappCurrentConversationDuplicateFanLookup?.row ?? null
+                                  : null
+                            }
                           )}
                         >
                           <span className="workspace-statusbar__meta-icon workspace-statusbar__duplicate-fan-icon" aria-hidden="true">
