@@ -171,6 +171,7 @@ body.kt4-account-menu-window-page #root {
   --kt4-window-text: #ffffff;
   --kt4-window-text-muted: rgba(255, 255, 255, 0.72);
   --kt4-window-text-subtle: rgba(255, 255, 255, 0.48);
+  --kt4-window-muted: rgba(255, 255, 255, 0.6);
   --kt4-window-border: rgba(255, 212, 125, 0.14);
   --kt4-window-divider: rgba(255, 212, 125, 0.12);
   --kt4-window-accent: #ffd47d;
@@ -191,6 +192,7 @@ body.kt4-account-menu-window-page #root {
   --kt4-window-text: #24170b;
   --kt4-window-text-muted: rgba(75, 57, 34, 0.74);
   --kt4-window-text-subtle: rgba(111, 87, 58, 0.58);
+  --kt4-window-muted: rgba(111, 87, 58, 0.62);
   --kt4-window-border: rgba(201, 153, 47, 0.2);
   --kt4-window-divider: rgba(201, 153, 47, 0.16);
   --kt4-window-accent: #8f6200;
@@ -3934,6 +3936,27 @@ select {
 .quick-phrase-tree-drag-handle[data-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.46;
+}
+
+.quick-phrase-tree-pin-button {
+  color: var(--kt4-window-muted) !important;
+  background: transparent !important;
+}
+
+.quick-phrase-tree-pin-button[data-pinned='true'] {
+  color: var(--kt4-window-accent) !important;
+  background: var(--kt4-window-accent-soft) !important;
+}
+
+.quick-phrase-tree-pin-button:hover,
+.quick-phrase-tree-pin-button:focus-visible {
+  color: var(--kt4-window-accent) !important;
+  background: color-mix(in srgb, var(--kt4-window-accent-soft) 82%, transparent) !important;
+}
+
+.quick-phrase-tree-pin-button[data-pending='true'] {
+  cursor: wait;
+  opacity: 0.58;
 }
 
 .quick-phrase-tree-phrase-copy {
@@ -10843,7 +10866,9 @@ textarea.kt4-themed-field__input {
   line-height: 1.35;
 }
 
-.platform-quick-phrase-dock__settings-menu {
+.platform-quick-phrase-dock__settings-menu,
+.platform-quick-phrase-dock__pin-menu,
+.quick-phrase-tree-pin-menu {
   padding: 6px !important;
   max-height: min(420px, calc(100vh - 96px));
   overflow-y: auto;
@@ -10859,7 +10884,9 @@ textarea.kt4-themed-field__input {
   box-shadow: 0 16px 34px rgba(15, 23, 42, 0.32) !important;
 }
 
-.platform-quick-phrase-dock__settings-menu .mantine-Menu-item {
+.platform-quick-phrase-dock__settings-menu .mantine-Menu-item,
+.platform-quick-phrase-dock__pin-menu .mantine-Menu-item,
+.quick-phrase-tree-pin-menu .mantine-Menu-item {
   min-height: 30px;
   border-radius: 6px !important;
   color: var(--kt4-window-text-muted, rgba(255, 255, 255, 0.72)) !important;
@@ -10868,18 +10895,40 @@ textarea.kt4-themed-field__input {
 }
 
 .platform-quick-phrase-dock__settings-menu .mantine-Menu-item:hover,
-.platform-quick-phrase-dock__settings-menu .mantine-Menu-item[data-hovered='true'] {
+.platform-quick-phrase-dock__settings-menu .mantine-Menu-item[data-hovered='true'],
+.platform-quick-phrase-dock__pin-menu .mantine-Menu-item:hover,
+.platform-quick-phrase-dock__pin-menu .mantine-Menu-item[data-hovered='true'],
+.quick-phrase-tree-pin-menu .mantine-Menu-item:hover,
+.quick-phrase-tree-pin-menu .mantine-Menu-item[data-hovered='true'] {
   background: color-mix(in srgb, var(--kt4-window-accent-soft, rgba(255, 212, 125, 0.12)) 86%, transparent) !important;
   color: var(--kt4-window-text, #ffffff) !important;
 }
 
-.platform-quick-phrase-dock__settings-menu .mantine-Menu-item[data-selected='true'] {
+.platform-quick-phrase-dock__settings-menu .mantine-Menu-item[data-selected='true'],
+.platform-quick-phrase-dock__pin-menu .mantine-Menu-item[data-selected='true'],
+.quick-phrase-tree-pin-menu .mantine-Menu-item[data-selected='true'] {
   background: color-mix(in srgb, var(--kt4-window-accent-soft, rgba(255, 212, 125, 0.12)) 92%, transparent) !important;
   color: var(--kt4-window-text, #ffffff) !important;
 }
 
-.platform-quick-phrase-dock__settings-menu .mantine-Menu-item[data-selected='true'] svg {
+.platform-quick-phrase-dock__settings-menu .mantine-Menu-item[data-selected='true'] svg,
+.platform-quick-phrase-dock__pin-menu .mantine-Menu-item[data-selected='true'] svg,
+.quick-phrase-tree-pin-menu .mantine-Menu-item[data-selected='true'] svg {
   color: var(--kt4-window-accent, #ffd47d) !important;
+}
+
+.platform-quick-phrase-dock__pin-menu .mantine-Menu-item:disabled,
+.platform-quick-phrase-dock__pin-menu .mantine-Menu-item[data-disabled='true'],
+.quick-phrase-tree-pin-menu .mantine-Menu-item:disabled,
+.quick-phrase-tree-pin-menu .mantine-Menu-item[data-disabled='true'] {
+  opacity: 0.62;
+  color: var(--kt4-window-text-muted, rgba(255, 255, 255, 0.56)) !important;
+}
+
+.platform-quick-phrase-dock__pin-menu .mantine-Menu-item[data-selected='true'][data-disabled='true'],
+.quick-phrase-tree-pin-menu .mantine-Menu-item[data-selected='true'][data-disabled='true'] {
+  opacity: 1;
+  color: var(--kt4-window-text, #ffffff) !important;
 }
 
 .platform-quick-phrase-dock__controls {
@@ -11018,14 +11067,6 @@ textarea.kt4-themed-field__input {
   border-color: var(--kt4-window-accent-border, rgba(255, 212, 125, 0.26)) !important;
   background: color-mix(in srgb, var(--kt4-window-accent-soft, rgba(255, 212, 125, 0.12)) 76%, var(--kt4-window-surface, #171717) 24%) !important;
   color: var(--kt4-window-text, #ffffff) !important;
-}
-
-.platform-quick-phrase-dock__sort-toggle[data-direction='desc'],
-.platform-quick-phrase-dock__sort-toggle[data-direction='asc'],
-.platform-quick-phrase-dock__sort-toggle[data-direction='custom'] {
-  border-color: var(--kt4-window-accent-border, rgba(255, 212, 125, 0.26)) !important;
-  background: color-mix(in srgb, var(--kt4-window-accent-soft, rgba(255, 212, 125, 0.12)) 84%, var(--kt4-window-surface-soft, #202020) 16%) !important;
-  color: var(--kt4-window-accent, #ffd47d) !important;
 }
 
 .platform-quick-phrase-dock__sort-toggle:disabled {
@@ -11170,12 +11211,24 @@ textarea.kt4-themed-field__input {
 
 .platform-quick-phrase-dock__item-pin {
   flex: 0 0 auto;
-  color: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 80%, var(--inner-text-muted, rgba(226, 232, 240, 0.68)));
+  color: var(--inner-text-muted, rgba(226, 232, 240, 0.68)) !important;
+  background: transparent !important;
 }
 
-.platform-quick-phrase-dock__item-pin:hover {
+.platform-quick-phrase-dock__item-pin[data-pinned='true'] {
+  color: var(--home-toolbar-active, #f5c77e) !important;
+  background: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 10%, transparent) !important;
+}
+
+.platform-quick-phrase-dock__item-pin:hover,
+.platform-quick-phrase-dock__item-pin:focus-visible {
   color: var(--home-toolbar-active, #f5c77e);
   background: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 14%, transparent);
+}
+
+.platform-quick-phrase-dock__item-pin[data-pending='true'] {
+  cursor: wait;
+  opacity: 0.58;
 }
 
 .platform-quick-phrase-dock__item-sent {

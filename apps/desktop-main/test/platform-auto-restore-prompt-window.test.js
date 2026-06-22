@@ -42,8 +42,11 @@ test('platform auto restore prompt uses selectable platform tree and in-window r
   assert.match(promptSource, /unconfirmedCount\?: number/);
   assert.match(promptSource, /selectedInstanceIds\?: string\[\]/);
   assert.match(promptSource, /getPlatformAutoRestoreSnapshot\(\): Promise<PlatformAutoRestoreSnapshot \| null>/);
+  assert.match(promptSource, /getPlatformAutoRestoreReadiness\(\): Promise<PlatformAutoRestoreReadinessSnapshot>/);
   assert.match(promptSource, /startPlatformAutoRestore\(args: \{/);
   assert.match(promptSource, /onPlatformAutoRestoreSnapshotChanged/);
+  assert.match(promptSource, /onPlatformAutoRestoreReadinessChanged/);
+  assert.match(promptSource, /readinessAccountMap\.get\(account\.instanceId\)/);
   assert.doesNotMatch(promptSource, /warmPlatformInstance\(args: \{ platform: string; instanceId: string \}\)/);
   assert.doesNotMatch(promptSource, /const RESTORE_CONCURRENCY = 2/);
   assert.match(promptSource, /const groups = useMemo<PlatformAutoRestoreGroup\[\]>/);
@@ -90,9 +93,17 @@ test('platform auto restore prompt window is larger and returns selected complet
   assert.match(mainSource, /submit-platform-auto-restore-prompt-window/);
   assert.match(mainSource, /interface PlatformAutoRestoreSnapshot/);
   assert.match(mainSource, /function broadcastPlatformAutoRestoreSnapshot/);
+  assert.match(mainSource, /interface PlatformAutoRestoreReadinessSnapshot/);
+  assert.match(mainSource, /function broadcastPlatformAutoRestoreReadinessSnapshot/);
+  assert.match(mainSource, /function upsertPlatformAutoRestoreReadiness/);
+  assert.match(mainSource, /platform-auto-restore-readiness-changed/);
   assert.match(mainSource, /async function startPlatformAutoRestoreCoordinator/);
+  assert.match(mainSource, /accountsToRestore = selectedAccounts\.filter/);
   assert.match(mainSource, /start-platform-auto-restore/);
   assert.match(mainSource, /get-platform-auto-restore-snapshot/);
+  assert.match(mainSource, /get-platform-auto-restore-readiness/);
+  assert.match(mainSource, /status: 'ready'/);
+  assert.match(mainSource, /source: 'visual_ready'/);
 
   assert.match(preloadSource, /keepAliveRecommendationCount\?: number \| null/);
   assert.match(preloadSource, /performanceAssessmentAvailable\?: boolean/);
@@ -103,8 +114,11 @@ test('platform auto restore prompt window is larger and returns selected complet
   assert.match(preloadSource, /completedInPrompt\?: boolean/);
   assert.match(preloadSource, /unconfirmedCount\?: number/);
   assert.match(preloadSource, /interface PlatformAutoRestoreSnapshot/);
+  assert.match(preloadSource, /interface PlatformAutoRestoreReadinessSnapshot/);
   assert.match(preloadSource, /startPlatformAutoRestore\(args: PlatformAutoRestoreStartRequest\)/);
   assert.match(preloadSource, /onPlatformAutoRestoreSnapshotChanged/);
+  assert.match(preloadSource, /getPlatformAutoRestoreReadiness/);
+  assert.match(preloadSource, /onPlatformAutoRestoreReadinessChanged/);
 
   assert.match(rendererSource, /PlatformAutoRestorePromptWindowResult/);
   assert.match(rendererSource, /result\.completedInPrompt/);
@@ -123,7 +137,9 @@ test('platform auto restore prompt window is larger and returns selected complet
   assert.match(rendererSource, /new Set\(result\.selectedInstanceIds/);
   assert.match(rendererSource, /promptInstances\.filter\(\(instance\) => selectedInstanceIds\.has\(instance\.instanceId\)\)/);
   assert.match(rendererSource, /onPlatformAutoRestoreSnapshotChanged/);
+  assert.match(rendererSource, /onPlatformAutoRestoreReadinessChanged/);
   assert.match(rendererSource, /applyPlatformAutoRestoreSnapshot/);
+  assert.match(rendererSource, /applyPlatformAutoRestoreReadinessSnapshot/);
   assert.match(rendererSource, /bridge\.startPlatformAutoRestore/);
   assert.match(rendererSource, /type PlatformAutoRestoreVisualReadyState/);
   assert.match(rendererSource, /PLATFORM_AUTO_RESTORE_VISUAL_READY_MS = 30_000/);

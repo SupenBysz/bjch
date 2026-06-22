@@ -9,7 +9,6 @@ import {
   Divider,
   Group,
   Loader,
-  Menu,
   MultiSelect,
   Paper,
   ScrollArea,
@@ -34,8 +33,6 @@ import {
   IconGripVertical,
   IconHelpCircle,
   IconMessageCircle,
-  IconPinned,
-  IconPinnedOff,
   IconPhoto,
   IconPlayerPlay,
   IconPlayerStop,
@@ -76,6 +73,7 @@ import {
   supportsQuickPhraseReorder,
   shouldUseQuickPhraseCachedView
 } from './quickPhraseClient';
+import { QuickPhrasePinMenu } from './QuickPhrasePinMenu';
 
 interface QuickPhraseWorkspaceProps {
   locale: Locale;
@@ -1800,12 +1798,15 @@ function resolveQuickPhrasePinScope(phrase: QuickPhraseV1): QuickPhrasePinScopeV
   return phrase.pinScope === 'category' ? 'category' : 'global';
 }
 
+function isQuickPhraseGloballyPinned(phrase: QuickPhraseV1) {
+  return phrase.pinned === true && resolveQuickPhrasePinScope(phrase) === 'global';
+}
+
 function resolveQuickPhrasePinnedPriority(phrase: QuickPhraseV1, categoryContextKey: TreeCategoryKey | null) {
   if (phrase.pinned !== true) {
     return 2;
   }
-  const pinScope = resolveQuickPhrasePinScope(phrase);
-  if (pinScope === 'global') {
+  if (isQuickPhraseGloballyPinned(phrase)) {
     return 0;
   }
   if (categoryContextKey && resolveTreeKey(phrase.categoryId) === categoryContextKey) {
@@ -2287,6 +2288,7 @@ export function QuickPhraseWorkspace({
   const [expandedCategoryIds, setExpandedCategoryIds] = useState<Set<TreeCategoryKey>>(() => new Set());
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pinPendingPhraseId, setPinPendingPhraseId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [categoryEditorMode, setCategoryEditorMode] = useState<QuickPhraseCategoryEditorMode>('idle');
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
@@ -2846,11 +2848,12 @@ export function QuickPhraseWorkspace({
   }
 
   async function handleSetPhrasePinned(phrase: QuickPhraseV1, pinScope?: QuickPhrasePinScopeV1) {
-    if (!canPin || !phraseList) {
+    if (!canPin || !phraseList || !phrase.id || pinPendingPhraseId) {
       return;
     }
     const nextPinned = Boolean(pinScope);
     const now = new Date().toISOString();
+    setPinPendingPhraseId(phrase.id);
     setPhraseList({
       ...phraseList,
       items: phraseList.items.map((item) => (
@@ -2883,6 +2886,7 @@ export function QuickPhraseWorkspace({
       await loadData('pin-rollback');
     } finally {
       setSaving(false);
+      setPinPendingPhraseId((current) => (current === phrase.id ? null : current));
     }
   }
 
@@ -3307,7 +3311,6 @@ export function QuickPhraseWorkspace({
                         <Stack gap={4} className="quick-phrase-tree-children">
                           {section.phrases.length ? (
                             section.phrases.map((phrase) => {
-                              const phrasePinScope = resolveQuickPhrasePinScope(phrase);
                               const phraseHasCategoryScope = resolveTreeKey(phrase.categoryId) !== UNCATEGORIZED_KEY;
                               return (
                               <Box
@@ -3402,52 +3405,18 @@ export function QuickPhraseWorkspace({
                                   </Badge>
                                 </Box>
                                 <Group gap={2} justify="flex-end" wrap="nowrap" className="quick-phrase-tree-actions">
-                                  {canPin ? (
-                                    <Menu withinPortal position="bottom-end" shadow="md">
-                                      <Menu.Target>
-                                        <ActionIcon
-                                          size="sm"
-                                          variant={phrase.pinned === true ? 'light' : 'subtle'}
-                                          color={phrase.pinned === true ? 'yellow' : 'gray'}
-                                          disabled={saving}
-                                          aria-label={
-                                            phrase.pinned === true
-                                              ? resolveDesktopUiBinaryValue(locale, '调整置顶快捷话术', 'Adjust quick phrase pin')
-                                              : resolveDesktopUiBinaryValue(locale, '置顶快捷话术', 'Pin quick phrase')
-                                          }
-                                        >
-                                          {phrase.pinned === true ? <IconPinnedOff size={14} /> : <IconPinned size={14} />}
-                                        </ActionIcon>
-                                      </Menu.Target>
-                                      <Menu.Dropdown>
-                                        <Menu.Item
-                                          leftSection={phrase.pinned === true && phrasePinScope === 'global' ? <IconPinned size={14} /> : undefined}
-                                          onClick={() => void handleSetPhrasePinned(phrase, 'global')}
-                                        >
-                                          {resolveDesktopUiBinaryValue(locale, '全局置顶', 'Pin globally')}
-                                        </Menu.Item>
-                                        <Menu.Item
-                                          leftSection={phrase.pinned === true && phrasePinScope === 'category' ? <IconPinned size={14} /> : undefined}
-                                          disabled={!phraseHasCategoryScope}
-                                          onClick={() => void handleSetPhrasePinned(phrase, 'category')}
-                                        >
-                                          {resolveDesktopUiBinaryValue(locale, '分组置顶', 'Pin in category')}
-                                        </Menu.Item>
-                                        {phrase.pinned === true ? (
-                                          <>
-                                            <Menu.Divider />
-                                            <Menu.Item
-                                              color="gray"
-                                              leftSection={<IconPinnedOff size={14} />}
-                                              onClick={() => void handleSetPhrasePinned(phrase)}
-                                            >
-                                              {resolveDesktopUiBinaryValue(locale, '取消置顶', 'Unpin')}
-                                            </Menu.Item>
-                                          </>
-                                        ) : null}
-                                      </Menu.Dropdown>
-                                    </Menu>
-                                  ) : null}
+                                  <QuickPhrasePinMenu
+                                    phrase={phrase}
+                                    canPin={canPin}
+                                    pending={pinPendingPhraseId === phrase.id}
+                                    disabled={saving}
+                                    theme={theme}
+                                    locale={locale}
+                                    hasCategoryScope={phraseHasCategoryScope}
+                                    buttonClassName="quick-phrase-tree-pin-button"
+                                    dropdownClassName="quick-phrase-tree-pin-menu"
+                                    onChange={(targetPhrase, pinScope) => handleSetPhrasePinned(targetPhrase, pinScope)}
+                                  />
                                   <Box
                                     className="quick-phrase-tree-drag-handle"
                                     aria-label="拖拽排序"

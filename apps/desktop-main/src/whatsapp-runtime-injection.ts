@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type {
   ConversationEventV1,
   PlatformRuntimeInjectionSnapshotV1,
@@ -23,6 +24,54 @@ import { buildSocialQuickToolbarInjectionScript } from './social-quick-toolbar-i
 
 const WHATSAPP_RUNTIME_OBSERVED_MESSAGE_DEDUPE_MAX_ENTRIES = 1800;
 const WHATSAPP_RUNTIME_DELETED_MESSAGE_DEDUPE_MAX_ENTRIES = 600;
+const WHATSAPP_RUNTIME_SAFE_ID_HASH_LENGTH = 24;
+const WHATSAPP_RUNTIME_SAFE_ID_PATTERN = /^[A-Za-z0-9._:@-]{1,120}$/;
+
+function isSafeWhatsAppRuntimeIdSegment(value: string) {
+  return WHATSAPP_RUNTIME_SAFE_ID_PATTERN.test(value);
+}
+
+function hashWhatsAppRuntimeId(parts: unknown[]) {
+  return createHash('sha256')
+    .update(JSON.stringify(parts), 'utf8')
+    .digest('hex')
+    .slice(0, WHATSAPP_RUNTIME_SAFE_ID_HASH_LENGTH);
+}
+
+function buildWhatsAppRuntimeSafeId(prefix: string, unsafeId: string, parts: unknown[]) {
+  const normalizedId = unsafeId.trim();
+  if (normalizedId && isSafeWhatsAppRuntimeIdSegment(normalizedId)) {
+    return `${prefix}:${normalizedId}`;
+  }
+  return `${prefix}:h${hashWhatsAppRuntimeId(parts)}`;
+}
+
+function buildWhatsAppMessageEventId(kind: 'message' | 'deleted', message: WhatsAppMessageSnapshotV1, accountId: string) {
+  const prefix = kind === 'deleted' ? 'whatsapp-runtime:deleted' : 'whatsapp-runtime';
+  return buildWhatsAppRuntimeSafeId(prefix, message.messageId, [
+    'whatsapp-message-event',
+    kind,
+    accountId,
+    message.conversationId,
+    message.messageId,
+    message.direction,
+    message.sentAt,
+    message.deletedAt,
+    message.text
+  ]);
+}
+
+function buildWhatsAppTranslationRequestId(message: WhatsAppMessageSnapshotV1, accountId: string) {
+  return buildWhatsAppRuntimeSafeId('whatsapp-runtime:translation', message.messageId, [
+    'whatsapp-translation-request',
+    accountId,
+    message.conversationId,
+    message.messageId,
+    message.direction,
+    message.sentAt,
+    message.text
+  ]);
+}
 
 interface WhatsAppRuntimeInjectionControllerOptions {
   accountId: string;
@@ -1307,7 +1356,7 @@ export function createWhatsAppRuntimeInjectionController(
     });
 
     const event: ConversationEventV1 = {
-      eventId: isDeleted ? `whatsapp-runtime:deleted:${message.messageId}` : `whatsapp-runtime:${message.messageId}`,
+      eventId: buildWhatsAppMessageEventId(isDeleted ? 'deleted' : 'message', message, options.accountId),
       conversationId: message.conversationId,
       platform: 'whatsapp',
       accountId: options.accountId,
@@ -1359,7 +1408,7 @@ export function createWhatsAppRuntimeInjectionController(
 
     if (!isDeleted && message.direction === 'incoming' && message.text?.trim()) {
       const translationRequest = {
-        requestId: `whatsapp-runtime:translation:${message.messageId}`,
+        requestId: buildWhatsAppTranslationRequestId(message, options.accountId),
         conversationId: message.conversationId,
         messageId: message.messageId,
         clientMessageId: message.clientMessageId,

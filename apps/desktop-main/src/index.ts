@@ -1279,6 +1279,31 @@ interface PlatformAutoRestoreSnapshot {
   updatedAt: string;
 }
 
+type PlatformAutoRestoreReadinessStatus = PlatformAutoRestoreTaskStatus | 'pending';
+type PlatformAutoRestoreReadinessSource =
+  | 'prompt'
+  | 'auto_restore'
+  | 'browser_view'
+  | 'visual_ready'
+  | 'runtime_summary';
+
+interface PlatformAutoRestoreReadinessAccountSnapshot {
+  platform: string;
+  instanceId: string;
+  status: PlatformAutoRestoreReadinessStatus;
+  progress: number;
+  message?: string;
+  source: PlatformAutoRestoreReadinessSource;
+  updatedAt: string;
+}
+
+interface PlatformAutoRestoreReadinessSnapshot {
+  accounts: PlatformAutoRestoreReadinessAccountSnapshot[];
+  updatedAt: string;
+  clearAll?: boolean;
+  clearedInstanceIds?: string[];
+}
+
 interface PlatformAutoRestoreStartRequest {
   accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
   selectedInstanceIds?: string[] | null;
@@ -5763,6 +5788,15 @@ class PrivateConversationSyncError extends Error {
     this.retryable = retryable;
   }
 }
+class PrivateConfirmationQueryError extends Error {
+  retryable: boolean;
+
+  constructor(message: string, retryable = true) {
+    super(message);
+    this.name = 'PrivateConfirmationQueryError';
+    this.retryable = retryable;
+  }
+}
 class RiskMirrorSyncError extends Error {
   retryable: boolean;
 
@@ -5778,6 +5812,127 @@ function hashPrivateConversationSyncPayload(payloadJson: string) {
 }
 function hashRiskMirrorPayload(payloadJson: string) {
   return createHash('sha256').update(payloadJson).digest('hex');
+}
+
+const EXTERNAL_CONVERSATION_EVENT_ID_PREFIX = 'desktop-conversation-event';
+const EXTERNAL_CONVERSATION_EVENT_ID_HASH_LENGTH = 32;
+const EXTERNAL_DISPATCH_CORRELATION_HASH_LENGTH = 16;
+const EXTERNAL_CONVERSATION_EVENT_ID_PATTERN = new RegExp(
+  `^${EXTERNAL_CONVERSATION_EVENT_ID_PREFIX}:[a-f0-9]{${EXTERNAL_CONVERSATION_EVENT_ID_HASH_LENGTH}}$`
+);
+
+function hashExternalSyncValue(parts: unknown[], length = EXTERNAL_CONVERSATION_EVENT_ID_HASH_LENGTH) {
+  return createHash('sha256')
+    .update(JSON.stringify(parts), 'utf8')
+    .digest('hex')
+    .slice(0, length);
+}
+
+function isRetryableSyncHttpStatus(status: number) {
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
+function isSafeExternalConversationEventId(value: string) {
+  return EXTERNAL_CONVERSATION_EVENT_ID_PATTERN.test(value);
+}
+
+function buildSafeExternalConversationEventId(event: ConversationEventV1) {
+  return `${EXTERNAL_CONVERSATION_EVENT_ID_PREFIX}:${hashExternalSyncValue([
+    'conversation-event',
+    event.platform,
+    event.accountId,
+    event.conversationId,
+    event.eventType,
+    event.eventId,
+    event.messageId,
+    event.clientMessageId,
+    event.direction,
+    event.occurredAt,
+    event.payload?.requestId,
+    event.payload?.text,
+    event.payload?.sourceText,
+    event.payload?.translatedText
+  ])}`;
+}
+
+function buildExternalConversationSyncEvent(event: ConversationEventV1): ConversationEventV1 {
+  if (isSafeExternalConversationEventId(event.eventId)) {
+    return event;
+  }
+  const externalEventId = buildSafeExternalConversationEventId(event);
+  return {
+    ...event,
+    eventId: externalEventId,
+    payload: {
+      ...event.payload,
+      desktopExternalEventId: externalEventId,
+      desktopLocalEventIdHash: hashExternalSyncValue(['local-event-id', event.eventId])
+    }
+  };
+}
+
+function readPayloadTextValue(payload: Record<string, unknown>, key: string) {
+  const value = payload[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function buildSafeExternalOutboxEventId(
+  item: Pick<
+    ConversationRiskMirrorOutboxItem | ConversationPrivateSyncOutboxItem,
+    'eventId' | 'platform' | 'accountId' | 'conversationId' | 'eventType' | 'occurredAt' | 'payloadHash'
+  >,
+  payload: Record<string, unknown>
+) {
+  const payloadExternalEventId = readPayloadTextValue(payload, 'desktopExternalEventId');
+  if (payloadExternalEventId && isSafeExternalConversationEventId(payloadExternalEventId)) {
+    return payloadExternalEventId;
+  }
+  if (isSafeExternalConversationEventId(item.eventId)) {
+    return item.eventId;
+  }
+  return `${EXTERNAL_CONVERSATION_EVENT_ID_PREFIX}:${hashExternalSyncValue([
+    'conversation-outbox-event',
+    item.platform,
+    item.accountId,
+    item.conversationId,
+    item.eventType,
+    item.eventId,
+    item.occurredAt,
+    item.payloadHash,
+    payload.requestId,
+    payload.text,
+    payload.sourceText,
+    payload.translatedText
+  ])}`;
+}
+
+function buildExternalMirrorPayload(
+  payload: Record<string, unknown>,
+  externalEventId: string,
+  originalEventId: string
+) {
+  if (payload.eventId === externalEventId && payload.desktopExternalEventId === externalEventId) {
+    return payload;
+  }
+  return {
+    ...payload,
+    eventId: externalEventId,
+    desktopExternalEventId: externalEventId,
+    desktopLocalEventIdHash: hashExternalSyncValue(['outbox-event-id', originalEventId])
+  };
+}
+
+function buildOutboxDispatchCorrelationId(
+  scope: 'risk-mirror' | 'private-chat-sync',
+  reason: string,
+  item: Pick<ConversationRiskMirrorOutboxItem | ConversationPrivateSyncOutboxItem, 'syncId' | 'eventId'>
+) {
+  const safeReason = reason.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 32) || 'manual';
+  const suffix = hashExternalSyncValue(
+    ['outbox-dispatch', scope, reason, item.syncId, item.eventId],
+    EXTERNAL_DISPATCH_CORRELATION_HASH_LENGTH
+  );
+  return `${scope}-${safeReason}-${suffix}`;
 }
 
 function nextPrivateConversationSyncAttemptAt(attemptCount: number) {
@@ -5817,10 +5972,13 @@ async function queryPrivateConfirmation(
     })
   });
 
-  const payload = (await response.json()) as PrivateConfirmationQueryPayload;
+  const payload = (await response.json().catch(() => ({}))) as PrivateConfirmationQueryPayload;
   const confirmation = payload.data?.confirmation;
   if (!response.ok || !payload.success || !confirmation?.confirmationId || !confirmation.confirmedAt) {
-    throw new Error(payload.message ?? payload.code ?? 'private_confirmation_query_failed');
+    throw new PrivateConfirmationQueryError(
+      payload.message ?? payload.code ?? 'private_confirmation_query_failed',
+      isRetryableSyncHttpStatus(response.status)
+    );
   }
 
   return {
@@ -5846,9 +6004,11 @@ function buildRiskMirrorRequestHeaders(correlationId: string, requireAuth: boole
 async function queryRiskMirrorConfirmation(
   baseUrl: string,
   item: ConversationRiskMirrorOutboxItem,
-  correlationId: string
+  correlationId: string,
+  externalEventId?: string
 ): Promise<PrivateDispatchConfirmationProof> {
-  const url = new URL(`${baseUrl.replace(/\/$/, '')}/api/v1/privacy/confirmations/event-mirror/${encodeURIComponent(item.eventId)}`);
+  const eventId = externalEventId ?? buildSafeExternalOutboxEventId(item, {});
+  const url = new URL(`${baseUrl.replace(/\/$/, '')}/api/v1/privacy/confirmations/event-mirror/${encodeURIComponent(eventId)}`);
   url.searchParams.set('memberId', item.memberId);
   url.searchParams.set('tenantId', item.tenantId);
 
@@ -5860,7 +6020,10 @@ async function queryRiskMirrorConfirmation(
   const payload = (await response.json().catch(() => ({}))) as PrivateConfirmationQueryPayload;
   const confirmation = payload.data?.confirmation;
   if (!response.ok || !payload.success || !confirmation?.confirmationId || !confirmation.confirmedAt) {
-    throw new RiskMirrorSyncError(payload.message ?? payload.code ?? 'risk_mirror_confirmation_query_failed', response.status !== 404);
+    throw new RiskMirrorSyncError(
+      payload.message ?? payload.code ?? 'risk_mirror_confirmation_query_failed',
+      isRetryableSyncHttpStatus(response.status)
+    );
   }
 
   return {
@@ -5886,6 +6049,8 @@ async function dispatchPrivateConversationSyncOutboxItem(
       false
     );
   }
+  const externalEventId = buildSafeExternalOutboxEventId(item, payload);
+  payload = buildExternalMirrorPayload(payload, externalEventId, item.eventId);
 
   const baseUrl = privateServiceClient.info().baseUrl.replace(/\/$/, '');
   const response = await desktopBusinessRequest(`${baseUrl}/api/v1/privacy/events/mirror`, {
@@ -5896,7 +6061,7 @@ async function dispatchPrivateConversationSyncOutboxItem(
       'X-Correlation-Id': correlationId
     }),
     body: JSON.stringify({
-      eventId: item.eventId,
+      eventId: externalEventId,
       memberId: item.memberId,
       tenantId: item.tenantId,
       sourceType: `desktop.${item.platform}`,
@@ -5910,17 +6075,38 @@ async function dispatchPrivateConversationSyncOutboxItem(
     code?: string;
     message?: string;
   };
+  if (response.status === 409) {
+    try {
+      return await queryPrivateConfirmation('event-mirror', externalEventId, `${correlationId}-confirmation`, {
+        memberId: item.memberId,
+        tenantId: item.tenantId
+      });
+    } catch (error) {
+      throw new PrivateConversationSyncError(
+        error instanceof Error ? error.message : 'private_conflict_unconfirmed',
+        false
+      );
+    }
+  }
+
   if (!response.ok || body.success === false) {
     throw new PrivateConversationSyncError(
       body.message ?? body.code ?? `private_event_mirror_failed_${response.status}`,
-      response.status !== 409
+      isRetryableSyncHttpStatus(response.status)
     );
   }
 
-  return queryPrivateConfirmation('event-mirror', item.eventId, `${correlationId}-confirmation`, {
-    memberId: item.memberId,
-    tenantId: item.tenantId
-  });
+  try {
+    return await queryPrivateConfirmation('event-mirror', externalEventId, `${correlationId}-confirmation`, {
+      memberId: item.memberId,
+      tenantId: item.tenantId
+    });
+  } catch (error) {
+    throw new PrivateConversationSyncError(
+      error instanceof Error ? error.message : 'private_confirmation_query_failed',
+      error instanceof PrivateConfirmationQueryError ? error.retryable : true
+    );
+  }
 }
 
 function resolveRiskMirrorDispatchBaseUrl(item: ConversationRiskMirrorOutboxItem) {
@@ -5953,13 +6139,15 @@ async function dispatchRiskMirrorOutboxItem(
   } catch (error) {
     throw new RiskMirrorSyncError(error instanceof Error ? error.message : 'risk_mirror_payload_invalid', false);
   }
+  const externalEventId = buildSafeExternalOutboxEventId(item, payload);
+  payload = buildExternalMirrorPayload(payload, externalEventId, item.eventId);
 
   const baseUrl = resolveRiskMirrorDispatchBaseUrl(item);
   const response = await desktopBusinessRequest(`${baseUrl.replace(/\/$/, '')}/api/v1/privacy/events/mirror`, {
     method: 'POST',
     headers: buildRiskMirrorRequestHeaders(correlationId, item.targetType === 'platform'),
     body: JSON.stringify({
-      eventId: item.eventId,
+      eventId: externalEventId,
       memberId: item.memberId,
       tenantId: item.tenantId,
       sourceType: `desktop.${item.platform}`,
@@ -5976,7 +6164,7 @@ async function dispatchRiskMirrorOutboxItem(
 
   if (response.status === 409) {
     try {
-      return await queryRiskMirrorConfirmation(baseUrl, item, `${correlationId}-confirmation`);
+      return await queryRiskMirrorConfirmation(baseUrl, item, `${correlationId}-confirmation`, externalEventId);
     } catch (error) {
       throw new RiskMirrorSyncError(
         error instanceof Error ? error.message : 'risk_mirror_conflict_unconfirmed',
@@ -5988,11 +6176,11 @@ async function dispatchRiskMirrorOutboxItem(
   if (!response.ok || body.success === false) {
     throw new RiskMirrorSyncError(
       body.message ?? body.code ?? `risk_mirror_failed_${response.status}`,
-      response.status >= 500 || response.status === 408 || response.status === 429
+      isRetryableSyncHttpStatus(response.status)
     );
   }
 
-  return queryRiskMirrorConfirmation(baseUrl, item, `${correlationId}-confirmation`);
+  return queryRiskMirrorConfirmation(baseUrl, item, `${correlationId}-confirmation`, externalEventId);
 }
 
 const privateModeModule = createPrivateModeModuleSkeleton({
@@ -7506,6 +7694,7 @@ let whatsAppDuplicateFanDetailWindowHandle: WhatsAppDuplicateFanDetailWindowHand
 let quickPhraseEditWindowHandle: QuickPhraseEditWindowHandle | null = null;
 let platformAutoRestorePromptWindowHandle: PlatformAutoRestorePromptWindowHandle | null = null;
 let platformAutoRestoreSnapshot: PlatformAutoRestoreSnapshot | null = null;
+const platformAutoRestoreReadinessByInstanceId = new Map<string, PlatformAutoRestoreReadinessAccountSnapshot>();
 let platformAutoRestoreRunSeq = 0;
 let platformAutoRestoreRunPromise: Promise<void> | null = null;
 let desktopConfirmWindowHandle: DesktopConfirmWindowHandle | null = null;
@@ -9608,7 +9797,10 @@ async function flushRiskMirrorOutbox(reason = 'manual') {
 
     for (const item of items) {
       try {
-        const confirmation = await dispatchRiskMirrorOutboxItem(item, `risk-mirror-${reason}-${item.syncId}`);
+        const confirmation = await dispatchRiskMirrorOutboxItem(
+          item,
+          buildOutboxDispatchCorrelationId('risk-mirror', reason, item)
+        );
         await conversationArchiveRuntime.markRiskMirrorEventSynced({
           syncId: item.syncId,
           confirmationId: confirmation.confirmationId,
@@ -9714,10 +9906,11 @@ async function enqueueRiskMirrorConversationEvent(
     result.lastError = 'risk_mirror_event_not_supported';
     return result;
   }
+  const externalEvent = buildExternalConversationSyncEvent(event);
 
   let identity: Awaited<ReturnType<typeof ensureRuntimeIdentityProjection>>;
   try {
-    identity = await ensureRuntimeIdentityProjection(`risk-mirror-enqueue-${event.eventId}`);
+    identity = await ensureRuntimeIdentityProjection(`risk-mirror-enqueue-${externalEvent.eventId}`);
   } catch (error) {
     riskMirrorSnapshot = {
       status: 'failed',
@@ -9750,7 +9943,7 @@ async function enqueueRiskMirrorConversationEvent(
 
   const payloadJson = JSON.stringify(
     buildKt4PrivateEventMirrorPayload({
-      event,
+      event: externalEvent,
       deviceId: runtimeIdentityRuntime.deviceId(),
       memberId: identity.memberId,
       tenantId: identity.tenantId,
@@ -9762,7 +9955,7 @@ async function enqueueRiskMirrorConversationEvent(
   for (const target of targets) {
     try {
       const queued = await conversationArchiveRuntime.enqueueRiskMirrorEvent({
-        event,
+        event: externalEvent,
         targetType: target.targetType,
         targetKey: target.targetKey,
         memberId: identity.memberId,
@@ -9987,7 +10180,7 @@ async function flushConversationPrivateSyncOutbox(reason = 'manual') {
       try {
         const confirmation = await dispatchPrivateConversationSyncOutboxItem(
           item,
-          `private-chat-sync-${reason}-${item.syncId}`
+          buildOutboxDispatchCorrelationId('private-chat-sync', reason, item)
         );
         await conversationArchiveRuntime.markPrivateSyncEventSynced({
           syncId: item.syncId,
@@ -10039,6 +10232,7 @@ async function enqueuePrivateConversationSyncEvent(
   if (!PRIVATE_CHAT_SYNC_EVENT_TYPES.has(event.eventType)) {
     return;
   }
+  const externalEvent = buildExternalConversationSyncEvent(event);
 
   await syncPrivateServiceContext();
   const privateModeSnapshot = await privateModeModule.snapshot();
@@ -10046,10 +10240,10 @@ async function enqueuePrivateConversationSyncEvent(
     return;
   }
 
-  const identity = await ensureRuntimeIdentityProjection(`private-chat-sync-enqueue-${event.eventId}`);
+  const identity = await ensureRuntimeIdentityProjection(`private-chat-sync-enqueue-${externalEvent.eventId}`);
   const payloadJson = JSON.stringify(
     buildKt4PrivateEventMirrorPayload({
-      event,
+      event: externalEvent,
       deviceId: runtimeIdentityRuntime.deviceId(),
       memberId: identity.memberId,
       tenantId: identity.tenantId,
@@ -10057,7 +10251,7 @@ async function enqueuePrivateConversationSyncEvent(
     })
   );
   await conversationArchiveRuntime.enqueuePrivateSyncEvent({
-    event,
+    event: externalEvent,
     memberId: identity.memberId,
     tenantId: identity.tenantId,
     payloadJson,
@@ -10406,6 +10600,7 @@ async function hydrateAuthenticatedDesktopState(
 }
 
 async function clearSignedInDesktopState() {
+  clearPlatformAutoRestoreReadiness();
   resetConversationArchiveTranslationReuseState(
     conversationArchiveReusableTranslationCache,
     conversationArchiveGapFillInFlight
@@ -24493,6 +24688,118 @@ function buildPlatformAutoRestoreTimestamp() {
   return new Date().toISOString();
 }
 
+function buildPlatformAutoRestoreReadinessSnapshot(
+  accountFilter?: PlatformAutoRestorePromptAccountPayload[] | null
+): PlatformAutoRestoreReadinessSnapshot {
+  const filterIds = Array.isArray(accountFilter)
+    ? new Set(accountFilter.map((account) => account.instanceId).filter(Boolean))
+    : null;
+  const accounts = Array.from(platformAutoRestoreReadinessByInstanceId.values())
+    .filter((account) => !filterIds || filterIds.has(account.instanceId))
+    .sort((left, right) => `${left.platform}:${left.instanceId}`.localeCompare(`${right.platform}:${right.instanceId}`));
+  return {
+    accounts,
+    updatedAt: buildPlatformAutoRestoreTimestamp()
+  };
+}
+
+function broadcastPlatformAutoRestoreReadinessSnapshot(snapshot = buildPlatformAutoRestoreReadinessSnapshot()) {
+  if (primaryWindow && !primaryWindow.isDestroyed()) {
+    sendDesktopChannel(primaryWindow.webContents, 'kt4-desktop:platform-auto-restore-readiness-changed', snapshot);
+  }
+  const promptHandle = platformAutoRestorePromptWindowHandle;
+  if (promptHandle && !promptHandle.window.isDestroyed()) {
+    const promptSnapshot = snapshot.clearAll || snapshot.clearedInstanceIds?.length
+      ? snapshot
+      : buildPlatformAutoRestoreReadinessSnapshot(promptHandle.payload.accounts);
+    promptHandle.window.webContents.send(
+      'kt4-desktop:platform-auto-restore-readiness-changed',
+      promptSnapshot
+    );
+  }
+}
+
+function upsertPlatformAutoRestoreReadiness(
+  patch: {
+    platform?: string | null;
+    instanceId?: string | null;
+    status: PlatformAutoRestoreReadinessStatus;
+    progress: number;
+    message?: string;
+    source: PlatformAutoRestoreReadinessSource;
+    updatedAt?: string;
+  }
+) {
+  const instanceId = `${patch.instanceId ?? ''}`.trim();
+  if (!instanceId) {
+    return;
+  }
+  const previous = platformAutoRestoreReadinessByInstanceId.get(instanceId);
+  const platform = `${patch.platform ?? previous?.platform ?? ''}`.trim();
+  const progress = Math.max(0, Math.min(100, Math.round(Number.isFinite(patch.progress) ? patch.progress : 0)));
+  const message = typeof patch.message === 'string' && patch.message.trim() ? patch.message.trim() : undefined;
+  const updatedAt = patch.updatedAt || buildPlatformAutoRestoreTimestamp();
+  const next: PlatformAutoRestoreReadinessAccountSnapshot = {
+    platform,
+    instanceId,
+    status: patch.status,
+    progress,
+    ...(message ? { message } : {}),
+    source: patch.source,
+    updatedAt
+  };
+  if (
+    previous &&
+    previous.platform === next.platform &&
+    previous.status === next.status &&
+    previous.progress === next.progress &&
+    previous.message === next.message &&
+    previous.source === next.source
+  ) {
+    return;
+  }
+  platformAutoRestoreReadinessByInstanceId.set(instanceId, next);
+  broadcastPlatformAutoRestoreReadinessSnapshot();
+}
+
+function clearPlatformAutoRestoreReadiness(instanceId?: string | null) {
+  const normalizedInstanceId = `${instanceId ?? ''}`.trim();
+  if (normalizedInstanceId) {
+    if (!platformAutoRestoreReadinessByInstanceId.delete(normalizedInstanceId)) {
+      return;
+    }
+  } else if (platformAutoRestoreReadinessByInstanceId.size === 0) {
+    return;
+  } else {
+    platformAutoRestoreReadinessByInstanceId.clear();
+  }
+  broadcastPlatformAutoRestoreReadinessSnapshot({
+    ...buildPlatformAutoRestoreReadinessSnapshot(),
+    ...(normalizedInstanceId ? { clearedInstanceIds: [normalizedInstanceId] } : { clearAll: true })
+  });
+}
+
+function syncPlatformAutoRestoreReadinessFromSnapshot(snapshot: PlatformAutoRestoreSnapshot | null) {
+  if (!snapshot) {
+    return;
+  }
+  for (const account of snapshot.accounts) {
+    upsertPlatformAutoRestoreReadiness({
+      platform: account.platform,
+      instanceId: account.instanceId,
+      status: account.status,
+      progress: account.progress,
+      message: account.message,
+      source: 'auto_restore',
+      updatedAt: account.completedAt ?? account.updatedAt
+    });
+  }
+}
+
+function isPlatformAutoRestoreReadinessReady(instanceId: string) {
+  return platformAutoRestoreReadinessByInstanceId.get(instanceId)?.status === 'ready';
+}
+
 function isPlatformAutoRestoreTerminalStatus(status: PlatformAutoRestoreTaskStatus) {
   return status === 'ready' || status === 'unconfirmed' || status === 'failed' || status === 'skipped';
 }
@@ -24551,6 +24858,7 @@ function commitPlatformAutoRestoreSnapshot(
 ) {
   platformAutoRestoreSnapshot = summarizePlatformAutoRestoreSnapshot(snapshot, overrides);
   broadcastPlatformAutoRestoreSnapshot(platformAutoRestoreSnapshot);
+  syncPlatformAutoRestoreReadinessFromSnapshot(platformAutoRestoreSnapshot);
   return platformAutoRestoreSnapshot;
 }
 
@@ -24747,6 +25055,7 @@ async function startPlatformAutoRestoreCoordinator(args?: PlatformAutoRestoreSta
     ? new Set(args.selectedInstanceIds.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()))
     : new Set(accounts.map((account) => account.instanceId));
   const selectedAccounts = accounts.filter((account) => selectedInstanceIdSet.has(account.instanceId));
+  const accountsToRestore = selectedAccounts.filter((account) => !isPlatformAutoRestoreReadinessReady(account.instanceId));
   const runId = platformAutoRestoreRunSeq + 1;
   platformAutoRestoreRunSeq = runId;
 
@@ -24757,11 +25066,11 @@ async function startPlatformAutoRestoreCoordinator(args?: PlatformAutoRestoreSta
   const timestamp = buildPlatformAutoRestoreTimestamp();
   const snapshot: PlatformAutoRestoreSnapshot = {
     runId,
-    running: true,
+    running: accountsToRestore.length > 0,
     accounts: selectedAccounts.map((account) => ({
       ...account,
-      status: 'waiting',
-      progress: 4,
+      status: isPlatformAutoRestoreReadinessReady(account.instanceId) ? 'ready' : 'waiting',
+      progress: isPlatformAutoRestoreReadinessReady(account.instanceId) ? 100 : 4,
       updatedAt: timestamp
     })),
     selectedInstanceIds: selectedAccounts.map((account) => account.instanceId),
@@ -24776,7 +25085,13 @@ async function startPlatformAutoRestoreCoordinator(args?: PlatformAutoRestoreSta
     updatedAt: timestamp
   };
   const committedSnapshot = commitPlatformAutoRestoreSnapshot(snapshot);
-  platformAutoRestoreRunPromise = runPlatformAutoRestoreCoordinator(runId, authSnapshot.userId, selectedAccounts).catch((error) => {
+  if (accountsToRestore.length === 0) {
+    return commitPlatformAutoRestoreSnapshot(committedSnapshot, {
+      running: false,
+      completedAt: buildPlatformAutoRestoreTimestamp()
+    });
+  }
+  platformAutoRestoreRunPromise = runPlatformAutoRestoreCoordinator(runId, authSnapshot.userId, accountsToRestore).catch((error) => {
     console.warn('[platform-auto-restore] coordinator failed', {
       runId,
       error: normalizePlatformAutoRestoreError(error)
@@ -26879,8 +27194,18 @@ ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
 
   if (signal.type === 'platform_visual_ready' && (signal.platform === 'telegram' || signal.platform === 'whatsapp')) {
     const payload = normalizeRuntimePlatformVisualReadyPayload(signal);
-    if (payload && primaryWindow && !primaryWindow.isDestroyed()) {
-      sendDesktopChannel(primaryWindow.webContents, 'kt4-desktop:platform-visual-ready', payload);
+    if (payload) {
+      upsertPlatformAutoRestoreReadiness({
+        platform: payload.platform,
+        instanceId: payload.instanceId,
+        status: 'ready',
+        progress: 100,
+        source: 'visual_ready',
+        updatedAt: payload.occurredAt
+      });
+      if (primaryWindow && !primaryWindow.isDestroyed()) {
+        sendDesktopChannel(primaryWindow.webContents, 'kt4-desktop:platform-visual-ready', payload);
+      }
     }
     return;
   }
@@ -28984,6 +29309,7 @@ ipcMain.handle(
   async (_event, args: { contextId: string }): Promise<DesktopAuthSnapshotV1> => {
     const snapshot = await authRuntime.switchActiveContext(args);
     if (snapshot.status === 'authenticated' && snapshot.userId) {
+      clearPlatformAutoRestoreReadiness();
       runtimeIdentityRuntime.clear();
       translationUsageRuntime.clear();
       await runtimeIdentityRuntime.sync('desktop-auth-context-switch');
@@ -30277,6 +30603,13 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:get-platform-auto-restore-readiness',
+  async (): Promise<PlatformAutoRestoreReadinessSnapshot> => {
+    return buildPlatformAutoRestoreReadinessSnapshot();
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:start-platform-auto-restore',
   async (_event, args?: PlatformAutoRestoreStartRequest | null): Promise<PlatformAutoRestoreSnapshot> => {
     return startPlatformAutoRestoreCoordinator(args);
@@ -30816,6 +31149,7 @@ ipcMain.handle('kt4-desktop:release-platform-instance', async (_event, args: { i
     userId: authSnapshot.userId,
     instanceId: args.instanceId
   });
+  clearPlatformAutoRestoreReadiness(args.instanceId);
   void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-release');
   void refreshConsumptionModeRuntime('desktop-consumption-mode-after-platform-port-release');
   return snapshot;
@@ -30845,6 +31179,7 @@ ipcMain.handle('kt4-desktop:archive-platform-instance', async (_event, args: { i
     userId: authSnapshot.userId,
     instanceId: args.instanceId
   });
+  clearPlatformAutoRestoreReadiness(args.instanceId);
   void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-archive');
   void refreshConsumptionModeRuntime('desktop-consumption-mode-after-platform-port-archive');
   return snapshot;
@@ -30891,6 +31226,7 @@ ipcMain.handle('kt4-desktop:delete-platform-instance', async (event, args: { ins
     userId: authSnapshot.userId,
     instanceId: args.instanceId
   });
+  clearPlatformAutoRestoreReadiness(args.instanceId);
   await clearPlatformPartitionDataForDeletedInstance({
     partitionKey: instance.partitionKey,
     platform: instance.platform,
@@ -31114,6 +31450,7 @@ ipcMain.handle(
     const snapshot = await authRuntime.login(args);
     syncDesktopBrandPresentation(snapshot);
     if (snapshot.status === 'authenticated' && snapshot.userId) {
+      clearPlatformAutoRestoreReadiness();
       resetAuthSessionExpiredSingleflight();
       entitlementRuntime.clear();
       translationUsageRuntime.clear();

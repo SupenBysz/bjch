@@ -294,6 +294,31 @@ export interface PlatformAutoRestoreSnapshot {
   updatedAt: string;
 }
 
+export type PlatformAutoRestoreReadinessStatus = PlatformAutoRestoreTaskStatus | 'pending';
+export type PlatformAutoRestoreReadinessSource =
+  | 'prompt'
+  | 'auto_restore'
+  | 'browser_view'
+  | 'visual_ready'
+  | 'runtime_summary';
+
+export interface PlatformAutoRestoreReadinessAccountSnapshot {
+  platform: string;
+  instanceId: string;
+  status: PlatformAutoRestoreReadinessStatus;
+  progress: number;
+  message?: string;
+  source: PlatformAutoRestoreReadinessSource;
+  updatedAt: string;
+}
+
+export interface PlatformAutoRestoreReadinessSnapshot {
+  accounts: PlatformAutoRestoreReadinessAccountSnapshot[];
+  updatedAt: string;
+  clearAll?: boolean;
+  clearedInstanceIds?: string[];
+}
+
 export interface PlatformAutoRestoreStartRequest {
   accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
   selectedInstanceIds?: string[] | null;
@@ -1361,6 +1386,7 @@ export interface DesktopBridgeApi {
   ): Promise<PlatformAutoRestorePromptWindowResult>;
   getPlatformAutoRestorePromptWindowPayload(): Promise<PlatformAutoRestorePromptWindowPayload | null>;
   getPlatformAutoRestoreSnapshot(): Promise<PlatformAutoRestoreSnapshot | null>;
+  getPlatformAutoRestoreReadiness(): Promise<PlatformAutoRestoreReadinessSnapshot>;
   startPlatformAutoRestore(args: PlatformAutoRestoreStartRequest): Promise<PlatformAutoRestoreSnapshot>;
   submitPlatformAutoRestorePromptWindow(args: PlatformAutoRestorePromptWindowResult): Promise<void>;
   closePlatformAutoRestorePromptWindow(): Promise<void>;
@@ -1391,6 +1417,9 @@ export interface DesktopBridgeApi {
   ): () => void;
   onPlatformAutoRestoreSnapshotChanged(
     listener: (snapshot: PlatformAutoRestoreSnapshot) => void
+  ): () => void;
+  onPlatformAutoRestoreReadinessChanged(
+    listener: (snapshot: PlatformAutoRestoreReadinessSnapshot) => void
   ): () => void;
   onDesktopConfirmWindowThemeChanged(
     listener: (payload: { theme: DesktopWindowTheme }) => void
@@ -2411,6 +2440,9 @@ const bridgeApi: DesktopBridgeApi = {
   async getPlatformAutoRestoreSnapshot() {
     return invokeDesktopChannel('get-platform-auto-restore-snapshot');
   },
+  async getPlatformAutoRestoreReadiness() {
+    return invokeDesktopChannel('get-platform-auto-restore-readiness');
+  },
   async startPlatformAutoRestore(args) {
     return invokeDesktopChannel('start-platform-auto-restore', args);
   },
@@ -2521,6 +2553,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(snapshot);
     };
     return onDesktopChannel('platform-auto-restore-snapshot-changed', handler);
+  },
+  onPlatformAutoRestoreReadinessChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      snapshot: PlatformAutoRestoreReadinessSnapshot
+    ) => {
+      listener(snapshot);
+    };
+    return onDesktopChannel('platform-auto-restore-readiness-changed', handler);
   },
   onDesktopConfirmWindowThemeChanged(listener) {
     const handler = (

@@ -726,6 +726,10 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   assert.match(observeSnippet, /resolveCachedOutgoingSentEcho\(payload\)/);
   assert.match(observeSnippet, /writePendingOutgoingSentEchoDataset\(root, resolvedEcho, text\)/);
   assert.match(source, /const WHATSAPP_CONVERSATION_SWITCH_SETTLE_MS = 620/);
+  assert.match(source, /const WHATSAPP_CONVERSATION_SWITCH_QUIET_MS = 280/);
+  assert.match(source, /const WHATSAPP_CONVERSATION_SWITCH_BACKGROUND_MAX_WAIT_MS = 2200/);
+  assert.match(source, /function resolveWhatsAppConversationSwitchBackgroundWaitMs\(reason\)/);
+  assert.match(source, /conversationSwitchQuietDeferredCount/);
   assert.match(source, /function markWhatsAppConversationSwitchSettling\(reason\)/);
   assert.match(source, /function isWhatsAppConversationSwitchSettleActive\(reason\)/);
   assert.match(source, /function scheduleWhatsAppConversationSwitchSettledWork\(reason\)/);
@@ -740,6 +744,8 @@ test('local whatsapp live observer keeps outgoing source metadata across preview
   assert.match(source, /dirtyRootCount > 0 \? 80 : 420/);
   assert.match(source, /dirtyRootCount > 0 \? 'message_area_dirty_mutation' : 'message_area_mutation'/);
   assert.doesNotMatch(source, /scheduleWhatsAppMessageDisplayTranslationWarmup\('message_area_mutation'\)/);
+  assert.doesNotMatch(source, /#main span, #main div\[role="button"\], #main div\[role="row"\]/);
+  assert.doesNotMatch(source, /activeRow instanceof HTMLElement \? normalizeText\(activeRow\.getAttribute\('data-id'\) \|\| activeRow\.textContent/);
 });
 
 test('local whatsapp native composer mode disables proxy input by default', () => {
@@ -827,13 +833,15 @@ test('local whatsapp conversation switch follow-up work is cancellable and stagg
   assert.match(snippet, /const settleSeq = \+\+whatsAppConversationSwitchSettleSeq/);
   assert.match(snippet, /const scheduleFollowup = \(delayMs, label, run\) =>/);
   assert.match(snippet, /settleSeq !== whatsAppConversationSwitchSettleSeq/);
+  assert.match(snippet, /resolveWhatsAppConversationSwitchBackgroundWaitMs\(reason \|\| 'conversation_switch'\)/);
+  assert.match(snippet, /conversationSwitchQuietDeferredCount/);
   assert.match(snippet, /scheduleFollowup\(0, 'receive_observation'/);
-  assert.match(snippet, /scheduleFollowup\(180, 'translation_preview_warmup'/);
-  assert.match(snippet, /scheduleFollowup\(360, 'message_display_overlay'/);
-  assert.match(snippet, /scheduleWhatsAppMessageDisplayTranslationOverlay\(180, 'conversation_switch_settled'\)/);
-  assert.match(snippet, /scheduleFollowup\(520, 'conversation_decoration'/);
-  assert.match(snippet, /scheduleFollowup\(760, 'probe'/);
-  assert.match(snippet, /scheduleFollowup\(980, 'post_send_scroll'/);
+  assert.match(snippet, /scheduleFollowup\(220, 'translation_preview_warmup'/);
+  assert.match(snippet, /scheduleFollowup\(420, 'message_display_overlay'/);
+  assert.match(snippet, /scheduleWhatsAppMessageDisplayTranslationOverlay\(120, 'conversation_switch_settled'\)/);
+  assert.match(snippet, /scheduleFollowup\(700, 'conversation_decoration'/);
+  assert.match(snippet, /scheduleFollowup\(980, 'probe'/);
+  assert.match(snippet, /scheduleFollowup\(1180, 'post_send_scroll'/);
   assert.doesNotMatch(snippet, /scheduleWhatsAppMessageDisplayTranslationOverlay\(0, 'conversation_switch_settled'\)/);
 
   const decorationStart = source.indexOf('function scheduleWhatsAppConversationDecorationUpdate(force)');
@@ -1512,6 +1520,9 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   const runtimeSnippet = source.slice(runtimeStart);
   assert.match(source, /const messageDisplayTranslationState =/);
   assert.match(source, /let messageDisplayTranslationOverlayTimer = 0/);
+  assert.match(source, /let whatsAppConversationGeneration = Math\.max/);
+  assert.match(source, /function bumpWhatsAppConversationGeneration\(reason, conversationKey\)/);
+  assert.match(source, /function isWhatsAppMessageDisplayConversationGenerationCurrent\(generation, reason\)/);
   assert.match(source, /function resolveWhatsAppMessageDisplayTranslationSchedulePriority\(triggerReason\)/);
   assert.match(source, /priority > messageDisplayTranslationOverlayPriority/);
   assert.match(source, /dueAt \+ 8 < messageDisplayTranslationOverlayDueAt/);
@@ -1630,6 +1641,13 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(runtimeSnippet, /function refreshWhatsAppConversationPreviewTextObserver\(reason\)/);
   assert.match(runtimeSnippet, /findWhatsAppConversationRowPreviewStatusNode\(row\.node\)/);
   assert.match(runtimeSnippet, /characterData: true/);
+  assert.match(runtimeSnippet, /let whatsAppConversationPreviewTranslationTimer = 0/);
+  assert.match(runtimeSnippet, /let whatsAppConversationPreviewTranslationTimerDueAt = 0/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppConversationPreviewTextMutationStatusNode\(record\)/);
+  assert.match(runtimeSnippet, /function buildWhatsAppConversationPreviewTextMutationFingerprint\(statusNodes\)/);
+  assert.match(runtimeSnippet, /duplicateTextMutationIgnoredCount/);
+  assert.match(runtimeSnippet, /whatsAppConversationPreviewTranslationState\.scheduledDueAt = dueAt/);
+  assert.match(runtimeSnippet, /scheduleCoalescedCount/);
   assert.match(runtimeSnippet, /scheduleWhatsAppConversationPreviewTextObserverRefresh\('conversation_rows_rendered'\)/);
   assert.match(runtimeSnippet, /localeRefreshCount/);
   assert.match(runtimeSnippet, /renderVisibleWhatsAppConversationDecorationsFromCache\(\);[\s\S]*scheduleWhatsAppConversationPreviewTranslationUpdate\('ui_locale_changed', 0\)/);
@@ -2073,7 +2091,8 @@ test('local whatsapp runtime mounts translation preview overlay as portal kt4-ac
   assert.match(runtimeSnippet, /bridge\.requestLocalTranslationPreview\(\{/);
   assert.match(runtimeSnippet, /\(tab\.dataset\.kt4PreviewMode \|\| tab\.dataset\.kt4PreviewMode\)/);
   assert.match(runtimeSnippet, /\(option\.dataset\.kt4PreviewSourceMode \|\| option\.dataset\.kt4PreviewSourceMode\)/);
-  assert.match(runtimeSnippet, /shell\.dataset\.kt4State = options && options\.state \? options\.state : 'idle'/);
+  assert.match(runtimeSnippet, /const nextState = options && options\.state \? options\.state : 'idle'/);
+  assert.match(runtimeSnippet, /shell\.dataset\.kt4State = nextState/);
   assert.match(runtimeSnippet, /const currentContext = translationPreviewContext \|\| await resolveWhatsAppTranslationPreviewContext\(shell\)/);
   assert.match(runtimeSnippet, /firstVisibleMessageDate: snapshot\.firstVisibleMessageDate \|\| undefined/);
   assert.match(runtimeSnippet, /\.\.\.request,\n\s*locale: resolveWhatsAppTranslationPreviewLocale\(\)/);
@@ -2333,7 +2352,9 @@ test('local whatsapp translation preview preserves multiline content text in pan
   const previewRenderSnippet = source.slice(previewRenderStart, previewRenderEnd);
 
   assert.ok(messageStart >= 0 && messageEnd > messageStart);
-  assert.match(messageSnippet, /textNode\.textContent = typeof text === 'string' \? text : '';/);
+  assert.match(messageSnippet, /const nextText = typeof text === 'string' \? text : '';/);
+  assert.match(messageSnippet, /textNode\.textContent = nextText;/);
+  assert.match(messageSnippet, /shell\.dataset\.kt4PreviewMessageRendered === 'true'/);
   assert.doesNotMatch(messageSnippet, /normalizeText\(text\)|normalizeWhitespace\(text\)|text\.trim\(\)/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-text \{[\s\S]*white-space: pre-wrap;/);
   assert.ok(rememberStart >= 0 && rememberEnd > rememberStart);
@@ -2588,6 +2609,32 @@ test('whatsapp runtime injection records incoming messages once and requests tra
     deletedDedupeSize: 0,
     dedupePrunedCount: 0
   });
+});
+
+test('whatsapp runtime injection hashes unsafe fallback message ids before external request identifiers', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createWhatsAppRuntimeInjectionController({
+    accountId: 'whatsapp-account-1',
+    viewId: 'wa-view-1',
+    hostApi: recorder.hostApi
+  });
+  const unsafeMessageId = 'whatsapp:107306117251088@lid|incoming|[11:55, 5/17/2026] 林菲菲（徒弟）:|Are you okay?';
+
+  await controller.handleSignal(createMessageObservedSignal({
+    messageId: unsafeMessageId,
+    text: 'Are you okay?',
+    conversationTitle: '林菲菲（徒弟）'
+  }));
+
+  assert.equal(recorder.conversationEvents.length, 1);
+  assert.equal(recorder.translationRequests.length, 1);
+  assert.equal(recorder.conversationEvents[0].messageId, unsafeMessageId);
+  assert.match(recorder.conversationEvents[0].eventId, /^whatsapp-runtime:h[a-f0-9]{24}$/);
+  assert.match(recorder.translationRequests[0].requestId, /^whatsapp-runtime:translation:h[a-f0-9]{24}$/);
+  assert.ok(!recorder.conversationEvents[0].eventId.includes('林菲菲'));
+  assert.ok(!recorder.conversationEvents[0].eventId.includes('Are you okay'));
+  assert.ok(!recorder.translationRequests[0].requestId.includes('林菲菲'));
+  assert.ok(!recorder.translationRequests[0].requestId.includes('Are you okay'));
 });
 
 test('whatsapp runtime injection emits deleted message events after observed message', async () => {
@@ -2929,6 +2976,11 @@ test('local whatsapp runtime preserves ready message display while resolver is p
   assert.match(source, /function resolveWhatsAppMessageDisplayVisibleBatchLimit\(options\)/);
   assert.match(source, /messageDisplayTranslationState\.visibleBatchProcessedCount = processedVisibleRootCount/);
   assert.match(source, /scheduleWhatsAppMessageDisplayVisibleBatchContinuation\('visible_batch_continue'\)/);
+  assert.match(source, /const scheduledGeneration = readWhatsAppConversationGeneration\(\)/);
+  assert.match(source, /conversationGeneration,/);
+  assert.match(source, /isWhatsAppMessageDisplayConversationGenerationCurrent\(record\.conversationGeneration, 'message_display_record'\)/);
+  assert.match(source, /isWhatsAppMessageDisplayConversationGenerationCurrent\(requestConversationGeneration, 'message_display_request_resolved'\)/);
+  assert.match(source, /staleConversationGenerationIgnoredCount/);
   assert.match(source, /messageDisplayTranslationState\.staleConversationIgnoredCount/);
   assert.match(source, /message-display\|conversation_open\|history\|viewport\|visible_reuse/);
 });

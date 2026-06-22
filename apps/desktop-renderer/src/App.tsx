@@ -273,6 +273,7 @@ import { ThemedModal, themedFieldClassNames } from './components/shared/themed-m
 import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 import { NetworkSignalIcon, type NetworkSignalTone } from './components/shared/NetworkSignalIcon';
 import { QuickPhraseWorkspace } from './QuickPhraseWorkspace';
+import { QuickPhrasePinMenu } from './QuickPhrasePinMenu';
 import { PORT_LANGUAGE_OPTIONS, resolvePortLanguageLabel } from './components/shared/port-language';
 import {
   normalizeDesktopUiLocale,
@@ -1258,9 +1259,13 @@ type DesktopBridgeApi = {
     nonce?: number;
   }): Promise<PlatformAutoRestorePromptWindowResult>;
   getPlatformAutoRestoreSnapshot?(): Promise<PlatformAutoRestoreSnapshot | null>;
+  getPlatformAutoRestoreReadiness?(): Promise<PlatformAutoRestoreReadinessSnapshot>;
   startPlatformAutoRestore?(args: PlatformAutoRestoreStartRequest): Promise<PlatformAutoRestoreSnapshot>;
   onPlatformAutoRestoreSnapshotChanged?(
     listener: (snapshot: PlatformAutoRestoreSnapshot) => void
+  ): () => void;
+  onPlatformAutoRestoreReadinessChanged?(
+    listener: (snapshot: PlatformAutoRestoreReadinessSnapshot) => void
   ): () => void;
   resolvePluginRegistry(args?: {
     correlationId?: string;
@@ -2126,6 +2131,8 @@ const SOCIAL_QUICK_PHRASE_DOCK_WIDTH_STORAGE_PREFIX = 'kt4.desktop.socialQuickPh
 const SOCIAL_QUICK_PHRASE_DOCK_PREFERENCES_STORAGE_PREFIX = 'kt4.desktop.socialQuickPhraseDock.preferences';
 const SOCIAL_QUICK_PHRASE_CONVERSATION_FILTER_STORAGE_PREFIX = 'kt4.desktop.socialQuickPhraseDock.conversationFilters';
 const MAX_SOCIAL_QUICK_PHRASE_CONVERSATION_FILTER_RECORDS = 300;
+const MAX_SOCIAL_QUICK_PHRASE_RUNTIME_SCOPE_CACHE_ENTRIES = 200;
+const MAX_SOCIAL_QUICK_PHRASE_LIST_CACHE_ENTRIES = 40;
 const MAX_SOCIAL_QUICK_PHRASE_MULTI_TAG_FETCH_ITEMS = 400;
 const DEFAULT_WORKSPACE_ZOOM_FACTOR = 1;
 const MIN_WORKSPACE_ZOOM_FACTOR = 0.6;
@@ -6334,6 +6341,14 @@ interface SocialQuickPhraseSendStateSnapshot {
   states: Record<string, DesktopQuickPhraseCustomerSendStateV1>;
 }
 
+interface SocialQuickPhraseListCacheSnapshot {
+  categories: QuickPhraseCategoryV1[];
+  items: QuickPhraseV1[];
+  total: number;
+  tagOptions: Array<{ value: string; count: number }>;
+  updatedAt: number;
+}
+
 interface SocialQuickPhraseSendingState {
   scopeKey: string;
   phraseId: string;
@@ -6472,12 +6487,15 @@ function resolveQuickPhrasePinScope(phrase: QuickPhraseV1): QuickPhrasePinScopeV
   return phrase.pinScope === 'category' ? 'category' : 'global';
 }
 
+function isQuickPhraseGloballyPinned(phrase: QuickPhraseV1) {
+  return phrase.pinned === true && resolveQuickPhrasePinScope(phrase) === 'global';
+}
+
 function resolveQuickPhrasePinnedPriority(phrase: QuickPhraseV1, categoryContextKey: string | null) {
   if (phrase.pinned !== true) {
     return 2;
   }
-  const pinScope = resolveQuickPhrasePinScope(phrase);
-  if (pinScope === 'global') {
+  if (isQuickPhraseGloballyPinned(phrase)) {
     return 0;
   }
   if (categoryContextKey && normalizeSocialQuickPhraseCategoryKey(phrase.categoryId) === categoryContextKey) {
@@ -6566,6 +6584,27 @@ function sortSocialQuickPhrasesForMode(
     return [...items].sort(compareByPinned);
   }
   return [...items].sort(compareByPinned);
+}
+
+function mergeGlobalPinnedQuickPhrasesForCategoryFilter(
+  categoryItems: QuickPhraseV1[],
+  globalPinnedItems: QuickPhraseV1[]
+) {
+  if (!globalPinnedItems.length) {
+    return { items: categoryItems, addedCount: 0 };
+  }
+  const seenIds = new Set(categoryItems.map((phrase) => phrase.id));
+  const merged = [...categoryItems];
+  let addedCount = 0;
+  for (const phrase of globalPinnedItems) {
+    if (!phrase.id || seenIds.has(phrase.id) || !isQuickPhraseGloballyPinned(phrase)) {
+      continue;
+    }
+    seenIds.add(phrase.id);
+    merged.push(phrase);
+    addedCount += 1;
+  }
+  return { items: merged, addedCount };
 }
 
 function resolveSocialQuickPhraseListSortRequest(
@@ -7981,6 +8020,23 @@ type PlatformAutoRestoreSnapshot = {
   startedAt: string;
   completedAt?: string;
   updatedAt: string;
+};
+
+type PlatformAutoRestoreReadinessAccountSnapshot = {
+  platform: string;
+  instanceId: string;
+  status: PlatformAutoRestoreStatus | 'pending';
+  progress: number;
+  message?: string;
+  source: 'prompt' | 'auto_restore' | 'browser_view' | 'visual_ready' | 'runtime_summary';
+  updatedAt: string;
+};
+
+type PlatformAutoRestoreReadinessSnapshot = {
+  accounts: PlatformAutoRestoreReadinessAccountSnapshot[];
+  updatedAt: string;
+  clearAll?: boolean;
+  clearedInstanceIds?: string[];
 };
 
 type PlatformAutoRestoreStartRequest = {
@@ -10220,6 +10276,45 @@ function buildSocialQuickPhraseSendScopeKey(input: {
   return buildSocialQuickPhraseConversationFilterScopeKey(input);
 }
 
+function touchLimitedMapEntry<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number) {
+  if (map.has(key)) {
+    map.delete(key);
+  }
+  map.set(key, value);
+  while (map.size > maxEntries) {
+    const oldestKey = map.keys().next().value as K | undefined;
+    if (oldestKey === undefined) {
+      break;
+    }
+    map.delete(oldestKey);
+  }
+}
+
+function getLimitedMapEntry<K, V>(map: Map<K, V>, key: K) {
+  const value = map.get(key);
+  if (value !== undefined) {
+    map.delete(key);
+    map.set(key, value);
+  }
+  return value;
+}
+
+function buildSocialQuickPhraseListCacheKey(input: {
+  platform?: string | null;
+  query?: string | null;
+  categoryFilter?: string | null;
+  selectedTags?: string[];
+  sortMode?: SocialQuickPhraseSortMode;
+}) {
+  return JSON.stringify({
+    platform: `${input.platform ?? ''}`.trim(),
+    query: `${input.query ?? ''}`.trim(),
+    categoryFilter: `${input.categoryFilter ?? ''}`.trim() || SOCIAL_QUICK_PHRASE_FILTER_ALL,
+    selectedTags: normalizeSocialQuickPhraseSelectedTags(input.selectedTags).map(normalizeSocialQuickPhraseTagKey).sort(),
+    sortMode: input.sortMode ?? 'created_desc'
+  });
+}
+
 function quickPhraseSendStateMatchesScope(
   state: DesktopQuickPhraseCustomerSendStateV1 | null | undefined,
   input: {
@@ -10234,6 +10329,18 @@ function quickPhraseSendStateMatchesScope(
     `${state.instanceId ?? ''}`.trim() === `${input.instanceId ?? ''}`.trim() &&
     `${state.conversationKey ?? ''}`.trim() === `${input.conversationKey ?? ''}`.trim()
   );
+}
+
+function areSocialQuickPhraseSendStateRecordsEqual(
+  left: Record<string, DesktopQuickPhraseCustomerSendStateV1>,
+  right: Record<string, DesktopQuickPhraseCustomerSendStateV1>
+) {
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) {
+    return false;
+  }
+  return leftKeys.every((key) => left[key] === right[key]);
 }
 
 function uniqueTrimmedValues(values: unknown) {
@@ -12675,7 +12782,9 @@ function clampPlatformAutoRestoreProgress(value: number) {
   return Math.min(100, Math.max(0, Math.round(value)));
 }
 
-function isPlatformAutoRestoreActiveProgressStatus(status: PlatformAutoRestoreStatus | null | undefined) {
+function isPlatformAutoRestoreActiveProgressStatus(
+  status: PlatformAutoRestoreStatus | 'pending' | null | undefined
+): status is 'waiting' | 'creating' | 'loading' | 'checking' {
   return status === 'waiting' || status === 'creating' || status === 'loading' || status === 'checking';
 }
 
@@ -13186,12 +13295,18 @@ export function App() {
   const [socialQuickPhraseRefreshNonce, setSocialQuickPhraseRefreshNonce] = useState(0);
   const [socialQuickPhraseLoading, setSocialQuickPhraseLoading] = useState(false);
   const [socialQuickPhraseReordering, setSocialQuickPhraseReordering] = useState(false);
+  const [socialQuickPhrasePinPendingId, setSocialQuickPhrasePinPendingId] = useState<string | null>(null);
   const [socialQuickPhraseError, setSocialQuickPhraseError] = useState<string | null>(null);
   const [socialQuickPhraseInsertingId, setSocialQuickPhraseInsertingId] = useState<string | null>(null);
   const [socialQuickPhraseSendingState, setSocialQuickPhraseSendingState] = useState<SocialQuickPhraseSendingState | null>(null);
   const socialQuickPhraseSendingTaskRef = useRef<string | null>(null);
   const [socialQuickPhraseSentStateSnapshot, setSocialQuickPhraseSentStateSnapshot] =
     useState<SocialQuickPhraseSendStateSnapshot>({ scopeKey: '', states: {} });
+  const socialQuickPhraseConversationFilterCacheRef = useRef(
+    new Map<string, SocialQuickPhraseConversationFilterPreferences>()
+  );
+  const socialQuickPhraseListCacheRef = useRef(new Map<string, SocialQuickPhraseListCacheSnapshot>());
+  const socialQuickPhraseSentStateCacheRef = useRef(new Map<string, SocialQuickPhraseSendStateSnapshot>());
   const [socialQuickPhraseFeedback, setSocialQuickPhraseFeedback] = useState('');
   const socialQuickPhraseReplaceExisting = socialQuickPhraseDockPreferences.replaceExisting;
   const socialQuickPhraseSortMode = socialQuickPhraseDockPreferences.sortMode;
@@ -13206,6 +13321,7 @@ export function App() {
   const isResizingSocialQuickPhraseDockRef = useRef(false);
   const socialQuickPhraseAudioRef = useRef<HTMLAudioElement | null>(null);
   const socialQuickPhraseConversationFilterHydratingScopeRef = useRef<string | null>(null);
+  const socialQuickPhraseListRequestSeqRef = useRef(0);
   const [socialQuickPhraseVoicePlayback, setSocialQuickPhraseVoicePlayback] = useState<{
     phraseId: string;
     current: number;
@@ -13736,6 +13852,10 @@ export function App() {
     if (isResizingSocialQuickPhraseDockRef.current) {
       return;
     }
+    socialQuickPhraseConversationFilterCacheRef.current.clear();
+    socialQuickPhraseListCacheRef.current.clear();
+    socialQuickPhraseSentStateCacheRef.current.clear();
+    socialQuickPhraseListRequestSeqRef.current += 1;
     setSocialQuickPhraseDockWidth(
       readSocialQuickPhraseDockWidth(currentWorkspaceUserId) ?? DEFAULT_SOCIAL_QUICK_PHRASE_DOCK_WIDTH
     );
@@ -14322,6 +14442,70 @@ export function App() {
     }
   };
 
+  const applyPlatformAutoRestoreReadinessSnapshot = (snapshot: PlatformAutoRestoreReadinessSnapshot | null) => {
+    if (!snapshot) {
+      return;
+    }
+    if (snapshot.clearAll) {
+      autoRestoreProgressClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      autoRestoreProgressClearTimersRef.current.clear();
+      setAutoRestoreProgressByInstanceId({});
+      clearAllPlatformAutoRestoreVisualReady();
+      return;
+    }
+    for (const instanceId of snapshot.clearedInstanceIds ?? []) {
+      clearPlatformAutoRestoreProgress(instanceId);
+      clearPlatformAutoRestoreVisualReady(instanceId);
+    }
+    for (const account of snapshot.accounts) {
+      const instanceId = typeof account.instanceId === 'string' ? account.instanceId.trim() : '';
+      if (!instanceId) {
+        continue;
+      }
+      const updatedAt = Date.parse(account.updatedAt) || Date.now();
+      if (account.status === 'ready') {
+        clearPlatformAutoRestoreProgress(instanceId);
+        setPlatformAutoRestoreVisualReady(instanceId, autoRestoreRunIdRef.current, updatedAt);
+        continue;
+      }
+      if (account.status === 'failed') {
+        clearPlatformAutoRestoreVisualReady(instanceId);
+        setPlatformAutoRestoreProgress(instanceId, {
+          status: 'failed',
+          progress: clampPlatformAutoRestoreProgress(account.progress),
+          message: account.message
+        });
+        if (!autoRestoreProgressClearTimersRef.current.has(instanceId)) {
+          schedulePlatformAutoRestoreProgressClear(instanceId, PLATFORM_AUTO_RESTORE_FAILED_CLEAR_MS);
+        }
+        continue;
+      }
+      if (account.status === 'unconfirmed') {
+        clearPlatformAutoRestoreVisualReady(instanceId);
+        setPlatformAutoRestoreProgress(instanceId, {
+          status: 'unconfirmed',
+          progress: clampPlatformAutoRestoreProgress(account.progress),
+          message: account.message
+        });
+        if (!autoRestoreProgressClearTimersRef.current.has(instanceId)) {
+          schedulePlatformAutoRestoreProgressClear(instanceId, PLATFORM_AUTO_RESTORE_UNCONFIRMED_CLEAR_MS);
+        }
+        continue;
+      }
+      if (isPlatformAutoRestoreActiveProgressStatus(account.status)) {
+        clearPlatformAutoRestoreVisualReady(instanceId);
+        setPlatformAutoRestoreProgress(instanceId, {
+          status: account.status,
+          progress: clampPlatformAutoRestoreProgress(account.progress),
+          message: account.message
+        });
+        continue;
+      }
+      clearPlatformAutoRestoreProgress(instanceId);
+      clearPlatformAutoRestoreVisualReady(instanceId);
+    }
+  };
+
   const applyPlatformVisualReady = (payload: DesktopPlatformVisualReadyPayload | null | undefined) => {
     const instanceId = typeof payload?.instanceId === 'string' ? payload.instanceId.trim() : '';
     if (!instanceId || payload?.readyKind !== 'conversation_list_decoration_ready') {
@@ -14378,6 +14562,30 @@ export function App() {
       unsubscribe?.();
     };
   }, [bridge, locale]);
+
+  useEffect(() => {
+    if (!bridge?.onPlatformAutoRestoreReadinessChanged && !bridge?.getPlatformAutoRestoreReadiness) {
+      return undefined;
+    }
+
+    let disposed = false;
+    void bridge.getPlatformAutoRestoreReadiness?.()
+      .then((snapshot) => {
+        if (!disposed) {
+          applyPlatformAutoRestoreReadinessSnapshot(snapshot);
+        }
+      })
+      .catch(() => undefined);
+
+    const unsubscribe = bridge.onPlatformAutoRestoreReadinessChanged?.((snapshot) => {
+      applyPlatformAutoRestoreReadinessSnapshot(snapshot);
+    });
+
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, [bridge]);
 
   useEffect(() => () => {
     refreshingPlatformInstanceClearTimersRef.current.forEach((timer) => window.clearTimeout(timer));
@@ -15226,6 +15434,8 @@ export function App() {
       if (!phrase?.id) {
         return;
       }
+      socialQuickPhraseListCacheRef.current.clear();
+      socialQuickPhraseListRequestSeqRef.current += 1;
       setSocialQuickPhraseItems((current) =>
         current.map((item) => (item.id === phrase.id ? { ...item, ...phrase } : item))
       );
@@ -17785,6 +17995,14 @@ export function App() {
             platformState.accountId === selectedInstance.instanceId
         ) ?? null
       : null;
+  const socialQuickPhraseCurrentConversationDecoration =
+    selectedSection === 'platform' &&
+    selectedInstance &&
+    (selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp')
+      ? currentConversationDecorationDuplicateFans[
+          buildCurrentConversationDecorationInstanceKey(selectedPlatform, selectedInstance.instanceId)
+        ] ?? null
+      : null;
   const socialQuickPhraseConversationKey = useMemo(() => {
     if (!selectedInstance || !socialQuickPhrasePlatformActive) {
       return '';
@@ -17798,13 +18016,17 @@ export function App() {
       title?: unknown;
     } | null;
     const candidates = [
+      socialQuickPhraseCurrentConversationDecoration?.peerId,
+      socialQuickPhraseCurrentConversationDecoration?.chatId,
+      socialQuickPhraseCurrentConversationDecoration?.conversationId,
       currentConversation?.peerId,
       currentConversation?.chatId,
       currentConversation?.conversationId,
       socialQuickPhraseObservedPlatformState?.activeConversationId,
       socialQuickPhraseObservedPlatformState?.conversationId,
       currentConversation?.uid,
-      currentConversation?.id
+      currentConversation?.id,
+      socialQuickPhraseCurrentConversationDecoration?.selectionKey
     ];
     for (const candidate of candidates) {
       const normalized = `${candidate ?? ''}`.trim();
@@ -17815,6 +18037,7 @@ export function App() {
     return '';
   }, [
     selectedInstance,
+    socialQuickPhraseCurrentConversationDecoration,
     socialQuickPhraseObservedPlatformState,
     socialQuickPhrasePlatformActive
   ]);
@@ -17867,19 +18090,29 @@ export function App() {
     setSocialQuickPhraseSendingState(null);
   }, [canUseSocialQuickPhraseDock]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     socialQuickPhraseConversationFilterHydratingScopeRef.current = socialQuickPhraseConversationFilterScopeKey || null;
     if (!socialQuickPhraseConversationFilterScopeKey) {
       setSocialQuickPhraseCategoryFilter(SOCIAL_QUICK_PHRASE_FILTER_ALL);
       setSocialQuickPhraseSelectedTags([]);
       return;
     }
-    const preferences = readSocialQuickPhraseConversationFilterPreferences({
+    const cachedPreferences = getLimitedMapEntry(
+      socialQuickPhraseConversationFilterCacheRef.current,
+      socialQuickPhraseConversationFilterScopeKey
+    );
+    const preferences = cachedPreferences ?? readSocialQuickPhraseConversationFilterPreferences({
       userId: currentWorkspaceUserId,
       platform: selectedPlatform,
       instanceId: selectedInstance?.instanceId,
       conversationKey: socialQuickPhraseConversationKey
     });
+    touchLimitedMapEntry(
+      socialQuickPhraseConversationFilterCacheRef.current,
+      socialQuickPhraseConversationFilterScopeKey,
+      preferences,
+      MAX_SOCIAL_QUICK_PHRASE_RUNTIME_SCOPE_CACHE_ENTRIES
+    );
     setSocialQuickPhraseCategoryFilter(preferences.categoryFilter);
     setSocialQuickPhraseSelectedTags(preferences.selectedTags);
   }, [
@@ -17898,6 +18131,16 @@ export function App() {
       socialQuickPhraseConversationFilterHydratingScopeRef.current = null;
       return;
     }
+    touchLimitedMapEntry(
+      socialQuickPhraseConversationFilterCacheRef.current,
+      socialQuickPhraseConversationFilterScopeKey,
+      normalizeSocialQuickPhraseConversationFilterPreferences({
+        categoryFilter: socialQuickPhraseCategoryFilter,
+        selectedTags: socialQuickPhraseSelectedTags,
+        updatedAt: new Date().toISOString()
+      }),
+      MAX_SOCIAL_QUICK_PHRASE_RUNTIME_SCOPE_CACHE_ENTRIES
+    );
     writeSocialQuickPhraseConversationFilterPreferences(
       {
         userId: currentWorkspaceUserId,
@@ -17926,8 +18169,26 @@ export function App() {
     }
 
     let cancelled = false;
+    const requestSeq = socialQuickPhraseListRequestSeqRef.current + 1;
+    socialQuickPhraseListRequestSeqRef.current = requestSeq;
+    const selectedTagsForRequest = normalizeSocialQuickPhraseSelectedTags(socialQuickPhraseSelectedTags);
+    const listCacheKey = buildSocialQuickPhraseListCacheKey({
+      platform: selectedPlatform,
+      query: socialQuickPhraseQuery,
+      categoryFilter: socialQuickPhraseCategoryFilter,
+      selectedTags: selectedTagsForRequest,
+      sortMode: socialQuickPhraseSortMode
+    });
+    const cachedList = getLimitedMapEntry(socialQuickPhraseListCacheRef.current, listCacheKey);
+    if (cachedList) {
+      setSocialQuickPhraseCategories(cachedList.categories);
+      setSocialQuickPhraseItems(cachedList.items);
+      setSocialQuickPhraseTotal(cachedList.total);
+      socialQuickPhraseTagOptionsRef.current = cachedList.tagOptions;
+      setSocialQuickPhraseTagOptions(cachedList.tagOptions);
+    }
     const timer = window.setTimeout(() => {
-      setSocialQuickPhraseLoading(true);
+      setSocialQuickPhraseLoading(!cachedList);
       setSocialQuickPhraseError(null);
       const basePhraseRequest: QuickPhraseListRequestV1 = {
         q: socialQuickPhraseQuery.trim() || undefined,
@@ -17944,16 +18205,40 @@ export function App() {
         socialQuickPhraseCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED
           ? socialQuickPhraseCategoryFilter
           : undefined;
+      const categoryFilterActive =
+        Boolean(socialQuickPhraseCategoryFilter) &&
+        socialQuickPhraseCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_ALL;
       const onlyUncategorized = socialQuickPhraseCategoryFilter === SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED;
+      const phraseBelongsToSelectedCategory = (phrase: QuickPhraseV1) => {
+        if (!categoryFilterActive) {
+          return true;
+        }
+        if (onlyUncategorized) {
+          return !`${phrase.categoryId ?? ''}`.trim();
+        }
+        return selectedCategoryId
+          ? normalizeSocialQuickPhraseCategoryKey(phrase.categoryId) === selectedCategoryId
+          : true;
+      };
       const normalizePhraseItemsByCategory = (items: QuickPhraseV1[]) =>
-        onlyUncategorized ? items.filter((phrase) => !`${phrase.categoryId ?? ''}`.trim()) : items;
-      const selectedTags = normalizeSocialQuickPhraseSelectedTags(socialQuickPhraseSelectedTags);
+        categoryFilterActive
+          ? items.filter((phrase) => isQuickPhraseGloballyPinned(phrase) || phraseBelongsToSelectedCategory(phrase))
+          : items;
+      const selectedTags = selectedTagsForRequest;
       const primaryTag = selectPrimarySocialQuickPhraseTag(selectedTags, socialQuickPhraseTagOptionsRef.current);
       const phraseRequest: QuickPhraseListRequestV1 = {
         ...basePhraseRequest,
         categoryId: selectedCategoryId,
         tag: primaryTag || undefined
       };
+      const globalPinnedBypassRequest: QuickPhraseListRequestV1 | null = categoryFilterActive
+        ? {
+            ...basePhraseRequest,
+            tag: primaryTag || undefined,
+            limit: 160,
+            offset: 0
+          }
+        : null;
       const loadPhrasePages = async (request: QuickPhraseListRequestV1, initialResult: QuickPhraseListResponseV1) => {
         const loadedItems = Array.isArray(initialResult.items) ? [...initialResult.items] : [];
         let total = Number.isFinite(initialResult.total) ? initialResult.total : loadedItems.length;
@@ -17988,6 +18273,13 @@ export function App() {
           incomplete: loadedItems.length < total
         };
       };
+      const loadGlobalPinnedBypassPhrases = async () => {
+        if (!globalPinnedBypassRequest) {
+          return { items: [] as QuickPhraseV1[], total: 0, incomplete: false };
+        }
+        const result = await quickPhraseClient.listPhrases(globalPinnedBypassRequest);
+        return loadPhrasePages(globalPinnedBypassRequest, result);
+      };
       void Promise.all([
         quickPhraseClient.listCategories().catch(() => ({ items: [] as QuickPhraseCategoryV1[] })),
         quickPhraseClient.listPhrases(phraseRequest).then((result) => loadPhrasePages(phraseRequest, result)),
@@ -17995,46 +18287,80 @@ export function App() {
           ...basePhraseRequest,
           categoryId: selectedCategoryId,
           limit: 160
-        })
+        }),
+        loadGlobalPinnedBypassPhrases()
       ])
-        .then(([categoryResult, phraseResult, tagSourceResult]) => {
-          if (cancelled) {
+        .then(([categoryResult, phraseResult, tagSourceResult, globalPinnedBypassResult]) => {
+          if (cancelled || socialQuickPhraseListRequestSeqRef.current !== requestSeq) {
             return;
           }
-          const phraseItems = normalizePhraseItemsByCategory(Array.isArray(phraseResult.items) ? phraseResult.items : [])
+          const categoryPhraseItems = normalizePhraseItemsByCategory(Array.isArray(phraseResult.items) ? phraseResult.items : [])
             .filter((phrase) => quickPhraseMatchesSelectedTags(phrase, selectedTags));
+          const globalPinnedBypassItems = categoryFilterActive
+            ? (Array.isArray(globalPinnedBypassResult.items) ? globalPinnedBypassResult.items : [])
+                .filter(isQuickPhraseGloballyPinned)
+                .filter((phrase) => quickPhraseMatchesSelectedTags(phrase, selectedTags))
+            : [];
+          const { items: phraseItems, addedCount: globalPinnedBypassCount } =
+            mergeGlobalPinnedQuickPhrasesForCategoryFilter(categoryPhraseItems, globalPinnedBypassItems);
           const tagSourceItems = normalizePhraseItemsByCategory(
             Array.isArray(tagSourceResult.items) ? tagSourceResult.items : []
           );
-          const nextTagOptions = buildSocialQuickPhraseTagOptions(tagSourceItems);
-          socialQuickPhraseTagOptionsRef.current = nextTagOptions;
-          setSocialQuickPhraseCategories(Array.isArray(categoryResult.items) ? categoryResult.items : []);
-          setSocialQuickPhraseItems(phraseItems);
-          setSocialQuickPhraseTotal(
-            selectedTags.length > 1
-              ? phraseResult.incomplete
+          const globalPinnedTagSourceItems = categoryFilterActive
+            ? (Array.isArray(globalPinnedBypassResult.items) ? globalPinnedBypassResult.items : [])
+                .filter(isQuickPhraseGloballyPinned)
+            : [];
+          const nextTagOptions = buildSocialQuickPhraseTagOptions(
+            mergeGlobalPinnedQuickPhrasesForCategoryFilter(tagSourceItems, globalPinnedTagSourceItems).items
+          );
+          const nextCategories = Array.isArray(categoryResult.items) ? categoryResult.items : [];
+          const localCategoryFilterIncomplete =
+            onlyUncategorized &&
+            Number.isFinite(phraseResult.total) &&
+            (Array.isArray(phraseResult.items) ? phraseResult.items.length : 0) < phraseResult.total;
+          const nextTotal =
+            selectedTags.length > 1 || onlyUncategorized
+              ? phraseResult.incomplete || globalPinnedBypassResult.incomplete || localCategoryFilterIncomplete
                 ? phraseItems.length + 1
                 : phraseItems.length
-              : Number.isFinite(phraseResult.total) ? phraseResult.total : phraseItems.length
+              : (Number.isFinite(phraseResult.total) ? phraseResult.total : categoryPhraseItems.length) +
+                globalPinnedBypassCount;
+          touchLimitedMapEntry(
+            socialQuickPhraseListCacheRef.current,
+            listCacheKey,
+            {
+              categories: nextCategories,
+              items: phraseItems,
+              total: nextTotal,
+              tagOptions: nextTagOptions,
+              updatedAt: Date.now()
+            },
+            MAX_SOCIAL_QUICK_PHRASE_LIST_CACHE_ENTRIES
           );
+          socialQuickPhraseTagOptionsRef.current = nextTagOptions;
+          setSocialQuickPhraseCategories(nextCategories);
+          setSocialQuickPhraseItems(phraseItems);
+          setSocialQuickPhraseTotal(nextTotal);
           setSocialQuickPhraseTagOptions(nextTagOptions);
         })
         .catch((error) => {
-          if (cancelled) {
+          if (cancelled || socialQuickPhraseListRequestSeqRef.current !== requestSeq) {
             return;
           }
-          setSocialQuickPhraseItems([]);
-          setSocialQuickPhraseTotal(0);
-          socialQuickPhraseTagOptionsRef.current = [];
-          setSocialQuickPhraseTagOptions([]);
+          if (!cachedList) {
+            setSocialQuickPhraseItems([]);
+            setSocialQuickPhraseTotal(0);
+            socialQuickPhraseTagOptionsRef.current = [];
+            setSocialQuickPhraseTagOptions([]);
+          }
           setSocialQuickPhraseError(normalizeDesktopBridgeError(error));
         })
         .finally(() => {
-          if (!cancelled) {
+          if (!cancelled && socialQuickPhraseListRequestSeqRef.current === requestSeq) {
             setSocialQuickPhraseLoading(false);
           }
         });
-    }, 180);
+    }, socialQuickPhraseQuery.trim() ? 180 : 0);
 
     return () => {
       cancelled = true;
@@ -18048,6 +18374,7 @@ export function App() {
     socialQuickPhraseQuery,
     socialQuickPhraseRefreshNonce,
     socialQuickPhraseSelectedTags,
+    socialQuickPhraseSortMode,
     socialQuickPhraseSortRequest
   ]);
 
@@ -18098,6 +18425,23 @@ export function App() {
   ]);
 
   useEffect(() => {
+    const cachedSnapshot = socialQuickPhraseSendScopeKey
+      ? getLimitedMapEntry(socialQuickPhraseSentStateCacheRef.current, socialQuickPhraseSendScopeKey)
+      : undefined;
+    const cachedStates = cachedSnapshot?.states ?? {};
+    setSocialQuickPhraseSentStateSnapshot((current) => {
+      if (
+        current.scopeKey === socialQuickPhraseSendScopeKey &&
+        areSocialQuickPhraseSendStateRecordsEqual(current.states, cachedStates)
+      ) {
+        return current;
+      }
+      return {
+        scopeKey: socialQuickPhraseSendScopeKey,
+        states: { ...cachedStates }
+      };
+    });
+
     if (
       !bridge ||
       !socialQuickPhraseDockOpen ||
@@ -18107,7 +18451,6 @@ export function App() {
       !socialQuickPhraseSendScopeKey ||
       !socialQuickPhraseItems.length
     ) {
-      setSocialQuickPhraseSentStateSnapshot({ scopeKey: socialQuickPhraseSendScopeKey, states: {} });
       return;
     }
 
@@ -18137,12 +18480,17 @@ export function App() {
             nextStates[state.phraseId] = state;
           }
         });
+        const nextSnapshot = { scopeKey: requestScopeKey, states: nextStates };
+        touchLimitedMapEntry(
+          socialQuickPhraseSentStateCacheRef.current,
+          requestScopeKey,
+          nextSnapshot,
+          MAX_SOCIAL_QUICK_PHRASE_RUNTIME_SCOPE_CACHE_ENTRIES
+        );
         setSocialQuickPhraseSentStateSnapshot({ scopeKey: requestScopeKey, states: nextStates });
       })
       .catch(() => {
-        if (!cancelled && socialQuickPhraseSendScopeKeyRef.current === requestScopeKey) {
-          setSocialQuickPhraseSentStateSnapshot({ scopeKey: requestScopeKey, states: {} });
-        }
+        // Keep the cached scope snapshot visible; transient persistence failures must not clear UI state.
       });
 
     return () => {
@@ -18161,15 +18509,17 @@ export function App() {
 
   useEffect(() => {
     setSocialQuickPhraseQuery('');
+    socialQuickPhraseListCacheRef.current.clear();
+    socialQuickPhraseListRequestSeqRef.current += 1;
     socialQuickPhraseTagOptionsRef.current = [];
     setSocialQuickPhraseTagOptions([]);
     setSocialQuickPhraseItems([]);
     setSocialQuickPhraseTotal(0);
     setSocialQuickPhraseFeedback('');
-    setSocialQuickPhraseSentStateSnapshot({ scopeKey: socialQuickPhraseSendScopeKey, states: {} });
+    setSocialQuickPhraseSentStateSnapshot({ scopeKey: '', states: {} });
     setSocialQuickPhraseSendingState(null);
     setSocialCustomerPortraitDockOpen(false);
-  }, [selectedPlatform, selectedInstance?.instanceId, socialQuickPhraseConversationKey, socialQuickPhraseSendScopeKey]);
+  }, [selectedPlatform, selectedInstance?.instanceId]);
 
   useEffect(() => {
     return () => {
@@ -18207,17 +18557,33 @@ export function App() {
       const expectedScopeKey = `${options?.scopeKey ?? ''}`.trim();
       if (
         expectedScopeKey &&
-        socialQuickPhraseSendScopeKeyRef.current === expectedScopeKey &&
         quickPhraseSendStateMatchesScope(state, {
           platform: args.platform,
           instanceId: args.instanceId,
           conversationKey: args.conversationKey
         })
       ) {
+        const cachedSnapshot = getLimitedMapEntry(socialQuickPhraseSentStateCacheRef.current, expectedScopeKey);
+        const nextSnapshot = {
+          scopeKey: expectedScopeKey,
+          states: {
+            ...(cachedSnapshot?.states ?? {}),
+            [state.phraseId]: state
+          }
+        };
+        touchLimitedMapEntry(
+          socialQuickPhraseSentStateCacheRef.current,
+          expectedScopeKey,
+          nextSnapshot,
+          MAX_SOCIAL_QUICK_PHRASE_RUNTIME_SCOPE_CACHE_ENTRIES
+        );
+        if (socialQuickPhraseSendScopeKeyRef.current !== expectedScopeKey) {
+          return state;
+        }
         setSocialQuickPhraseSentStateSnapshot((current) => ({
           scopeKey: expectedScopeKey,
           states: {
-            ...(current.scopeKey === expectedScopeKey ? current.states : {}),
+            ...(current.scopeKey === expectedScopeKey ? current.states : nextSnapshot.states),
             [state.phraseId]: state
           }
         }));
@@ -18433,9 +18799,11 @@ export function App() {
             instanceId: selectedInstance.instanceId,
             conversationKey: socialQuickPhraseConversationKey,
             conversationTitle:
-              typeof socialQuickPhraseObservedPlatformState?.currentConversation?.title === 'string'
-                ? socialQuickPhraseObservedPlatformState.currentConversation.title
-                : undefined,
+              typeof socialQuickPhraseCurrentConversationDecoration?.title === 'string'
+                ? socialQuickPhraseCurrentConversationDecoration.title
+                : typeof socialQuickPhraseObservedPlatformState?.currentConversation?.title === 'string'
+                  ? socialQuickPhraseObservedPlatformState.currentConversation.title
+                  : undefined,
             replyType: phrase.replyType === 'voice' ? 'voice' : phrase.replyType === 'video' ? 'video' : 'image',
             assetId,
             fileName: phrase.mediaFileName || phrase.media?.fileName || phrase.title || undefined,
@@ -18504,6 +18872,7 @@ export function App() {
       selectedInstance,
       selectedPlatform,
       showAppMessage,
+      socialQuickPhraseCurrentConversationDecoration,
       socialQuickPhraseObservedPlatformState?.currentConversation,
       socialQuickPhraseConversationKey,
       socialQuickPhraseSendScopeKey,
@@ -18722,11 +19091,15 @@ export function App() {
         setSocialQuickPhraseFeedback(
           resolveDesktopUiBinaryValue(locale, '快捷话术排序已更新', 'Quick phrase order updated')
         );
+        socialQuickPhraseListCacheRef.current.clear();
+        socialQuickPhraseListRequestSeqRef.current += 1;
         setSocialQuickPhraseRefreshNonce((current) => current + 1);
       } catch (error) {
         const message = normalizeDesktopBridgeError(error);
         setSocialQuickPhraseError(message);
         showAppMessage(message, 'error');
+        socialQuickPhraseListCacheRef.current.clear();
+        socialQuickPhraseListRequestSeqRef.current += 1;
         setSocialQuickPhraseRefreshNonce((current) => current + 1);
       } finally {
         setSocialQuickPhraseReordering(false);
@@ -18745,17 +19118,15 @@ export function App() {
 
   const handleSetSocialQuickPhrasePinned = useCallback(
     async (
-      event: ReactMouseEvent<HTMLElement>,
       phrase: QuickPhraseV1,
       pinScope?: QuickPhrasePinScopeV1
     ) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!socialQuickPhraseCanPin || !phrase.id) {
+      if (!socialQuickPhraseCanPin || !phrase.id || socialQuickPhrasePinPendingId) {
         return;
       }
       const nextPinned = Boolean(pinScope);
       const now = new Date().toISOString();
+      setSocialQuickPhrasePinPendingId(phrase.id);
       setSocialQuickPhraseItems((current) =>
         current.map((item) => (
           item.id === phrase.id
@@ -18786,15 +19157,21 @@ export function App() {
             ? resolveDesktopUiBinaryValue(locale, '快捷话术已置顶', 'Quick phrase pinned')
             : resolveDesktopUiBinaryValue(locale, '快捷话术已取消置顶', 'Quick phrase unpinned')
         );
+        socialQuickPhraseListCacheRef.current.clear();
+        socialQuickPhraseListRequestSeqRef.current += 1;
         setSocialQuickPhraseRefreshNonce((current) => current + 1);
       } catch (error) {
         const message = normalizeDesktopBridgeError(error);
         setSocialQuickPhraseError(message);
         showAppMessage(message, 'error');
+        socialQuickPhraseListCacheRef.current.clear();
+        socialQuickPhraseListRequestSeqRef.current += 1;
         setSocialQuickPhraseRefreshNonce((current) => current + 1);
+      } finally {
+        setSocialQuickPhrasePinPendingId((current) => (current === phrase.id ? null : current));
       }
     },
-    [locale, showAppMessage, socialQuickPhraseCanPin]
+    [locale, showAppMessage, socialQuickPhraseCanPin, socialQuickPhrasePinPendingId]
   );
 
   const handleCreateSocialQuickPhrase = useCallback(() => {
@@ -18849,6 +19226,8 @@ export function App() {
   ]);
 
   const handleQuickPhraseWorkspaceSaved = useCallback((phrase: QuickPhraseV1) => {
+    socialQuickPhraseListCacheRef.current.clear();
+    socialQuickPhraseListRequestSeqRef.current += 1;
     setSocialQuickPhraseItems((current) =>
       current.map((item) => (item.id === phrase.id ? { ...item, ...phrase } : item))
     );
@@ -27040,7 +27419,6 @@ export function App() {
                                     const mediaRemark = socialQuickPhraseMediaRemark(phrase);
                                     const typeLabel = socialQuickPhraseReplyTypeLabel(locale, phrase);
                                     const voicePlaying = socialQuickPhraseVoicePlayback.phraseId === phrase.id;
-                                    const phrasePinScope = resolveQuickPhrasePinScope(phrase);
                                     const phraseHasCategoryScope =
                                       normalizeSocialQuickPhraseCategoryKey(phrase.categoryId) !== SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED;
                                     const voiceDuration =
@@ -27106,54 +27484,21 @@ export function App() {
                                             </Text>
                                           </Group>
                                           <Group gap={5} wrap="nowrap" className="platform-quick-phrase-dock__item-tags">
-                                            {socialQuickPhraseCanPin ? (
-                                              <Menu withinPortal position="bottom-end" shadow="md">
-                                                <Menu.Target>
-                                                  <ActionIcon
-                                                    size={20}
-                                                    radius={5}
-                                                    variant={phrase.pinned === true ? 'filled' : 'subtle'}
-                                                    color={phrase.pinned === true ? 'yellow' : 'gray'}
-                                                    className="platform-quick-phrase-dock__item-pin"
-                                                    aria-label={
-                                                      phrase.pinned === true
-                                                        ? resolveDesktopUiBinaryValue(locale, '调整置顶快捷话术', 'Adjust quick phrase pin')
-                                                        : resolveDesktopUiBinaryValue(locale, '置顶快捷话术', 'Pin quick phrase')
-                                                    }
-                                                    onClick={(event) => event.stopPropagation()}
-                                                  >
-                                                    {phrase.pinned === true ? <IconPinnedOff size={13} stroke={1.9} /> : <IconPinned size={13} stroke={1.9} />}
-                                                  </ActionIcon>
-                                                </Menu.Target>
-                                                <Menu.Dropdown>
-                                                  <Menu.Item
-                                                    leftSection={phrase.pinned === true && phrasePinScope === 'global' ? <IconPinned size={14} /> : undefined}
-                                                    onClick={(event) => void handleSetSocialQuickPhrasePinned(event, phrase, 'global')}
-                                                  >
-                                                    {resolveDesktopUiBinaryValue(locale, '全局置顶', 'Pin globally')}
-                                                  </Menu.Item>
-                                                  <Menu.Item
-                                                    leftSection={phrase.pinned === true && phrasePinScope === 'category' ? <IconPinned size={14} /> : undefined}
-                                                    disabled={!phraseHasCategoryScope}
-                                                    onClick={(event) => void handleSetSocialQuickPhrasePinned(event, phrase, 'category')}
-                                                  >
-                                                    {resolveDesktopUiBinaryValue(locale, '分组置顶', 'Pin in category')}
-                                                  </Menu.Item>
-                                                  {phrase.pinned === true ? (
-                                                    <>
-                                                      <Menu.Divider />
-                                                      <Menu.Item
-                                                        color="gray"
-                                                        leftSection={<IconPinnedOff size={14} />}
-                                                        onClick={(event) => void handleSetSocialQuickPhrasePinned(event, phrase)}
-                                                      >
-                                                        {resolveDesktopUiBinaryValue(locale, '取消置顶', 'Unpin')}
-                                                      </Menu.Item>
-                                                    </>
-                                                  ) : null}
-                                                </Menu.Dropdown>
-                                              </Menu>
-                                            ) : null}
+                                            <QuickPhrasePinMenu
+                                              phrase={phrase}
+                                              canPin={socialQuickPhraseCanPin}
+                                              pending={socialQuickPhrasePinPendingId === phrase.id}
+                                              theme={colorMode}
+                                              locale={locale}
+                                              hasCategoryScope={phraseHasCategoryScope}
+                                              buttonClassName="platform-quick-phrase-dock__item-pin"
+                                              dropdownClassName="platform-quick-phrase-dock__pin-menu"
+                                              buttonSize={20}
+                                              buttonRadius={5}
+                                              iconSize={13}
+                                              iconStroke={1.9}
+                                              onChange={(targetPhrase, pinScope) => handleSetSocialQuickPhrasePinned(targetPhrase, pinScope)}
+                                            />
                                             {canEditSocialQuickPhraseItems ? (
                                               <Tooltip
                                                 label={resolveDesktopUiBinaryValue(locale, '编辑', 'Edit')}

@@ -213,6 +213,32 @@ test('telegram runtime injection publishes message observation diagnostics and i
   assert.equal(snapshot.stages.find((stage) => stage.stageId === 'message_observer')?.status, 'validated');
 });
 
+test('telegram runtime injection hashes unsafe fallback message ids before external request identifiers', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createTelegramRuntimeInjectionController({
+    accountId: 'telegram-account-1',
+    viewId: 'view-1',
+    hostApi: recorder.hostApi
+  });
+  const unsafeMessageId = 'telegram:107306117251088@lid|incoming|[11:55, 5/17/2026] 林菲菲（徒弟）:|Are you okay?';
+
+  await controller.handleSignal(createMessageObservedSignal({
+    messageId: unsafeMessageId,
+    text: 'Are you okay?',
+    conversationTitle: '林菲菲（徒弟）'
+  }));
+
+  assert.equal(recorder.conversationEvents.length, 1);
+  assert.equal(recorder.translationRequests.length, 1);
+  assert.equal(recorder.conversationEvents[0].messageId, unsafeMessageId);
+  assert.match(recorder.conversationEvents[0].eventId, /^telegram-runtime:h[a-f0-9]{24}$/);
+  assert.match(recorder.translationRequests[0].requestId, /^telegram-runtime:translation:h[a-f0-9]{24}$/);
+  assert.ok(!recorder.conversationEvents[0].eventId.includes('林菲菲'));
+  assert.ok(!recorder.conversationEvents[0].eventId.includes('Are you okay'));
+  assert.ok(!recorder.translationRequests[0].requestId.includes('林菲菲'));
+  assert.ok(!recorder.translationRequests[0].requestId.includes('Are you okay'));
+});
+
 test('telegram runtime injection allows one attachment enrichment event for an observed message', async () => {
   const recorder = createHostApiRecorder();
   const controller = createTelegramRuntimeInjectionController({

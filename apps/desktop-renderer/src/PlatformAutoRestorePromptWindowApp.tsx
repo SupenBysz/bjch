@@ -92,9 +92,27 @@ interface PlatformAutoRestoreSnapshot {
   updatedAt: string;
 }
 
+interface PlatformAutoRestoreReadinessAccountSnapshot {
+  platform: string;
+  instanceId: string;
+  status: PlatformAutoRestoreAccountStatus;
+  progress: number;
+  message?: string;
+  source: 'prompt' | 'auto_restore' | 'browser_view' | 'visual_ready' | 'runtime_summary';
+  updatedAt: string;
+}
+
+interface PlatformAutoRestoreReadinessSnapshot {
+  accounts: PlatformAutoRestoreReadinessAccountSnapshot[];
+  updatedAt: string;
+  clearAll?: boolean;
+  clearedInstanceIds?: string[];
+}
+
 interface PlatformAutoRestorePromptWindowBridge {
   getPlatformAutoRestorePromptWindowPayload(): Promise<PlatformAutoRestorePromptWindowPayload | null>;
   getPlatformAutoRestoreSnapshot(): Promise<PlatformAutoRestoreSnapshot | null>;
+  getPlatformAutoRestoreReadiness(): Promise<PlatformAutoRestoreReadinessSnapshot>;
   startPlatformAutoRestore(args: {
     accounts?: PlatformAutoRestorePromptAccountPayload[] | null;
     selectedInstanceIds?: string[] | null;
@@ -103,6 +121,7 @@ interface PlatformAutoRestorePromptWindowBridge {
   closePlatformAutoRestorePromptWindow(): Promise<void>;
   onPlatformAutoRestorePromptWindowThemeChanged(listener: (payload: { theme: DesktopWindowTheme }) => void): () => void;
   onPlatformAutoRestoreSnapshotChanged(listener: (snapshot: PlatformAutoRestoreSnapshot) => void): () => void;
+  onPlatformAutoRestoreReadinessChanged(listener: (snapshot: PlatformAutoRestoreReadinessSnapshot) => void): () => void;
 }
 
 interface PlatformAutoRestoreGroup {
@@ -272,6 +291,7 @@ export function PlatformAutoRestorePromptWindowApp() {
   const [selectedInstanceIds, setSelectedInstanceIds] = useState<Set<string>>(new Set());
   const [expandedPlatforms, setExpandedPlatforms] = useState<Set<string>>(new Set());
   const [restoreSnapshot, setRestoreSnapshot] = useState<PlatformAutoRestoreSnapshot | null>(null);
+  const [readinessSnapshot, setReadinessSnapshot] = useState<PlatformAutoRestoreReadinessSnapshot | null>(null);
   const [restoreStartError, setRestoreStartError] = useState<string | null>(null);
   const [submittingAction, setSubmittingAction] = useState<PlatformAutoRestorePromptAction | null>(null);
   const accounts = Array.isArray(payload?.accounts) ? payload.accounts : [];
@@ -306,6 +326,13 @@ export function PlatformAutoRestorePromptWindowApp() {
     }
     return map;
   }, [restoreSnapshot]);
+  const readinessAccountMap = useMemo(() => {
+    const map = new Map<string, PlatformAutoRestoreReadinessAccountSnapshot>();
+    for (const account of readinessSnapshot?.accounts ?? []) {
+      map.set(account.instanceId, account);
+    }
+    return map;
+  }, [readinessSnapshot]);
   const suggestedCount =
     typeof payload?.keepAliveRecommendationCount === 'number' && Number.isFinite(payload.keepAliveRecommendationCount)
       ? Math.max(1, Math.floor(payload.keepAliveRecommendationCount))
@@ -343,16 +370,27 @@ export function PlatformAutoRestorePromptWindowApp() {
         }
       })
       .catch(() => undefined);
+    void bridge.getPlatformAutoRestoreReadiness?.()
+      .then((snapshot) => {
+        if (active && snapshot) {
+          setReadinessSnapshot(snapshot);
+        }
+      })
+      .catch(() => undefined);
     const offTheme = bridge.onPlatformAutoRestorePromptWindowThemeChanged?.((event) => {
       setTheme(event.theme === 'light' ? 'light' : 'dark');
     });
     const offSnapshot = bridge.onPlatformAutoRestoreSnapshotChanged?.((snapshot) => {
       setRestoreSnapshot(snapshot);
     });
+    const offReadiness = bridge.onPlatformAutoRestoreReadinessChanged?.((snapshot) => {
+      setReadinessSnapshot(snapshot);
+    });
     return () => {
       active = false;
       offTheme?.();
       offSnapshot?.();
+      offReadiness?.();
     };
   }, []);
 
@@ -449,6 +487,13 @@ export function PlatformAutoRestorePromptWindowApp() {
       return {
         status: snapshotAccount.status,
         message: snapshotAccount.message
+      };
+    }
+    const readinessAccount = readinessAccountMap.get(account.instanceId);
+    if (readinessAccount) {
+      return {
+        status: readinessAccount.status,
+        message: readinessAccount.message
       };
     }
     if (restoreStarted && !selectedInstanceIds.has(account.instanceId)) {

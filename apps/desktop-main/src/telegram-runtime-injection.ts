@@ -143,6 +143,64 @@ function isTelegramOutgoingSendStateSignal(signal: unknown): signal is TelegramO
   );
 }
 
+const TELEGRAM_RUNTIME_SAFE_ID_HASH_LENGTH = 24;
+const TELEGRAM_RUNTIME_SAFE_ID_PATTERN = /^[A-Za-z0-9._:@-]{1,120}$/;
+
+function isSafeTelegramRuntimeIdSegment(value: string) {
+  return TELEGRAM_RUNTIME_SAFE_ID_PATTERN.test(value);
+}
+
+function hashTelegramRuntimeId(parts: unknown[]) {
+  return createHash('sha256')
+    .update(JSON.stringify(parts), 'utf8')
+    .digest('hex')
+    .slice(0, TELEGRAM_RUNTIME_SAFE_ID_HASH_LENGTH);
+}
+
+function buildTelegramRuntimeSafeId(prefix: string, unsafeId: string, parts: unknown[]) {
+  const normalizedId = unsafeId.trim();
+  if (normalizedId && isSafeTelegramRuntimeIdSegment(normalizedId)) {
+    return `${prefix}:${normalizedId}`;
+  }
+  return `${prefix}:h${hashTelegramRuntimeId(parts)}`;
+}
+
+function buildTelegramMessageEventId(
+  kind: 'message' | 'attachments' | 'deleted',
+  message: TelegramMessageSnapshotV1,
+  accountId: string
+) {
+  const prefix =
+    kind === 'deleted'
+      ? 'telegram-runtime:deleted'
+      : kind === 'attachments'
+        ? 'telegram-runtime:attachments'
+        : 'telegram-runtime';
+  return buildTelegramRuntimeSafeId(prefix, message.messageId, [
+    'telegram-message-event',
+    kind,
+    accountId,
+    message.conversationId,
+    message.messageId,
+    message.direction,
+    message.sentAt,
+    message.deletedAt,
+    message.text
+  ]);
+}
+
+function buildTelegramTranslationRequestId(message: TelegramMessageSnapshotV1, accountId: string) {
+  return buildTelegramRuntimeSafeId('telegram-runtime:translation', message.messageId, [
+    'telegram-translation-request',
+    accountId,
+    message.conversationId,
+    message.messageId,
+    message.direction,
+    message.sentAt,
+    message.text
+  ]);
+}
+
 function createBaseSnapshot(): PlatformRuntimeInjectionSnapshotV1 {
   return {
     platform: 'telegram',
@@ -869,11 +927,11 @@ export function createTelegramRuntimeInjectionController(
     });
 
     const event: ConversationEventV1 = {
-      eventId: isDeleted
-        ? `telegram-runtime:deleted:${message.messageId}`
-        : isAttachmentEnrichment
-          ? `telegram-runtime:attachments:${message.messageId}`
-          : `telegram-runtime:${message.messageId}`,
+      eventId: buildTelegramMessageEventId(
+        isDeleted ? 'deleted' : isAttachmentEnrichment ? 'attachments' : 'message',
+        message,
+        options.accountId
+      ),
       conversationId: message.conversationId,
       platform: 'telegram',
       accountId: options.accountId,
@@ -925,7 +983,7 @@ export function createTelegramRuntimeInjectionController(
 
     if (!isDeleted && !isAttachmentEnrichment && message.direction === 'incoming' && message.text?.trim()) {
       const translationRequest = {
-        requestId: `telegram-runtime:translation:${message.messageId}`,
+        requestId: buildTelegramTranslationRequestId(message, options.accountId),
         conversationId: message.conversationId,
         messageId: message.messageId,
         clientMessageId: message.clientMessageId,

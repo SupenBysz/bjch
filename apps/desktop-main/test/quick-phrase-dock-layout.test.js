@@ -15,6 +15,7 @@ const communicationClientPath = path.join(repoRoot, 'packages/communication/src/
 const preloadPath = path.join(repoRoot, 'apps/desktop-preload/src/index.ts');
 const quickPhraseClientPath = path.join(repoRoot, 'apps/desktop-renderer/src/quickPhraseClient.ts');
 const quickPhraseWorkspacePath = path.join(repoRoot, 'apps/desktop-renderer/src/QuickPhraseWorkspace.tsx');
+const quickPhrasePinMenuPath = path.join(repoRoot, 'apps/desktop-renderer/src/QuickPhrasePinMenu.tsx');
 
 test('social quick phrase filters are configured from settings and rendered as compact chips', async () => {
   const appSource = await fs.readFile(appPath, 'utf8');
@@ -94,6 +95,68 @@ test('social quick phrase dock width is resizable and locally persisted', async 
   assert.match(cssSource, /data-dock-resizing='true'/);
 });
 
+test('social quick phrase conversation switch uses scoped runtime cache without clearing the list', async () => {
+  const appSource = await fs.readFile(appPath, 'utf8');
+
+  assert.match(appSource, /MAX_SOCIAL_QUICK_PHRASE_RUNTIME_SCOPE_CACHE_ENTRIES = 200/);
+  assert.match(appSource, /MAX_SOCIAL_QUICK_PHRASE_LIST_CACHE_ENTRIES = 40/);
+  assert.match(appSource, /socialQuickPhraseConversationFilterCacheRef/);
+  assert.match(appSource, /socialQuickPhraseListCacheRef/);
+  assert.match(appSource, /socialQuickPhraseSentStateCacheRef/);
+  assert.match(appSource, /touchLimitedMapEntry/);
+  assert.match(appSource, /getLimitedMapEntry/);
+  assert.match(appSource, /buildSocialQuickPhraseListCacheKey/);
+
+  const conversationKeyStart = appSource.indexOf('const socialQuickPhraseConversationKey = useMemo');
+  assert.notEqual(conversationKeyStart, -1);
+  const conversationKeySnippet = appSource.slice(
+    conversationKeyStart,
+    appSource.indexOf('const socialQuickPhraseConversationFilterScopeKey', conversationKeyStart)
+  );
+  assert.ok(
+    conversationKeySnippet.indexOf('socialQuickPhraseCurrentConversationDecoration?.peerId') <
+      conversationKeySnippet.indexOf('currentConversation?.peerId'),
+    'runtime conversation event should be preferred before summary fallback'
+  );
+
+  const filterHydrationStart = appSource.indexOf('useLayoutEffect(() => {\n    socialQuickPhraseConversationFilterHydratingScopeRef.current');
+  assert.notEqual(filterHydrationStart, -1);
+  const filterHydrationSnippet = appSource.slice(
+    filterHydrationStart,
+    appSource.indexOf('setSocialQuickPhraseSelectedTags(preferences.selectedTags);', filterHydrationStart)
+  );
+  assert.match(filterHydrationSnippet, /getLimitedMapEntry\(\s*socialQuickPhraseConversationFilterCacheRef\.current/);
+  assert.match(filterHydrationSnippet, /readSocialQuickPhraseConversationFilterPreferences/);
+  assert.match(filterHydrationSnippet, /touchLimitedMapEntry\(\s*socialQuickPhraseConversationFilterCacheRef\.current/);
+
+  const listLoadStart = appSource.indexOf('const requestSeq = socialQuickPhraseListRequestSeqRef.current + 1');
+  assert.notEqual(listLoadStart, -1);
+  const listLoadSnippet = appSource.slice(listLoadStart, appSource.indexOf('return () => {', listLoadStart));
+  assert.match(listLoadSnippet, /const cachedList = getLimitedMapEntry\(socialQuickPhraseListCacheRef\.current, listCacheKey\)/);
+  assert.match(listLoadSnippet, /setSocialQuickPhraseLoading\(!cachedList\)/);
+  assert.match(listLoadSnippet, /socialQuickPhraseListRequestSeqRef\.current !== requestSeq/);
+  assert.match(listLoadSnippet, /touchLimitedMapEntry\(\s*socialQuickPhraseListCacheRef\.current/);
+  assert.match(listLoadSnippet, /}, socialQuickPhraseQuery\.trim\(\) \? 180 : 0\)/);
+
+  const sendStateStart = appSource.indexOf('const cachedSnapshot = socialQuickPhraseSendScopeKey');
+  assert.notEqual(sendStateStart, -1);
+  const sendStateSnippet = appSource.slice(sendStateStart, appSource.indexOf('return () => {', sendStateStart));
+  assert.match(sendStateSnippet, /getLimitedMapEntry\(socialQuickPhraseSentStateCacheRef\.current, socialQuickPhraseSendScopeKey\)/);
+  assert.match(sendStateSnippet, /areSocialQuickPhraseSendStateRecordsEqual/);
+  assert.match(sendStateSnippet, /touchLimitedMapEntry\(\s*socialQuickPhraseSentStateCacheRef\.current/);
+  assert.doesNotMatch(sendStateSnippet, /setSocialQuickPhraseSentStateSnapshot\(\{ scopeKey: requestScopeKey, states: \{\} \}\)/);
+
+  const resetStart = appSource.indexOf('useEffect(() => {\n    setSocialQuickPhraseQuery(\'\');');
+  assert.notEqual(resetStart, -1);
+  const resetEndMarker = '  }, [selectedPlatform, selectedInstance?.instanceId]);';
+  const resetEnd = appSource.indexOf(resetEndMarker, resetStart);
+  assert.notEqual(resetEnd, -1);
+  const resetSnippet = appSource.slice(resetStart, resetEnd + resetEndMarker.length);
+  assert.match(resetSnippet, /\}, \[selectedPlatform, selectedInstance\?\.instanceId\]\)/);
+  assert.doesNotMatch(resetSnippet, /socialQuickPhraseConversationKey/);
+  assert.doesNotMatch(resetSnippet, /socialQuickPhraseSendScopeKey/);
+});
+
 test('social quick phrase sorting is global and custom reorder is guarded', async () => {
   const appSource = await fs.readFile(appPath, 'utf8');
   const cssSource = await fs.readFile(cssPath, 'utf8');
@@ -104,6 +167,7 @@ test('social quick phrase sorting is global and custom reorder is guarded', asyn
   const preloadSource = await fs.readFile(preloadPath, 'utf8');
   const rendererClientSource = await fs.readFile(quickPhraseClientPath, 'utf8');
   const workspaceSource = await fs.readFile(quickPhraseWorkspacePath, 'utf8');
+  const pinMenuSource = await fs.readFile(quickPhrasePinMenuPath, 'utf8');
 
   assert.match(contractsSource, /sortBy\?: 'createdAt' \| 'sortOrder'/);
   assert.match(contractsSource, /sortDirection\?: 'asc' \| 'desc'/);
@@ -149,12 +213,22 @@ test('social quick phrase sorting is global and custom reorder is guarded', asyn
   assert.match(appSource, /pinnedFirst: true/);
   assert.match(appSource, /compareQuickPhrasePinnedPriority/);
   assert.match(appSource, /resolveQuickPhrasePinScope/);
+  assert.match(appSource, /function isQuickPhraseGloballyPinned/);
+  assert.match(appSource, /mergeGlobalPinnedQuickPhrasesForCategoryFilter/);
+  assert.match(appSource, /globalPinnedBypassRequest/);
+  assert.match(appSource, /loadGlobalPinnedBypassPhrases/);
+  assert.match(appSource, /isQuickPhraseGloballyPinned\(phrase\) \|\| phraseBelongsToSelectedCategory\(phrase\)/);
   assert.match(appSource, /resolveSocialQuickPhraseReorderScope/);
   assert.match(appSource, /handleSetSocialQuickPhrasePinned/);
   assert.match(appSource, /quickPhraseClient\.setPinned/);
   assert.match(appSource, /pinScope/);
+  assert.match(appSource, /socialQuickPhrasePinPendingId/);
+  assert.match(appSource, /setSocialQuickPhrasePinPendingId/);
   assert.match(appSource, /supportsQuickPhrasePinned\(quickPhraseCapability\)/);
   assert.match(appSource, /data-pinned=\{phrase\.pinned === true \? 'true' : 'false'\}/);
+  assert.match(appSource, /<QuickPhrasePinMenu/);
+  assert.match(appSource, /dropdownClassName="platform-quick-phrase-dock__pin-menu"/);
+  assert.match(appSource, /pending=\{socialQuickPhrasePinPendingId === phrase\.id\}/);
   assert.match(appSource, /socialQuickPhraseCanDragReorder/);
   assert.match(appSource, /supportsQuickPhraseReorder\(quickPhraseCapability\)/);
   assert.match(appSource, /socialQuickPhraseItems\.length >= socialQuickPhraseTotal/);
@@ -202,14 +276,27 @@ test('social quick phrase sorting is global and custom reorder is guarded', asyn
   assert.match(appSource, /pinned_global/);
   assert.match(appSource, /pinned_category/);
   assert.match(appSource, /SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED \? 'unpinned' : 'global'/);
+  const appPinPriorityStart = appSource.indexOf('function resolveQuickPhrasePinnedPriority');
+  assert.notEqual(appPinPriorityStart, -1);
+  const appPinPrioritySnippet = appSource.slice(appPinPriorityStart, appSource.indexOf('function isQuickPhrasePinnedInSocialContext', appPinPriorityStart));
+  assert.ok(
+    appPinPrioritySnippet.indexOf('isQuickPhraseGloballyPinned') <
+      appPinPrioritySnippet.indexOf('normalizeSocialQuickPhraseCategoryKey'),
+    'global pinned quick phrases should outrank category pinned phrases before category matching'
+  );
   assert.match(workspaceSource, /handleSetPhrasePinned/);
   assert.match(workspaceSource, /quickPhraseClient\.setPinned/);
+  assert.match(workspaceSource, /function isQuickPhraseGloballyPinned/);
+  assert.match(workspaceSource, /pinPendingPhraseId/);
+  assert.match(workspaceSource, /setPinPendingPhraseId/);
   assert.match(workspaceSource, /resolveQuickPhraseReorderScope/);
   assert.match(workspaceSource, /return categoryContextKey && categoryContextKey !== UNCATEGORIZED_KEY \? 'category' : 'unpinned'/);
   assert.match(workspaceSource, /scope === 'category' \|\| scope === 'pinned_category'/);
   assert.match(workspaceSource, /supportsQuickPhrasePinned\(capability\)/);
   assert.match(workspaceSource, /data-pinned=\{phrase\.pinned === true \? 'true' : 'false'\}/);
-  assert.match(workspaceSource, /IconPinned/);
+  assert.match(workspaceSource, /<QuickPhrasePinMenu/);
+  assert.match(workspaceSource, /dropdownClassName="quick-phrase-tree-pin-menu"/);
+  assert.match(workspaceSource, /pending=\{pinPendingPhraseId === phrase\.id\}/);
   assert.match(workspaceSource, /categoryId: scope === 'category' \|\| scope === 'pinned_category'/);
   assert.match(workspaceSource, /closest\('\[data-quick-phrase-tree-drag-handle="true"\]'\)/);
   assert.match(workspaceSource, /className="quick-phrase-tree-phrase-row"[\s\S]{0,180}draggable=\{false\}/);
@@ -218,10 +305,20 @@ test('social quick phrase sorting is global and custom reorder is guarded', asyn
   assert.doesNotMatch(workspaceSource, /canReorder[\s\S]{0,500}statusFilter === 'all'/);
   assert.doesNotMatch(workspaceSource, /handleMovePhrase/);
   assert.doesNotMatch(workspaceSource, /IconChevronUp/);
+  assert.match(pinMenuSource, /export function resolveQuickPhrasePinScope/);
+  assert.match(pinMenuSource, /export function QuickPhrasePinMenu/);
+  assert.match(pinMenuSource, /data-window-theme=\{theme\}/);
+  assert.match(pinMenuSource, /data-selected=\{globalSelected \? 'true' : 'false'\}/);
+  assert.match(pinMenuSource, /data-selected=\{categorySelected \? 'true' : 'false'\}/);
+  assert.match(pinMenuSource, /disabled=\{busy \|\| globalSelected\}/);
+  assert.match(pinMenuSource, /disabled=\{busy \|\| categorySelected \|\| !hasCategoryScope\}/);
+  assert.match(pinMenuSource, /IconPinned size=\{iconSize\}/);
+  assert.match(pinMenuSource, /IconPinnedOff/);
+  assert.match(pinMenuSource, /Set a category before pinning in category/);
+  assert.match(cssSource, /--kt4-window-muted:/);
   assert.match(cssSource, /platform-quick-phrase-dock__sort-toggle[\s\S]{0,360}--kt4-window-surface-soft/);
   assert.match(cssSource, /platform-quick-phrase-dock__sort-toggle[\s\S]{0,520}--kt4-window-text-muted/);
-  assert.match(cssSource, /platform-quick-phrase-dock__sort-toggle\[data-direction='desc'\]/);
-  assert.match(cssSource, /platform-quick-phrase-dock__sort-toggle\[data-direction='desc'\][\s\S]{0,260}--kt4-window-accent/);
+  assert.doesNotMatch(cssSource, /platform-quick-phrase-dock__sort-toggle\[data-direction='desc'\][\s\S]{0,260}--kt4-window-accent/);
   assert.match(cssSource, /platform-quick-phrase-dock__drag-handle/);
   assert.doesNotMatch(cssSource, /platform-quick-phrase-dock__item\[data-draggable='true'\][\s\S]{0,120}cursor: grab/);
   assert.match(cssSource, /platform-quick-phrase-dock__drag-handle\[data-disabled='false'\][\s\S]{0,120}cursor: grab/);
@@ -229,7 +326,14 @@ test('social quick phrase sorting is global and custom reorder is guarded', asyn
   assert.match(cssSource, /platform-quick-phrase-dock__item\[data-drag-over='true'\]::before/);
   assert.match(cssSource, /platform-quick-phrase-dock__item\[data-pinned='true'\]/);
   assert.match(cssSource, /platform-quick-phrase-dock__item-pin/);
+  assert.match(cssSource, /platform-quick-phrase-dock__item-pin\[data-pinned='true'\]/);
+  assert.match(cssSource, /platform-quick-phrase-dock__pin-menu/);
+  assert.match(cssSource, /quick-phrase-tree-pin-menu/);
+  assert.match(cssSource, /platform-quick-phrase-dock__pin-menu \.mantine-Menu-item\[data-selected='true'\]/);
+  assert.match(cssSource, /quick-phrase-tree-pin-menu \.mantine-Menu-item\[data-selected='true'\]/);
+  assert.match(cssSource, /platform-quick-phrase-dock__pin-menu \.mantine-Menu-item\[data-selected='true'\]\[data-disabled='true'\]/);
   assert.match(cssSource, /quick-phrase-tree-phrase-row\[data-pinned='true'\]/);
+  assert.match(cssSource, /quick-phrase-tree-pin-button\[data-pinned='true'\]/);
   assert.doesNotMatch(cssSource, /quick-phrase-tree-phrase-row\[data-draggable='true'\][\s\S]{0,120}cursor: grab/);
   assert.match(cssSource, /quick-phrase-tree-drag-handle\[data-disabled='false'\][\s\S]{0,120}cursor: grab/);
   assert.match(cssSource, /quick-phrase-tree-drag-handle\[data-disabled='true'\]/);
