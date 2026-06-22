@@ -14,7 +14,8 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     const featureConfig = window.__kt4SocialQuickToolbarFeatures || {};
     const enableQuickPhrase = featureConfig.quickPhrase !== false;
     const enablePortrait = featureConfig.portrait !== false;
-    const showRail = featureConfig.rail !== false;
+    const enableWorkspaceZoom = featureConfig.workspaceZoom !== false && featureConfig.zoom !== false;
+    const showRail = featureConfig.rail !== false || enableWorkspaceZoom;
     const previousState = window[stateKey];
     if (previousState && typeof previousState.destroy === 'function') {
       previousState.destroy();
@@ -54,6 +55,9 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         '.kt4-social-quick-toolbar__button[data-active="true"]{background:rgba(255,212,125,.12);border-color:rgba(255,212,125,.16);color:#ffd47d;}',
         '.kt4-social-quick-toolbar__button:disabled{opacity:.42;cursor:not-allowed;}',
         '.kt4-social-quick-toolbar__button svg{width:24px;height:24px;display:block;fill:currentColor;stroke:none;}',
+        '.kt4-social-quick-toolbar__zoom{margin-top:auto;width:42px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0 2px;}',
+        '.kt4-social-quick-toolbar__zoom-button{width:42px;height:34px;}',
+        '.kt4-social-quick-toolbar__zoom-button svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}',
         '.kt4-social-quick-toolbar__panel{position:absolute;right:48px;top:0;bottom:0;width:min(342px,calc(100vw - 48px));height:100%;display:flex;flex-direction:column;box-sizing:border-box;pointer-events:auto;overflow:hidden;border-radius:0;color:#eef2f7;color-scheme:dark;background:linear-gradient(180deg,rgba(25,29,36,.96),rgba(12,14,18,.94));border-left:1px solid rgba(255,255,255,.13);box-shadow:-22px 0 48px rgba(0,0,0,.36);backdrop-filter:blur(18px);animation:kt4SocialQuickPanelIn 180ms cubic-bezier(.2,.8,.2,1);}',
         '.kt4-social-quick-toolbar-root[data-kt4-rail="false"] .kt4-social-quick-toolbar__panel{right:0;width:min(342px,100vw);}',
         '.kt4-social-quick-toolbar__panel[data-capture-hidden="true"]{visibility:hidden!important;pointer-events:none!important;}',
@@ -177,6 +181,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__button{color:rgba(82,61,34,.8);background:rgba(212,154,61,.16);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__button:hover:not(:disabled),.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__button:focus-visible{background:rgba(212,154,61,.22);border-color:rgba(221,182,113,.24);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__button[data-active="true"]{background:rgba(212,154,61,.22);border-color:rgba(221,182,113,.24);color:#6f4614;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__zoom-button:disabled{opacity:.38;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__panel{color:#1f2937;color-scheme:light;background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(246,248,251,.94));border-left-color:rgba(15,23,42,.1);box-shadow:-18px 0 42px rgba(31,41,55,.14);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__panel-head,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__category-row{border-color:rgba(15,23,42,.08);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__panel-title,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__phrase-title{color:#0f172a;}',
@@ -233,6 +238,18 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
 
     function createSupportIconMarkup() {
       return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6a7.7 7.7 0 0 0-7.7 7.7v2.1c0 1.3.5 2.6 1.3 3.7l-1 3.5 3.7-1a7.6 7.6 0 0 0 3.7 1 7.7 7.7 0 0 0 7.7-7.7v-1.6A7.7 7.7 0 0 0 12 2.6zm0 2.1a5.6 5.6 0 0 1 5.6 5.6v1.6a5.6 5.6 0 0 1-8.3 4.9l-.4-.2-1.4.4.4-1.3-.3-.4a5.6 5.6 0 0 1-1.2-3.4v-1.6A5.6 5.6 0 0 1 12 4.7zm-2.7 5.5h5.4v1.8H9.3v-1.8zm0 3.1h3.8v1.8H9.3v-1.8z"></path></svg>';
+    }
+
+    function createZoomInIconMarkup() {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"></circle><path d="M10.5 7.8v5.4M7.8 10.5h5.4M15 15l4.5 4.5"></path></svg>';
+    }
+
+    function createZoomResetIconMarkup() {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 9.5a7 7 0 1 1 1.7 7.1"></path><path d="M5.5 5.5v4h4"></path><path d="M12 8.5v7"></path></svg>';
+    }
+
+    function createZoomOutIconMarkup() {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"></circle><path d="M7.8 10.5h5.4M15 15l4.5 4.5"></path></svg>';
     }
 
     function getCategoryName(categoryId) {
@@ -1395,6 +1412,33 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       rail.appendChild(portraitButton);
     }
 
+    const zoomControls = document.createElement('div');
+    zoomControls.className = 'kt4-social-quick-toolbar__zoom';
+    const zoomInButton = document.createElement('button');
+    zoomInButton.type = 'button';
+    zoomInButton.className = 'kt4-social-quick-toolbar__button kt4-social-quick-toolbar__zoom-button';
+    zoomInButton.title = '放大';
+    zoomInButton.setAttribute('aria-label', '放大工作区');
+    zoomInButton.innerHTML = createZoomInIconMarkup();
+    const zoomResetButton = document.createElement('button');
+    zoomResetButton.type = 'button';
+    zoomResetButton.className = 'kt4-social-quick-toolbar__button kt4-social-quick-toolbar__zoom-button';
+    zoomResetButton.title = '重置缩放';
+    zoomResetButton.setAttribute('aria-label', '重置工作区缩放');
+    zoomResetButton.innerHTML = createZoomResetIconMarkup();
+    const zoomOutButton = document.createElement('button');
+    zoomOutButton.type = 'button';
+    zoomOutButton.className = 'kt4-social-quick-toolbar__button kt4-social-quick-toolbar__zoom-button';
+    zoomOutButton.title = '缩小';
+    zoomOutButton.setAttribute('aria-label', '缩小工作区');
+    zoomOutButton.innerHTML = createZoomOutIconMarkup();
+    zoomControls.appendChild(zoomInButton);
+    zoomControls.appendChild(zoomResetButton);
+    zoomControls.appendChild(zoomOutButton);
+    if (enableWorkspaceZoom) {
+      rail.appendChild(zoomControls);
+    }
+
     const panel = document.createElement('section');
     panel.className = 'kt4-social-quick-toolbar__panel';
     panel.hidden = true;
@@ -1638,6 +1682,106 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       loadSeq: 0,
       captureHidden: false
     };
+
+    let workspaceZoomState = {
+      version: 1,
+      zoomFactor: 1,
+      minZoomFactor: 0.6,
+      maxZoomFactor: 2,
+      defaultZoomFactor: 1,
+      disabled: true
+    };
+
+    function normalizeWorkspaceZoomNumber(value, fallback) {
+      const numeric = Number(value);
+      return Number.isFinite(numeric) ? numeric : fallback;
+    }
+
+    function normalizeWorkspaceZoomState(value) {
+      const minZoomFactor = normalizeWorkspaceZoomNumber(value && value.minZoomFactor, 0.6);
+      const maxZoomFactor = Math.max(minZoomFactor, normalizeWorkspaceZoomNumber(value && value.maxZoomFactor, 2));
+      const defaultZoomFactor = Math.max(
+        minZoomFactor,
+        Math.min(maxZoomFactor, normalizeWorkspaceZoomNumber(value && value.defaultZoomFactor, 1))
+      );
+      const zoomFactor = Math.max(
+        minZoomFactor,
+        Math.min(maxZoomFactor, normalizeWorkspaceZoomNumber(value && value.zoomFactor, defaultZoomFactor))
+      );
+      return {
+        version: 1,
+        zoomFactor: Math.round(zoomFactor * 100) / 100,
+        minZoomFactor,
+        maxZoomFactor,
+        defaultZoomFactor,
+        disabled: value ? value.disabled === true : true
+      };
+    }
+
+    function updateWorkspaceZoomButtons() {
+      if (!enableWorkspaceZoom) {
+        return;
+      }
+      const disabled = workspaceZoomState.disabled === true;
+      const zoomFactor = normalizeWorkspaceZoomNumber(workspaceZoomState.zoomFactor, 1);
+      zoomInButton.disabled = disabled || zoomFactor >= workspaceZoomState.maxZoomFactor;
+      zoomResetButton.disabled = disabled || zoomFactor === workspaceZoomState.defaultZoomFactor;
+      zoomOutButton.disabled = disabled || zoomFactor <= workspaceZoomState.minZoomFactor;
+    }
+
+    function setWorkspaceZoomStateFromHost(value) {
+      workspaceZoomState = normalizeWorkspaceZoomState(value);
+      updateWorkspaceZoomButtons();
+      return workspaceZoomState;
+    }
+
+    async function refreshWorkspaceZoomState() {
+      if (typeof bridge.getWorkspaceZoomState !== 'function') {
+        setWorkspaceZoomStateFromHost({
+          ...workspaceZoomState,
+          disabled: true
+        });
+        return workspaceZoomState;
+      }
+      try {
+        const nextState = await bridge.getWorkspaceZoomState();
+        return setWorkspaceZoomStateFromHost(nextState);
+      } catch (error) {
+        setWorkspaceZoomStateFromHost({
+          ...workspaceZoomState,
+          disabled: true
+        });
+        if (typeof bridge.log === 'function') {
+          void bridge.log('warn', 'workspace zoom state request failed', {
+            error: error instanceof Error ? error.message : String(error)
+          });
+        }
+        return workspaceZoomState;
+      }
+    }
+
+    async function requestWorkspaceZoom(action) {
+      if (typeof bridge.requestWorkspaceZoom !== 'function') {
+        return refreshWorkspaceZoomState();
+      }
+      setWorkspaceZoomStateFromHost({
+        ...workspaceZoomState,
+        disabled: true
+      });
+      try {
+        const nextState = await bridge.requestWorkspaceZoom({ action });
+        return setWorkspaceZoomStateFromHost(nextState);
+      } catch (error) {
+        await refreshWorkspaceZoomState();
+        if (typeof bridge.log === 'function') {
+          void bridge.log('warn', 'workspace zoom request failed', {
+            action,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        }
+        return workspaceZoomState;
+      }
+    }
 
     function waitForSupportCaptureFrame() {
       return new Promise(function(resolve) {
@@ -2866,6 +3010,15 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         void loadSupportTickets();
       }
     };
+    const onZoomInClick = function() {
+      void requestWorkspaceZoom('increase');
+    };
+    const onZoomResetClick = function() {
+      void requestWorkspaceZoom('reset');
+    };
+    const onZoomOutClick = function() {
+      void requestWorkspaceZoom('decrease');
+    };
 
     if (enableQuickPhrase) {
       search.addEventListener('input', onSearchInput);
@@ -2879,6 +3032,11 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       portraitIntent.addEventListener('input', onPortraitIntentInput);
       generatePortraitButton.addEventListener('click', onGeneratePortraitClick);
       portraitMoreButton.addEventListener('click', onPortraitMoreClick);
+    }
+    if (enableWorkspaceZoom) {
+      zoomInButton.addEventListener('click', onZoomInClick);
+      zoomResetButton.addEventListener('click', onZoomResetClick);
+      zoomOutButton.addEventListener('click', onZoomOutClick);
     }
     document.addEventListener('pointerdown', onDocumentPointerDown, true);
     document.addEventListener('kt4-desktop-theme-change', onThemeChange);
@@ -2903,6 +3061,9 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     const previousThemeSetter = typeof window.__kt4SetDesktopTheme === 'function'
       ? window.__kt4SetDesktopTheme
       : null;
+    const previousWorkspaceZoomSetter = typeof window.__kt4SetWorkspaceZoomState === 'function'
+      ? window.__kt4SetWorkspaceZoomState
+      : null;
     window.__kt4SetDesktopTheme = function(theme) {
       if (previousThemeSetter && previousThemeSetter !== window.__kt4SetDesktopTheme) {
         try {
@@ -2912,6 +3073,16 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         }
       }
       return applyTheme(theme);
+    };
+    window.__kt4SetWorkspaceZoomState = function(nextState) {
+      if (previousWorkspaceZoomSetter && previousWorkspaceZoomSetter !== window.__kt4SetWorkspaceZoomState) {
+        try {
+          previousWorkspaceZoomSetter(nextState);
+        } catch (_error) {
+          // Ignore older injected zoom setter failures and keep this toolbar in sync.
+        }
+      }
+      return setWorkspaceZoomStateFromHost(nextState);
     };
     try {
       delete window.__kt4OpenSupportFeedbackDrawer;
@@ -2943,6 +3114,11 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
           generatePortraitButton.removeEventListener('click', onGeneratePortraitClick);
           portraitMoreButton.removeEventListener('click', onPortraitMoreClick);
         }
+        if (enableWorkspaceZoom) {
+          zoomInButton.removeEventListener('click', onZoomInClick);
+          zoomResetButton.removeEventListener('click', onZoomResetClick);
+          zoomOutButton.removeEventListener('click', onZoomOutClick);
+        }
         document.removeEventListener('pointerdown', onDocumentPointerDown, true);
         document.removeEventListener('kt4-desktop-theme-change', onThemeChange);
         window.removeEventListener('kt4-desktop-theme-change', onThemeChange);
@@ -2966,10 +3142,21 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
           window.__kt4OpenCustomerPortraitPanel = null;
           window.__kt4CloseCustomerPortraitPanel = null;
         }
+        if (previousWorkspaceZoomSetter) {
+          window.__kt4SetWorkspaceZoomState = previousWorkspaceZoomSetter;
+        } else {
+          try {
+            delete window.__kt4SetWorkspaceZoomState;
+          } catch (_error) {
+            window.__kt4SetWorkspaceZoomState = null;
+          }
+        }
       }
     };
 
+    updateWorkspaceZoomButtons();
     render();
+    void refreshWorkspaceZoomState();
   }
 
   try {

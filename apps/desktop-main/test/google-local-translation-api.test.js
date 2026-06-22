@@ -167,6 +167,34 @@ test('google local web api client sends surrounding blank lines in the intact re
   assert.equal(new URL(calls[0].url).searchParams.get('q'), '\n你好\n');
 });
 
+test('google local web api client rejects oversized GET URLs before dispatch', async () => {
+  const calls = [];
+  const client = createGoogleLocalTranslationWebApiClient({
+    maxUrlLength: 160,
+    fetchImpl: async (url, init) => {
+      calls.push({ url: String(url), init });
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return '[[["unreachable","unreachable",null,null,3]],null,"zh-CN"]';
+        }
+      };
+    }
+  });
+
+  await assert.rejects(
+    client.translate({
+      requestId: 'req-long-url',
+      text: '长文'.repeat(120),
+      sourceLanguage: 'auto',
+      targetLanguage: 'en-US'
+    }),
+    /google_local_web_api_url_too_long/
+  );
+  assert.equal(calls.length, 0);
+});
+
 test('google local web api client rejects non-json responses', async () => {
   const client = createGoogleLocalTranslationWebApiClient({
     fetchImpl: async () => ({

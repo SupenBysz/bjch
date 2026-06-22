@@ -227,11 +227,11 @@ test('resolvePreferredDesktopAppUpdatePackageDownloadUrl prefers GitHub source o
       {
         platform: 'darwin',
         arch: 'arm64',
-        fileName: 'app-4.7.0.pkg',
-        downloadUrl: 'https://download.entai.im/app-4.7.0.pkg',
+        fileName: 'bjch-4.7.0-darwin-arm64.pkg',
+        downloadUrl: 'https://download.entai.im/bjch-4.7.0-darwin-arm64.pkg',
         downloadSources: [
-          { role: 'accelerated', type: 'github', label: 'GitHub', url: 'https://github.com/SupenBysz/bjch/releases/download/v4.7.0/app-4.7.0.pkg' },
-          { role: 'accelerated', type: 'cdn', label: '国外下载', url: 'https://download.entai.im/app-4.7.0.pkg' }
+          { role: 'accelerated', type: 'github', label: 'GitHub', url: 'https://github.com/SupenBysz/bjch/releases/download/v4.7.0/bjch-4.7.0-darwin-arm64.pkg' },
+          { role: 'accelerated', type: 'cdn', label: '国外下载', url: 'https://download.entai.im/bjch-4.7.0-darwin-arm64.pkg' }
         ],
         sha256: 'a'.repeat(64),
         size: 123
@@ -241,7 +241,51 @@ test('resolvePreferredDesktopAppUpdatePackageDownloadUrl prefers GitHub source o
 
   assert.equal(
     resolvePreferredDesktopAppUpdatePackageDownloadUrl(manifest.packages[0]),
-    'https://github.com/SupenBysz/bjch/releases/download/v4.7.0/app-4.7.0.pkg'
+    'https://github.com/SupenBysz/bjch/releases/download/v4.7.0/bjch-4.7.0-darwin-arm64.pkg'
+  );
+});
+
+test('resolvePreferredDesktopAppUpdatePackageDownloadUrl skips malformed generated GitHub sources', () => {
+  const manifest = normalizeDesktopAppUpdateManifest({
+    schemaVersion: 1,
+    latestVersion: '4.7.6-beta.5',
+    publishedAt: '2026-06-22T00:00:00.000Z',
+    releaseNotes: [],
+    packages: [
+      {
+        platform: 'win32',
+        arch: 'x64',
+        fileName: 'bjch-4.7.6-beta.5-win-x64.msi',
+        downloadUrl: 'https://github.com/SupenBysz/bjch/releases/download/v4.7.6-beta.5/bjch-4.7.6-beta.5-win-x64.msi',
+        downloadSources: [
+          {
+            role: 'accelerated',
+            type: 'github',
+            label: 'GitHub',
+            url: 'https://github.com/SupenBysz/bjch/releases/download/vv4.7.6-beta.5/bjch-4.7.6-beta.5-win-x64.msi'
+          },
+          {
+            role: 'accelerated',
+            type: 'cdn',
+            label: '国外下载',
+            url: 'https://download.entai.im/SupenBysz/bjch/releases/download/v4.7.6-beta.5/bjch-4.7.6-beta.5-win-x64.msi'
+          },
+          {
+            role: 'accelerated',
+            type: 'github',
+            label: 'GitHub',
+            url: 'https://github.com/SupenBysz/bjch/releases/download/v4.7.6-beta.5/bjch-4.7.6-beta.5-win-x64.msi'
+          }
+        ],
+        sha256: 'a'.repeat(64),
+        size: 127467520
+      }
+    ]
+  });
+
+  assert.equal(
+    resolvePreferredDesktopAppUpdatePackageDownloadUrl(manifest.packages[0]),
+    'https://github.com/SupenBysz/bjch/releases/download/v4.7.6-beta.5/bjch-4.7.6-beta.5-win-x64.msi'
   );
 });
 
@@ -793,11 +837,12 @@ test('app update uses real range probes then sends ordinary chunks through the f
     packageBuffer[index] = (index * 11) % 251;
   }
   const manifest = createManifestForPackage('4.2.0', packageBuffer, {
-    downloadUrl: 'https://download.entai.im/app-4.2.0.pkg',
+    fileName: 'bjch-4.2.0-darwin-arm64.pkg',
+    downloadUrl: 'https://download.entai.im/bjch-4.2.0-darwin-arm64.pkg',
     downloadSources: [
-      { role: 'accelerated', type: 'github', label: 'GitHub', url: 'https://github.com/SupenBysz/bjch/releases/download/v4.2.0/app-4.2.0.pkg' },
-      { role: 'accelerated', type: 'cdn', label: '国外下载', url: 'https://download.entai.im/app-4.2.0.pkg' },
-      { role: 'fallback', type: 'asset', label: '兜底下载', url: 'https://asset.entai.im/app-4.2.0.pkg' }
+      { role: 'accelerated', type: 'github', label: 'GitHub', url: 'https://github.com/SupenBysz/bjch/releases/download/v4.2.0/bjch-4.2.0-darwin-arm64.pkg' },
+      { role: 'accelerated', type: 'cdn', label: '国外下载', url: 'https://download.entai.im/bjch-4.2.0-darwin-arm64.pkg' },
+      { role: 'fallback', type: 'asset', label: '兜底下载', url: 'https://asset.entai.im/bjch-4.2.0-darwin-arm64.pkg' }
     ]
   });
   const rangeRequests = [];
@@ -849,6 +894,65 @@ test('app update uses real range probes then sends ordinary chunks through the f
   const ordinaryChunks = rangeRequests.filter((item) => item.size > 1024 * 1024);
   assert.ok(ordinaryChunks.length > 0, 'test package should contain ordinary chunks after probe chunks');
   assert.deepEqual([...new Set(ordinaryChunks.map((item) => item.host))], ['github.com']);
+});
+
+test('app update does not send business authorization to package download sources', async () => {
+  const packageBuffer = Buffer.from('public-installer-payload');
+  const manifest = createManifestForPackage('4.2.0', packageBuffer, {
+    downloadUrl: 'https://github.com/SupenBysz/bjch/releases/download/v4.2.0/bjch-4.2.0-darwin-arm64.pkg',
+    downloadSources: [
+      {
+        role: 'accelerated',
+        type: 'github',
+        label: 'GitHub',
+        url: 'https://github.com/SupenBysz/bjch/releases/download/v4.2.0/bjch-4.2.0-darwin-arm64.pkg'
+      }
+    ]
+  });
+  const packageRequests = [];
+  const runtime = createRuntime({
+    getAccessToken: () => 'atk_test_token',
+    fetchImpl: async (url, init) => {
+      const requestUrl = String(url);
+      const method = init?.method ?? 'GET';
+      if (requestUrl.includes('/manifest')) {
+        assert.equal(readRequestHeader(init, 'Authorization'), 'Bearer atk_test_token');
+        return Response.json(manifest);
+      }
+      assert.equal(readRequestHeader(init, 'Authorization'), null);
+      packageRequests.push({ method, range: readRequestHeader(init, 'Range') });
+      if (method === 'HEAD') {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            'content-length': String(packageBuffer.byteLength)
+          }
+        });
+      }
+      if (readRequestHeader(init, 'Range')) {
+        return new Response(packageBuffer, {
+          status: 200,
+          headers: {
+            'content-length': String(packageBuffer.byteLength)
+          }
+        });
+      }
+      return new Response(packageBuffer, {
+        status: 200,
+        headers: {
+          'content-length': String(packageBuffer.byteLength)
+        }
+      });
+    }
+  });
+
+  await runtime.checkForUpdates({ manual: true });
+  const state = await runtime.downloadUpdate();
+
+  assert.equal(state.status, 'ready_to_install');
+  assert.deepEqual(packageRequests.map((item) => item.method), ['HEAD', 'GET', 'GET']);
+  assert.equal(packageRequests[1].range, 'bytes=0-0');
+  assert.equal(packageRequests[2].range, null);
 });
 
 test('app update uses fallback download source only after accelerated sources fail', async () => {

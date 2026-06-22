@@ -61,6 +61,8 @@ interface AuthRuntimeOptions {
 
 export interface AuthRuntime {
   snapshot(): DesktopAuthSnapshotV1;
+  setSessionActivationEnabled(enabled: boolean): void;
+  hasRestorableSession(): boolean;
   restore(): Promise<DesktopAuthSnapshotV1>;
   refreshPublicBrandProfile(overrides?: Partial<Pick<DesktopAuthSnapshotV1, 'status' | 'lastError'>>): Promise<DesktopAuthSnapshotV1>;
   login(args: LoginArgs): Promise<DesktopAuthSnapshotV1>;
@@ -78,23 +80,27 @@ export interface AuthRuntime {
 function buildSnapshot(
   state: PersistedAuthState,
   options: AuthRuntimeOptions,
-  overrides: Partial<DesktopAuthSnapshotV1> = {}
+  overrides: Partial<DesktopAuthSnapshotV1> = {},
+  sessionActivationEnabled = true
 ): DesktopAuthSnapshotV1 {
+  const activatedStatus = state.accessToken && state.session ? 'authenticated' : 'anonymous';
+  const status = overrides.status ?? (sessionActivationEnabled ? activatedStatus : 'anonymous');
+  const exposeAuthenticatedFields = sessionActivationEnabled && status === 'authenticated';
   return {
-    status: overrides.status ?? (state.accessToken && state.session ? 'authenticated' : 'anonymous'),
+    status,
     deviceId: state.deviceId,
     username: overrides.username ?? state.username ?? state.session?.username,
-    userId: overrides.userId ?? state.session?.userId,
+    userId: exposeAuthenticatedFields ? (overrides.userId ?? state.session?.userId) : overrides.userId,
     authBaseUrl: options.authBaseUrl,
-    hasAccessToken: Boolean(state.accessToken),
-    hasDeviceToken: Boolean(state.deviceToken),
-    hasRefreshToken: Boolean(state.refreshToken),
-    session: overrides.session ?? state.session,
-    privateRuntime: overrides.privateRuntime ?? state.privateRuntime,
+    hasAccessToken: exposeAuthenticatedFields && Boolean(state.accessToken),
+    hasDeviceToken: exposeAuthenticatedFields && Boolean(state.deviceToken),
+    hasRefreshToken: sessionActivationEnabled && Boolean(state.refreshToken),
+    session: exposeAuthenticatedFields ? (overrides.session ?? state.session) : overrides.session,
+    privateRuntime: exposeAuthenticatedFields ? (overrides.privateRuntime ?? state.privateRuntime) : overrides.privateRuntime,
     brand: overrides.brand ?? state.brand,
     clientConfig: overrides.clientConfig ?? state.clientConfig,
-    activeContext: overrides.activeContext ?? state.activeContext,
-    availableContexts: overrides.availableContexts ?? state.availableContexts,
+    activeContext: exposeAuthenticatedFields ? (overrides.activeContext ?? state.activeContext) : overrides.activeContext,
+    availableContexts: exposeAuthenticatedFields ? (overrides.availableContexts ?? state.availableContexts) : overrides.availableContexts,
     lastError: overrides.lastError,
     lastLoginAt: state.lastLoginAt,
     lastRefreshAt: state.lastRefreshAt
@@ -140,6 +146,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
   let inflightAccessTokenRefresh: Promise<string | undefined> | null = null;
   let inflightDeviceTokenRefresh: Promise<string | undefined> | null = null;
   let authStateVersion = 0;
+  let sessionActivationEnabled = false;
 
   async function persist() {
     await mkdir(path.dirname(persistFile), { recursive: true });
@@ -158,6 +165,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
 
   async function clearState(reason?: string) {
     invalidateAuthStateAsyncWork();
+    sessionActivationEnabled = false;
     state = {
       deviceId: state.deviceId
     };
@@ -249,6 +257,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     options: { preserveCachedConfig?: boolean } = {}
   ) {
     invalidateAuthStateAsyncWork();
+    sessionActivationEnabled = true;
     const deviceId = state.deviceId;
     const previousBrand = state.brand;
     const previousClientConfig = state.clientConfig;
@@ -441,14 +450,24 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
 
   return {
     snapshot() {
-      return buildSnapshot(state, options);
+      return buildSnapshot(state, options, {}, sessionActivationEnabled);
+    },
+    setSessionActivationEnabled(enabled) {
+      sessionActivationEnabled = enabled;
+      if (!enabled) {
+        inflightAccessTokenRefresh = null;
+        inflightDeviceTokenRefresh = null;
+      }
+    },
+    hasRestorableSession() {
+      return Boolean(state.refreshToken || (state.accessToken && state.session));
     },
     async refreshPublicBrandProfile(overrides) {
       try {
         const version = authStateVersion;
         const brand = await fetchPublicBrandProfile();
         if (!isAuthStateVersionCurrent(version)) {
-          return buildSnapshot(state, options, overrides);
+          return buildSnapshot(state, options, overrides, sessionActivationEnabled);
         }
         state = {
           ...state,
@@ -459,9 +478,10 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
         console.warn('[auth] public brand profile lookup failed', error);
         // Anonymous brand loading must never block the login page.
       }
-      return buildSnapshot(state, options, overrides);
+      return buildSnapshot(state, options, overrides, sessionActivationEnabled);
     },
     async restore() {
+      sessionActivationEnabled = true;
       if (inflightRestore) {
         return inflightRestore;
       }
@@ -494,12 +514,12 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
                 deviceId: state.deviceId
               };
               await persist();
-              return buildSnapshot(state, options, { status: 'failed', lastError });
+              return buildSnapshot(state, options, { status: 'failed', lastError }, sessionActivationEnabled);
             }
             if (state.accessToken && state.session) {
-              return buildSnapshot(state, options, lastError ? { status: 'authenticated', lastError } : { status: 'authenticated' });
+              return buildSnapshot(state, options, lastError ? { status: 'authenticated', lastError } : { status: 'authenticated' }, sessionActivationEnabled);
             }
-            return buildSnapshot(state, options, lastError ? { status: 'failed', lastError } : { status: 'anonymous' });
+            return buildSnapshot(state, options, lastError ? { status: 'failed', lastError } : { status: 'anonymous' }, sessionActivationEnabled);
           }
 
           try {
@@ -509,11 +529,11 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
             return buildSnapshot(state, options, {
               status: 'authenticated',
               lastError: error instanceof Error ? error.message : 'kt4_device_token_exchange_failed'
-            });
+            }, sessionActivationEnabled);
           }
 
           await persist();
-          return buildSnapshot(state, options, { status: 'authenticated' });
+          return buildSnapshot(state, options, { status: 'authenticated' }, sessionActivationEnabled);
         } finally {
           inflightRestore = null;
         }
@@ -551,16 +571,16 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
           return buildSnapshot(state, options, {
             status: 'authenticated',
             lastError: error instanceof Error ? error.message : 'kt4_device_token_exchange_failed'
-          });
+          }, sessionActivationEnabled);
         }
 
         await persist();
-        return buildSnapshot(state, options, loginContextError ? { status: 'authenticated', lastError: loginContextError } : { status: 'authenticated' });
+        return buildSnapshot(state, options, loginContextError ? { status: 'authenticated', lastError: loginContextError } : { status: 'authenticated' }, sessionActivationEnabled);
       } catch (error) {
         return buildSnapshot(state, options, {
           status: 'failed',
           lastError: error instanceof Error ? error.message : 'login_failed'
-        });
+        }, sessionActivationEnabled);
       }
     },
     async switchActiveContext(args) {
@@ -569,17 +589,17 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
         return buildSnapshot(state, options, {
           status: 'failed',
           lastError: 'desktop_org_context_required'
-        });
+        }, sessionActivationEnabled);
       }
       try {
         await refreshLoginContexts('desktop-auth-context-switch', contextId, authStateVersion);
         await persist();
-        return buildSnapshot(state, options, { status: 'authenticated' });
+        return buildSnapshot(state, options, { status: 'authenticated' }, sessionActivationEnabled);
       } catch (error) {
         return buildSnapshot(state, options, {
           status: state.accessToken && state.session ? 'authenticated' : 'failed',
           lastError: error instanceof Error ? error.message : 'desktop_org_context_switch_failed'
-        });
+        }, sessionActivationEnabled);
       }
     },
     async changePassword(args) {
@@ -624,9 +644,12 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       return clearState(reason);
     },
     getAccessToken() {
-      return state.accessToken;
+      return sessionActivationEnabled ? state.accessToken : undefined;
     },
     async refreshAccessToken() {
+      if (!sessionActivationEnabled) {
+        return undefined;
+      }
       if (inflightAccessTokenRefresh) {
         return inflightAccessTokenRefresh;
       }
@@ -636,12 +659,18 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       return inflightAccessTokenRefresh;
     },
     getDeviceToken() {
-      return state.deviceToken;
+      return sessionActivationEnabled ? state.deviceToken : undefined;
     },
     async ensureDeviceToken() {
+      if (!sessionActivationEnabled) {
+        return undefined;
+      }
       return ensureDeviceTokenValue();
     },
     async refreshDeviceToken() {
+      if (!sessionActivationEnabled) {
+        return undefined;
+      }
       if (inflightDeviceTokenRefresh) {
         return inflightDeviceTokenRefresh;
       }

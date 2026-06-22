@@ -558,10 +558,9 @@ function normalizeLabelLocale(locale: string): SupportedLabelLocale {
   return SUPPORTED_LABEL_LOCALE_SET.has(locale) ? (locale as SupportedLabelLocale) : 'en-US';
 }
 
-function countryCodeToFlagEmoji(countryCode: string) {
-  return countryCode
-    .toUpperCase()
-    .replace(/./g, (char) => String.fromCodePoint(127397 + char.charCodeAt(0)));
+function normalizeFlagCountryCode(countryCode: string) {
+  const normalized = countryCode.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(normalized) ? normalized : '';
 }
 
 function normalizeLanguageLookupValue(value: string) {
@@ -601,7 +600,7 @@ export function resolvePortLanguageFlag(value: string) {
     normalized.startsWith('zh-hans') ||
     normalized.startsWith('zh-hant')
   ) {
-    return countryCodeToFlagEmoji('CN');
+    return 'CN';
   }
 
   const option = findPortLanguageOption(value);
@@ -610,11 +609,11 @@ export function resolvePortLanguageFlag(value: string) {
     PORT_LANGUAGE_FLAG_COUNTRIES[normalized] ??
     PORT_LANGUAGE_FLAG_COUNTRIES[normalizeLanguageLookupValue(resolveLanguageAlias(value))];
   if (mappedCountry) {
-    return countryCodeToFlagEmoji(mappedCountry);
+    return normalizeFlagCountryCode(mappedCountry);
   }
 
   const [, region] = value.trim().replace(/_/g, '-').split('-');
-  return region && region.length === 2 ? countryCodeToFlagEmoji(region) : '';
+  return region && region.length === 2 ? normalizeFlagCountryCode(region) : '';
 }
 
 export function resolvePortLanguageGroupLabel(locale: string, group: Pick<PortLanguageGroup, 'id' | 'zh' | 'en'>) {

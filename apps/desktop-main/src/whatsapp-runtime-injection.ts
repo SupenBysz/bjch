@@ -630,7 +630,7 @@ function appendCustomerPortraitToolbarInjectionScript(script: string) {
   return `${script}
 (() => {
   const bridge = window.kt4RuntimeBridge;
-  window.__kt4SocialQuickToolbarFeatures = { quickPhrase: false, portrait: true, rail: false };
+  window.__kt4SocialQuickToolbarFeatures = { quickPhrase: false, portrait: true, rail: false, workspaceZoom: false, zoom: false };
   ${buildSocialQuickToolbarInjectionScript()}
 })();
 `;
@@ -1150,6 +1150,8 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       listQuickPhrases: (args) => bridge.listQuickPhrases(args),
       markQuickPhraseUsage: (args) => bridge.markQuickPhraseUsage(args),
       injectComposerText: (args) => bridge.injectComposerText(args),
+      getWorkspaceZoomState: () => bridge.getWorkspaceZoomState(),
+      requestWorkspaceZoom: (args) => bridge.requestWorkspaceZoom(args),
       log: (level, message, extra) => bridge.log(level, message, extra)
     },
     target: bridge.target,

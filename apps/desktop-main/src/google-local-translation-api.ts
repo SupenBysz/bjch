@@ -24,12 +24,14 @@ export interface GoogleLocalTranslationWebApiClient {
 export interface GoogleLocalTranslationWebApiClientOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
+  maxUrlLength?: number;
   now?: () => number;
   timeoutMs?: number;
   userAgent?: string;
 }
 
 const DEFAULT_BASE_URL = 'https://translate.googleapis.com/translate_a/single';
+const DEFAULT_MAX_URL_LENGTH = 6_000;
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (compatible; kt4-desktop/1.0)';
 
@@ -144,6 +146,9 @@ export function createGoogleLocalTranslationWebApiClient(
 ): GoogleLocalTranslationWebApiClient {
   const baseUrl = options.baseUrl?.trim() || DEFAULT_BASE_URL;
   const fetchImpl = options.fetchImpl ?? fetch;
+  const maxUrlLength = typeof options.maxUrlLength === 'number' && Number.isFinite(options.maxUrlLength)
+    ? Math.max(0, Math.floor(options.maxUrlLength))
+    : DEFAULT_MAX_URL_LENGTH;
   const now = options.now ?? (() => Date.now());
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const userAgent = options.userAgent?.trim() || DEFAULT_USER_AGENT;
@@ -161,6 +166,9 @@ export function createGoogleLocalTranslationWebApiClient(
       sourceLanguage: input.sourceLanguage,
       targetLanguage: input.targetLanguage
     });
+    if (maxUrlLength > 0 && endpoint.length > maxUrlLength) {
+      throw new Error(`google_local_web_api_url_too_long:${endpoint.length}:${maxUrlLength}`);
+    }
     const startedAt = input.startedAt ?? now();
     const controller = new AbortController();
     const timer = timeoutMs > 0

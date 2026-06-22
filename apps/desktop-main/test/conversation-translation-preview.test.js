@@ -9,8 +9,6 @@ const {
   formatPreviewLanguageLabelForCompactDisplay,
   normalizeDefaultTranslationChannel,
   normalizePreviewLanguageCode,
-  resolvePreviewLanguageCodeFlag,
-  resolvePreviewLanguageRegionFlag,
   resolvePreviewLanguageLabel,
   resolveConversationTranslationPreviewContext,
   requestLocalTranslationPreview
@@ -39,15 +37,12 @@ test('resolvePreviewLanguageLabel prefers localized labels with regional fallbac
   assert.equal(resolvePreviewLanguageLabel('xx-YY'), 'xx-yy');
 });
 
-test('formatPreviewLanguageLabelForCompactDisplay prefixes compact labels with flags', () => {
-  assert.equal(resolvePreviewLanguageRegionFlag('美国'), '🇺🇸');
-  assert.equal(resolvePreviewLanguageRegionFlag('US'), '🇺🇸');
-  assert.equal(resolvePreviewLanguageCodeFlag('fil'), '🇵🇭');
-  assert.equal(formatPreviewLanguageLabelForCompactDisplay('英语（美国）'), '🇺🇸 英语');
-  assert.equal(formatPreviewLanguageLabelForCompactDisplay('English (US)'), '🇺🇸 English');
-  assert.equal(formatPreviewLanguageLabelForCompactDisplay('日语', 'ja'), '🇯🇵 日语');
-  assert.equal(formatPreviewLanguageLabelForCompactDisplay('菲律宾语', 'fil'), '🇵🇭 菲律宾语');
-  assert.equal(formatPreviewLanguageLabelForCompactDisplay('🇯🇵 日语', 'ja'), '🇯🇵 日语');
+test('formatPreviewLanguageLabelForCompactDisplay keeps compact labels text-only for Windows-safe flag rendering', () => {
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('英语（美国）'), '英语');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('English (US)'), 'English');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('日语', 'ja'), '日语');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('菲律宾语', 'fil'), '菲律宾语');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('🇯🇵 日语', 'ja'), '日语');
   assert.equal(formatPreviewLanguageLabelForCompactDisplay('西语（拉美）'), '西语（拉美）');
 });
 

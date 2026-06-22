@@ -300,6 +300,25 @@ export interface DesktopAuthSnapshotV1 {
   lastRefreshAt?: string;
 }
 
+export interface DesktopLoginPreferenceV1 {
+  rememberLoginInfo: boolean;
+  autoLogin: boolean;
+  lastUsername?: string;
+  credentialAvailable: boolean;
+  secureStorageAvailable: boolean;
+  migratedFromLegacyAutoLogin?: boolean;
+  updatedAt?: string;
+  lastError?: string;
+}
+
+export interface DesktopRememberedLoginInfoV1 {
+  username: string;
+  password?: string;
+  credentialAvailable: boolean;
+  secureStorageAvailable: boolean;
+  lastError?: string;
+}
+
 export type DesktopLoginNetworkProbeStatusV1 = 'ok' | 'timeout' | 'failed';
 export type DesktopLoginNetworkProbeIdV1 = 'network' | 'business' | 'kt4-auth';
 export type DesktopLoginNetworkProbeTargetKindV1 = 'business-http' | 'external-http' | 'system-dns' | 'dns';
@@ -434,6 +453,20 @@ export interface DesktopWorkspaceStatusBarRuntimeSnapshotV1 {
     usedPercent: number;
     source?: 'node-os' | 'darwin-memory-pressure';
   };
+}
+
+export interface DesktopGpuAccelerationSnapshotV1 {
+  version: 1;
+  sampledAt: string;
+  policy: 'enabled' | 'disabled';
+  policySource: string;
+  accelerated: boolean;
+  gpuCompositing: string;
+  gpuRasterization: string;
+  webgl: string;
+  canvas: string;
+  featureStatus: Record<string, string>;
+  error?: string;
 }
 
 export interface DesktopRuntimePerformanceDeltaV1 {

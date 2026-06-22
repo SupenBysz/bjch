@@ -967,7 +967,9 @@ test('local telegram runtime keeps translation preview language pill selectable 
   assert.match(source, /手机号 ' \+ callingCode \+ ' 自动识别/);
   assert.doesNotMatch(source, /label \+ ' · ' \+ sourceLabel/);
   assert.match(source, /function formatTranslationPreviewLanguageDisplay\(label, languageCode\)/);
-  assert.match(source, /'美国': '🇺🇸'/);
+  assert.match(source, /function setTranslationPreviewLanguagePillContent\(pill, prefix, displayText, countryCode\)/);
+  assert.match(source, /kt4-telegram-translation-preview-language-flag/);
+  assert.match(source, /resolveTranslationPreviewLanguageCountryCode/);
   assert.match(source, /formatTranslationPreviewLanguageDisplay\(\n\s*resolveTranslationPreviewTargetLanguageLabel\(context\),\n\s*context && context\.targetLang\n\s*\)/);
   assert.match(source, /来源：/);
   assert.doesNotMatch(source, /当前会话未匹配到客户，暂时无法修改/);
@@ -2279,7 +2281,7 @@ test('local telegram queued send waits for real echo before removing task', () =
   assert.match(refreshSnippet, /schedulePendingOutgoingSentEchoScan\(0\)/);
 });
 
-test('local telegram queued ai translation races google fallback without changing whatsapp path', () => {
+test('local telegram queued ai translation waits for long text before google fallback', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const telegramStart = source.indexOf('async function requestTelegramOutgoingTranslationForQueuedSend(prepareRequest, context) {');
   const whatsappStart = source.indexOf('async function requestWhatsAppOutgoingTranslationForQueuedSend(prepareRequest, context) {');
@@ -2292,7 +2294,9 @@ test('local telegram queued ai translation races google fallback without changin
   assert.notEqual(telegramPreviewStart, -1);
   assert.match(telegramSnippet, /const aiPromise = requestTelegramOutgoingTranslationPreviewForQueuedSend/);
   assert.match(telegramSnippet, /const googlePromise = requestTelegramOutgoingTranslationPreviewForQueuedSend/);
-  assert.match(telegramSnippet, /new Promise\(\(resolve\) => window\.setTimeout\(\(\) => resolve\(null\), 3000\)\)/);
+  assert.match(telegramSnippet, /const shouldWaitForLongTextAI = normalizeContentText\(prepareRequest && prepareRequest\.sourceText \|\| ''\)\.length > 1800/);
+  assert.match(telegramSnippet, /shouldWaitForLongTextAI\s*\?\s*await aiPromise/);
+  assert.match(telegramSnippet, /new Promise\(\(resolve\) => window\.setTimeout\(\(\) => resolve\(null\), 5000\)\)/);
   assert.match(telegramSnippet, /fallbackReason: 'ai_timeout_google_fallback'/);
   assert.match(telegramSnippet, /lastProvider: 'google-local'/);
   assert.match(telegramPreviewSnippet, /const actualProvider = normalizeText\(forward && forward\.usage && forward\.usage\.provider\)/);

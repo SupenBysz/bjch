@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -46,6 +47,8 @@ const iconPath = path.join(rootDir, 'resources', 'icons', 'bjch-macos-default.ic
 const finalIconFileName = 'bjch-macos-default.icns';
 const electronVersion = require(path.join(rootDir, 'node_modules', 'electron', 'package.json')).version;
 const stagingDir = path.join(rootDir, 'tmp', `package-macos-app-source-${arch}`);
+const macOSEntitlementsPath = path.join(rootDir, 'tmp', `package-macos-entitlements-${arch}.plist`);
+const DEFAULT_MACOS_DEVELOPER_ID_APPLICATION = 'Developer ID Application: Huang Chapping (RQUQ8Y3S9H)';
 
 function resolvePackagerBinPath() {
   const packagerModulePath = require.resolve('@electron/packager');
@@ -113,6 +116,225 @@ function writeStartupSecurityManifest(outputResourcesDir) {
   ], {
     stdio: 'inherit'
   });
+}
+
+function isTruthy(value) {
+  return /^(1|true|yes|on)$/i.test(String(value ?? '').trim());
+}
+
+function isReleasePackaging() {
+  return isTruthy(process.env.KT4_DESKTOP_PACKAGE_RELEASE) || isTruthy(process.env.KT4_REQUIRE_MACOS_CODE_SIGNING);
+}
+
+function resolveMacOSSigningIdentity() {
+  if (isTruthy(process.env.KT4_SKIP_MACOS_CODE_SIGNING)) {
+    if (isReleasePackaging()) {
+      throw new Error('KT4_SKIP_MACOS_CODE_SIGNING cannot be used for release packaging.');
+    }
+    return '-';
+  }
+  const configured = process.env.KT4_MACOS_SIGN_IDENTITY || process.env.KT4_MACOS_DEVELOPER_ID_APPLICATION;
+  if (configured?.trim()) {
+    return configured.trim();
+  }
+  return isReleasePackaging() ? DEFAULT_MACOS_DEVELOPER_ID_APPLICATION : '-';
+}
+
+function signMacOSApp(appPath) {
+  const identity = resolveMacOSSigningIdentity();
+  const entitlementsPath = identity !== '-' ? writeMacOSSigningEntitlements() : null;
+  if (identity !== '-') {
+    signNestedMacOSBundles(appPath, identity, entitlementsPath);
+  }
+  const args = ['--force', '--deep', '--sign', identity];
+  if (identity !== '-') {
+    args.push('--timestamp', '--options', 'runtime', '--entitlements', entitlementsPath);
+  }
+  args.push(appPath);
+  execFileSync('/usr/bin/codesign', args, {
+    stdio: 'inherit'
+  });
+  verifyMacOSAppSignature(appPath);
+}
+
+function writeMacOSSigningEntitlements() {
+  fs.mkdirSync(path.dirname(macOSEntitlementsPath), { recursive: true });
+  fs.writeFileSync(macOSEntitlementsPath, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+</dict>
+</plist>
+`);
+  return macOSEntitlementsPath;
+}
+
+function verifyMacOSAppSignature(appPath) {
+  execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', '--verbose=2', appPath], {
+    stdio: 'inherit'
+  });
+  if (!isReleasePackaging()) {
+    return;
+  }
+  const result = spawnSync('/usr/bin/codesign', ['-dv', '--verbose=4', appPath], {
+    encoding: 'utf8',
+    stdio: 'pipe'
+  });
+  const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
+  if (result.status !== 0 || !/Authority=Developer ID Application:/i.test(output)) {
+    throw new Error(`macOS release app is not signed with Developer ID Application: ${appPath}`);
+  }
+  verifyNestedMacOSMachOSignatures(appPath, output);
+  verifyMacOSRuntimeEntitlements(appPath);
+}
+
+function signNestedMacOSBundles(appPath, identity, entitlementsPath) {
+  const frameworksDir = path.join(appPath, 'Contents', 'Frameworks');
+  if (!fs.existsSync(frameworksDir)) {
+    return;
+  }
+
+  for (const filePath of collectFiles(frameworksDir).sort((left, right) => right.split(path.sep).length - left.split(path.sep).length)) {
+    if (!isMachOFile(filePath)) {
+      continue;
+    }
+    signMacOSPath(filePath, identity, {
+      entitlementsPath: isAppProcessExecutable(filePath) ? entitlementsPath : null
+    });
+  }
+
+  const bundles = collectBundles(frameworksDir);
+  for (const bundlePath of bundles) {
+    signMacOSPath(bundlePath, identity, {
+      entitlementsPath: bundlePath.endsWith('.app') ? entitlementsPath : null
+    });
+  }
+}
+
+function collectFiles(rootPath) {
+  const result = [];
+  for (const entry of fs.readdirSync(rootPath, { withFileTypes: true })) {
+    const fullPath = path.join(rootPath, entry.name);
+    if (entry.isSymbolicLink()) {
+      continue;
+    }
+    if (entry.isDirectory()) {
+      result.push(...collectFiles(fullPath));
+      continue;
+    }
+    if (entry.isFile()) {
+      result.push(fullPath);
+    }
+  }
+  return result;
+}
+
+function collectBundles(rootPath) {
+  const result = [];
+  function visit(currentPath) {
+    for (const entry of fs.readdirSync(currentPath, { withFileTypes: true })) {
+      const fullPath = path.join(currentPath, entry.name);
+      if (entry.isSymbolicLink() || !entry.isDirectory()) {
+        continue;
+      }
+      if (entry.name.endsWith('.app') || entry.name.endsWith('.framework')) {
+        result.push(fullPath);
+      }
+      visit(fullPath);
+    }
+  }
+  visit(rootPath);
+  return result.sort((left, right) => right.split(path.sep).length - left.split(path.sep).length);
+}
+
+function signMacOSPath(targetPath, identity, options = {}) {
+  const args = ['--force', '--sign', identity, '--timestamp', '--options', 'runtime'];
+  if (options.entitlementsPath) {
+    args.push('--entitlements', options.entitlementsPath);
+  }
+  args.push(targetPath);
+  execFileSync('/usr/bin/codesign', args, {
+    stdio: 'inherit'
+  });
+}
+
+function isAppProcessExecutable(filePath) {
+  return filePath.includes(`${path.sep}Contents${path.sep}MacOS${path.sep}`);
+}
+
+function isMachOFile(filePath) {
+  let handle;
+  try {
+    handle = fs.openSync(filePath, 'r');
+    const buffer = Buffer.alloc(4);
+    if (fs.readSync(handle, buffer, 0, buffer.length, 0) !== buffer.length) {
+      return false;
+    }
+    const magic = buffer.toString('hex');
+    return [
+      'feedface',
+      'cefaedfe',
+      'feedfacf',
+      'cffaedfe',
+      'cafebabe',
+      'bebafeca',
+      'cafed00d',
+      'd00dfeed'
+    ].includes(magic);
+  } catch {
+    return false;
+  } finally {
+    if (handle != null) {
+      fs.closeSync(handle);
+    }
+  }
+}
+
+function verifyNestedMacOSMachOSignatures(appPath, appSignatureOutput) {
+  const expectedTeamId = appSignatureOutput.match(/^TeamIdentifier=(.+)$/m)?.[1]?.trim();
+  if (!expectedTeamId) {
+    throw new Error(`macOS release app is missing TeamIdentifier: ${appPath}`);
+  }
+  const offenders = [];
+  for (const filePath of collectFiles(appPath)) {
+    if (!isMachOFile(filePath)) {
+      continue;
+    }
+    const result = spawnSync('/usr/bin/codesign', ['-dv', '--verbose=4', filePath], {
+      encoding: 'utf8',
+      stdio: 'pipe'
+    });
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
+    const teamId = output.match(/^TeamIdentifier=(.+)$/m)?.[1]?.trim() ?? null;
+    if (result.status !== 0 || teamId !== expectedTeamId) {
+      offenders.push(`${path.relative(appPath, filePath)} team=${teamId ?? 'missing'}`);
+    }
+  }
+  if (offenders.length > 0) {
+    throw new Error(`macOS release app contains Mach-O files not signed by ${expectedTeamId}:\n${offenders.join('\n')}`);
+  }
+}
+
+function verifyMacOSRuntimeEntitlements(appPath) {
+  const executablePaths = collectFiles(appPath).filter((filePath) => isMachOFile(filePath) && isAppProcessExecutable(filePath));
+  const missing = [];
+  for (const filePath of executablePaths) {
+    const result = spawnSync('/usr/bin/codesign', ['-d', '--entitlements', ':-', filePath], {
+      encoding: 'utf8',
+      stdio: 'pipe'
+    });
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
+    if (!output.includes('com.apple.security.cs.allow-jit') || !output.includes('com.apple.security.cs.allow-unsigned-executable-memory')) {
+      missing.push(path.relative(appPath, filePath));
+    }
+  }
+  if (missing.length > 0) {
+    throw new Error(`macOS release app process executables are missing Electron runtime entitlements:\n${missing.join('\n')}`);
+  }
 }
 
 function readRootPackageJson() {
@@ -269,9 +491,6 @@ execFileSync('/usr/bin/plutil', ['-replace', 'CFBundleIconFile', '-string', fina
 });
 
 writeStartupSecurityManifest(path.join(finalAppPath, 'Contents', 'Resources'));
-
-execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', finalAppPath], {
-  stdio: 'inherit'
-});
+signMacOSApp(finalAppPath);
 
 console.log(`Wrote macOS app to: ${path.relative(rootDir, finalAppPath)}`);

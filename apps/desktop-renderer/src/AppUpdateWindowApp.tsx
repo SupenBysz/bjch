@@ -83,12 +83,28 @@ function resolvePreferredPackageDownloadUrl(packageInfo: DesktopAppUpdatePackage
   }
   const sources = Array.isArray(packageInfo.downloadSources) ? packageInfo.downloadSources : [];
   const acceleratedSources = sources.filter((source) => source.role === 'accelerated' && source.url?.startsWith('https://'));
-  const githubSource = acceleratedSources.find((source) => source.type === 'github');
+  const githubSource = acceleratedSources.find((source) => source.type === 'github' && isStableGitHubReleaseAssetUrl(source.url));
   return githubSource?.url ||
+    (isStableGitHubReleaseAssetUrl(packageInfo.downloadUrl) ? packageInfo.downloadUrl : '') ||
     acceleratedSources[0]?.url ||
     sources.find((source) => source.role === 'fallback' && source.url?.startsWith('https://'))?.url ||
     packageInfo.downloadUrl?.trim() ||
     '';
+}
+
+function isStableGitHubReleaseAssetUrl(value: string | null | undefined) {
+  if (!value) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
+      return false;
+    }
+    return /^\/SupenBysz\/bjch\/releases\/download\/v(?!v)[^/]+\/bjch-[^/]+-(darwin|win)-(x64|arm64)\.(pkg|msi|kt4patch)$/i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
 }
 
 function clampProgressPercent(value: number | null | undefined) {

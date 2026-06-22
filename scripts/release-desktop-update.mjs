@@ -2,6 +2,8 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
@@ -460,7 +462,6 @@ async function publishOssMirror(uploads) {
 
 async function putOssObject(upload) {
   const url = buildOssObjectUrl(upload.objectKey);
-  const target = new URL(url);
   const date = new Date().toUTCString();
   const contentMD5 = crypto.createHash('md5').update(upload.body).digest('base64');
   const ossHeaders = {
@@ -473,21 +474,59 @@ async function putOssObject(upload) {
   const canonicalResource = `/${oss.bucket}/${upload.objectKey}`;
   const stringToSign = ['PUT', contentMD5, upload.contentType, date, `${canonicalizedOssHeaders}${canonicalResource}`].join('\n');
   const signature = crypto.createHmac('sha1', oss.accessKeySecret).update(stringToSign).digest('base64');
-  const response = await fetch(url, {
-    method: 'PUT',
-    headers: {
-      Authorization: `OSS ${oss.accessKeyId}:${signature}`,
-      'Content-MD5': contentMD5,
-      'Content-Type': upload.contentType,
-      Date: date,
-      ...ossHeaders
-    },
-    body: upload.body
-  });
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    throw new Error(`OSS upload failed for ${upload.objectKey}: ${response.status} ${response.statusText} ${text.slice(0, 300)}`);
+  const response = await putObjectWithNodeHttp(url, {
+    Authorization: `OSS ${oss.accessKeyId}:${signature}`,
+    'Content-MD5': contentMD5,
+    'Content-Type': upload.contentType,
+    'Content-Length': upload.body.length,
+    Connection: 'close',
+    Date: date,
+    ...ossHeaders
+  }, upload.body);
+  if (response.statusCode < 200 || response.statusCode >= 300) {
+    throw new Error(`OSS upload failed for ${upload.objectKey}: ${response.statusCode} ${response.statusMessage} ${response.body.slice(0, 300)}`);
   }
+}
+
+function putObjectWithNodeHttp(url, headers, body) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const transport = target.protocol === 'http:' ? http : https;
+    let settled = false;
+    function settle(value) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(value);
+    }
+    const request = transport.request({
+      protocol: target.protocol,
+      hostname: target.hostname,
+      port: target.port || undefined,
+      path: `${target.pathname}${target.search}`,
+      method: 'PUT',
+      headers,
+      timeout: 15 * 60 * 1000
+    }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      const complete = () => {
+        settle({
+          statusCode: response.statusCode ?? 0,
+          statusMessage: response.statusMessage ?? '',
+          body: Buffer.concat(chunks).toString('utf8')
+        });
+      };
+      response.on('end', complete);
+      response.on('close', complete);
+    });
+    request.on('timeout', () => {
+      request.destroy(new Error(`OSS upload timed out after ${15 * 60}s`));
+    });
+    request.on('error', reject);
+    request.end(body);
+  });
 }
 
 function buildOssObjectUrl(objectKey) {
@@ -604,8 +643,8 @@ async function verifyPublicManifest() {
     throw new Error('Public manifest does not include GitHub download sources.');
   }
   for (const source of githubSources) {
-    const isFullPackageAsset = /\/bjch-[^/]+-(darwin|win)-(x64|arm64)\.(pkg|msi)$/.test(source);
-    const isIncrementalAsset = /\/bjch-[^/]+-to-[^/]+-(darwin|win)-(x64|arm64)\.kt4patch$/.test(source);
+    const isFullPackageAsset = /\/releases\/download\/v(?!v)[^/]+\/bjch-[^/]+-(darwin|win)-(x64|arm64)\.(pkg|msi)$/.test(source);
+    const isIncrementalAsset = /\/releases\/download\/v(?!v)[^/]+\/bjch-[^/]+-to-[^/]+-(darwin|win)-(x64|arm64)\.kt4patch$/.test(source);
     if (!isFullPackageAsset && !isIncrementalAsset) {
       throw new Error(`Public manifest contains non-stable GitHub asset URL: ${source}`);
     }

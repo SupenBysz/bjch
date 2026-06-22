@@ -16483,10 +16483,13 @@ ${contactProfileInjectedPanelRuntime}
         return null;
       });
 
-      const aiWithinWindow = await Promise.race([
-        aiPromise,
-        new Promise((resolve) => window.setTimeout(() => resolve(null), 3000))
-      ]);
+      const shouldWaitForLongTextAI = normalizeContentText(prepareRequest && prepareRequest.sourceText || '').length > 1800;
+      const aiWithinWindow = shouldWaitForLongTextAI
+        ? await aiPromise
+        : await Promise.race([
+            aiPromise,
+            new Promise((resolve) => window.setTimeout(() => resolve(null), 5000))
+          ]);
       if (aiWithinWindow && hasContentText(aiWithinWindow.translatedText)) {
         updateOutgoingSendDiagnostics('queued_ai_translation_ready', {
           lastPrepareReasonCode: 'queued_ai_translation_ready',
@@ -17563,18 +17566,56 @@ ${contactProfileInjectedPanelRuntime}
 
     function formatTranslationPreviewLanguageDisplay(label, languageCode) {
       const text = String(label || '').trim() || '目标语言';
-      let regionFlag = '';
       const displayText = text.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (match, regionLabel) => {
         const flag = resolveTranslationPreviewLanguageRegionFlag(regionLabel);
         if (flag) {
-          regionFlag = flag;
           return '';
         }
         return match;
       }).trim();
-      const flag = regionFlag || resolveTranslationPreviewLanguageCodeFlag(languageCode);
       const cleanDisplayText = stripLeadingTranslationPreviewLanguageFlag(displayText);
-      return flag ? flag + ' ' + cleanDisplayText : cleanDisplayText;
+      return cleanDisplayText || stripLeadingTranslationPreviewLanguageFlag(text);
+    }
+
+    function translationPreviewFlagEmojiToCountryCode(flag) {
+      const chars = Array.from(String(flag || '').trim());
+      if (chars.length < 2) {
+        return '';
+      }
+      const first = chars[0].codePointAt(0) || 0;
+      const second = chars[1].codePointAt(0) || 0;
+      if (first < 0x1f1e6 || first > 0x1f1ff || second < 0x1f1e6 || second > 0x1f1ff) {
+        return '';
+      }
+      return String.fromCharCode(first - 127397) + String.fromCharCode(second - 127397);
+    }
+
+    function resolveTranslationPreviewLanguageCountryCode(label, languageCode) {
+      const text = String(label || '').trim();
+      let regionFlag = '';
+      text.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (match, regionLabel) => {
+        regionFlag = resolveTranslationPreviewLanguageRegionFlag(regionLabel);
+        return match;
+      });
+      const flag = regionFlag || resolveTranslationPreviewLanguageCodeFlag(languageCode);
+      return translationPreviewFlagEmojiToCountryCode(flag);
+    }
+
+    function setTranslationPreviewLanguagePillContent(pill, prefix, displayText, countryCode) {
+      pill.textContent = '';
+      pill.dataset.kt4LanguageCountry = countryCode || '';
+      pill.appendChild(document.createTextNode(prefix));
+      if (countryCode) {
+        const flag = document.createElement('span');
+        flag.className = 'kt4-telegram-translation-preview-language-flag';
+        flag.dataset.kt4Country = countryCode;
+        flag.setAttribute('aria-hidden', 'true');
+        pill.appendChild(flag);
+      }
+      const label = document.createElement('span');
+      label.className = 'kt4-telegram-translation-preview-language-label';
+      label.textContent = displayText || '目标语言';
+      pill.appendChild(label);
     }
 
     function resolveTranslationPreviewTargetLanguageDisplay(context) {
@@ -17611,8 +17652,12 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const languageDisplay = resolveTranslationPreviewTargetLanguageDisplay(context);
+      const languageCountryCode = resolveTranslationPreviewLanguageCountryCode(
+        resolveTranslationPreviewTargetLanguageLabel(context),
+        context && context.targetLang
+      );
       const sourceLabel = resolveTranslationPreviewTargetLanguageSourceLabel(context);
-      pill.textContent = '译成 ' + languageDisplay;
+      setTranslationPreviewLanguagePillContent(pill, '译成 ', languageDisplay, languageCountryCode);
       pill.title = '目标语言：' + resolveTranslationPreviewTargetLanguageLabel(context) + (sourceLabel ? '；来源：' + sourceLabel : '') + '，点击修改';
       pill.classList.remove('is-disabled');
     }
@@ -24927,6 +24972,53 @@ body:has(.AttachMenu .bubble.menu-container.open) .kt4-telegram-translation-prev
   font-weight: 800;
 }
 
+.kt4-telegram-translation-preview-language-flag,
+.kt4-whatsapp-translation-preview-language-flag {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 11px;
+  margin: 0 5px 0 1px;
+  border-radius: 2px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  background:
+    linear-gradient(135deg, rgba(37, 99, 235, 0.92) 0 50%, rgba(248, 250, 252, 0.96) 50% 100%);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16);
+  overflow: hidden;
+}
+
+.kt4-telegram-translation-preview-language-flag[data-kt4-country="CN"],
+.kt4-whatsapp-translation-preview-language-flag[data-kt4-country="CN"] {
+  background: linear-gradient(135deg, #de2910 0 72%, #ffde00 72% 100%);
+}
+
+.kt4-telegram-translation-preview-language-flag[data-kt4-country="US"],
+.kt4-telegram-translation-preview-language-flag[data-kt4-country="GB"],
+.kt4-telegram-translation-preview-language-flag[data-kt4-country="AU"],
+.kt4-telegram-translation-preview-language-flag[data-kt4-country="NZ"],
+.kt4-whatsapp-translation-preview-language-flag[data-kt4-country="US"],
+.kt4-whatsapp-translation-preview-language-flag[data-kt4-country="GB"],
+.kt4-whatsapp-translation-preview-language-flag[data-kt4-country="AU"],
+.kt4-whatsapp-translation-preview-language-flag[data-kt4-country="NZ"] {
+  background:
+    linear-gradient(90deg, rgba(30, 64, 175, 0.94) 0 42%, transparent 42%),
+    repeating-linear-gradient(180deg, #b91c1c 0 2px, #ffffff 2px 4px);
+}
+
+.kt4-telegram-translation-preview-language-flag[data-kt4-country="JP"],
+.kt4-whatsapp-translation-preview-language-flag[data-kt4-country="JP"] {
+  background:
+    radial-gradient(circle at center, #bc002d 0 32%, transparent 34%),
+    #ffffff;
+}
+
+.kt4-telegram-translation-preview-language-label,
+.kt4-whatsapp-translation-preview-language-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .kt4-telegram-translation-preview-tab-provider,
 .kt4-whatsapp-translation-preview-tab-provider {
   display: inline-flex;
@@ -31875,6 +31967,26 @@ ${contactProfileInjectedPanelRuntime}
       });
     }
 
+    function hasWhatsAppSelectedRowDuplicateFanBadge(rowNode) {
+      if (!(rowNode instanceof HTMLElement)) {
+        return false;
+      }
+      const anchor = findWhatsAppConversationDecorationAnchor(rowNode);
+      if (anchor instanceof HTMLElement && anchor.dataset.kt4HasDuplicateFan === 'true') {
+        return true;
+      }
+      const layer = anchor instanceof HTMLElement
+        ? anchor.querySelector('.kt4-conversation-row-decoration-layer[data-kt4-has-duplicate-fan="true"]')
+        : null;
+      if (layer instanceof HTMLElement) {
+        return true;
+      }
+      return !!rowNode.querySelector(
+        '.kt4-whatsapp-duplicate-fan-badge[data-kt4-owned="true"], ' +
+        '.kt4-conversation-row-decoration-layer[data-kt4-has-duplicate-fan="true"]'
+      );
+    }
+
     function syncWhatsAppSelectedRowEditButtonNow(reason, targetRow) {
       whatsAppSelectedRowEditButtonRaf = 0;
       if (isWhatsAppConversationListContextMenuActive()) {
@@ -31916,16 +32028,23 @@ ${contactProfileInjectedPanelRuntime}
       if (!(button instanceof HTMLButtonElement)) {
         return;
       }
-      const maxLeft = Math.round(rootRect.right - 52);
+      const hasDuplicateFanBadge = hasWhatsAppSelectedRowDuplicateFanBadge(row.node);
+      const editButtonRightOffset = hasDuplicateFanBadge ? 41 : 52;
+      const maxLeft = Math.round(rootRect.right - editButtonRightOffset);
       const minLeft = Math.min(Math.round(rootRect.left + 96), maxLeft);
-      const left = Math.max(minLeft, Math.min(maxLeft, Math.round(rowRect.right - 52)));
-      const top = Math.round(Math.max(rootRect.top + 10, Math.min(rowRect.top + (rowRect.height / 2), rootRect.bottom - 10)));
+      const left = Math.max(minLeft, Math.min(maxLeft, Math.round(rowRect.right - editButtonRightOffset)));
+      const editButtonVerticalOffset = hasDuplicateFanBadge
+        ? Math.min(22, Math.max(16, Math.round(rowRect.height * 0.28)))
+        : 0;
+      const top = Math.round(Math.max(rootRect.top + 10, Math.min(rowRect.top + (rowRect.height / 2) + editButtonVerticalOffset, rootRect.bottom - 10)));
       const signature = JSON.stringify([
         row.rowId,
         row.conversationId,
         row.chatId,
         row.title,
         row.matchedContactId || '',
+        editButtonRightOffset,
+        editButtonVerticalOffset,
         left,
         top
       ]);
@@ -39199,18 +39318,15 @@ ${contactProfileInjectedPanelRuntime}
 
     function formatWhatsAppTranslationPreviewLanguageDisplay(label, languageCode) {
       const text = String(label || '').trim() || '目标语言';
-      let regionFlag = '';
       const displayText = text.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (match, regionLabel) => {
         const flag = resolveWhatsAppTranslationPreviewLanguageRegionFlag(regionLabel);
         if (flag) {
-          regionFlag = flag;
           return '';
         }
         return match;
       }).trim();
-      const flag = regionFlag || resolveWhatsAppTranslationPreviewLanguageCodeFlag(languageCode);
       const cleanDisplayText = stripLeadingWhatsAppTranslationPreviewLanguageFlag(displayText);
-      return flag ? flag + ' ' + cleanDisplayText : cleanDisplayText;
+      return cleanDisplayText || stripLeadingWhatsAppTranslationPreviewLanguageFlag(text);
     }
 
     function resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context) {
@@ -39218,6 +39334,47 @@ ${contactProfileInjectedPanelRuntime}
         resolveWhatsAppTranslationPreviewTargetLanguageLabel(context),
         context && context.targetLang
       );
+    }
+
+    function whatsAppTranslationPreviewFlagEmojiToCountryCode(flag) {
+      const chars = Array.from(String(flag || '').trim());
+      if (chars.length < 2) {
+        return '';
+      }
+      const first = chars[0].codePointAt(0) || 0;
+      const second = chars[1].codePointAt(0) || 0;
+      if (first < 0x1f1e6 || first > 0x1f1ff || second < 0x1f1e6 || second > 0x1f1ff) {
+        return '';
+      }
+      return String.fromCharCode(first - 127397) + String.fromCharCode(second - 127397);
+    }
+
+    function resolveWhatsAppTranslationPreviewLanguageCountryCode(label, languageCode) {
+      const text = String(label || '').trim();
+      let regionFlag = '';
+      text.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (match, regionLabel) => {
+        regionFlag = resolveWhatsAppTranslationPreviewLanguageRegionFlag(regionLabel);
+        return match;
+      });
+      const flag = regionFlag || resolveWhatsAppTranslationPreviewLanguageCodeFlag(languageCode);
+      return whatsAppTranslationPreviewFlagEmojiToCountryCode(flag);
+    }
+
+    function setWhatsAppTranslationPreviewLanguagePillContent(pill, prefix, displayText, countryCode) {
+      pill.textContent = '';
+      pill.dataset.kt4LanguageCountry = countryCode || '';
+      pill.appendChild(document.createTextNode(prefix));
+      if (countryCode) {
+        const flag = document.createElement('span');
+        flag.className = 'kt4-whatsapp-translation-preview-language-flag';
+        flag.dataset.kt4Country = countryCode;
+        flag.setAttribute('aria-hidden', 'true');
+        pill.appendChild(flag);
+      }
+      const label = document.createElement('span');
+      label.className = 'kt4-whatsapp-translation-preview-language-label';
+      label.textContent = displayText || '目标语言';
+      pill.appendChild(label);
     }
 
     function normalizeWhatsAppTranslationLanguageRoot(value) {
@@ -39431,11 +39588,15 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const languageDisplay = resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context);
+      const languageCountryCode = resolveWhatsAppTranslationPreviewLanguageCountryCode(
+        resolveWhatsAppTranslationPreviewTargetLanguageLabel(context),
+        context && context.targetLang
+      );
       const sourceLabel = resolveWhatsAppTranslationPreviewTargetLanguageSourceLabel(context);
       const nextText = '译成 ' + languageDisplay;
       const nextTitle = '目标语言：' + resolveWhatsAppTranslationPreviewTargetLanguageLabel(context) + (sourceLabel ? '；来源：' + sourceLabel : '') + '，点击修改';
-      if (pill.textContent !== nextText) {
-        pill.textContent = nextText;
+      if (pill.textContent !== nextText || pill.dataset.kt4LanguageCountry !== (languageCountryCode || '')) {
+        setWhatsAppTranslationPreviewLanguagePillContent(pill, '译成 ', languageDisplay, languageCountryCode);
       }
       if (pill.title !== nextTitle) {
         pill.title = nextTitle;
@@ -52276,10 +52437,13 @@ ${contactProfileInjectedPanelRuntime}
         return null;
       });
 
-      const aiWithinWindow = await Promise.race([
-        aiPromise,
-        new Promise((resolve) => window.setTimeout(() => resolve(null), 3000))
-      ]);
+      const shouldWaitForLongTextAI = normalizeContentText(prepareRequest && prepareRequest.sourceText || '').length > 1800;
+      const aiWithinWindow = shouldWaitForLongTextAI
+        ? await aiPromise
+        : await Promise.race([
+            aiPromise,
+            new Promise((resolve) => window.setTimeout(() => resolve(null), 5000))
+          ]);
       if (aiWithinWindow && hasContentText(aiWithinWindow.translatedText)) {
         updateOutgoingSendDiagnostics('queued_ai_translation_ready', {
           lastPrepareReasonCode: 'queued_ai_translation_ready',
@@ -58804,6 +58968,19 @@ html.kt4-whatsapp-conversation-theme-mixed--light-parent #side [role="tablist"] 
   visibility: visible;
   overflow: visible;
   pointer-events: auto;
+}
+
+.kt4-conversation-row-decoration-anchor[data-kt4-has-duplicate-fan="true"] .kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button,
+.kt4-conversation-row-decoration-layer[data-kt4-has-duplicate-fan="true"] .kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button,
+.kt4-whatsapp-conversation-duplicate-fan-row .kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button {
+  top: calc(50% + 18px);
+  right: 3px;
+}
+
+.kt4-whatsapp-conversation-edit-row--selected .kt4-whatsapp-duplicate-fan-badge,
+#pane-side [aria-selected="true"] .kt4-whatsapp-duplicate-fan-badge,
+[data-testid="archived-chatlist"] [aria-selected="true"] .kt4-whatsapp-duplicate-fan-badge {
+  top: calc(50% - 9px);
 }
 
 .kt4-whatsapp-selected-row-edit-layer {

@@ -71,6 +71,7 @@ import {
   IconBrandTiktok,
   IconBrandWhatsapp,
   IconBrain,
+  IconCircuitCell,
   IconCircleCheck,
   IconCloudNetwork,
   IconCpu,
@@ -104,7 +105,9 @@ import {
   IconUsersGroup,
   IconVideo,
   IconVolume,
-  IconVolumeOff
+  IconVolumeOff,
+  IconZoomIn,
+  IconZoomOut
 } from '@tabler/icons-react';
 import type {
   CreateContactProfileRequestV1,
@@ -137,6 +140,8 @@ import type {
   ConversationArchiveRuntimeSnapshotV1,
   DebugSessionV1,
   DesktopAuthSnapshotV1,
+  DesktopLoginPreferenceV1,
+  DesktopRememberedLoginInfoV1,
   DesktopAppUpdateStateV1,
   DesktopBusinessDnsModeV1,
   DesktopBusinessDnsPreferenceV1,
@@ -160,6 +165,7 @@ import type {
   DesktopQuickPhraseCustomerSendStateListRequestV1,
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
+  DesktopGpuAccelerationSnapshotV1,
   DesktopRuntimePerformanceSnapshotV1,
   DesktopWorkspaceStatusBarRuntimeSnapshotV1,
   DesktopTranslationDailyUsageRequestV1,
@@ -1064,6 +1070,10 @@ type DesktopBridgeApi = {
   version: string;
   ping(): string;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
+  getLoginPreference?(): Promise<DesktopLoginPreferenceV1>;
+  setLoginPreference?(args: { rememberLoginInfo?: boolean; autoLogin?: boolean }): Promise<DesktopLoginPreferenceV1>;
+  getRememberedLoginInfo?(): Promise<DesktopRememberedLoginInfoV1 | null>;
+  clearRememberedLoginInfo?(): Promise<DesktopLoginPreferenceV1>;
   onAuthSessionExpired?(listener: (payload: DesktopAuthSessionExpiredPayload) => void): () => void;
   setUiLocale?(args: { locale: Locale }): Promise<{ locale: Locale; appTitle: string }>;
   getUiLanguageMessages?(args: { locale: Locale }): Promise<{ locale: Locale; messages?: Record<string, string> }>;
@@ -1082,9 +1092,11 @@ type DesktopBridgeApi = {
   ): Promise<ConversationArchiveQueryConversationContextResultV1>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   getRuntimePerformanceSnapshot?(): Promise<DesktopRuntimePerformanceSnapshotV1>;
+  getGpuAccelerationSnapshot?(): Promise<DesktopGpuAccelerationSnapshotV1>;
+  restartWithCdpDiagnostics?(): Promise<void>;
   getWorkspaceStatusBarRuntimeSnapshot?(): Promise<DesktopWorkspaceStatusBarRuntimeSnapshotV1>;
   getTranslationDailyUsage?(args?: DesktopTranslationDailyUsageRequestV1): Promise<DesktopTranslationDailyUsageResultV1>;
-  login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
+  login(args: { username: string; password: string; rememberLoginInfo?: boolean }): Promise<DesktopAuthSnapshotV1>;
   switchActiveContext?(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   changePassword(args: { currentPassword: string; newPassword: string; confirmPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
@@ -2133,7 +2145,7 @@ const SOCIAL_QUICK_PHRASE_CONVERSATION_FILTER_STORAGE_PREFIX = 'kt4.desktop.soci
 const MAX_SOCIAL_QUICK_PHRASE_CONVERSATION_FILTER_RECORDS = 300;
 const MAX_SOCIAL_QUICK_PHRASE_RUNTIME_SCOPE_CACHE_ENTRIES = 200;
 const MAX_SOCIAL_QUICK_PHRASE_LIST_CACHE_ENTRIES = 40;
-const MAX_SOCIAL_QUICK_PHRASE_MULTI_TAG_FETCH_ITEMS = 400;
+const SOCIAL_QUICK_PHRASE_LOCAL_CACHE_PAGE_SIZE = 200;
 const DEFAULT_WORKSPACE_ZOOM_FACTOR = 1;
 const MIN_WORKSPACE_ZOOM_FACTOR = 0.6;
 const MAX_WORKSPACE_ZOOM_FACTOR = 2;
@@ -4008,6 +4020,7 @@ type WorkspaceUiTextKey =
   | 'settings.about.deviceId'
   | 'settings.about.system'
   | 'settings.about.cpu'
+  | 'settings.about.gpuAcceleration'
   | 'settings.about.memory'
   | 'settings.about.network'
   | 'settings.about.diskFree'
@@ -5671,6 +5684,19 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
 'es-ES': 'CPU: {value}',
     'pt-BR': 'CPU: {value}'
   },
+  'settings.about.gpuAcceleration': {
+    'zh-CN': 'GPU 加速：{value}',
+    'en-US': 'GPU acceleration: {value}',
+    'zh-TW': 'GPU 加速：{value}',
+    'ja-JP': 'GPU アクセラレーション: {value}',
+    'ko-KR': 'GPU 가속: {value}',
+    'th-TH': 'การเร่ง GPU: {value}',
+    'vi-VN': 'Tăng tốc GPU: {value}',
+    'id-ID': 'Akselerasi GPU: {value}',
+        'my': 'GPU အရှိန်မြှင့်ခြင်း- {value}',
+'es-ES': 'Aceleración GPU: {value}',
+    'pt-BR': 'Aceleração de GPU: {value}'
+  },
   'settings.about.memory': {
     'zh-CN': '内存：{value}',
     'en-US': 'Memory: {value}',
@@ -6584,39 +6610,6 @@ function sortSocialQuickPhrasesForMode(
     return [...items].sort(compareByPinned);
   }
   return [...items].sort(compareByPinned);
-}
-
-function mergeGlobalPinnedQuickPhrasesForCategoryFilter(
-  categoryItems: QuickPhraseV1[],
-  globalPinnedItems: QuickPhraseV1[]
-) {
-  if (!globalPinnedItems.length) {
-    return { items: categoryItems, addedCount: 0 };
-  }
-  const seenIds = new Set(categoryItems.map((phrase) => phrase.id));
-  const merged = [...categoryItems];
-  let addedCount = 0;
-  for (const phrase of globalPinnedItems) {
-    if (!phrase.id || seenIds.has(phrase.id) || !isQuickPhraseGloballyPinned(phrase)) {
-      continue;
-    }
-    seenIds.add(phrase.id);
-    merged.push(phrase);
-    addedCount += 1;
-  }
-  return { items: merged, addedCount };
-}
-
-function resolveSocialQuickPhraseListSortRequest(
-  mode: SocialQuickPhraseSortMode
-): Pick<QuickPhraseListRequestV1, 'sortBy' | 'sortDirection'> {
-  if (mode === 'custom') {
-    return { sortBy: 'sortOrder', sortDirection: 'asc' };
-  }
-  return {
-    sortBy: 'createdAt',
-    sortDirection: mode === 'created_asc' ? 'asc' : 'desc'
-  };
 }
 
 function socialQuickPhraseMediaRemark(phrase: QuickPhraseV1) {
@@ -10301,18 +10294,58 @@ function getLimitedMapEntry<K, V>(map: Map<K, V>, key: K) {
 
 function buildSocialQuickPhraseListCacheKey(input: {
   platform?: string | null;
-  query?: string | null;
-  categoryFilter?: string | null;
-  selectedTags?: string[];
-  sortMode?: SocialQuickPhraseSortMode;
 }) {
   return JSON.stringify({
-    platform: `${input.platform ?? ''}`.trim(),
-    query: `${input.query ?? ''}`.trim(),
-    categoryFilter: `${input.categoryFilter ?? ''}`.trim() || SOCIAL_QUICK_PHRASE_FILTER_ALL,
-    selectedTags: normalizeSocialQuickPhraseSelectedTags(input.selectedTags).map(normalizeSocialQuickPhraseTagKey).sort(),
-    sortMode: input.sortMode ?? 'created_desc'
+    platform: `${input.platform ?? ''}`.trim()
   });
+}
+
+function quickPhraseMatchesSocialSearch(phrase: QuickPhraseV1, query: string) {
+  const keyword = query.trim().toLowerCase();
+  if (!keyword) {
+    return true;
+  }
+  return [
+    phrase.title,
+    phrase.content,
+    phrase.remark,
+    phrase.categoryName,
+    phrase.mediaFileName,
+    phrase.media?.fileName
+  ]
+    .map((value) => `${value ?? ''}`.toLowerCase())
+    .some((value) => value.includes(keyword));
+}
+
+function quickPhraseMatchesSocialCategory(phrase: QuickPhraseV1, categoryFilter: string) {
+  if (!categoryFilter || categoryFilter === SOCIAL_QUICK_PHRASE_FILTER_ALL) {
+    return true;
+  }
+  if (isQuickPhraseGloballyPinned(phrase)) {
+    return true;
+  }
+  if (categoryFilter === SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED) {
+    return !`${phrase.categoryId ?? ''}`.trim();
+  }
+  return normalizeSocialQuickPhraseCategoryKey(phrase.categoryId) === categoryFilter;
+}
+
+function buildSocialQuickPhraseLocalView(input: {
+  items: QuickPhraseV1[];
+  query: string;
+  categoryFilter: string;
+  selectedTags: string[];
+}) {
+  const selectedTags = normalizeSocialQuickPhraseSelectedTags(input.selectedTags);
+  const categoryAndSearchItems = input.items
+    .filter((phrase) => quickPhraseMatchesSocialSearch(phrase, input.query))
+    .filter((phrase) => quickPhraseMatchesSocialCategory(phrase, input.categoryFilter));
+  const filteredItems = categoryAndSearchItems.filter((phrase) => quickPhraseMatchesSelectedTags(phrase, selectedTags));
+  return {
+    items: filteredItems,
+    total: filteredItems.length,
+    tagOptions: buildSocialQuickPhraseTagOptions(categoryAndSearchItems)
+  };
 }
 
 function quickPhraseSendStateMatchesScope(
@@ -10369,27 +10402,21 @@ function normalizeSocialQuickPhraseSelectedTags(value: unknown) {
   return uniqueTrimmedValues(value);
 }
 
+function areSocialQuickPhraseSelectedTagsEqual(left: unknown, right: unknown) {
+  const normalizedLeft = normalizeSocialQuickPhraseSelectedTags(left).map(normalizeSocialQuickPhraseTagKey).sort();
+  const normalizedRight = normalizeSocialQuickPhraseSelectedTags(right).map(normalizeSocialQuickPhraseTagKey).sort();
+  if (normalizedLeft.length !== normalizedRight.length) {
+    return false;
+  }
+  return normalizedLeft.every((tag, index) => tag === normalizedRight[index]);
+}
+
 function quickPhraseMatchesSelectedTags(phrase: QuickPhraseV1, selectedTags: string[]) {
   if (!selectedTags.length) {
     return true;
   }
   const phraseTagSet = new Set((Array.isArray(phrase.tags) ? phrase.tags : []).map(normalizeSocialQuickPhraseTagKey));
   return selectedTags.every((tag) => phraseTagSet.has(normalizeSocialQuickPhraseTagKey(tag)));
-}
-
-function selectPrimarySocialQuickPhraseTag(
-  selectedTags: string[],
-  options: Array<{ value: string; count: number }>
-) {
-  if (!selectedTags.length) {
-    return '';
-  }
-  const countMap = new Map(options.map((option) => [normalizeSocialQuickPhraseTagKey(option.value), option.count]));
-  return [...selectedTags].sort((left, right) => {
-    const leftCount = countMap.get(normalizeSocialQuickPhraseTagKey(left)) ?? Number.MAX_SAFE_INTEGER;
-    const rightCount = countMap.get(normalizeSocialQuickPhraseTagKey(right)) ?? Number.MAX_SAFE_INTEGER;
-    return leftCount - rightCount || left.localeCompare(right);
-  })[0] ?? '';
 }
 
 function normalizeSocialQuickPhraseDockPreferences(value: unknown): SocialQuickPhraseDockPreferences {
@@ -12285,6 +12312,26 @@ function formatCpuLabel(system: DesktopSystemInfoV1 | null | undefined, locale: 
   return `${model} · ${cores}`;
 }
 
+function formatCpuArchitectureLabel(system: DesktopSystemInfoV1 | null | undefined) {
+  const arch = system?.arch?.trim().toLowerCase();
+  if (!arch) {
+    return '';
+  }
+  if (arch === 'x64') {
+    return 'x64';
+  }
+  if (arch === 'arm64' || arch === 'aarch64') {
+    return 'ARM64';
+  }
+  if (arch === 'ia32' || arch === 'x86') {
+    return 'x86';
+  }
+  if (arch === 'arm') {
+    return 'ARM';
+  }
+  return system?.arch?.trim() ?? '';
+}
+
 function formatNetworkTypeLabel(type: DesktopSystemInfoV1['networkType'] | undefined, locale: Locale) {
   switch (type) {
     case 'wifi':
@@ -12368,6 +12415,76 @@ function formatProcessMemorySummary(system: DesktopSystemInfoV1 | null | undefin
 
   const value = system.processMemory.appWorkingSetBytes ?? system.processMemory.rssBytes;
   return formatSystemBytes(value, locale);
+}
+
+function formatGpuFeatureStatusLabel(value: string | null | undefined, locale: Locale) {
+  const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!normalized || normalized === 'unknown') {
+    return resolveDesktopUiBinaryValue(locale, '未知', 'Unknown');
+  }
+  if (/^enabled(?:$|_|-)/i.test(normalized)) {
+    return resolveDesktopUiBinaryValue(locale, '启用', 'Enabled');
+  }
+  if (normalized.includes('software')) {
+    return resolveDesktopUiBinaryValue(locale, '软件回退', 'Software fallback');
+  }
+  if (normalized.includes('disabled') || normalized.includes('unavailable') || normalized.includes('off')) {
+    return resolveDesktopUiBinaryValue(locale, '未启用', 'Disabled');
+  }
+  return value ?? '-';
+}
+
+function GpuCardStatusIcon({ size = 16, stroke = 1.85 }: { size?: number; stroke?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={stroke}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="4" y="6" width="13" height="9" rx="1.5" />
+      <path d="M17 9h2.2c.5 0 .8.3.8.8v5.4c0 .5-.3.8-.8.8H17" />
+      <path d="M7 18h6" />
+      <path d="M8 15v3" />
+      <path d="M12 15v3" />
+      <path d="M7.5 9.5h3" />
+      <path d="M7.5 12h6" />
+      <circle cx="14" cy="9.5" r=".45" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function formatGpuAccelerationSummary(
+  snapshot: DesktopGpuAccelerationSnapshotV1 | null | undefined,
+  locale: Locale
+) {
+  if (!snapshot) {
+    return '-';
+  }
+
+  if (snapshot.error) {
+    return resolveDesktopUiBinaryValue(locale, '暂不可用', 'Unavailable');
+  }
+
+  const statusLabel = snapshot.accelerated
+    ? resolveDesktopUiBinaryValue(locale, '已启用', 'Enabled')
+    : resolveDesktopUiBinaryValue(locale, '未启用', 'Disabled');
+  const policyLabel =
+    snapshot.policy === 'disabled'
+      ? resolveDesktopUiBinaryValue(locale, '策略关闭', 'Policy disabled')
+      : resolveDesktopUiBinaryValue(locale, '策略开启', 'Policy enabled');
+  const compositingLabel = resolveDesktopUiBinaryValue(locale, '合成', 'Compositing');
+  const rasterLabel = resolveDesktopUiBinaryValue(locale, '光栅', 'Raster');
+  const webglLabel = 'WebGL';
+  const canvasLabel = 'Canvas';
+
+  return `${statusLabel} · ${policyLabel} · ${compositingLabel} ${formatGpuFeatureStatusLabel(snapshot.gpuCompositing, locale)} / ${rasterLabel} ${formatGpuFeatureStatusLabel(snapshot.gpuRasterization, locale)} / ${webglLabel} ${formatGpuFeatureStatusLabel(snapshot.webgl, locale)} / ${canvasLabel} ${formatGpuFeatureStatusLabel(snapshot.canvas, locale)}`;
 }
 
 function formatAuthStatusLabel(status: string | null | undefined, locale: Locale) {
@@ -13062,6 +13179,8 @@ export function App() {
   const [restoredLocalPersistence, setRestoredLocalPersistence] = useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
   const [refreshingPlatformInstanceIds, setRefreshingPlatformInstanceIds] = useState<Set<string>>(() => new Set());
   const [diagnostics, setDiagnostics] = useState<DesktopLoginDiagnosticsV1 | null>(null);
+  const [gpuAccelerationSnapshot, setGpuAccelerationSnapshot] =
+    useState<DesktopGpuAccelerationSnapshotV1 | null>(null);
   const [duplicateFanWorkspaceContext, setDuplicateFanWorkspaceContext] = useState<DuplicateFanWindowContextPayload | null>(null);
   const [directEgressProbe, setDirectEgressProbe] = useState<DesktopNetworkEgressProbeV1 | null>(null);
   const [directEgressProbeState, setDirectEgressProbeState] = useState<'idle' | 'probing'>('idle');
@@ -13069,6 +13188,7 @@ export function App() {
   const [appUpdateState, setAppUpdateState] = useState<DesktopAppUpdateStateV1 | null>(null);
   const [appUpdateCheckState, setAppUpdateCheckState] = useState<'idle' | 'checking'>('idle');
   const [appUpdateBetaPreferenceState, setAppUpdateBetaPreferenceState] = useState<'idle' | 'saving'>('idle');
+  const [cdpDiagnosticRestartState, setCdpDiagnosticRestartState] = useState<'idle' | 'restarting'>('idle');
   const [homeTranslationUsage, setHomeTranslationUsage] = useState<DesktopTranslationDailyUsageResultV1 | null>(null);
   const [homeTranslationUsageRefreshState, setHomeTranslationUsageRefreshState] = useState<'idle' | 'loading' | 'refreshing'>('idle');
   const [homeTranslationUsageChartType, setHomeTranslationUsageChartType] =
@@ -13170,6 +13290,9 @@ export function App() {
   });
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberLoginInfo, setRememberLoginInfo] = useState(false);
+  const [loginPreference, setLoginPreference] = useState<DesktopLoginPreferenceV1 | null>(null);
+  const [loginPreferenceSaving, setLoginPreferenceSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [quickLoginKey, setQuickLoginKey] = useState<string | null>(null);
   const [isAuthSessionExpiredOpen, setIsAuthSessionExpiredOpen] = useState(false);
@@ -13291,6 +13414,8 @@ export function App() {
   const socialQuickPhraseTagOptionsRef = useRef<Array<{ value: string; count: number }>>([]);
   const [socialQuickPhraseCategories, setSocialQuickPhraseCategories] = useState<QuickPhraseCategoryV1[]>([]);
   const [socialQuickPhraseItems, setSocialQuickPhraseItems] = useState<QuickPhraseV1[]>([]);
+  const [socialQuickPhraseAllListSnapshot, setSocialQuickPhraseAllListSnapshot] =
+    useState<SocialQuickPhraseListCacheSnapshot | null>(null);
   const [socialQuickPhraseTotal, setSocialQuickPhraseTotal] = useState(0);
   const [socialQuickPhraseRefreshNonce, setSocialQuickPhraseRefreshNonce] = useState(0);
   const [socialQuickPhraseLoading, setSocialQuickPhraseLoading] = useState(false);
@@ -13495,10 +13620,6 @@ export function App() {
       socialQuickPhraseCategoryContextKey
     ),
     [socialQuickPhraseCategoryContextKey, socialQuickPhraseItems, socialQuickPhraseSortMode]
-  );
-  const socialQuickPhraseSortRequest = useMemo(
-    () => resolveSocialQuickPhraseListSortRequest(socialQuickPhraseSortMode),
-    [socialQuickPhraseSortMode]
   );
   const SocialQuickPhraseSortIcon =
     socialQuickPhraseSortMode === 'created_desc'
@@ -13769,6 +13890,58 @@ export function App() {
   const copyLocale: AnnouncementLocaleV1 = resolveDesktopUiBinaryValue(locale, 'zh-CN', 'en-US');
   const copy = LOGIN_COPY[locale] ?? LOGIN_COPY['en-US']!;
   const loginSceneCopy = LOGIN_SCENE_COPY[locale] ?? LOGIN_SCENE_COPY['en-US']!;
+  const rememberLoginInfoLabel = resolveDesktopUiLocalizedText(locale, {
+    'zh-CN': '记住登陆信息',
+    'en-US': 'Remember sign-in info',
+    'zh-TW': '記住登入資訊',
+    'ja-JP': 'ログイン情報を記憶',
+    'ko-KR': '로그인 정보 저장',
+    'th-TH': 'จดจำข้อมูลเข้าสู่ระบบ',
+    'vi-VN': 'Ghi nhớ thông tin đăng nhập',
+    'id-ID': 'Ingat info masuk',
+    'my': 'ဝင်ရောက်မှု အချက်အလက်ကို မှတ်ထားရန်',
+    'es-ES': 'Recordar datos de acceso',
+    'pt-BR': 'Lembrar dados de login'
+  });
+  const autoLoginLabel = resolveDesktopUiLocalizedText(locale, {
+    'zh-CN': '自动登陆',
+    'en-US': 'Auto sign-in',
+    'zh-TW': '自動登入',
+    'ja-JP': '自動ログイン',
+    'ko-KR': '자동 로그인',
+    'th-TH': 'เข้าสู่ระบบอัตโนมัติ',
+    'vi-VN': 'Tự động đăng nhập',
+    'id-ID': 'Masuk otomatis',
+    'my': 'အလိုအလျောက် ဝင်ရန်',
+    'es-ES': 'Inicio automático',
+    'pt-BR': 'Login automático'
+  });
+  const autoLoginLead = resolveDesktopUiLocalizedText(locale, {
+    'zh-CN': '开启后下次启动会直接进入主界面；关闭后只在登录页保留已记住的信息。',
+    'en-US': 'When enabled, the client enters the workspace on next launch; otherwise it only autofills remembered info.',
+    'zh-TW': '開啟後下次啟動會直接進入主介面；關閉後只在登入頁保留已記住資訊。',
+    'ja-JP': '有効にすると次回起動時にワークスペースへ入ります。無効時はログイン画面に記憶情報だけを入力します。',
+    'ko-KR': '켜면 다음 실행 시 바로 작업 공간으로 들어가고, 끄면 로그인 화면에 저장된 정보만 채웁니다.',
+    'th-TH': 'เมื่อเปิดอยู่ ครั้งถัดไปจะเข้าสู่หน้าหลักทันที หากปิดไว้จะกรอกข้อมูลที่จดจำไว้เท่านั้น',
+    'vi-VN': 'Khi bật, lần mở sau vào thẳng giao diện chính; khi tắt chỉ tự điền thông tin đã nhớ.',
+    'id-ID': 'Jika aktif, peluncuran berikutnya masuk langsung ke workspace; jika nonaktif hanya mengisi info tersimpan.',
+    'my': 'ဖွင့်ထားပါက နောက်တစ်ကြိမ်ဖွင့်ချိန်တွင် workspace သို့ တိုက်ရိုက်ဝင်မည်။ ပိတ်ထားပါက မှတ်ထားသောအချက်အလက်ကိုသာ ဖြည့်မည်။',
+    'es-ES': 'Si está activo, la próxima apertura entra directo al espacio de trabajo; si no, solo completa los datos guardados.',
+    'pt-BR': 'Quando ativo, a próxima abertura entra direto no espaço de trabalho; caso contrário só preenche os dados salvos.'
+  });
+  const clearRememberedLoginLabel = resolveDesktopUiLocalizedText(locale, {
+    'zh-CN': '清除记住信息',
+    'en-US': 'Clear remembered info',
+    'zh-TW': '清除記住資訊',
+    'ja-JP': '記憶情報を削除',
+    'ko-KR': '저장 정보 삭제',
+    'th-TH': 'ล้างข้อมูลที่จำไว้',
+    'vi-VN': 'Xóa thông tin đã nhớ',
+    'id-ID': 'Hapus info tersimpan',
+    'my': 'မှတ်ထားသောအချက်အလက်ကို ဖျက်ရန်',
+    'es-ES': 'Borrar datos guardados',
+    'pt-BR': 'Limpar dados salvos'
+  });
   const loginSceneThemeToggleLabel =
     colorMode === 'light'
       ? resolveDesktopUiLocalizedText(locale, {
@@ -13947,6 +14120,7 @@ export function App() {
   const shouldShowDebugQuickLogin =
     !isAuthenticated && isDevelopmentOrDebugMode && DEBUG_QUICK_LOGIN_ACCOUNTS.length > 0;
   const didAutofillDebugCredentialsRef = useRef(false);
+  const didAutofillRememberedLoginRef = useRef(false);
 
   useEffect(() => {
     document.title = effectiveApplicationTitle;
@@ -13961,8 +14135,72 @@ export function App() {
   }, [supportDraftDescription, supportDraftTitle, supportDraftType]);
 
   useEffect(() => {
+    if (isAuthenticated) {
+      return;
+    }
+    didAutofillRememberedLoginRef.current = false;
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!bridge || isAuthenticated || !bridge.getLoginPreference) {
+      return;
+    }
+    let active = true;
+    void (async () => {
+      const preferencePromise = bridge.getLoginPreference
+        ? bridge.getLoginPreference().catch(() => null)
+        : Promise.resolve(null);
+      const rememberedPromise = bridge.getRememberedLoginInfo
+        ? bridge.getRememberedLoginInfo().catch(() => null)
+        : Promise.resolve(null);
+      const [preference, remembered] = await Promise.all([
+        preferencePromise,
+        rememberedPromise
+      ]);
+      if (!active) {
+        return;
+      }
+      if (preference) {
+        setLoginPreference(preference);
+        setRememberLoginInfo(preference.rememberLoginInfo);
+      }
+      if (!remembered || didAutofillRememberedLoginRef.current) {
+        return;
+      }
+      const rememberedUsername = remembered.username.trim();
+      const rememberedPassword = remembered.password ?? '';
+      if (!rememberedUsername) {
+        return;
+      }
+      const canAutofillUsername =
+        username.trim().length === 0 ||
+        username === rememberedUsername ||
+        (DEFAULT_DEBUG_LOGIN_ACCOUNT ? username === DEFAULT_DEBUG_LOGIN_ACCOUNT.username : false);
+      const canAutofillPassword =
+        password.length === 0 ||
+        password === rememberedPassword ||
+        (DEFAULT_DEBUG_LOGIN_ACCOUNT ? password === DEFAULT_DEBUG_LOGIN_ACCOUNT.password : false);
+      if (!canAutofillUsername || !canAutofillPassword) {
+        return;
+      }
+      setUsername(rememberedUsername);
+      if (rememberedPassword) {
+        setPassword(rememberedPassword);
+      }
+      setRememberLoginInfo(true);
+      didAutofillRememberedLoginRef.current = true;
+    })();
+    return () => {
+      active = false;
+    };
+  }, [bridge, isAuthenticated]);
+
+  useEffect(() => {
     if (!shouldAutofillDebugCredentials || !DEFAULT_DEBUG_LOGIN_ACCOUNT) {
       didAutofillDebugCredentialsRef.current = false;
+      return;
+    }
+    if (rememberLoginInfo || didAutofillRememberedLoginRef.current) {
       return;
     }
     if (didAutofillDebugCredentialsRef.current) {
@@ -13980,7 +14218,7 @@ export function App() {
     setUsername(DEFAULT_DEBUG_LOGIN_ACCOUNT.username);
     setPassword(DEFAULT_DEBUG_LOGIN_ACCOUNT.password);
     didAutofillDebugCredentialsRef.current = true;
-  }, [password, shouldAutofillDebugCredentials, username]);
+  }, [password, rememberLoginInfo, shouldAutofillDebugCredentials, username]);
 
   const clearTagCenterLivePreviewTimer = () => {
     if (tagCenterLivePreviewTimerRef.current) {
@@ -15506,6 +15744,29 @@ export function App() {
     }
   }
 
+  async function handleRestartWithCdpDiagnostics() {
+    if (!bridge?.restartWithCdpDiagnostics) {
+      showAppError(resolveDesktopUiBinaryValue(locale, '当前客户端不支持 CDP 诊断重启。', 'This client does not support CDP diagnostic restart.'));
+      return;
+    }
+
+    setCdpDiagnosticRestartState('restarting');
+    try {
+      showAppMessage(
+        resolveDesktopUiBinaryValue(
+          locale,
+          '正在重启并开启 CDP 诊断端口：127.0.0.1:9222',
+          'Restarting with CDP diagnostics on 127.0.0.1:9222'
+        ),
+        'success'
+      );
+      await bridge.restartWithCdpDiagnostics();
+    } catch (error) {
+      setCdpDiagnosticRestartState('idle');
+      showAppError(normalizeDesktopBridgeError(error));
+    }
+  }
+
   async function handleOpenUiLanguagePicker() {
     if (!bridge?.openLanguagePicker) {
       setLocale((value: Locale) => (value === 'zh-CN' ? 'en-US' : 'zh-CN'));
@@ -15883,6 +16144,30 @@ export function App() {
   }, [bridge, isAuthenticated]);
 
   useEffect(() => {
+    if (!bridge?.getGpuAccelerationSnapshot) {
+      setGpuAccelerationSnapshot(null);
+      return undefined;
+    }
+
+    let active = true;
+    void bridge.getGpuAccelerationSnapshot()
+      .then((snapshot) => {
+        if (active) {
+          setGpuAccelerationSnapshot(snapshot);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setGpuAccelerationSnapshot(null);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [bridge]);
+
+  useEffect(() => {
     let active = true;
 
     async function loadConsumptionModePolicy() {
@@ -15968,7 +16253,11 @@ export function App() {
     return `${copy.network}${copy.measuring}`;
   }
 
-  async function performLogin(loginUsername: string, loginPassword: string, options?: { quickLoginKey?: string }) {
+  async function performLogin(
+    loginUsername: string,
+    loginPassword: string,
+    options?: { quickLoginKey?: string; rememberLoginInfo?: boolean }
+  ) {
     if (!bridge) {
       showAppError('preload bridge unavailable');
       return;
@@ -15986,7 +16275,8 @@ export function App() {
     try {
       const snapshot = await bridge.login({
         username: normalizedUsername,
-        password: normalizedPassword
+        password: normalizedPassword,
+        rememberLoginInfo: options?.rememberLoginInfo ?? rememberLoginInfo
       });
       commitAuth(snapshot);
       if (snapshot.status !== 'authenticated') {
@@ -16008,6 +16298,9 @@ export function App() {
       ]);
       commitSummary(runtimeSummary);
       commitPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
+      if (bridge.getLoginPreference) {
+        void bridge.getLoginPreference().then(setLoginPreference).catch(() => undefined);
+      }
       setPassword('');
     } catch (loginError) {
       showAppError(formatLoginRequestError(loginError));
@@ -16129,13 +16422,16 @@ export function App() {
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await performLogin(username, password);
+    await performLogin(username, password, { rememberLoginInfo });
   }
 
   async function handleQuickLogin(account: (typeof DEBUG_QUICK_LOGIN_ACCOUNTS)[number]) {
     setUsername(account.username);
     setPassword('');
-    await performLogin(account.username, account.password, { quickLoginKey: account.key });
+    await performLogin(account.username, account.password, {
+      quickLoginKey: account.key,
+      rememberLoginInfo: false
+    });
   }
 
   function handleOpenRegisterModal() {
@@ -16159,6 +16455,59 @@ export function App() {
       });
     } catch (error) {
       showAppError(normalizeDesktopBridgeError(error));
+    }
+  }
+
+  async function updateAutoLoginPreference(enabled: boolean) {
+    if (!bridge?.setLoginPreference) {
+      return;
+    }
+    setLoginPreferenceSaving(true);
+    clearAppError();
+    try {
+      const preference = await bridge.setLoginPreference({ autoLogin: enabled });
+      setLoginPreference(preference);
+      setRememberLoginInfo(preference.rememberLoginInfo);
+    } catch (error) {
+      showAppError(normalizeDesktopBridgeError(error));
+    } finally {
+      setLoginPreferenceSaving(false);
+    }
+  }
+
+  async function clearRememberedLoginInfo() {
+    if (!bridge?.clearRememberedLoginInfo) {
+      return;
+    }
+    setLoginPreferenceSaving(true);
+    clearAppError();
+    try {
+      const preference = await bridge.clearRememberedLoginInfo();
+      setLoginPreference(preference);
+      setRememberLoginInfo(false);
+      setUsername('');
+      setPassword('');
+      didAutofillRememberedLoginRef.current = false;
+      showAppMessage(
+        resolveDesktopUiLocalizedText(locale, {
+          'zh-CN': '已清除本机记住的登陆信息。',
+          'en-US': 'Remembered sign-in info was cleared.',
+          'zh-TW': '已清除本機記住的登入資訊。',
+          'ja-JP': '記憶されたログイン情報を削除しました。',
+          'ko-KR': '저장된 로그인 정보를 삭제했습니다.',
+          'th-TH': 'ล้างข้อมูลเข้าสู่ระบบที่จดจำไว้แล้ว',
+          'vi-VN': 'Đã xóa thông tin đăng nhập đã nhớ.',
+          'id-ID': 'Info masuk tersimpan telah dihapus.',
+          'my': 'မှတ်ထားသော ဝင်ရောက်မှုအချက်အလက်ကို ဖျက်ပြီးပါပြီ။',
+          'es-ES': 'Se borraron los datos de acceso guardados.',
+          'pt-BR': 'Os dados de login salvos foram limpos.'
+        }),
+        'success'
+      );
+    } catch (error) {
+      showAppError(normalizeDesktopBridgeError(error));
+    } finally {
+      setLoginPreferenceSaving(false);
     }
   }
 
@@ -16419,6 +16768,7 @@ export function App() {
   function handleReset() {
     setUsername('');
     setPassword('');
+    didAutofillRememberedLoginRef.current = false;
     clearAppError();
   }
 
@@ -18093,8 +18443,12 @@ export function App() {
   useLayoutEffect(() => {
     socialQuickPhraseConversationFilterHydratingScopeRef.current = socialQuickPhraseConversationFilterScopeKey || null;
     if (!socialQuickPhraseConversationFilterScopeKey) {
-      setSocialQuickPhraseCategoryFilter(SOCIAL_QUICK_PHRASE_FILTER_ALL);
-      setSocialQuickPhraseSelectedTags([]);
+      setSocialQuickPhraseCategoryFilter((current) =>
+        current === SOCIAL_QUICK_PHRASE_FILTER_ALL ? current : SOCIAL_QUICK_PHRASE_FILTER_ALL
+      );
+      setSocialQuickPhraseSelectedTags((current) =>
+        current.length ? [] : current
+      );
       return;
     }
     const cachedPreferences = getLimitedMapEntry(
@@ -18113,8 +18467,14 @@ export function App() {
       preferences,
       MAX_SOCIAL_QUICK_PHRASE_RUNTIME_SCOPE_CACHE_ENTRIES
     );
-    setSocialQuickPhraseCategoryFilter(preferences.categoryFilter);
-    setSocialQuickPhraseSelectedTags(preferences.selectedTags);
+    setSocialQuickPhraseCategoryFilter((current) =>
+      current === preferences.categoryFilter ? current : preferences.categoryFilter
+    );
+    setSocialQuickPhraseSelectedTags((current) =>
+      areSocialQuickPhraseSelectedTagsEqual(current, preferences.selectedTags)
+        ? current
+        : preferences.selectedTags
+    );
   }, [
     currentWorkspaceUserId,
     selectedInstance?.instanceId,
@@ -18171,211 +18531,122 @@ export function App() {
     let cancelled = false;
     const requestSeq = socialQuickPhraseListRequestSeqRef.current + 1;
     socialQuickPhraseListRequestSeqRef.current = requestSeq;
-    const selectedTagsForRequest = normalizeSocialQuickPhraseSelectedTags(socialQuickPhraseSelectedTags);
     const listCacheKey = buildSocialQuickPhraseListCacheKey({
-      platform: selectedPlatform,
-      query: socialQuickPhraseQuery,
-      categoryFilter: socialQuickPhraseCategoryFilter,
-      selectedTags: selectedTagsForRequest,
-      sortMode: socialQuickPhraseSortMode
+      platform: selectedPlatform
     });
     const cachedList = getLimitedMapEntry(socialQuickPhraseListCacheRef.current, listCacheKey);
     if (cachedList) {
-      setSocialQuickPhraseCategories(cachedList.categories);
-      setSocialQuickPhraseItems(cachedList.items);
-      setSocialQuickPhraseTotal(cachedList.total);
-      socialQuickPhraseTagOptionsRef.current = cachedList.tagOptions;
-      setSocialQuickPhraseTagOptions(cachedList.tagOptions);
-    }
-    const timer = window.setTimeout(() => {
-      setSocialQuickPhraseLoading(!cachedList);
+      setSocialQuickPhraseAllListSnapshot(cachedList);
+      setSocialQuickPhraseLoading(false);
+    } else {
+      setSocialQuickPhraseLoading(true);
       setSocialQuickPhraseError(null);
-      const basePhraseRequest: QuickPhraseListRequestV1 = {
-        q: socialQuickPhraseQuery.trim() || undefined,
-        status: 'enabled' as const,
-        platform: selectedPlatform,
-        ...socialQuickPhraseSortRequest,
-        pinnedFirst: true,
-        limit: 80,
-        offset: 0
-      };
-      const selectedCategoryId =
-        socialQuickPhraseCategoryFilter &&
-        socialQuickPhraseCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_ALL &&
-        socialQuickPhraseCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED
-          ? socialQuickPhraseCategoryFilter
-          : undefined;
-      const categoryFilterActive =
-        Boolean(socialQuickPhraseCategoryFilter) &&
-        socialQuickPhraseCategoryFilter !== SOCIAL_QUICK_PHRASE_FILTER_ALL;
-      const onlyUncategorized = socialQuickPhraseCategoryFilter === SOCIAL_QUICK_PHRASE_FILTER_UNCATEGORIZED;
-      const phraseBelongsToSelectedCategory = (phrase: QuickPhraseV1) => {
-        if (!categoryFilterActive) {
-          return true;
+      setSocialQuickPhraseAllListSnapshot(null);
+    }
+
+    const loadAllPhrasePages = async () => {
+      const loadedItems: QuickPhraseV1[] = [];
+      let total = Number.POSITIVE_INFINITY;
+      while (loadedItems.length < total) {
+        const offset = loadedItems.length;
+        const result = await quickPhraseClient.listPhrases({
+          status: 'enabled',
+          platform: selectedPlatform,
+          pinnedFirst: true,
+          limit: SOCIAL_QUICK_PHRASE_LOCAL_CACHE_PAGE_SIZE,
+          offset
+        });
+        const nextItems = Array.isArray(result.items) ? result.items : [];
+        if (!nextItems.length) {
+          break;
         }
-        if (onlyUncategorized) {
-          return !`${phrase.categoryId ?? ''}`.trim();
+        loadedItems.push(...nextItems);
+        total = Number.isFinite(result.total) ? result.total : loadedItems.length;
+        if (nextItems.length < SOCIAL_QUICK_PHRASE_LOCAL_CACHE_PAGE_SIZE) {
+          break;
         }
-        return selectedCategoryId
-          ? normalizeSocialQuickPhraseCategoryKey(phrase.categoryId) === selectedCategoryId
-          : true;
-      };
-      const normalizePhraseItemsByCategory = (items: QuickPhraseV1[]) =>
-        categoryFilterActive
-          ? items.filter((phrase) => isQuickPhraseGloballyPinned(phrase) || phraseBelongsToSelectedCategory(phrase))
-          : items;
-      const selectedTags = selectedTagsForRequest;
-      const primaryTag = selectPrimarySocialQuickPhraseTag(selectedTags, socialQuickPhraseTagOptionsRef.current);
-      const phraseRequest: QuickPhraseListRequestV1 = {
-        ...basePhraseRequest,
-        categoryId: selectedCategoryId,
-        tag: primaryTag || undefined
-      };
-      const globalPinnedBypassRequest: QuickPhraseListRequestV1 | null = categoryFilterActive
-        ? {
-            ...basePhraseRequest,
-            tag: primaryTag || undefined,
-            limit: 160,
-            offset: 0
-          }
-        : null;
-      const loadPhrasePages = async (request: QuickPhraseListRequestV1, initialResult: QuickPhraseListResponseV1) => {
-        const loadedItems = Array.isArray(initialResult.items) ? [...initialResult.items] : [];
-        let total = Number.isFinite(initialResult.total) ? initialResult.total : loadedItems.length;
-        if (selectedTags.length <= 1) {
-          return { items: loadedItems, total, incomplete: false };
-        }
-        const pageSize = Math.max(1, Math.min(80, Number(request.limit) || 80));
-        while (loadedItems.length < total && loadedItems.length < MAX_SOCIAL_QUICK_PHRASE_MULTI_TAG_FETCH_ITEMS) {
-          const nextLimit = Math.min(pageSize, MAX_SOCIAL_QUICK_PHRASE_MULTI_TAG_FETCH_ITEMS - loadedItems.length);
-          if (nextLimit <= 0) {
-            break;
-          }
-          const nextResult = await quickPhraseClient.listPhrases({
-            ...request,
-            limit: nextLimit,
-            offset: loadedItems.length
-          });
-          const nextItems = Array.isArray(nextResult.items) ? nextResult.items : [];
-          if (!nextItems.length) {
-            total = loadedItems.length;
-            break;
-          }
-          loadedItems.push(...nextItems);
-          total = Number.isFinite(nextResult.total) ? nextResult.total : total;
-          if (nextItems.length < nextLimit) {
-            break;
-          }
-        }
-        return {
-          items: loadedItems,
-          total,
-          incomplete: loadedItems.length < total
-        };
-      };
-      const loadGlobalPinnedBypassPhrases = async () => {
-        if (!globalPinnedBypassRequest) {
-          return { items: [] as QuickPhraseV1[], total: 0, incomplete: false };
-        }
-        const result = await quickPhraseClient.listPhrases(globalPinnedBypassRequest);
-        return loadPhrasePages(globalPinnedBypassRequest, result);
-      };
-      void Promise.all([
+      }
+      return loadedItems;
+    };
+
+    void Promise.all([
         quickPhraseClient.listCategories().catch(() => ({ items: [] as QuickPhraseCategoryV1[] })),
-        quickPhraseClient.listPhrases(phraseRequest).then((result) => loadPhrasePages(phraseRequest, result)),
-        quickPhraseClient.listPhrases({
-          ...basePhraseRequest,
-          categoryId: selectedCategoryId,
-          limit: 160
-        }),
-        loadGlobalPinnedBypassPhrases()
+        loadAllPhrasePages()
       ])
-        .then(([categoryResult, phraseResult, tagSourceResult, globalPinnedBypassResult]) => {
+        .then(([categoryResult, phraseItems]) => {
           if (cancelled || socialQuickPhraseListRequestSeqRef.current !== requestSeq) {
             return;
           }
-          const categoryPhraseItems = normalizePhraseItemsByCategory(Array.isArray(phraseResult.items) ? phraseResult.items : [])
-            .filter((phrase) => quickPhraseMatchesSelectedTags(phrase, selectedTags));
-          const globalPinnedBypassItems = categoryFilterActive
-            ? (Array.isArray(globalPinnedBypassResult.items) ? globalPinnedBypassResult.items : [])
-                .filter(isQuickPhraseGloballyPinned)
-                .filter((phrase) => quickPhraseMatchesSelectedTags(phrase, selectedTags))
-            : [];
-          const { items: phraseItems, addedCount: globalPinnedBypassCount } =
-            mergeGlobalPinnedQuickPhrasesForCategoryFilter(categoryPhraseItems, globalPinnedBypassItems);
-          const tagSourceItems = normalizePhraseItemsByCategory(
-            Array.isArray(tagSourceResult.items) ? tagSourceResult.items : []
-          );
-          const globalPinnedTagSourceItems = categoryFilterActive
-            ? (Array.isArray(globalPinnedBypassResult.items) ? globalPinnedBypassResult.items : [])
-                .filter(isQuickPhraseGloballyPinned)
-            : [];
-          const nextTagOptions = buildSocialQuickPhraseTagOptions(
-            mergeGlobalPinnedQuickPhrasesForCategoryFilter(tagSourceItems, globalPinnedTagSourceItems).items
-          );
           const nextCategories = Array.isArray(categoryResult.items) ? categoryResult.items : [];
-          const localCategoryFilterIncomplete =
-            onlyUncategorized &&
-            Number.isFinite(phraseResult.total) &&
-            (Array.isArray(phraseResult.items) ? phraseResult.items.length : 0) < phraseResult.total;
-          const nextTotal =
-            selectedTags.length > 1 || onlyUncategorized
-              ? phraseResult.incomplete || globalPinnedBypassResult.incomplete || localCategoryFilterIncomplete
-                ? phraseItems.length + 1
-                : phraseItems.length
-              : (Number.isFinite(phraseResult.total) ? phraseResult.total : categoryPhraseItems.length) +
-                globalPinnedBypassCount;
+          const nextTagOptions = buildSocialQuickPhraseTagOptions(phraseItems);
+          const nextSnapshot = {
+            categories: nextCategories,
+            items: phraseItems,
+            total: phraseItems.length,
+            tagOptions: nextTagOptions,
+            updatedAt: Date.now()
+          };
           touchLimitedMapEntry(
             socialQuickPhraseListCacheRef.current,
             listCacheKey,
-            {
-              categories: nextCategories,
-              items: phraseItems,
-              total: nextTotal,
-              tagOptions: nextTagOptions,
-              updatedAt: Date.now()
-            },
+            nextSnapshot,
             MAX_SOCIAL_QUICK_PHRASE_LIST_CACHE_ENTRIES
           );
-          socialQuickPhraseTagOptionsRef.current = nextTagOptions;
-          setSocialQuickPhraseCategories(nextCategories);
-          setSocialQuickPhraseItems(phraseItems);
-          setSocialQuickPhraseTotal(nextTotal);
-          setSocialQuickPhraseTagOptions(nextTagOptions);
+          setSocialQuickPhraseAllListSnapshot(nextSnapshot);
         })
         .catch((error) => {
           if (cancelled || socialQuickPhraseListRequestSeqRef.current !== requestSeq) {
             return;
           }
           if (!cachedList) {
+            setSocialQuickPhraseAllListSnapshot(null);
             setSocialQuickPhraseItems([]);
             setSocialQuickPhraseTotal(0);
             socialQuickPhraseTagOptionsRef.current = [];
             setSocialQuickPhraseTagOptions([]);
+            setSocialQuickPhraseCategories([]);
+            setSocialQuickPhraseError(normalizeDesktopBridgeError(error));
           }
-          setSocialQuickPhraseError(normalizeDesktopBridgeError(error));
         })
         .finally(() => {
           if (!cancelled && socialQuickPhraseListRequestSeqRef.current === requestSeq) {
             setSocialQuickPhraseLoading(false);
           }
         });
-    }, socialQuickPhraseQuery.trim() ? 180 : 0);
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
   }, [
     canUseSocialQuickPhraseDock,
     selectedPlatform,
     socialQuickPhraseDockOpen,
+    socialQuickPhraseRefreshNonce
+  ]);
+
+  useEffect(() => {
+    if (!socialQuickPhraseDockOpen || !canUseSocialQuickPhraseDock || !socialQuickPhraseAllListSnapshot) {
+      return;
+    }
+    const view = buildSocialQuickPhraseLocalView({
+      items: socialQuickPhraseAllListSnapshot.items,
+      query: socialQuickPhraseQuery,
+      categoryFilter: socialQuickPhraseCategoryFilter,
+      selectedTags: socialQuickPhraseSelectedTags
+    });
+    socialQuickPhraseTagOptionsRef.current = view.tagOptions;
+    setSocialQuickPhraseCategories(socialQuickPhraseAllListSnapshot.categories);
+    setSocialQuickPhraseItems(view.items);
+    setSocialQuickPhraseTotal(view.total);
+    setSocialQuickPhraseTagOptions(view.tagOptions);
+    setSocialQuickPhraseError(null);
+  }, [
+    canUseSocialQuickPhraseDock,
+    socialQuickPhraseAllListSnapshot,
     socialQuickPhraseCategoryFilter,
+    socialQuickPhraseDockOpen,
     socialQuickPhraseQuery,
-    socialQuickPhraseRefreshNonce,
-    socialQuickPhraseSelectedTags,
-    socialQuickPhraseSortMode,
-    socialQuickPhraseSortRequest
+    socialQuickPhraseSelectedTags
   ]);
 
   useEffect(() => {
@@ -18511,6 +18782,7 @@ export function App() {
     setSocialQuickPhraseQuery('');
     socialQuickPhraseListCacheRef.current.clear();
     socialQuickPhraseListRequestSeqRef.current += 1;
+    setSocialQuickPhraseAllListSnapshot(null);
     socialQuickPhraseTagOptionsRef.current = [];
     setSocialQuickPhraseTagOptions([]);
     setSocialQuickPhraseItems([]);
@@ -20298,6 +20570,7 @@ export function App() {
   const isHomeScene = selectedSection === 'home';
   const shouldCollapseHomeAside = isHomeScene;
   const isWorkspaceZoomDisabled = isHomeScene;
+  const workspaceZoomPercent = Math.round(workspaceZoomFactor * 100);
   const isInnerScene = selectedSection === 'platform';
   const isWideNavScene = isHomeScene || isInnerScene;
   const effectiveSecondaryNavWidth = secondaryNavWidth;
@@ -20367,7 +20640,8 @@ export function App() {
     `内存 ${workspaceRuntimeMemoryPercentText} / ${workspaceRuntimeMemoryTotalText}`,
     `Memory ${workspaceRuntimeMemoryPercentText} / ${workspaceRuntimeMemoryTotalText}`
   );
-  const workspaceRuntimeStatusBarText = `${workspaceRuntimeStatusText} | ${workspaceRuntimeMemoryText}`;
+  const workspaceRuntimeMemoryCompactText = `${workspaceRuntimeMemoryPercentText} / ${workspaceRuntimeMemoryTotalText}`;
+  const workspaceRuntimeStatusBarText = workspaceRuntimeStatusText;
   const workspaceRuntimeSampledAtText =
     workspaceStatusBarRuntimeSnapshot?.sampledAt
       ? formatAuthLastLoginAt(workspaceStatusBarRuntimeSnapshot.sampledAt, locale)
@@ -20382,11 +20656,19 @@ export function App() {
           `Attached ${workspaceRuntimeAttachedText}, navigating ${workspaceRuntimeNavigatingText}`
         )}
       </Text>
+      <Text size="xs" c="dimmed">
+        {resolveDesktopUiBinaryValue(locale, `采样：${workspaceRuntimeSampledAtText}`, `Sampled: ${workspaceRuntimeSampledAtText}`)}
+      </Text>
+    </Stack>
+  );
+  const workspaceRuntimeMemoryTooltip = (
+    <Stack gap={2}>
+      <Text size="xs">{workspaceRuntimeMemoryText}</Text>
       <Text size="xs">
         {resolveDesktopUiBinaryValue(
           locale,
-          `内存已用 ${workspaceRuntimeMemoryUsedText}，可用 ${workspaceRuntimeMemoryAvailableText}，空闲 ${workspaceRuntimeMemoryRawFreeText}，总量 ${workspaceRuntimeMemoryTotalText}`,
-          `Memory used ${workspaceRuntimeMemoryUsedText}, available ${workspaceRuntimeMemoryAvailableText}, free ${workspaceRuntimeMemoryRawFreeText}, total ${workspaceRuntimeMemoryTotalText}`
+          `已用 ${workspaceRuntimeMemoryUsedText}，可用 ${workspaceRuntimeMemoryAvailableText}，空闲 ${workspaceRuntimeMemoryRawFreeText}`,
+          `Used ${workspaceRuntimeMemoryUsedText}, available ${workspaceRuntimeMemoryAvailableText}, free ${workspaceRuntimeMemoryRawFreeText}`
         )}
       </Text>
       <Text size="xs" c="dimmed">
@@ -20394,6 +20676,17 @@ export function App() {
       </Text>
     </Stack>
   );
+  const statusBarCpuArchitectureText = formatCpuArchitectureLabel(diagnostics?.system);
+  const statusBarCpuArchitectureVisible = statusBarCpuArchitectureText.length > 0;
+  const statusBarCpuArchitectureTooltip = resolveDesktopUiBinaryValue(
+    locale,
+    `CPU 架构：${statusBarCpuArchitectureText || '-'} · ${formatCpuLabel(diagnostics?.system, locale)}`,
+    `CPU architecture: ${statusBarCpuArchitectureText || '-'} · ${formatCpuLabel(diagnostics?.system, locale)}`
+  );
+  const statusBarGpuAccelerationVisible =
+    gpuAccelerationSnapshot?.accelerated === true && !gpuAccelerationSnapshot.error;
+  const statusBarGpuAccelerationText = resolveDesktopUiBinaryValue(locale, 'GPU加速', 'GPU acceleration');
+  const statusBarGpuAccelerationTooltip = formatGpuAccelerationSummary(gpuAccelerationSnapshot, locale);
   const currentAccountLastLoginText = formatAuthLastLoginAt(auth?.lastLoginAt ?? summary?.auth?.lastLoginAt, locale);
   const resolveInstanceStatusLabel = (status: DesktopPlatformInstanceV1['status']) => {
     if (isChineseDesktopUiLocale(locale)) {
@@ -26019,6 +26312,17 @@ export function App() {
                   />
                 </label>
 
+                <label className="login-form__remember window-no-drag">
+                  <input
+                    className="login-form__remember-input"
+                    type="checkbox"
+                    checked={rememberLoginInfo}
+                    onChange={(event) => setRememberLoginInfo(event.currentTarget.checked)}
+                  />
+                  <span className="login-form__remember-box" aria-hidden="true" />
+                  <span className="login-form__remember-label">{rememberLoginInfoLabel}</span>
+                </label>
+
                 <div className="login-form__actions window-no-drag">
                   <button className="login-submit-button" type="submit" disabled={submitting}>
                     {submitting ? copy.submitting : loginSceneCopy.submit}
@@ -27700,6 +28004,65 @@ export function App() {
                                 </ActionIcon>
                               </span>
                             </Tooltip>
+                            <Box className="platform-tool-rail__zoom" aria-label={resolveDesktopUiBinaryValue(locale, '工作区缩放', 'Workspace zoom')}>
+                              <Tooltip
+                                label={resolveDesktopUiBinaryValue(locale, '放大工作区', 'Zoom in workspace')}
+                                position="left"
+                                withArrow
+                              >
+                                <span>
+                                  <ActionIcon
+                                    size={32}
+                                    radius={8}
+                                    variant="subtle"
+                                    className="platform-tool-rail__zoom-button"
+                                    disabled={isWorkspaceZoomDisabled || workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR}
+                                    aria-label={resolveDesktopUiBinaryValue(locale, '放大工作区', 'Zoom in workspace')}
+                                    onClick={() => handleWorkspaceZoomStep(0.1)}
+                                  >
+                                    <IconZoomIn size={18} stroke={1.9} />
+                                  </ActionIcon>
+                                </span>
+                              </Tooltip>
+                              <Tooltip
+                                label={resolveDesktopUiBinaryValue(locale, '重置为 100%', 'Reset to 100%')}
+                                position="left"
+                                withArrow
+                              >
+                                <span>
+                                  <ActionIcon
+                                    size={32}
+                                    radius={8}
+                                    variant="subtle"
+                                    className="platform-tool-rail__zoom-button platform-tool-rail__zoom-value"
+                                    disabled={isWorkspaceZoomDisabled}
+                                    aria-label={resolveDesktopUiBinaryValue(locale, `重置为 100%，当前 ${workspaceZoomPercent}%`, `Reset to 100%, current ${workspaceZoomPercent}%`)}
+                                    onClick={handleWorkspaceZoomReset}
+                                  >
+                                    <span>{workspaceZoomPercent}%</span>
+                                  </ActionIcon>
+                                </span>
+                              </Tooltip>
+                              <Tooltip
+                                label={resolveDesktopUiBinaryValue(locale, '缩小工作区', 'Zoom out workspace')}
+                                position="left"
+                                withArrow
+                              >
+                                <span>
+                                  <ActionIcon
+                                    size={32}
+                                    radius={8}
+                                    variant="subtle"
+                                    className="platform-tool-rail__zoom-button"
+                                    disabled={isWorkspaceZoomDisabled || workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR}
+                                    aria-label={resolveDesktopUiBinaryValue(locale, '缩小工作区', 'Zoom out workspace')}
+                                    onClick={() => handleWorkspaceZoomStep(-0.1)}
+                                  >
+                                    <IconZoomOut size={18} stroke={1.9} />
+                                  </ActionIcon>
+                                </span>
+                              </Tooltip>
+                            </Box>
                           </Box>
                         </Box>
                       ) : null}
@@ -29070,6 +29433,52 @@ export function App() {
                                       <Divider my="md" />
                                       <Group justify="space-between" align="center" gap="md">
                                         <Box>
+                                          <Text fw={800}>{autoLoginLabel}</Text>
+                                          <Text size="sm" c="dimmed" mt={4}>
+                                            {autoLoginLead}
+                                          </Text>
+                                        </Box>
+                                        <Switch
+                                          className="home-settings-theme-switch"
+                                          checked={loginPreference?.autoLogin === true}
+                                          disabled={!bridge?.setLoginPreference || loginPreferenceSaving}
+                                          onChange={(event) => void updateAutoLoginPreference(event.currentTarget.checked)}
+                                        />
+                                      </Group>
+                                      <Divider my="md" />
+                                      <Group justify="space-between" align="center" gap="md">
+                                        <Box>
+                                          <Text fw={800}>{rememberLoginInfoLabel}</Text>
+                                          <Text size="sm" c="dimmed" mt={4}>
+                                            {loginPreference?.credentialAvailable
+                                              ? `${loginPreference.lastUsername ?? ''}`
+                                              : resolveDesktopUiLocalizedText(locale, {
+                                                  'zh-CN': '当前未保存本机登陆信息。',
+                                                  'en-US': 'No remembered sign-in info on this device.',
+                                                  'zh-TW': '目前未保存本機登入資訊。',
+                                                  'ja-JP': 'この端末に記憶されたログイン情報はありません。',
+                                                  'ko-KR': '이 기기에 저장된 로그인 정보가 없습니다.',
+                                                  'th-TH': 'ยังไม่มีข้อมูลเข้าสู่ระบบที่จำไว้ในอุปกรณ์นี้',
+                                                  'vi-VN': 'Chưa có thông tin đăng nhập được lưu trên thiết bị này.',
+                                                  'id-ID': 'Belum ada info masuk tersimpan di perangkat ini.',
+                                                  'my': 'ဤစက်တွင် မှတ်ထားသော ဝင်ရောက်မှုအချက်အလက် မရှိသေးပါ။',
+                                                  'es-ES': 'No hay datos de acceso guardados en este dispositivo.',
+                                                  'pt-BR': 'Não há dados de login salvos neste dispositivo.'
+                                                })}
+                                          </Text>
+                                        </Box>
+                                        <Button
+                                          size="compact-sm"
+                                          variant="light"
+                                          disabled={!bridge?.clearRememberedLoginInfo || loginPreferenceSaving || !loginPreference?.rememberLoginInfo}
+                                          onClick={() => void clearRememberedLoginInfo()}
+                                        >
+                                          {clearRememberedLoginLabel}
+                                        </Button>
+                                      </Group>
+                                      <Divider my="md" />
+                                      <Group justify="space-between" align="center" gap="md">
+                                        <Box>
                                           <Text fw={800}>{workspaceText(locale, 'settings.account.signOut')}</Text>
                                           <Text size="sm" c="dimmed" mt={4}>
                                             {workspaceText(locale, 'settings.account.signOutLead')}
@@ -29101,6 +29510,9 @@ export function App() {
                                       </Text>
                                       <Text size="sm" c="dimmed">
                                         {workspaceText(locale, 'settings.about.cpu', { value: formatCpuLabel(diagnostics?.system, locale) })}
+                                      </Text>
+                                      <Text size="sm" c="dimmed">
+                                        {workspaceText(locale, 'settings.about.gpuAcceleration', { value: formatGpuAccelerationSummary(gpuAccelerationSnapshot, locale) })}
                                       </Text>
                                       <Text size="sm" c="dimmed">
                                         {workspaceText(locale, 'settings.about.memory', { value: formatMemorySummary(diagnostics?.system, locale) })}
@@ -29138,15 +29550,30 @@ export function App() {
                                             onChange={(event) => void handleToggleBetaAppUpdate(event.currentTarget.checked)}
                                           />
                                         </Box>
-                                        <Button
-                                          size="compact-sm"
-                                          variant="light"
-                                          leftSection={<IconDownload size={14} stroke={1.9} />}
-                                          loading={appUpdateCheckState === 'checking' || appUpdateState?.status === 'checking'}
-                                          onClick={() => void handleManualAppUpdateCheck()}
-                                        >
-                                          {workspaceText(locale, 'settings.about.checkUpdate')}
-                                        </Button>
+                                        <Group gap={8} wrap="wrap" justify="flex-end">
+                                          {isEngineeringModeEnabled ? (
+                                            <Button
+                                              size="compact-sm"
+                                              variant="light"
+                                              color="orange"
+                                              leftSection={<IconBug size={14} stroke={1.9} />}
+                                              loading={cdpDiagnosticRestartState === 'restarting'}
+                                              disabled={!bridge?.restartWithCdpDiagnostics}
+                                              onClick={() => void handleRestartWithCdpDiagnostics()}
+                                            >
+                                              {resolveDesktopUiBinaryValue(locale, '重启并开启 CDP 诊断', 'Restart with CDP diagnostics')}
+                                            </Button>
+                                          ) : null}
+                                          <Button
+                                            size="compact-sm"
+                                            variant="light"
+                                            leftSection={<IconDownload size={14} stroke={1.9} />}
+                                            loading={appUpdateCheckState === 'checking' || appUpdateState?.status === 'checking'}
+                                            onClick={() => void handleManualAppUpdateCheck()}
+                                          >
+                                            {workspaceText(locale, 'settings.about.checkUpdate')}
+                                          </Button>
+                                        </Group>
                                       </Group>
                                     </Stack>
                                   </Card>
@@ -29920,6 +30347,52 @@ export function App() {
                                     <Divider />
                                     <Group justify="space-between" align="center">
                                       <Box>
+                                        <Text fw={700}>{autoLoginLabel}</Text>
+                                        <Text size="sm" c="dimmed" mt={4}>
+                                          {autoLoginLead}
+                                        </Text>
+                                      </Box>
+                                      <Switch
+                                        className="home-settings-theme-switch"
+                                        checked={loginPreference?.autoLogin === true}
+                                        disabled={!bridge?.setLoginPreference || loginPreferenceSaving}
+                                        onChange={(event) => void updateAutoLoginPreference(event.currentTarget.checked)}
+                                      />
+                                    </Group>
+                                    <Divider />
+                                    <Group justify="space-between" align="center">
+                                      <Box>
+                                        <Text fw={700}>{rememberLoginInfoLabel}</Text>
+                                        <Text size="sm" c="dimmed" mt={4}>
+                                          {loginPreference?.credentialAvailable
+                                            ? `${loginPreference.lastUsername ?? ''}`
+                                            : resolveDesktopUiLocalizedText(locale, {
+                                                'zh-CN': '当前未保存本机登陆信息。',
+                                                'en-US': 'No remembered sign-in info on this device.',
+                                                'zh-TW': '目前未保存本機登入資訊。',
+                                                'ja-JP': 'この端末に記憶されたログイン情報はありません。',
+                                                'ko-KR': '이 기기에 저장된 로그인 정보가 없습니다.',
+                                                'th-TH': 'ยังไม่มีข้อมูลเข้าสู่ระบบที่จำไว้ในอุปกรณ์นี้',
+                                                'vi-VN': 'Chưa có thông tin đăng nhập được lưu trên thiết bị này.',
+                                                'id-ID': 'Belum ada info masuk tersimpan di perangkat ini.',
+                                                'my': 'ဤစက်တွင် မှတ်ထားသော ဝင်ရောက်မှုအချက်အလက် မရှိသေးပါ။',
+                                                'es-ES': 'No hay datos de acceso guardados en este dispositivo.',
+                                                'pt-BR': 'Não há dados de login salvos neste dispositivo.'
+                                              })}
+                                        </Text>
+                                      </Box>
+                                      <Button
+                                        size="xs"
+                                        variant="light"
+                                        disabled={!bridge?.clearRememberedLoginInfo || loginPreferenceSaving || !loginPreference?.rememberLoginInfo}
+                                        onClick={() => void clearRememberedLoginInfo()}
+                                      >
+                                        {clearRememberedLoginLabel}
+                                      </Button>
+                                    </Group>
+                                    <Divider />
+                                    <Group justify="space-between" align="center">
+                                      <Box>
                                         <Text fw={700}>{workspaceText(locale, 'settings.account.signOut')}</Text>
                                         <Text size="sm" c="dimmed" mt={4}>
                                           {workspaceText(locale, 'settings.account.signOutLead')}
@@ -29954,6 +30427,9 @@ export function App() {
                                     </Text>
                                     <Text size="sm" c="dimmed">
                                       {workspaceText(locale, 'settings.about.cpu', { value: formatCpuLabel(diagnostics?.system, locale) })}
+                                    </Text>
+                                    <Text size="sm" c="dimmed">
+                                      {workspaceText(locale, 'settings.about.gpuAcceleration', { value: formatGpuAccelerationSummary(gpuAccelerationSnapshot, locale) })}
                                     </Text>
                                     <Text size="sm" c="dimmed">
                                       {workspaceText(locale, 'settings.about.memory', { value: formatMemorySummary(diagnostics?.system, locale) })}
@@ -29992,15 +30468,30 @@ export function App() {
                                         onChange={(event) => void handleToggleBetaAppUpdate(event.currentTarget.checked)}
                                       />
                                     </Box>
-                                    <Button
-                                      size="xs"
-                                      variant="light"
-                                      leftSection={<IconDownload size={13} stroke={1.9} />}
-                                      loading={appUpdateCheckState === 'checking' || appUpdateState?.status === 'checking'}
-                                      onClick={() => void handleManualAppUpdateCheck()}
-                                    >
-                                      {workspaceText(locale, 'settings.about.checkUpdate')}
-                                    </Button>
+                                    <Group gap={8} wrap="wrap" justify="flex-end">
+                                      {isEngineeringModeEnabled ? (
+                                        <Button
+                                          size="xs"
+                                          variant="light"
+                                          color="orange"
+                                          leftSection={<IconBug size={13} stroke={1.9} />}
+                                          loading={cdpDiagnosticRestartState === 'restarting'}
+                                          disabled={!bridge?.restartWithCdpDiagnostics}
+                                          onClick={() => void handleRestartWithCdpDiagnostics()}
+                                        >
+                                          {resolveDesktopUiBinaryValue(locale, '重启并开启 CDP 诊断', 'Restart with CDP diagnostics')}
+                                        </Button>
+                                      ) : null}
+                                      <Button
+                                        size="xs"
+                                        variant="light"
+                                        leftSection={<IconDownload size={13} stroke={1.9} />}
+                                        loading={appUpdateCheckState === 'checking' || appUpdateState?.status === 'checking'}
+                                        onClick={() => void handleManualAppUpdateCheck()}
+                                      >
+                                        {workspaceText(locale, 'settings.about.checkUpdate')}
+                                      </Button>
+                                    </Group>
                                   </Group>
                                 </Stack>
                               </Card>
@@ -31899,12 +32390,6 @@ export function App() {
                       <Text span className="workspace-statusbar__value workspace-statusbar__runtime-value">
                         {workspaceRuntimeStatusText}
                       </Text>
-                      <span className="workspace-statusbar__meta-icon workspace-statusbar__memory-icon" aria-hidden="true">
-                        <IconCpu size={16} stroke={1.85} />
-                      </span>
-                      <Text span className="workspace-statusbar__value workspace-statusbar__memory-value">
-                        {workspaceRuntimeMemoryText}
-                      </Text>
                     </Box>
                   </Tooltip>
                 </Group>
@@ -31932,42 +32417,60 @@ export function App() {
                           </span>
                           <Text span className="workspace-statusbar__value">
                             {statusBarInjectionValue}
+	                          </Text>
+	                        </Text>
+	                      </Tooltip>
+	                    </>
+	                  ) : null}
+                    <Group gap={8} wrap="nowrap" className="workspace-statusbar__device">
+                      {statusBarCpuArchitectureVisible ? (
+                        <Tooltip label={statusBarCpuArchitectureTooltip} withArrow openDelay={120} disabled={suppressStatusBarNonNetworkTooltips}>
+                          <Text
+                            className="workspace-statusbar__item workspace-statusbar__device-item workspace-statusbar__architecture"
+                            size="sm"
+                            aria-label={statusBarCpuArchitectureTooltip}
+                          >
+                            <span className="workspace-statusbar__meta-icon workspace-statusbar__architecture-icon" aria-hidden="true">
+                              <IconCpu size={16} stroke={1.85} />
+                            </span>
+                            <Text span className="workspace-statusbar__value workspace-statusbar__architecture-value">
+                              {statusBarCpuArchitectureText}
+                            </Text>
+                          </Text>
+                        </Tooltip>
+                      ) : null}
+                      {statusBarGpuAccelerationVisible ? (
+                        <Tooltip label={statusBarGpuAccelerationTooltip} withArrow openDelay={120} disabled={suppressStatusBarNonNetworkTooltips}>
+                          <Text
+                            className="workspace-statusbar__item workspace-statusbar__device-item workspace-statusbar__gpu"
+                            size="sm"
+                            aria-label={statusBarGpuAccelerationTooltip}
+                          >
+                            <span className="workspace-statusbar__meta-icon workspace-statusbar__gpu-icon" aria-hidden="true">
+                              <GpuCardStatusIcon size={16} stroke={1.85} />
+                            </span>
+                            <Text span className="workspace-statusbar__value workspace-statusbar__gpu-value">
+                              {statusBarGpuAccelerationText}
+                            </Text>
+                          </Text>
+                        </Tooltip>
+                      ) : null}
+                      <Tooltip label={workspaceRuntimeMemoryTooltip} withArrow openDelay={120} disabled={suppressStatusBarNonNetworkTooltips}>
+                        <Text
+                          className="workspace-statusbar__item workspace-statusbar__device-item workspace-statusbar__memory"
+                          size="sm"
+                          aria-label={workspaceRuntimeMemoryText}
+                        >
+                          <span className="workspace-statusbar__meta-icon workspace-statusbar__memory-icon" aria-hidden="true">
+                            <IconCircuitCell size={16} stroke={1.85} />
+                          </span>
+                          <Text span className="workspace-statusbar__value workspace-statusbar__memory-value">
+                            {workspaceRuntimeMemoryCompactText}
                           </Text>
                         </Text>
                       </Tooltip>
-                      <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                    </>
-                  ) : null}
-                  <Group gap={4} wrap="nowrap" className="workspace-statusbar__zoom">
-                    <UnstyledButton
-                      type="button"
-                      className="workspace-statusbar__zoom-button"
-                      aria-label={resolveDesktopUiBinaryValue(locale, '缩小工作区', 'Zoom out workspace')}
-                      disabled={isWorkspaceZoomDisabled || workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR}
-                      onClick={() => handleWorkspaceZoomStep(-0.1)}
-                    >
-                      -
-                    </UnstyledButton>
-                    <UnstyledButton
-                      type="button"
-                      className="workspace-statusbar__zoom-value"
-                      aria-label={resolveDesktopUiBinaryValue(locale, '重置工作区缩放', 'Reset workspace zoom')}
-                      disabled={isWorkspaceZoomDisabled || workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR}
-                      onClick={handleWorkspaceZoomReset}
-                    >
-                      {Math.round(workspaceZoomFactor * 100)}%
-                    </UnstyledButton>
-                    <UnstyledButton
-                      type="button"
-                      className="workspace-statusbar__zoom-button"
-                      aria-label={resolveDesktopUiBinaryValue(locale, '放大工作区', 'Zoom in workspace')}
-                      disabled={isWorkspaceZoomDisabled || workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR}
-                      onClick={() => handleWorkspaceZoomStep(0.1)}
-                    >
-                      +
-                    </UnstyledButton>
-                  </Group>
-                </Group>
+                    </Group>
+	                </Group>
               </Group>
             </Box>
           </Box>

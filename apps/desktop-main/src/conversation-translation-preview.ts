@@ -476,18 +476,15 @@ export function formatPreviewLanguageLabelForCompactDisplay(
   if (!normalized) {
     return '';
   }
-  let regionFlag = '';
   const displayText = normalized.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (segment, regionLabel) => {
     const flag = resolvePreviewLanguageRegionFlag(regionLabel);
     if (flag) {
-      regionFlag = flag;
       return '';
     }
     return segment;
   }).trim();
-  const flag = regionFlag || resolvePreviewLanguageCodeFlag(languageCode);
   const cleanDisplayText = stripLeadingPreviewLanguageFlag(displayText);
-  return flag ? `${flag} ${cleanDisplayText}` : cleanDisplayText;
+  return cleanDisplayText || stripLeadingPreviewLanguageFlag(normalized) || `${languageCode ?? ''}`.trim();
 }
 
 export function buildConversationTranslationPreviewProviderOptions(input?: {

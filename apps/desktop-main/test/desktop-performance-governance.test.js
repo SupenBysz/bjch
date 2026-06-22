@@ -233,6 +233,46 @@ test('workspace browser views keep background throttling enabled for inactive po
   assert.doesNotMatch(workspaceBrowserViewCreation, /backgroundThrottling:\s*false/);
 });
 
+test('desktop startup keeps GPU acceleration enabled for heavy social webviews', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../../desktop-preload/src/index.ts'), 'utf8');
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+  const contractsSource = fs.readFileSync(path.join(__dirname, '../../../packages/contracts/src/auth.ts'), 'utf8');
+
+  assert.match(mainSource, /function configureDesktopGpuAccelerationPolicy/);
+  assert.match(mainSource, /KT4_DESKTOP_GPU_ACCELERATION/);
+  assert.match(mainSource, /app\.commandLine\.appendSwitch\(item\.name/);
+  assert.match(mainSource, /ignore-gpu-blocklist/);
+  assert.match(mainSource, /enable-gpu-compositing/);
+  assert.match(mainSource, /enable-gpu-rasterization/);
+  assert.match(mainSource, /enable-zero-copy/);
+  assert.match(mainSource, /force_high_performance_gpu/);
+  assert.match(mainSource, /app\.getGPUFeatureStatus\(\)/);
+  assert.match(mainSource, /recordDesktopRuntimeDiagnosticEvent\('electron-gpu-feature-status'/);
+  assert.match(mainSource, /function buildDesktopGpuAccelerationSnapshot/);
+  assert.match(mainSource, /get-gpu-acceleration-snapshot/);
+  assert.match(mainSource, /DESKTOP_CDP_DIAGNOSTIC_ARG = '--kt4-desktop-cdp-diagnostic'/);
+  assert.match(mainSource, /IS_DESKTOP_CDP_DIAGNOSTIC_RELAUNCH/);
+  assert.match(mainSource, /app\.commandLine\.appendSwitch\('remote-debugging-address', '127\.0\.0\.1'\)/);
+  assert.match(mainSource, /function relaunchWithCdpDiagnostics/);
+  assert.match(mainSource, /app\.relaunch\(\{/);
+  assert.match(mainSource, /restart-with-cdp-diagnostics/);
+  assert.match(preloadSource, /getGpuAccelerationSnapshot/);
+  assert.match(preloadSource, /restartWithCdpDiagnostics/);
+  assert.match(rendererSource, /settings\.about\.gpuAcceleration/);
+  assert.match(rendererSource, /formatGpuAccelerationSummary/);
+  assert.match(rendererSource, /handleRestartWithCdpDiagnostics/);
+  assert.match(rendererSource, /重启并开启 CDP 诊断/);
+  assert.match(contractsSource, /interface DesktopGpuAccelerationSnapshotV1/);
+  assert.ok(
+    mainSource.indexOf('configureDesktopGpuAccelerationPolicy();') < mainSource.indexOf('configureDevRemoteDebugging();'),
+    'GPU policy should be configured before optional remote debugging switches'
+  );
+  assert.doesNotMatch(mainSource, /disableHardwareAcceleration\(/);
+  assert.doesNotMatch(mainSource, /appendSwitch\('disable-gpu'/);
+  assert.doesNotMatch(mainSource, /appendSwitch\('disable-gpu-compositing'/);
+});
+
 test('top bar unread indicators remain static to avoid idle GPU animation', () => {
   const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
   const controlsStart = rendererSource.indexOf('<Box className="workspace-utility-controls window-no-drag">');

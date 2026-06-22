@@ -88,6 +88,8 @@ import type {
   PatchContactProfileRequestV1,
   ConversationEventV1,
   DesktopAuthSnapshotV1,
+  DesktopLoginPreferenceV1,
+  DesktopRememberedLoginInfoV1,
   DesktopAppUpdateDownloadSourceV1,
   DesktopAppUpdatePackageV1,
   DesktopAppUpdateStateV1,
@@ -136,6 +138,7 @@ import type {
   DesktopQuickPhraseCustomerSendStateListRequestV1,
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
+  DesktopGpuAccelerationSnapshotV1,
   DesktopRuntimePerformanceSnapshotV1,
   DesktopWorkspaceStatusBarRuntimeSnapshotV1,
   DesktopSystemInfoV1,
@@ -246,6 +249,7 @@ import {
   type TranslationProvider
 } from '@kt4/translation';
 import { createAuthRuntime } from './auth-runtime';
+import { createLoginPreferenceRuntime } from './login-preference-runtime';
 import { createClientLanguageRuntime } from './client-language-runtime';
 import { createAvatarCacheRuntime } from './avatar-cache-runtime';
 import {
@@ -480,7 +484,11 @@ function shouldForceLogoutForIpcAuthError(channel: string, error: unknown) {
     normalizedChannel === 'kt4-desktop:auth-force-logout' ||
     normalizedChannel === 'kt4-desktop:auth-request-logout-and-quit' ||
     normalizedChannel === 'kt4-desktop:auth-change-password' ||
-    normalizedChannel === 'kt4-desktop:get-auth-snapshot'
+    normalizedChannel === 'kt4-desktop:get-auth-snapshot' ||
+    normalizedChannel === 'kt4-desktop:get-login-preference' ||
+    normalizedChannel === 'kt4-desktop:set-login-preference' ||
+    normalizedChannel === 'kt4-desktop:get-remembered-login-info' ||
+    normalizedChannel === 'kt4-desktop:clear-remembered-login-info'
   ) {
     return false;
   }
@@ -722,9 +730,19 @@ const IS_DESKTOP_DEV_MODE =
 const IS_DESKTOP_REMOTE_DEBUGGING_EXPLICITLY_ENABLED = /^(1|true|yes|on)$/i.test(
   String(process.env.KT4_DESKTOP_ENABLE_REMOTE_DEBUGGING ?? '').trim()
 );
+const DESKTOP_CDP_DIAGNOSTIC_ARG = '--kt4-desktop-cdp-diagnostic';
+const IS_DESKTOP_CDP_DIAGNOSTIC_RELAUNCH =
+  process.argv.includes(DESKTOP_CDP_DIAGNOSTIC_ARG) ||
+  /^(1|true|yes|on)$/i.test(String(process.env.KT4_DESKTOP_CDP_DIAGNOSTIC ?? '').trim());
 const DESKTOP_REMOTE_DEBUGGING_PORT = Number.parseInt(
   process.env.KT4_REMOTE_DEBUGGING_PORT ?? process.env.KT4_REMOTE_DEBUGGING_PORT ?? '9222',
   10
+);
+const DESKTOP_GPU_ACCELERATION_POLICY = String(process.env.KT4_DESKTOP_GPU_ACCELERATION ?? 'enabled')
+  .trim()
+  .toLowerCase();
+const DESKTOP_GPU_ACCELERATION_DISABLED = /^(0|false|no|off|disabled|disable)$/i.test(
+  DESKTOP_GPU_ACCELERATION_POLICY
 );
 interface DesktopWindowState {
   platform: NodeJS.Platform;
@@ -1970,6 +1988,7 @@ const authRuntime = createAuthRuntime({
   publicBrandInstitutionId,
   fetchImpl: desktopBusinessFetch
 });
+const loginPreferenceRuntime = createLoginPreferenceRuntime();
 
 const clientLanguageRuntime = createClientLanguageRuntime({
   authClient: createAuthClient({
@@ -2410,6 +2429,7 @@ async function forceLogoutForAuthSessionExpired(
   authSessionExpiredForceLogoutInFlight = (async () => {
     const current = authRuntime.snapshot();
     if (current.status !== 'authenticated') {
+      await loginPreferenceRuntime.setPreference({ autoLogin: false });
       await clearSignedInDesktopState();
       applyPrimaryWindowSizingForAuthState(primaryWindow, false);
       void setPrimaryWindowAlwaysOnTop(false, false);
@@ -2419,6 +2439,7 @@ async function forceLogoutForAuthSessionExpired(
       return current;
     }
 
+    await loginPreferenceRuntime.setPreference({ autoLogin: false });
     const snapshot = await authRuntime.forceLogout(reason);
     const publicBrandSnapshot = await authRuntime.refreshPublicBrandProfile({
       status: snapshot.status,
@@ -3537,6 +3558,15 @@ const DEFAULT_WORKSPACE_ZOOM_FACTOR = 1;
 const MIN_WORKSPACE_ZOOM_FACTOR = 0.6;
 const MAX_WORKSPACE_ZOOM_FACTOR = 2;
 type WorkspaceZoomShortcutAction = 'increase' | 'decrease' | 'reset';
+type RuntimeWorkspaceZoomAction = WorkspaceZoomShortcutAction;
+interface RuntimeWorkspaceZoomState {
+  version: 1;
+  zoomFactor: number;
+  minZoomFactor: number;
+  maxZoomFactor: number;
+  defaultZoomFactor: number;
+  disabled: boolean;
+}
 let currentAppliedWorkspaceZoomFactor: number | null = null;
 
 function clampWorkspaceZoomFactor(value?: number | null) {
@@ -3554,6 +3584,36 @@ function getCurrentWorkspaceZoomFactor() {
   return clampWorkspaceZoomFactor(
     currentAppliedWorkspaceZoomFactor ?? localPersistenceRuntime.snapshot().workspacePreference?.zoomFactor
   );
+}
+
+function buildRuntimeWorkspaceZoomState(disabled = false): RuntimeWorkspaceZoomState {
+  return {
+    version: 1,
+    zoomFactor: getCurrentWorkspaceZoomFactor(),
+    minZoomFactor: MIN_WORKSPACE_ZOOM_FACTOR,
+    maxZoomFactor: MAX_WORKSPACE_ZOOM_FACTOR,
+    defaultZoomFactor: DEFAULT_WORKSPACE_ZOOM_FACTOR,
+    disabled
+  };
+}
+
+function emitRuntimeWorkspaceZoomStateToWebContents(target: WebContents | null | undefined) {
+  if (!target || target.isDestroyed()) {
+    return;
+  }
+  const state = buildRuntimeWorkspaceZoomState(false);
+  const script = `typeof window.__kt4SetWorkspaceZoomState === 'function' && window.__kt4SetWorkspaceZoomState(${JSON.stringify(state)});`;
+  target.executeJavaScript(script, true).catch((error) => {
+    console.warn('[workspace-zoom] failed to sync zoom toolbar state', {
+      error: error instanceof Error ? error.message : String(error)
+    });
+  });
+}
+
+function emitRuntimeWorkspaceZoomStateToAllWebContents() {
+  for (const handle of workspaceBrowserViewHandles.values()) {
+    emitRuntimeWorkspaceZoomStateToWebContents(handle.view?.webContents);
+  }
 }
 
 function applyZoomFactorToWebContents(target: WebContents | null | undefined, zoomFactor: number) {
@@ -3596,6 +3656,7 @@ function emitWorkspaceZoomFactorChanged(args: {
       sendDesktopChannel(window.webContents, 'kt4-desktop:workspace-zoom-factor-changed', args);
     }
   }
+  emitRuntimeWorkspaceZoomStateToAllWebContents();
 }
 
 async function setWorkspaceZoomFactorAndPersist(zoomFactor: number) {
@@ -5278,6 +5339,7 @@ let aiMessageDisplayRetranslateAvailabilityPromise:
   | null = null;
 let aiComposerAssistAvailabilityCache: RuntimeAIComposerAssistAvailabilityResultV1 | null = null;
 let aiComposerAssistAvailabilityPromise: Promise<RuntimeAIComposerAssistAvailabilityResultV1> | null = null;
+const LONG_TEXT_TRANSLATION_REMOTE_RUNTIME_THRESHOLD = 1_800;
 const localTranslationPreviewResultCache = new Map<
   string,
   {
@@ -5298,6 +5360,10 @@ function isAIContextPlaceholderText(sourceText: string, translatedText?: string 
     return true;
   }
   return isAIContextClarificationText(normalizedTranslatedText);
+}
+
+function shouldRouteLongTextTranslationThroughRemoteRuntime(input: unknown) {
+  return normalizeRuntimeContentText(input).length > LONG_TEXT_TRANSLATION_REMOTE_RUNTIME_THRESHOLD;
 }
 
 const aiContextClarificationResponsePatterns = [
@@ -5666,7 +5732,8 @@ const remoteRuntimeTranslationProvider: TranslationProvider = createRemoteRuntim
   refreshAccessToken: () => authRuntime.refreshAccessToken(),
   onAuthSessionExpired: (event) => {
     void forceLogoutOnlyForExplicitSessionReplaced(event);
-  }
+  },
+  timeoutMs: 60_000
 });
 
 const REMOTE_RUNTIME_CAPABILITIES_PATH = '/api/v1/translations/capabilities';
@@ -5683,7 +5750,7 @@ const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTra
   modes: ['translate_with_context', 'refine_translate', 'reply_suggest'],
   supportsContext: true,
   supportsReplySuggestions: true,
-  timeoutMs: 18_000
+  timeoutMs: 60_000
 });
 
 const remoteRuntimeVoiceTranslationClient = createRemoteRuntimeVoiceTranslationClient({
@@ -7713,7 +7780,7 @@ let conversationArchiveInitialized = false;
 const FORCE_EXIT_AFTER_MS = 8000;
 
 function configureDevRemoteDebugging() {
-  if (!IS_DESKTOP_DEV_MODE && !IS_DESKTOP_REMOTE_DEBUGGING_EXPLICITLY_ENABLED) {
+  if (!IS_DESKTOP_DEV_MODE && !IS_DESKTOP_REMOTE_DEBUGGING_EXPLICITLY_ENABLED && !IS_DESKTOP_CDP_DIAGNOSTIC_RELAUNCH) {
     return;
   }
 
@@ -7732,9 +7799,127 @@ function configureDevRemoteDebugging() {
   console.info('[cdp] remote debugging enabled', {
     address: '127.0.0.1',
     port: DESKTOP_REMOTE_DEBUGGING_PORT,
-    mode: IS_DESKTOP_DEV_MODE ? 'development' : 'diagnostic',
+    mode: IS_DESKTOP_DEV_MODE ? 'development' : IS_DESKTOP_CDP_DIAGNOSTIC_RELAUNCH ? 'controlled-diagnostic' : 'diagnostic',
     inspectListUrl: `http://127.0.0.1:${DESKTOP_REMOTE_DEBUGGING_PORT}/json/list`
   });
+}
+
+function configureDesktopGpuAccelerationPolicy() {
+  if (DESKTOP_GPU_ACCELERATION_DISABLED) {
+    console.warn('[gpu] desktop GPU acceleration policy disabled by environment', {
+      policy: DESKTOP_GPU_ACCELERATION_POLICY || 'disabled'
+    });
+    return;
+  }
+
+  const switches: Array<{ name: string; value?: string }> = [
+    { name: 'ignore-gpu-blocklist' },
+    { name: 'enable-gpu-compositing' },
+    { name: 'enable-gpu-rasterization' },
+    { name: 'enable-zero-copy' },
+    { name: 'enable-accelerated-2d-canvas' },
+    { name: 'enable-native-gpu-memory-buffers' },
+    { name: 'force_high_performance_gpu' }
+  ];
+
+  for (const item of switches) {
+    try {
+      if (typeof item.value === 'string') {
+        app.commandLine.appendSwitch(item.name, item.value);
+      } else {
+        app.commandLine.appendSwitch(item.name);
+      }
+    } catch (error) {
+      console.warn('[gpu] failed to append acceleration switch', {
+        name: item.name,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+
+  console.info('[gpu] desktop GPU acceleration policy configured', {
+    policy: DESKTOP_GPU_ACCELERATION_POLICY || 'enabled',
+    switches: switches.map((item) => item.name)
+  });
+}
+
+function collectDesktopGpuFeatureStatus(): Record<string, unknown> {
+  try {
+    return app.getGPUFeatureStatus() as unknown as Record<string, unknown>;
+  } catch (error) {
+    return {
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
+function normalizeDesktopGpuFeatureStatusRecord(input: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(input).map(([key, value]) => [
+      key,
+      typeof value === 'string' ? value : value == null ? 'unknown' : String(value)
+    ])
+  );
+}
+
+function readDesktopGpuFeatureStatusValue(
+  featureStatus: Record<string, string>,
+  primaryKey: string,
+  fallbackKeys: string[] = []
+) {
+  for (const key of [primaryKey, ...fallbackKeys]) {
+    const value = featureStatus[key];
+    if (typeof value === 'string' && value.trim()) {
+      return value;
+    }
+  }
+  return 'unknown';
+}
+
+function isDesktopGpuFeatureEnabledStatus(value: string) {
+  return /^enabled(?:$|_|-)/i.test(value.trim());
+}
+
+function buildDesktopGpuAccelerationSnapshot(): DesktopGpuAccelerationSnapshotV1 {
+  const rawFeatureStatus = collectDesktopGpuFeatureStatus();
+  const featureStatus = normalizeDesktopGpuFeatureStatusRecord(rawFeatureStatus);
+  const gpuCompositing = readDesktopGpuFeatureStatusValue(featureStatus, 'gpu_compositing');
+  const gpuRasterization = readDesktopGpuFeatureStatusValue(featureStatus, 'rasterization', [
+    'oop_rasterization'
+  ]);
+  const webgl = readDesktopGpuFeatureStatusValue(featureStatus, 'webgl', ['webgl2']);
+  const canvas = readDesktopGpuFeatureStatusValue(featureStatus, 'canvas');
+  const accelerated =
+    !DESKTOP_GPU_ACCELERATION_DISABLED &&
+    [gpuCompositing, gpuRasterization, webgl, canvas].some(isDesktopGpuFeatureEnabledStatus);
+
+  return {
+    version: 1,
+    sampledAt: new Date().toISOString(),
+    policy: DESKTOP_GPU_ACCELERATION_DISABLED ? 'disabled' : 'enabled',
+    policySource: DESKTOP_GPU_ACCELERATION_POLICY || (DESKTOP_GPU_ACCELERATION_DISABLED ? 'disabled' : 'enabled'),
+    accelerated,
+    gpuCompositing,
+    gpuRasterization,
+    webgl,
+    canvas,
+    featureStatus,
+    error: typeof featureStatus.error === 'string' ? featureStatus.error : undefined
+  };
+}
+
+function scheduleDesktopGpuDiagnostics() {
+  setTimeout(() => {
+    const featureStatus = collectDesktopGpuFeatureStatus();
+    recordDesktopRuntimeDiagnosticEvent('electron-gpu-feature-status', {
+      policy: DESKTOP_GPU_ACCELERATION_DISABLED ? 'disabled' : DESKTOP_GPU_ACCELERATION_POLICY || 'enabled',
+      featureStatus
+    });
+    console.info('[gpu] feature status', {
+      policy: DESKTOP_GPU_ACCELERATION_DISABLED ? 'disabled' : DESKTOP_GPU_ACCELERATION_POLICY || 'enabled',
+      featureStatus
+    });
+  }, 1500);
 }
 
 function configureManagedBrowserUserAgentFallback() {
@@ -12954,10 +13139,16 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
   async function prepareOutgoing(
     request: RuntimeOutgoingPrepareRequestV1
   ): Promise<RuntimeOutgoingPrepareResultV1> {
-    const selectedProvider =
+    const baseSelectedProvider =
       request.provider ?? coerceSelectedLocalTranslationProviderId(
         translationOrchestrator.snapshot().selectedPrimaryProvider
       );
+    const selectedProvider =
+      baseSelectedProvider !== 'ai-context' &&
+      baseSelectedProvider !== 'remote-runtime' &&
+      shouldRouteLongTextTranslationThroughRemoteRuntime(request.sourceText)
+        ? 'remote-runtime'
+        : baseSelectedProvider;
     const targetLang = await resolveOutgoingPrepareTargetLang(request);
 
     return prepareOutgoingMessageWithTranslation({
@@ -24322,6 +24513,18 @@ async function exitApplication(source = 'exit_application') {
   closeApplicationWindows();
 }
 
+async function relaunchWithCdpDiagnostics() {
+  const relaunchArgs = process.argv
+    .slice(1)
+    .filter((arg) => arg !== DESKTOP_CDP_DIAGNOSTIC_ARG && arg !== '--installer-shutdown');
+  relaunchArgs.push(DESKTOP_CDP_DIAGNOSTIC_ARG);
+
+  app.relaunch({
+    args: relaunchArgs
+  });
+  await exitApplication('cdp_diagnostic_relaunch');
+}
+
 async function requestLogoutAndQuit(
   args?: {
     locale?: DesktopBrandLocale | string | null;
@@ -24347,6 +24550,7 @@ async function requestLogoutAndQuit(
       return;
     }
 
+    await loginPreferenceRuntime.setPreference({ autoLogin: false });
     const snapshot = await authRuntime.logout();
     const publicBrandSnapshot = await authRuntime.refreshPublicBrandProfile({
       status: snapshot.status,
@@ -28304,15 +28508,28 @@ ipcMain.handle(
           }
         : request;
 
-    const selectedProvider =
+    const baseSelectedProvider =
       request.provider === 'ai-context'
         ? 'ai-context'
-        : request.provider === 'google-local' || request.provider === 'gogopad-local'
-          ? request.provider
-          : coerceSelectedLocalTranslationProviderId(runtimeSnapshot.selectedPrimaryProvider);
-    const previewCacheKey = buildLocalTranslationPreviewResultCacheKey(requestWithContext, selectedProvider);
+        : request.provider === 'remote-runtime'
+          ? 'remote-runtime'
+          : request.provider === 'google-local' || request.provider === 'gogopad-local'
+            ? request.provider
+            : coerceSelectedLocalTranslationProviderId(runtimeSnapshot.selectedPrimaryProvider);
+    const shouldUseRemoteRuntimeForLongText =
+      baseSelectedProvider !== 'ai-context' &&
+      baseSelectedProvider !== 'remote-runtime' &&
+      shouldRouteLongTextTranslationThroughRemoteRuntime(requestWithContext.sourceText);
+    const selectedProvider = shouldUseRemoteRuntimeForLongText ? 'remote-runtime' : baseSelectedProvider;
+    const requestForExecution = shouldUseRemoteRuntimeForLongText
+      ? {
+          ...requestWithContext,
+          provider: 'remote-runtime' as const
+        }
+      : requestWithContext;
+    const previewCacheKey = buildLocalTranslationPreviewResultCacheKey(requestForExecution, selectedProvider);
 
-    return requestLocalTranslationPreview(requestWithContext, {
+    return requestLocalTranslationPreview(requestForExecution, {
       executeTranslation: async (translationRequest) => {
         const cached = readLocalTranslationPreviewResultCache(previewCacheKey, translationRequest);
         if (cached) {
@@ -28322,7 +28539,9 @@ ipcMain.handle(
         const result =
           selectedProvider === 'ai-context'
             ? await translateWithCurrentConsumptionMode(translationRequest, 'translation-preview')
-            : await executeFastLocalComposerTranslationPreview(meteredRequest, requestWithContext);
+            : selectedProvider === 'remote-runtime'
+              ? await translateWithCurrentConsumptionMode(translationRequest, 'translation-preview-long-text')
+              : await executeFastLocalComposerTranslationPreview(meteredRequest, requestWithContext);
         writeLocalTranslationPreviewResultCache(previewCacheKey, result);
         refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-translation-preview');
         return result;
@@ -28604,6 +28823,14 @@ type RuntimeQuickPhraseCategoriesRequest = RuntimeBridgeTargetMetaV1 & {
   occurredAt: string;
 };
 
+type RuntimeWorkspaceZoomStateRequest = RuntimeBridgeTargetMetaV1 & {
+  occurredAt?: string;
+};
+
+type RuntimeWorkspaceZoomActionRequest = RuntimeWorkspaceZoomStateRequest & {
+  action?: unknown;
+};
+
 type RuntimeQuickPhraseListRequest = RuntimeBridgeTargetMetaV1 & QuickPhraseListRequestV1 & {
   occurredAt: string;
   phrasePlatform?: string;
@@ -28633,6 +28860,27 @@ function isRuntimeQuickPhraseRequestAllowed(request: RuntimeBridgeTargetMetaV1) 
   return Boolean(resolveRuntimeInjectionController(request));
 }
 
+function isRuntimeWorkspaceZoomRequestAllowed(request: RuntimeBridgeTargetMetaV1) {
+  return isRuntimeQuickPhraseRequestAllowed(request);
+}
+
+function normalizeRuntimeWorkspaceZoomAction(action: unknown): RuntimeWorkspaceZoomAction | null {
+  return action === 'increase' || action === 'decrease' || action === 'reset'
+    ? action
+    : null;
+}
+
+function resolveRuntimeWorkspaceZoomFactorForAction(action: RuntimeWorkspaceZoomAction) {
+  const currentZoomFactor = getCurrentWorkspaceZoomFactor();
+  if (action === 'increase') {
+    return clampWorkspaceZoomFactor(currentZoomFactor + 0.1);
+  }
+  if (action === 'decrease') {
+    return clampWorkspaceZoomFactor(currentZoomFactor - 0.1);
+  }
+  return DEFAULT_WORKSPACE_ZOOM_FACTOR;
+}
+
 function normalizeRuntimeQuickPhraseLimit(limit: unknown) {
   const numeric = Number(limit ?? 80);
   if (!Number.isFinite(numeric)) {
@@ -28648,6 +28896,33 @@ function normalizeRuntimeQuickPhraseOffset(offset: unknown) {
   }
   return Math.max(0, Math.floor(numeric));
 }
+
+ipcMain.handle(
+  'kt4-desktop:runtime-get-workspace-zoom-state',
+  async (_event, request: RuntimeWorkspaceZoomStateRequest): Promise<RuntimeWorkspaceZoomState> => {
+    return buildRuntimeWorkspaceZoomState(!isRuntimeWorkspaceZoomRequestAllowed(request));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-request-workspace-zoom',
+  async (_event, request: RuntimeWorkspaceZoomActionRequest): Promise<RuntimeWorkspaceZoomState> => {
+    if (!isRuntimeWorkspaceZoomRequestAllowed(request)) {
+      return buildRuntimeWorkspaceZoomState(true);
+    }
+
+    const action = normalizeRuntimeWorkspaceZoomAction(request?.action);
+    if (!action) {
+      return buildRuntimeWorkspaceZoomState(false);
+    }
+
+    const nextZoomFactor = resolveRuntimeWorkspaceZoomFactorForAction(action);
+    if (nextZoomFactor !== getCurrentWorkspaceZoomFactor()) {
+      await setWorkspaceZoomFactorAndPersist(nextZoomFactor);
+    }
+    return buildRuntimeWorkspaceZoomState(false);
+  }
+);
 
 ipcMain.handle(
   'kt4-desktop:runtime-quick-phrase-get-capability',
@@ -29302,6 +29577,34 @@ ipcMain.handle('kt4-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSna
     return refreshed;
   }
   return snapshot;
+});
+
+ipcMain.handle('kt4-desktop:get-login-preference', async (): Promise<DesktopLoginPreferenceV1> => {
+  return loginPreferenceRuntime.snapshot();
+});
+
+ipcMain.handle(
+  'kt4-desktop:set-login-preference',
+  async (
+    _event,
+    args?: {
+      rememberLoginInfo?: boolean;
+      autoLogin?: boolean;
+    }
+  ): Promise<DesktopLoginPreferenceV1> => {
+    return loginPreferenceRuntime.setPreference({
+      rememberLoginInfo: args?.rememberLoginInfo,
+      autoLogin: args?.autoLogin
+    });
+  }
+);
+
+ipcMain.handle('kt4-desktop:get-remembered-login-info', async (): Promise<DesktopRememberedLoginInfoV1 | null> => {
+  return loginPreferenceRuntime.getRememberedLoginInfo();
+});
+
+ipcMain.handle('kt4-desktop:clear-remembered-login-info', async (): Promise<DesktopLoginPreferenceV1> => {
+  return loginPreferenceRuntime.clearRememberedLoginInfo();
 });
 
 ipcMain.handle(
@@ -31433,6 +31736,14 @@ ipcMain.handle('kt4-desktop:get-runtime-performance-snapshot', async (): Promise
   return runtimePerformanceMonitor.collectSnapshot('ipc');
 });
 
+ipcMain.handle('kt4-desktop:get-gpu-acceleration-snapshot', async (): Promise<DesktopGpuAccelerationSnapshotV1> => {
+  return buildDesktopGpuAccelerationSnapshot();
+});
+
+ipcMain.handle('kt4-desktop:restart-with-cdp-diagnostics', async () => {
+  await relaunchWithCdpDiagnostics();
+});
+
 ipcMain.handle('kt4-desktop:get-workspace-statusbar-runtime-snapshot', async (): Promise<DesktopWorkspaceStatusBarRuntimeSnapshotV1> => {
   return buildWorkspaceStatusBarRuntimeSnapshot();
 });
@@ -31444,10 +31755,21 @@ ipcMain.handle(
     args: {
       username: string;
       password: string;
+      rememberLoginInfo?: boolean;
     }
   ): Promise<DesktopAuthSnapshotV1> => {
     await applyLoginProxyConfigToDefaultSession('auth_login');
     const snapshot = await authRuntime.login(args);
+    if (snapshot.status === 'authenticated') {
+      if (args.rememberLoginInfo === true) {
+        await loginPreferenceRuntime.rememberCredentials({
+          username: args.username,
+          password: args.password
+        });
+      } else {
+        await loginPreferenceRuntime.clearRememberedLoginInfo();
+      }
+    }
     syncDesktopBrandPresentation(snapshot);
     if (snapshot.status === 'authenticated' && snapshot.userId) {
       clearPlatformAutoRestoreReadiness();
@@ -31488,6 +31810,10 @@ ipcMain.handle(
     }
   ): Promise<{ changed: boolean }> => {
     await authRuntime.changePassword(args);
+    await loginPreferenceRuntime.updateRememberedPassword({
+      username: authRuntime.snapshot().username,
+      password: args.newPassword
+    });
     const payload = { changed: true, occurredAt: new Date().toISOString() };
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) {
@@ -31499,6 +31825,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle('kt4-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
+  await loginPreferenceRuntime.setPreference({ autoLogin: false });
   const snapshot = await authRuntime.logout();
   const publicBrandSnapshot = await authRuntime.refreshPublicBrandProfile({
     status: snapshot.status,
@@ -31522,6 +31849,7 @@ ipcMain.handle(
   'kt4-desktop:auth-force-logout',
   async (_event, args?: { reason?: string }): Promise<DesktopAuthSnapshotV1> => {
     const reason = `${args?.reason ?? 'auth_session_expired'}`.trim() || 'auth_session_expired';
+    await loginPreferenceRuntime.setPreference({ autoLogin: false });
     const snapshot = await authRuntime.forceLogout(reason);
     const publicBrandSnapshot = await authRuntime.refreshPublicBrandProfile({
       status: snapshot.status,
@@ -31678,7 +32006,11 @@ async function runDesktopStartupSequence(source = 'startup') {
       }
 
       updateStartupStatus({ phase: 'restoring-auth', target: 'unknown' });
-      let restoredAuth = await authRuntime.restore();
+      const loginPreference = await loginPreferenceRuntime.ensureLegacyAutoLoginMigration({
+        hasRestorableSession: authRuntime.hasRestorableSession()
+      });
+      authRuntime.setSessionActivationEnabled(loginPreference.autoLogin);
+      let restoredAuth = loginPreference.autoLogin ? await authRuntime.restore() : authRuntime.snapshot();
       if (restoredAuth.status !== 'authenticated') {
         restoredAuth = await authRuntime.refreshPublicBrandProfile({
           status: restoredAuth.status,
@@ -31790,6 +32122,7 @@ if (!hasSingleInstanceLock) {
     void exitApplication('sigint');
   });
 
+  configureDesktopGpuAccelerationPolicy();
   configureDevRemoteDebugging();
   configureManagedBrowserUserAgentFallback();
   registerInstallerShutdownListenerOnce();
@@ -31829,6 +32162,7 @@ if (!hasSingleInstanceLock) {
 
   app.whenReady().then(() => {
     runtimePerformanceMonitor.startFromEnvironment();
+    scheduleDesktopGpuDiagnostics();
     scheduleStartupAppUpdateCheck();
     void runDesktopStartupSequence('app_ready');
   });

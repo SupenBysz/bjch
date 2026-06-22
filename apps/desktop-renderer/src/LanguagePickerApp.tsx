@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { IconSearch, IconX } from '@tabler/icons-react';
+import { resolveFlagAssetUrl } from './assets/flags/catalog';
 import {
   PORT_LANGUAGE_GROUPS,
   resolvePortLanguageFlag,
@@ -126,6 +127,32 @@ function matchesLabel(
   );
 }
 
+function LanguageFlag({ countryCode }: { countryCode: string }) {
+  if (!countryCode) {
+    return null;
+  }
+
+  const flagUrl = resolveFlagAssetUrl(countryCode);
+  return (
+    <span
+      className="language-picker-item__flag"
+      data-country={countryCode}
+      aria-hidden="true"
+    >
+      {flagUrl ? (
+        <img
+          className="language-picker-item__flag-image"
+          src={flagUrl}
+          alt=""
+          draggable={false}
+        />
+      ) : (
+        <span className="language-picker-item__flag-code">{countryCode}</span>
+      )}
+    </span>
+  );
+}
+
 export function LanguagePickerApp() {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get('locale'));
@@ -219,7 +246,7 @@ export function LanguagePickerApp() {
           <div className="language-picker-current">
             <span>{t(locale, 'common.current')}</span>
             <strong>
-              {selectedFlag ? <span className="language-picker-item__flag">{selectedFlag}</span> : null}
+              <LanguageFlag countryCode={selectedFlag} />
               <span>{selectedLabel}</span>
             </strong>
           </div>
@@ -243,7 +270,7 @@ export function LanguagePickerApp() {
                           className={`language-picker-item${isSelected ? ' language-picker-item--selected' : ''}`}
                           onClick={() => void bridge?.submitLanguagePicker({ value: item.value })}
                         >
-                          <span className="language-picker-item__flag">{item.flag}</span>
+                          <LanguageFlag countryCode={item.flag} />
                           <span>{item.label}</span>
                         </button>
                       );

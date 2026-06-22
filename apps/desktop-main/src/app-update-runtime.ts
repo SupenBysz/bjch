@@ -204,9 +204,12 @@ export function selectDesktopAppIncrementalUpdatePackage(
 
 export function resolvePreferredDesktopAppUpdatePackageDownloadUrl(pkg: DesktopAppUpdatePackageV1) {
   const acceleratedSources = resolvePackageDownloadSources(pkg, 'accelerated');
-  const githubSource = acceleratedSources.find((source) => source.type === 'github');
+  const githubSource = acceleratedSources.find((source) => source.type === 'github' && isStableGitHubReleaseAssetUrl(source.url));
   if (githubSource?.url) {
     return githubSource.url;
+  }
+  if (isStableGitHubReleaseAssetUrl(pkg.downloadUrl)) {
+    return pkg.downloadUrl;
   }
   const firstAcceleratedSource = acceleratedSources.find((source) => source.url);
   if (firstAcceleratedSource?.url) {
@@ -1664,16 +1667,10 @@ export function createDesktopAppUpdateRuntime(
   }
 
   function buildUpdateDownloadHeaders(extra: Record<string, string> = {}) {
-    const headers: Record<string, string> = {
+    return {
       accept: 'application/octet-stream,*/*',
       ...extra
     };
-    const accessToken = options.getAccessToken?.()?.trim();
-    if (accessToken) {
-      headers.Authorization = `Bearer ${accessToken}`;
-      headers['Cache-Control'] = 'no-cache';
-    }
-    return headers;
   }
 
   function resolveDesktopReleaseDownloadEventsUrl(channel: string) {
@@ -2238,6 +2235,9 @@ function resolvePackageDownloadSources(pkg: DesktopAppUpdatePackageV1, role: 'ac
     if (source.role !== role || !source.url || !isHttpsUrl(source.url)) {
       return false;
     }
+    if (isMalformedGeneratedDesktopUpdateSource(source)) {
+      return false;
+    }
     const key = source.url.toLowerCase();
     if (seen.has(key)) {
       return false;
@@ -2266,6 +2266,39 @@ function defaultDownloadSourceLabel(role: 'accelerated' | 'fallback', type: Desk
   if (type === 'oss') return '国内 OSS';
   if (type === 'cdn') return '加速下载';
   return '加速下载';
+}
+
+function isStableGitHubReleaseAssetUrl(value: string | null | undefined) {
+  if (!value) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
+      return false;
+    }
+    return /^\/SupenBysz\/bjch\/releases\/download\/v(?!v)[^/]+\/bjch-[^/]+-(darwin|win)-(x64|arm64)\.(pkg|msi|kt4patch)$/i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function isMalformedGeneratedDesktopUpdateSource(source: DesktopAppUpdateDownloadSourceV1) {
+  if (!source.url) {
+    return false;
+  }
+  if (source.type === 'github') {
+    return !isStableGitHubReleaseAssetUrl(source.url);
+  }
+  if (source.type !== 'cdn' && source.type !== 'asset' && source.type !== 'oss') {
+    return false;
+  }
+  try {
+    const parsed = new URL(source.url);
+    return /^\/SupenBysz\/bjch\/releases\/download\//i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
 }
 
 function isHttpsUrl(value: string) {

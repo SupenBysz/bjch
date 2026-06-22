@@ -163,6 +163,24 @@ test('startup security blocks packaged high risk injection args', async () => {
   assert.equal(report.checks.find((item) => item.id === 'anti-injection')?.riskLevel, 'blocking');
 });
 
+test('startup security allows controlled CDP diagnostic relaunch marker', async () => {
+  const tmpDir = path.join(os.tmpdir(), `kt4-startup-security-cdp-diagnostic-${Date.now()}`);
+  const runtime = createStartupSecurityRuntime({
+    app: createAppStub(tmpDir, false),
+    platform: 'darwin',
+    argv: ['bjch', '--kt4-desktop-cdp-diagnostic'],
+    execArgv: [],
+    env: {},
+    execPath: path.join(tmpDir, 'bjch'),
+    appRoot: tmpDir,
+    resourcesPath: tmpDir
+  });
+
+  const report = await runtime.runStartupSecurityChecks();
+  assert.notEqual(report.status, 'blocked');
+  assert.equal(report.checks.find((item) => item.id === 'anti-injection')?.riskLevel, 'none');
+});
+
 test('startup security does not block source-tree development when manifest is absent', async () => {
   const tmpDir = path.join(os.tmpdir(), `kt4-startup-security-dev-missing-manifest-${Date.now()}`);
   const runtime = createStartupSecurityRuntime({

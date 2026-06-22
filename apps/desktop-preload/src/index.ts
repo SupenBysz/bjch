@@ -119,6 +119,8 @@ import type {
 import type { HostPluginResolutionSnapshot, HostRuntimeSnapshot } from '@kt4/host-core';
 import type {
   DesktopAuthSnapshotV1,
+  DesktopLoginPreferenceV1,
+  DesktopRememberedLoginInfoV1,
   DesktopBusinessDnsModeV1,
   DesktopBusinessDnsProviderIdV1,
   DesktopLocalPersistenceSnapshotV1,
@@ -127,6 +129,7 @@ import type {
   DesktopQuickPhraseCustomerSendStateListRequestV1,
   DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
   DesktopQuickPhraseCustomerSendStateV1,
+  DesktopGpuAccelerationSnapshotV1,
   DesktopRuntimePerformanceSnapshotV1,
   DesktopWorkspaceStatusBarRuntimeSnapshotV1,
   DesktopPlatformInstanceStatusV1,
@@ -872,13 +875,19 @@ export interface DesktopBridgeApi {
   onStartupStatusChanged(listener: (status: DesktopStartupStatusPayload) => void): () => void;
   onAuthSessionExpired(listener: (payload: DesktopAuthSessionExpiredPayload) => void): () => void;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
+  getLoginPreference(): Promise<DesktopLoginPreferenceV1>;
+  setLoginPreference(args: { rememberLoginInfo?: boolean; autoLogin?: boolean }): Promise<DesktopLoginPreferenceV1>;
+  getRememberedLoginInfo(): Promise<DesktopRememberedLoginInfoV1 | null>;
+  clearRememberedLoginInfo(): Promise<DesktopLoginPreferenceV1>;
   setUiLocale(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; appTitle: string }>;
   getUiLanguageMessages(args: { locale: DesktopUiLocale }): Promise<DesktopUiLanguageMessagesSnapshot>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   getRuntimePerformanceSnapshot(): Promise<DesktopRuntimePerformanceSnapshotV1>;
+  getGpuAccelerationSnapshot(): Promise<DesktopGpuAccelerationSnapshotV1>;
+  restartWithCdpDiagnostics(): Promise<void>;
   getWorkspaceStatusBarRuntimeSnapshot(): Promise<DesktopWorkspaceStatusBarRuntimeSnapshotV1>;
   getTranslationDailyUsage(args?: DesktopTranslationDailyUsageRequestV1): Promise<DesktopTranslationDailyUsageResultV1>;
-  login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
+  login(args: { username: string; password: string; rememberLoginInfo?: boolean }): Promise<DesktopAuthSnapshotV1>;
   switchActiveContext(args: { contextId: string }): Promise<DesktopAuthSnapshotV1>;
   verifyRegisterInvitation(args: Kt4InvitationVerifyRequestV1): Promise<Kt4InvitationVerifyResultV1>;
   registerAccount(args: Kt4InvitationAcceptRequestV1): Promise<Kt4InvitationAcceptResultV1>;
@@ -1553,10 +1562,23 @@ export interface RuntimeClipboardCopyTextResult {
   error?: string;
 }
 
+export type RuntimeWorkspaceZoomAction = 'increase' | 'decrease' | 'reset';
+
+export interface RuntimeWorkspaceZoomState {
+  version: 1;
+  zoomFactor: number;
+  minZoomFactor: number;
+  maxZoomFactor: number;
+  defaultZoomFactor: number;
+  disabled: boolean;
+}
+
 export interface RuntimeBridgeApi {
   target: RuntimeBridgeTargetMetaV1 | null;
   setTarget(target: RuntimeBridgeTargetMetaV1): RuntimeBridgeTargetMetaV1;
   copyText(args: RuntimeClipboardCopyTextRequest): Promise<RuntimeClipboardCopyTextResult>;
+  getWorkspaceZoomState(): Promise<RuntimeWorkspaceZoomState>;
+  requestWorkspaceZoom(args: { action: RuntimeWorkspaceZoomAction }): Promise<RuntimeWorkspaceZoomState>;
   emit(type: RuntimeInjectionSignalTypeV1, payload: Record<string, unknown>): Promise<void>;
   requestTranslationPreviewContext(
     args: ConversationTranslationPreviewContextRequestV1
@@ -1793,6 +1815,18 @@ const bridgeApi: DesktopBridgeApi = {
   async getAuthSnapshot() {
     return invokeDesktopChannel('get-auth-snapshot');
   },
+  async getLoginPreference() {
+    return invokeDesktopChannel('get-login-preference');
+  },
+  async setLoginPreference(args) {
+    return invokeDesktopChannel('set-login-preference', args);
+  },
+  async getRememberedLoginInfo() {
+    return invokeDesktopChannel('get-remembered-login-info');
+  },
+  async clearRememberedLoginInfo() {
+    return invokeDesktopChannel('clear-remembered-login-info');
+  },
   async setUiLocale(args) {
     return invokeDesktopChannel('set-ui-locale', args);
   },
@@ -1804,6 +1838,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getRuntimePerformanceSnapshot() {
     return invokeDesktopChannel('get-runtime-performance-snapshot');
+  },
+  async getGpuAccelerationSnapshot() {
+    return invokeDesktopChannel('get-gpu-acceleration-snapshot');
+  },
+  async restartWithCdpDiagnostics() {
+    await invokeDesktopChannel('restart-with-cdp-diagnostics');
   },
   async getWorkspaceStatusBarRuntimeSnapshot() {
     return invokeDesktopChannel('get-workspace-statusbar-runtime-snapshot');
@@ -2819,6 +2859,27 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       occurredAt: args?.occurredAt ?? new Date().toISOString()
     });
   },
+  async getWorkspaceZoomState() {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-get-workspace-zoom-state', {
+      ...runtimeTarget,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async requestWorkspaceZoom(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-request-workspace-zoom', {
+      ...runtimeTarget,
+      action: args?.action,
+      occurredAt: new Date().toISOString()
+    });
+  },
   async emit(type, payload) {
     if (!runtimeTarget) {
       throw new Error('runtime bridge target unavailable');
@@ -3055,6 +3116,9 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       replyType: args?.replyType,
       tag: args?.tag,
       ownerQuery: args?.ownerQuery,
+      sortBy: args?.sortBy,
+      sortDirection: args?.sortDirection,
+      pinnedFirst: args?.pinnedFirst,
       limit: args?.limit,
       offset: args?.offset
     });

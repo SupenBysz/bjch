@@ -89,10 +89,14 @@ test('windows MSI package script closes running client before install and keeps 
     assert.match(wxs, /CustomAction Id="CloseRunningApplicationBeforeInstall" BinaryKey="WixCA" DllEntry="WixQuietExec"/);
     assert.match(wxs, /CustomAction Id="SetCloseRunningApplicationBeforeInstallSilent" Property="WixQuietExecCmdLine"/);
     assert.match(wxs, /CustomAction Id="CloseRunningApplicationBeforeInstallSilent" BinaryKey="WixCA" DllEntry="WixQuietExec"/);
+    assert.match(wxs, /CustomAction Id="SetCleanupInstallFolderBeforeInstall" Property="WixQuietExecCmdLine"/);
+    assert.match(wxs, /CustomAction Id="CleanupInstallFolderBeforeInstall" BinaryKey="WixCA" DllEntry="WixQuietExec"/);
     assert.match(wxs, /Publish Dialog="VerifyReadyDlg" Control="Install" Event="DoAction" Value="SetCloseRunningApplicationBeforeInstall" Order="1"/);
     assert.match(wxs, /Publish Dialog="VerifyReadyDlg" Control="Install" Event="DoAction" Value="CloseRunningApplicationBeforeInstall" Order="2"/);
     assert.match(wxs, /Custom Action="SetCloseRunningApplicationBeforeInstallSilent" Before="CloseRunningApplicationBeforeInstallSilent">UILevel &lt; 4 AND NOT REMOVE/);
     assert.match(wxs, /Custom Action="CloseRunningApplicationBeforeInstallSilent" Before="InstallValidate">UILevel &lt; 4 AND NOT REMOVE/);
+    assert.match(wxs, /Custom Action="SetCleanupInstallFolderBeforeInstall" Before="CleanupInstallFolderBeforeInstall">NOT REMOVE/);
+    assert.match(wxs, /Custom Action="CleanupInstallFolderBeforeInstall" After="RemoveExistingProducts">NOT REMOVE/);
     assert.match(wxs, /-EncodedCommand /);
     assert.match(wxs, /&quot;\[SystemFolder\]cmd\.exe&quot; \/d \/c set &quot;BJCH_INSTALL_ROOT=\[INSTALLFOLDER\]&quot; &amp;&amp; &quot;\[WindowsFolder\]Sysnative\\WindowsPowerShell\\v1\.0\\powershell\.exe&quot;/);
     assert.doesNotMatch(wxs, /-EncodedCommand [A-Za-z0-9+/=]+ &quot;\[INSTALLFOLDER\]&quot;/);
@@ -103,7 +107,7 @@ test('windows MSI package script closes running client before install and keeps 
     assert.match(wxs, /WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed/);
 
     const commands = [...wxs.matchAll(/Value="(&quot;\[SystemFolder\]cmd\.exe[^"]+)"/g)].map((match) => match[1]);
-    assert.ok(commands.length >= 2);
+    assert.ok(commands.length >= 3);
     const scripts = commands.map((command) => {
       const encoded = command.match(/-EncodedCommand ([A-Za-z0-9+/=]+)/)?.[1];
       assert.ok(encoded, `missing encoded PowerShell command: ${command}`);
@@ -123,6 +127,11 @@ test('windows MSI package script closes running client before install and keeps 
     assert.match(scripts[1], /Stop-Process -Id \$process\.Id -Force/);
     assert.doesNotMatch(scripts[1], /检测到宝金出海/);
     assert.doesNotMatch(scripts[1], /StartsWith\(\$root\)/);
+    assert.match(scripts[2], /Remove-Item -Recurse -Force/);
+    assert.match(scripts[2], /LOCALAPPDATA/);
+    assert.match(scripts[2], /Programs/);
+    assert.match(scripts[2], /BJCH/);
+    assert.match(scripts[2], /\$resolvedRoot -ne \$expectedRoot/);
     for (const command of commands) {
       assert.ok(command.length < 8100, `custom action command is too long: ${command.length}`);
     }

@@ -16,6 +16,9 @@ const preloadPath = path.join(repoRoot, 'apps/desktop-preload/src/index.ts');
 const quickPhraseClientPath = path.join(repoRoot, 'apps/desktop-renderer/src/quickPhraseClient.ts');
 const quickPhraseWorkspacePath = path.join(repoRoot, 'apps/desktop-renderer/src/QuickPhraseWorkspace.tsx');
 const quickPhrasePinMenuPath = path.join(repoRoot, 'apps/desktop-renderer/src/QuickPhrasePinMenu.tsx');
+const socialQuickToolbarPath = path.join(repoRoot, 'apps/desktop-main/src/social-quick-toolbar-injection.ts');
+const whatsappRuntimeInjectionPath = path.join(repoRoot, 'apps/desktop-main/src/whatsapp-runtime-injection.ts');
+const telegramRuntimeInjectionPath = path.join(repoRoot, 'apps/desktop-main/src/telegram-runtime-injection.ts');
 
 test('social quick phrase filters are configured from settings and rendered as compact chips', async () => {
   const appSource = await fs.readFile(appPath, 'utf8');
@@ -34,7 +37,9 @@ test('social quick phrase filters are configured from settings and rendered as c
   assert.match(appSource, /socialQuickPhraseSelectedTags/);
   assert.match(appSource, /quickPhraseMatchesSelectedTags/);
   assert.match(appSource, /selectedTags\.every/);
-  assert.match(appSource, /selectPrimarySocialQuickPhraseTag/);
+  assert.match(appSource, /quickPhraseMatchesSocialSearch/);
+  assert.match(appSource, /quickPhraseMatchesSocialCategory/);
+  assert.match(appSource, /buildSocialQuickPhraseLocalView/);
   assert.match(appSource, /showTagFilters/);
   assert.match(appSource, /showCategoryFilters/);
   assert.match(appSource, /hiddenTags/);
@@ -95,13 +100,85 @@ test('social quick phrase dock width is resizable and locally persisted', async 
   assert.match(cssSource, /data-dock-resizing='true'/);
 });
 
+test('workspace zoom controls live in the host platform tool rail and status bar shows runtime device metrics', async () => {
+  const appSource = await fs.readFile(appPath, 'utf8');
+  const cssSource = await fs.readFile(cssPath, 'utf8');
+  const toolbarSource = await fs.readFile(socialQuickToolbarPath, 'utf8');
+  const desktopMainIndexSource = await fs.readFile(desktopMainIndexPath, 'utf8');
+  const preloadSource = await fs.readFile(preloadPath, 'utf8');
+  const whatsappSource = await fs.readFile(whatsappRuntimeInjectionPath, 'utf8');
+  const telegramSource = await fs.readFile(telegramRuntimeInjectionPath, 'utf8');
+
+  assert.doesNotMatch(appSource, /workspace-statusbar__zoom-button/);
+  assert.doesNotMatch(appSource, /workspace-statusbar__zoom-value/);
+  assert.doesNotMatch(cssSource, /workspace-statusbar__zoom/);
+  assert.match(appSource, /workspace-statusbar__device/);
+  assert.match(appSource, /workspace-statusbar__architecture/);
+  assert.match(appSource, /workspace-statusbar__gpu/);
+  assert.match(appSource, /workspace-statusbar__memory/);
+  assert.match(appSource, /IconCircuitCell/);
+  assert.match(appSource, /GpuCardStatusIcon/);
+  assert.match(appSource, /IconZoomIn/);
+  assert.match(appSource, /IconZoomOut/);
+  assert.match(appSource, /platform-tool-rail__zoom/);
+  assert.match(appSource, /platform-tool-rail__zoom-value/);
+  assert.match(appSource, /workspaceZoomPercent/);
+  assert.match(appSource, /重置为 100%/);
+  assert.match(appSource, /size=\{32\}/);
+  assert.match(appSource, /handleWorkspaceZoomStep\(0\.1\)/);
+  assert.match(appSource, /handleWorkspaceZoomStep\(-0\.1\)/);
+  assert.match(appSource, /onClick=\{handleWorkspaceZoomReset\}/);
+  assert.doesNotMatch(appSource, /isWorkspaceZoomAtDefault/);
+  assert.match(cssSource, /platform-tool-rail__zoom\s*\{[\s\S]*margin-top:\s*auto/);
+  assert.match(cssSource, /platform-tool-rail__zoom\s*\{[\s\S]*border-radius:\s*13px/);
+  assert.match(cssSource, /platform-tool-rail__zoom > span:not\(:last-child\)/);
+  assert.match(cssSource, /platform-tool-rail__zoom-button\s*\{[\s\S]*width:\s*32px !important/);
+  assert.match(cssSource, /platform-tool-rail__zoom-value/);
+  assert.match(cssSource, /platform-tool-rail__zoom-value\s*\{[\s\S]*display:\s*flex !important/);
+  assert.match(cssSource, /platform-tool-rail__zoom-value\s*\{[\s\S]*align-items:\s*center !important/);
+  assert.match(cssSource, /platform-tool-rail__zoom-value\s*\{[\s\S]*justify-content:\s*center !important/);
+  assert.match(cssSource, /font-variant-numeric:\s*tabular-nums/);
+  assert.doesNotMatch(appSource, /IconDeviceDesktop/);
+  assert.match(appSource, /gpuAccelerationSnapshot\?\.accelerated === true/);
+
+  assert.match(toolbarSource, /const enableWorkspaceZoom = featureConfig\.workspaceZoom !== false && featureConfig\.zoom !== false/);
+  assert.match(toolbarSource, /const showRail = featureConfig\.rail !== false \|\| enableWorkspaceZoom/);
+  assert.match(toolbarSource, /kt4-social-quick-toolbar__zoom/);
+  assert.match(toolbarSource, /createZoomInIconMarkup/);
+  assert.match(toolbarSource, /createZoomResetIconMarkup/);
+  assert.match(toolbarSource, /createZoomOutIconMarkup/);
+  assert.match(toolbarSource, /margin-top:auto/);
+  assert.match(toolbarSource, /if \(enableWorkspaceZoom\) \{\s*rail\.appendChild\(zoomControls\);/);
+  assert.doesNotMatch(toolbarSource, /if \(showRail\) \{\s*rail\.appendChild\(zoomControls\);/);
+  assert.match(toolbarSource, /requestWorkspaceZoom\('increase'\)/);
+  assert.match(toolbarSource, /requestWorkspaceZoom\('reset'\)/);
+  assert.match(toolbarSource, /requestWorkspaceZoom\('decrease'\)/);
+  assert.match(toolbarSource, /window\.__kt4SetWorkspaceZoomState/);
+  assert.match(whatsappSource, /workspaceZoom:\s*false,\s*zoom:\s*false/);
+  assert.match(telegramSource, /workspaceZoom:\s*false,\s*zoom:\s*false/);
+
+  assert.match(preloadSource, /RuntimeWorkspaceZoomState/);
+  assert.match(preloadSource, /runtime-get-workspace-zoom-state/);
+  assert.match(preloadSource, /runtime-request-workspace-zoom/);
+  assert.match(desktopMainIndexSource, /buildRuntimeWorkspaceZoomState/);
+  assert.match(desktopMainIndexSource, /runtime-get-workspace-zoom-state/);
+  assert.match(desktopMainIndexSource, /runtime-request-workspace-zoom/);
+  assert.match(desktopMainIndexSource, /emitRuntimeWorkspaceZoomStateToAllWebContents/);
+  assert.match(whatsappSource, /getWorkspaceZoomState: \(\) => bridge\.getWorkspaceZoomState\(\)/);
+  assert.match(whatsappSource, /requestWorkspaceZoom: \(args\) => bridge\.requestWorkspaceZoom\(args\)/);
+  assert.match(telegramSource, /getWorkspaceZoomState: \(\) => bridge\.getWorkspaceZoomState\(\)/);
+  assert.match(telegramSource, /requestWorkspaceZoom: \(args\) => bridge\.requestWorkspaceZoom\(args\)/);
+});
+
 test('social quick phrase conversation switch uses scoped runtime cache without clearing the list', async () => {
   const appSource = await fs.readFile(appPath, 'utf8');
 
   assert.match(appSource, /MAX_SOCIAL_QUICK_PHRASE_RUNTIME_SCOPE_CACHE_ENTRIES = 200/);
   assert.match(appSource, /MAX_SOCIAL_QUICK_PHRASE_LIST_CACHE_ENTRIES = 40/);
+  assert.match(appSource, /SOCIAL_QUICK_PHRASE_LOCAL_CACHE_PAGE_SIZE = 200/);
   assert.match(appSource, /socialQuickPhraseConversationFilterCacheRef/);
   assert.match(appSource, /socialQuickPhraseListCacheRef/);
+  assert.match(appSource, /socialQuickPhraseAllListSnapshot/);
   assert.match(appSource, /socialQuickPhraseSentStateCacheRef/);
   assert.match(appSource, /touchLimitedMapEntry/);
   assert.match(appSource, /getLimitedMapEntry/);
@@ -133,10 +210,24 @@ test('social quick phrase conversation switch uses scoped runtime cache without 
   assert.notEqual(listLoadStart, -1);
   const listLoadSnippet = appSource.slice(listLoadStart, appSource.indexOf('return () => {', listLoadStart));
   assert.match(listLoadSnippet, /const cachedList = getLimitedMapEntry\(socialQuickPhraseListCacheRef\.current, listCacheKey\)/);
-  assert.match(listLoadSnippet, /setSocialQuickPhraseLoading\(!cachedList\)/);
+  assert.match(listLoadSnippet, /setSocialQuickPhraseAllListSnapshot\(cachedList\)/);
+  assert.match(listLoadSnippet, /setSocialQuickPhraseLoading\(true\)/);
   assert.match(listLoadSnippet, /socialQuickPhraseListRequestSeqRef\.current !== requestSeq/);
   assert.match(listLoadSnippet, /touchLimitedMapEntry\(\s*socialQuickPhraseListCacheRef\.current/);
-  assert.match(listLoadSnippet, /}, socialQuickPhraseQuery\.trim\(\) \? 180 : 0\)/);
+  assert.match(listLoadSnippet, /loadAllPhrasePages/);
+  assert.match(listLoadSnippet, /platform: selectedPlatform/);
+  assert.match(listLoadSnippet, /limit: SOCIAL_QUICK_PHRASE_LOCAL_CACHE_PAGE_SIZE/);
+  assert.doesNotMatch(listLoadSnippet, /socialQuickPhraseQuery/);
+  assert.doesNotMatch(listLoadSnippet, /socialQuickPhraseSelectedTags/);
+  assert.doesNotMatch(listLoadSnippet, /socialQuickPhraseCategoryFilter/);
+
+  const localViewStart = appSource.indexOf('const view = buildSocialQuickPhraseLocalView');
+  assert.notEqual(localViewStart, -1);
+  const localViewSnippet = appSource.slice(localViewStart, appSource.indexOf('setSocialQuickPhraseError(null);', localViewStart));
+  assert.match(localViewSnippet, /query: socialQuickPhraseQuery/);
+  assert.match(localViewSnippet, /categoryFilter: socialQuickPhraseCategoryFilter/);
+  assert.match(localViewSnippet, /selectedTags: socialQuickPhraseSelectedTags/);
+  assert.doesNotMatch(localViewSnippet, /quickPhraseClient/);
 
   const sendStateStart = appSource.indexOf('const cachedSnapshot = socialQuickPhraseSendScopeKey');
   assert.notEqual(sendStateStart, -1);
@@ -201,23 +292,22 @@ test('social quick phrase sorting is global and custom reorder is guarded', asyn
   assert.match(desktopMainIndexSource, /pinnedFirst: typeof request\.pinnedFirst === 'boolean'/);
   assert.match(preloadSource, /quick-phrase-set-pinned/);
   assert.match(preloadSource, /quick-phrase-move/);
+  assert.match(preloadSource, /sortBy: args\?\.sortBy/);
+  assert.match(preloadSource, /sortDirection: args\?\.sortDirection/);
+  assert.match(preloadSource, /pinnedFirst: args\?\.pinnedFirst/);
   assert.match(rendererClientSource, /supportsQuickPhrasePinned/);
   assert.match(rendererClientSource, /supportsQuickPhraseReorder/);
   assert.match(rendererClientSource, /setPinned\(phraseId: string/);
   assert.match(rendererClientSource, /movePhrase\(phraseId: string/);
 
   assert.match(appSource, /type SocialQuickPhraseSortMode = 'created_desc' \| 'created_asc' \| 'custom'/);
-  assert.match(appSource, /resolveSocialQuickPhraseListSortRequest/);
-  assert.match(appSource, /sortBy: 'createdAt'/);
-  assert.match(appSource, /sortBy: 'sortOrder'/);
   assert.match(appSource, /pinnedFirst: true/);
   assert.match(appSource, /compareQuickPhrasePinnedPriority/);
   assert.match(appSource, /resolveQuickPhrasePinScope/);
   assert.match(appSource, /function isQuickPhraseGloballyPinned/);
-  assert.match(appSource, /mergeGlobalPinnedQuickPhrasesForCategoryFilter/);
-  assert.match(appSource, /globalPinnedBypassRequest/);
-  assert.match(appSource, /loadGlobalPinnedBypassPhrases/);
-  assert.match(appSource, /isQuickPhraseGloballyPinned\(phrase\) \|\| phraseBelongsToSelectedCategory\(phrase\)/);
+  assert.match(appSource, /quickPhraseMatchesSocialCategory/);
+  assert.match(appSource, /isQuickPhraseGloballyPinned\(phrase\)/);
+  assert.match(appSource, /buildSocialQuickPhraseLocalView/);
   assert.match(appSource, /resolveSocialQuickPhraseReorderScope/);
   assert.match(appSource, /handleSetSocialQuickPhrasePinned/);
   assert.match(appSource, /quickPhraseClient\.setPinned/);
