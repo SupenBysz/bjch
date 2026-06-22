@@ -838,6 +838,36 @@ function configureGeolocationPermissions() {
   });
 }
 
+const workspaceSocialNotificationPermissionSessions = new WeakSet<Session>();
+
+function configureWorkspaceSocialNotificationPermissions(partitionSession: Session, binding: WorkspaceBrowserBinding) {
+  if (workspaceSocialNotificationPermissionSessions.has(partitionSession)) {
+    return;
+  }
+
+  partitionSession.setPermissionCheckHandler((_webContents, permission) => {
+    if (permission === 'notifications') {
+      return false;
+    }
+
+    return true;
+  });
+  partitionSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    if (permission === 'notifications') {
+      callback(false);
+      return;
+    }
+
+    callback(true);
+  });
+  workspaceSocialNotificationPermissionSessions.add(partitionSession);
+  console.info('[workspace-browser] social notification permission disabled', {
+    instanceId: binding.instanceId,
+    platform: binding.platform,
+    partitionKey: binding.partitionKey
+  });
+}
+
 interface PilotHostBinding {
   platform: 'telegram' | 'whatsapp' | 'line';
   accountId: string;
@@ -9028,6 +9058,7 @@ function applyWorkspaceBrowserBindingToHandle(
   binding: WorkspaceBrowserBinding
 ) {
   handle.binding = binding;
+  configureWorkspaceSocialNotificationPermissions(handle.view.webContents.session, binding);
   syncWorkspaceRuntimeController(handle);
   applyManagedBrowserUserAgentToWebContents(handle.view.webContents, binding.userAgent);
   ensureWorkspaceManagedBrowserRequestHeaderHook(handle.view.webContents.session, binding);
@@ -20400,6 +20431,7 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
   }
 
   enforceWorkspaceBrowserPoolLimit(binding.instanceId);
+  configureWorkspaceSocialNotificationPermissions(session.fromPartition(binding.partitionKey), binding);
   await applyWorkspaceSessionProxy(binding).catch((error) => {
     void markWorkspaceProxyApplyResult(binding, error instanceof Error ? error : new Error(String(error)));
     console.warn('[workspace-browser] failed to apply session proxy', {

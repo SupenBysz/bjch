@@ -70,3 +70,34 @@ test('workspace browser preserves existing KT4 runtime theme bridge', () => {
   assert.match(source, /kt4-desktop-theme-change/);
   assert.match(source, /kt4-desktop:set-workspace-runtime-theme/);
 });
+
+test('workspace social BrowserView sessions disable native web notifications without clearing login data', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const permissionSectionStart = source.indexOf('function configureWorkspaceSocialNotificationPermissions');
+  assert.notEqual(permissionSectionStart, -1);
+  const permissionSectionEnd = source.indexOf('interface PilotHostBinding', permissionSectionStart);
+  assert.notEqual(permissionSectionEnd, -1);
+  const permissionSection = source.slice(permissionSectionStart, permissionSectionEnd);
+  const createSectionStart = source.indexOf('async function createWorkspaceBrowserViewHandle');
+  assert.notEqual(createSectionStart, -1);
+  const createSectionEnd = source.indexOf('async function ensureWorkspaceBrowserView', createSectionStart);
+  assert.notEqual(createSectionEnd, -1);
+  const createSection = source.slice(createSectionStart, createSectionEnd);
+  const reuseSectionStart = source.indexOf('function applyWorkspaceBrowserBindingToHandle');
+  assert.notEqual(reuseSectionStart, -1);
+  const reuseSectionEnd = source.indexOf('function buildDeviceRuntimeSummary', reuseSectionStart);
+  assert.notEqual(reuseSectionEnd, -1);
+  const reuseSection = source.slice(reuseSectionStart, reuseSectionEnd);
+
+  assert.match(source, /workspaceSocialNotificationPermissionSessions = new WeakSet<Session>\(\)/);
+  assert.match(permissionSection, /partitionSession\.setPermissionCheckHandler/);
+  assert.match(permissionSection, /partitionSession\.setPermissionRequestHandler/);
+  assert.match(permissionSection, /permission === 'notifications'/);
+  assert.match(permissionSection, /return false;/);
+  assert.match(permissionSection, /callback\(false\);/);
+  assert.match(permissionSection, /return true;/);
+  assert.match(permissionSection, /callback\(true\);/);
+  assert.doesNotMatch(permissionSection, /clearStorageData|clearCache|clearHostResolverCache|clearCodeCaches/);
+  assert.match(createSection, /configureWorkspaceSocialNotificationPermissions\(session\.fromPartition\(binding\.partitionKey\), binding\);/);
+  assert.match(reuseSection, /configureWorkspaceSocialNotificationPermissions\(handle\.view\.webContents\.session, binding\);/);
+});
