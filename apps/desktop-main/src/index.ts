@@ -1173,6 +1173,47 @@ interface AccountMenuWindowHandle {
   closeListeners: Array<() => void>;
 }
 
+type PrivacyGuardReason = 'manual' | 'startup_restore';
+
+interface PrivacyGuardState {
+  active: boolean;
+  lockedAt?: string | null;
+  reason?: PrivacyGuardReason | null;
+  userId?: string | null;
+  username?: string | null;
+}
+
+interface PrivacyGuardWindowPayload {
+  locale: DesktopBrandLocale;
+  theme?: DesktopWindowTheme;
+  username?: string | null;
+  lockedAt?: string | null;
+  reason?: PrivacyGuardReason | null;
+  labels: {
+    title: string;
+    subtitle: string;
+    password: string;
+    unlock: string;
+    unlocking: string;
+    logout: string;
+    minimize: string;
+    passwordRequired: string;
+    invalidPassword: string;
+    unlockFailed: string;
+  };
+  nonce?: number;
+}
+
+interface PrivacyGuardWindowHandle {
+  window: BrowserWindow;
+  parent: BrowserWindow;
+  locale: DesktopBrandLocale;
+  theme: DesktopWindowTheme;
+  payload: PrivacyGuardWindowPayload;
+  closeListeners: Array<() => void>;
+  allowClose: boolean;
+}
+
 interface NetworkLogWindowHandle {
   window: BrowserWindow;
   locale: DesktopBrandLocale;
@@ -7752,6 +7793,7 @@ let announcementDetailWindowHandle: AnnouncementDetailWindowHandle | null = null
 let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
 let changePasswordWindowHandle: ChangePasswordWindowHandle | null = null;
 let accountMenuWindowHandle: AccountMenuWindowHandle | null = null;
+let privacyGuardWindowHandle: PrivacyGuardWindowHandle | null = null;
 let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
 let appUpdateWindowHandle: AppUpdateWindowHandle | null = null;
 let pluginDiagnosticsWindowHandle: PluginDiagnosticsWindowHandle | null = null;
@@ -7776,8 +7818,12 @@ let forceExitTimer: NodeJS.Timeout | null = null;
 let defaultSessionHookInstalled = false;
 let avatarCacheProtocolRegistered = false;
 let conversationArchiveInitialized = false;
+let privacyGuardState: PrivacyGuardState = { active: false };
 
 const FORCE_EXIT_AFTER_MS = 8000;
+const PRIVACY_GUARD_WINDOW_WIDTH = 440;
+const PRIVACY_GUARD_WINDOW_HEIGHT = 560;
+const PRIVACY_GUARD_WINDOW_PADDING = 24;
 
 function configureDevRemoteDebugging() {
   if (!IS_DESKTOP_DEV_MODE && !IS_DESKTOP_REMOTE_DEBUGGING_EXPLICITLY_ENABLED && !IS_DESKTOP_CDP_DIAGNOSTIC_RELAUNCH) {
@@ -24507,6 +24553,7 @@ function closeApplicationWindows() {
 async function exitApplication(source = 'exit_application') {
   isQuitting = true;
   isHandlingPrimaryWindowClose = false;
+  allowPrivacyGuardWindowClose();
   scheduleForcedExit(source);
 
   await runShutdownCleanup(source);
@@ -24570,6 +24617,10 @@ async function requestLogoutAndQuit(
 
 async function handlePrimaryWindowClose(mainWindow: BrowserWindow) {
   if (isQuitting || isHandlingPrimaryWindowClose) {
+    return;
+  }
+
+  if (privacyGuardState.active && focusPrivacyGuardWindow()) {
     return;
   }
 
@@ -24744,6 +24795,430 @@ function closeAccountMenuWindow() {
 
   if (accountMenuWindowHandle === currentHandle) {
     disposeAccountMenuWindowHandle(currentHandle);
+  }
+}
+
+function resolvePrivacyGuardStateFilePath() {
+  return path.join(app.getPath('userData'), 'state', 'privacy-guard-state.json');
+}
+
+function buildPrivacyGuardTimestamp() {
+  return new Date().toISOString();
+}
+
+function normalizePrivacyGuardState(candidate: unknown): PrivacyGuardState {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+    return { active: false };
+  }
+  const record = candidate as Record<string, unknown>;
+  const reason = record.reason === 'startup_restore' ? 'startup_restore' : record.reason === 'manual' ? 'manual' : null;
+  return {
+    active: record.active === true,
+    lockedAt: typeof record.lockedAt === 'string' && record.lockedAt.trim() ? record.lockedAt.trim() : null,
+    reason,
+    userId: typeof record.userId === 'string' && record.userId.trim() ? record.userId.trim() : null,
+    username: typeof record.username === 'string' && record.username.trim() ? record.username.trim() : null
+  };
+}
+
+async function readPrivacyGuardStateFromDisk(): Promise<PrivacyGuardState> {
+  try {
+    const raw = await readFile(resolvePrivacyGuardStateFilePath(), 'utf8');
+    return normalizePrivacyGuardState(JSON.parse(raw));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      console.warn('[privacy-guard] failed to read persisted state', {
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+    return { active: false };
+  }
+}
+
+async function persistPrivacyGuardState(nextState: PrivacyGuardState) {
+  const filePath = resolvePrivacyGuardStateFilePath();
+  await mkdir(path.dirname(filePath), { recursive: true });
+  await writeFile(
+    filePath,
+    JSON.stringify(
+      {
+        active: nextState.active === true,
+        lockedAt: nextState.lockedAt ?? null,
+        reason: nextState.reason ?? null,
+        userId: nextState.userId ?? null,
+        username: nextState.username ?? null
+      },
+      null,
+      2
+    ),
+    'utf8'
+  );
+}
+
+function buildPrivacyGuardWindowLabels(locale: DesktopBrandLocale): PrivacyGuardWindowPayload['labels'] {
+  if (isChineseDesktopUiLocale(locale)) {
+    return {
+      title: '离开保护',
+      subtitle: '客户端内容已隐藏。请输入当前账号密码以继续使用。',
+      password: '当前账号密码',
+      unlock: '解除保护',
+      unlocking: '验证中...',
+      logout: '退出登陆',
+      minimize: '最小化',
+      passwordRequired: '请输入当前账号密码。',
+      invalidPassword: '密码不正确，请重新输入。',
+      unlockFailed: '解除保护失败，请稍后重试。'
+    };
+  }
+  return {
+    title: 'Away protection',
+    subtitle: 'Client content is hidden. Enter the current account password to continue.',
+    password: 'Current password',
+    unlock: 'Unlock',
+    unlocking: 'Verifying...',
+    logout: 'Log out',
+    minimize: 'Minimize',
+    passwordRequired: 'Enter the current account password.',
+    invalidPassword: 'The password is incorrect. Try again.',
+    unlockFailed: 'Unable to unlock. Try again later.'
+  };
+}
+
+function buildPrivacyGuardWindowPayload(
+  locale: DesktopBrandLocale,
+  theme: DesktopWindowTheme,
+  state: PrivacyGuardState = privacyGuardState
+): PrivacyGuardWindowPayload {
+  const authSnapshot = authRuntime.snapshot();
+  return {
+    locale,
+    theme,
+    username: state.username ?? authSnapshot.username ?? null,
+    lockedAt: state.lockedAt ?? null,
+    reason: state.reason ?? null,
+    labels: buildPrivacyGuardWindowLabels(locale),
+    nonce: Date.now()
+  };
+}
+
+function resolvePrivacyGuardWindowBounds(parentWindow: BrowserWindow) {
+  const parentBounds = parentWindow.getBounds();
+  const displayBounds = screen.getDisplayMatching(parentBounds).workArea;
+  const availableWidth = Math.max(360, displayBounds.width - PRIVACY_GUARD_WINDOW_PADDING * 2);
+  const availableHeight = Math.max(460, displayBounds.height - PRIVACY_GUARD_WINDOW_PADDING * 2);
+  const width = Math.min(PRIVACY_GUARD_WINDOW_WIDTH, availableWidth);
+  const height = Math.min(PRIVACY_GUARD_WINDOW_HEIGHT, availableHeight);
+  const centeredX = Math.round(parentBounds.x + (parentBounds.width - width) / 2);
+  const centeredY = Math.round(parentBounds.y + (parentBounds.height - height) / 2);
+  const x = Math.min(
+    Math.max(displayBounds.x + PRIVACY_GUARD_WINDOW_PADDING, centeredX),
+    displayBounds.x + displayBounds.width - width - PRIVACY_GUARD_WINDOW_PADDING
+  );
+  const y = Math.min(
+    Math.max(displayBounds.y + PRIVACY_GUARD_WINDOW_PADDING, centeredY),
+    displayBounds.y + displayBounds.height - height - PRIVACY_GUARD_WINDOW_PADDING
+  );
+
+  return { x, y, width, height };
+}
+
+function focusPrivacyGuardWindow() {
+  const currentHandle = privacyGuardWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return false;
+  }
+  if (!currentHandle.parent.isDestroyed() && currentHandle.parent.isMinimized()) {
+    currentHandle.parent.restore();
+  }
+  if (currentHandle.window.isMinimized()) {
+    currentHandle.window.restore();
+  }
+  currentHandle.window.show();
+  currentHandle.window.focus();
+  return true;
+}
+
+function minimizePrivacyGuardWindow() {
+  const currentHandle = privacyGuardWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return false;
+  }
+
+  if (!currentHandle.parent.isDestroyed() && !currentHandle.parent.isMinimized()) {
+    currentHandle.parent.minimize();
+  }
+  if (!currentHandle.window.isMinimized()) {
+    currentHandle.window.minimize();
+  }
+  return true;
+}
+
+function allowPrivacyGuardWindowClose() {
+  const currentHandle = privacyGuardWindowHandle;
+  if (currentHandle) {
+    currentHandle.allowClose = true;
+  }
+}
+
+function disposePrivacyGuardWindowHandle(handle: PrivacyGuardWindowHandle) {
+  handle.closeListeners.splice(0).forEach((dispose) => {
+    try {
+      dispose();
+    } catch {
+      // best-effort listener cleanup
+    }
+  });
+
+  if (privacyGuardWindowHandle === handle) {
+    privacyGuardWindowHandle = null;
+  }
+}
+
+function syncPrivacyGuardWindowBounds() {
+  const currentHandle = privacyGuardWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed() || currentHandle.parent.isDestroyed()) {
+    return;
+  }
+  const bounds = resolvePrivacyGuardWindowBounds(currentHandle.parent);
+  currentHandle.window.setBounds({
+    ...bounds,
+    width: Math.max(bounds.width, currentHandle.window.getMinimumSize()[0]),
+    height: Math.max(bounds.height, currentHandle.window.getMinimumSize()[1])
+  });
+}
+
+function syncPrivacyGuardWindowTheme(theme: DesktopWindowTheme) {
+  const currentHandle = privacyGuardWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+  currentHandle.theme = theme;
+  currentHandle.payload = buildPrivacyGuardWindowPayload(currentHandle.locale, theme);
+  currentHandle.window.setBackgroundColor('#00000000');
+  currentHandle.window.webContents.send('kt4-desktop:privacy-guard-window-theme-changed', { theme });
+  currentHandle.window.webContents.send('kt4-desktop:privacy-guard-window-payload-changed', currentHandle.payload);
+}
+
+function closeSensitiveWindowsForPrivacyGuard() {
+  settleLanguagePickerWindow(null);
+  settlePlatformPortDialogWindow(null);
+  closeLoginProxySettingsWindow();
+  closeAnnouncementsPanelWindow();
+  closeAnnouncementDetailWindow();
+  closeRegisterAccountWindow();
+  closeChangePasswordWindow();
+  closeAccountMenuWindow();
+  closeNetworkLogWindow();
+  closeAppUpdateWindow();
+  if (pluginDiagnosticsWindowHandle) {
+    const currentHandle = pluginDiagnosticsWindowHandle;
+    if (!currentHandle.window.isDestroyed()) {
+      currentHandle.window.close();
+    }
+    if (pluginDiagnosticsWindowHandle === currentHandle) {
+      pluginDiagnosticsWindowHandle = null;
+    }
+  }
+  closeSupportFeedbackWindow();
+  closeDuplicateFanDetectionWindow();
+  closeWhatsAppDuplicateFanDetailWindow();
+  closeQuickPhraseEditWindow();
+  closePlatformAutoRestorePromptWindow();
+  closeDesktopConfirmWindow('cancel');
+}
+
+async function openPrivacyGuardWindow(
+  args: { locale?: DesktopBrandLocale | string | null; theme?: DesktopWindowTheme | string | null; reason?: PrivacyGuardReason | null },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated') {
+    throw new Error('privacy_guard_requires_authenticated_session');
+  }
+
+  const locale = normalizeDesktopBrandLocale(args.locale) ?? resolveDesktopBrandLocale();
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+  const now = buildPrivacyGuardTimestamp();
+  privacyGuardState = {
+    active: true,
+    lockedAt: privacyGuardState.active ? privacyGuardState.lockedAt ?? now : now,
+    reason: args.reason ?? (privacyGuardState.active ? privacyGuardState.reason ?? 'manual' : 'manual'),
+    userId: authSnapshot.userId ?? null,
+    username: authSnapshot.username ?? null
+  };
+  await persistPrivacyGuardState(privacyGuardState);
+  closeSensitiveWindowsForPrivacyGuard();
+
+  const payload = buildPrivacyGuardWindowPayload(locale, theme);
+  const bounds = resolvePrivacyGuardWindowBounds(resolvedParent);
+
+  if (privacyGuardWindowHandle && !privacyGuardWindowHandle.window.isDestroyed()) {
+    const currentHandle = privacyGuardWindowHandle;
+    currentHandle.locale = locale;
+    currentHandle.theme = theme;
+    currentHandle.payload = payload;
+    if (!currentHandle.window.isVisible()) {
+      currentHandle.window.setBounds(bounds);
+    }
+    currentHandle.window.webContents.send('kt4-desktop:privacy-guard-window-payload-changed', payload);
+    focusPrivacyGuardWindow();
+    return;
+  }
+
+  const guardWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: false,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: bounds.width,
+    minHeight: bounds.height,
+    x: bounds.x,
+    y: bounds.y,
+    resizable: false,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: true,
+    transparent: true,
+    roundedCorners: true,
+    hasShadow: true,
+    backgroundColor: '#00000000',
+    maximizable: false,
+    minimizable: true,
+    fullscreenable: false,
+    title: payload.labels.title
+  });
+
+  const refocusGuard = () => {
+    if (privacyGuardState.active) {
+      focusPrivacyGuardWindow();
+    }
+  };
+  const closeListeners = [
+    () => resolvedParent.off('restore', refocusGuard),
+    () => resolvedParent.off('show', refocusGuard),
+    () => resolvedParent.off('focus', refocusGuard),
+    () => resolvedParent.off('closed', refocusGuard)
+  ];
+
+  resolvedParent.on('restore', refocusGuard);
+  resolvedParent.on('show', refocusGuard);
+  resolvedParent.on('focus', refocusGuard);
+  resolvedParent.on('closed', refocusGuard);
+
+  const handle: PrivacyGuardWindowHandle = {
+    window: guardWindow,
+    parent: resolvedParent,
+    locale,
+    theme,
+    payload,
+    closeListeners,
+    allowClose: false
+  };
+  privacyGuardWindowHandle = handle;
+
+  guardWindow.on('close', (event) => {
+    if (handle.allowClose || !privacyGuardState.active || isQuitting) {
+      return;
+    }
+    event.preventDefault();
+    focusPrivacyGuardWindow();
+  });
+
+  guardWindow.on('minimize', () => {
+    if (privacyGuardState.active && !resolvedParent.isDestroyed() && !resolvedParent.isMinimized()) {
+      resolvedParent.minimize();
+    }
+  });
+
+  guardWindow.on('closed', () => {
+    disposePrivacyGuardWindowHandle(handle);
+  });
+
+  guardWindow.once('ready-to-show', () => {
+    if (!guardWindow.isDestroyed()) {
+      syncPrivacyGuardWindowBounds();
+      guardWindow.show();
+      guardWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(
+    guardWindow,
+    buildThemedRendererQuery({
+      modal: 'privacy-guard',
+      locale
+    }, theme)
+  ).catch((error) => {
+    disposePrivacyGuardWindowHandle(handle);
+    if (!guardWindow.isDestroyed()) {
+      guardWindow.destroy();
+    }
+    console.error('[privacy-guard] failed to load privacy guard window', error);
+  });
+}
+
+async function restorePrivacyGuardWindowIfNeeded(parentWindow: BrowserWindow) {
+  const persistedState = await readPrivacyGuardStateFromDisk();
+  const authSnapshot = authRuntime.snapshot();
+  if (!persistedState.active || authSnapshot.status !== 'authenticated') {
+    privacyGuardState = { active: false };
+    if (persistedState.active) {
+      await persistPrivacyGuardState(privacyGuardState);
+    }
+    return;
+  }
+
+  privacyGuardState = {
+    ...persistedState,
+    active: true,
+    reason: 'startup_restore',
+    userId: persistedState.userId ?? authSnapshot.userId ?? null,
+    username: persistedState.username ?? authSnapshot.username ?? null
+  };
+  await openPrivacyGuardWindow({
+    locale: resolveDesktopBrandLocale(),
+    theme: workspaceRuntimeTheme,
+    reason: 'startup_restore'
+  }, parentWindow);
+}
+
+async function submitPrivacyGuardUnlock(args?: { password?: string | null }): Promise<{ ok: boolean; error?: string }> {
+  const password = `${args?.password ?? ''}`;
+  if (!password) {
+    return { ok: false, error: 'password_required' };
+  }
+  const authSnapshot = authRuntime.snapshot();
+  const username = `${authSnapshot.username ?? privacyGuardState.username ?? ''}`.trim();
+  if (!username || authSnapshot.status !== 'authenticated') {
+    return { ok: false, error: 'authentication_required' };
+  }
+
+  try {
+    const nextSnapshot = await authRuntime.login({ username, password });
+    if (nextSnapshot.status !== 'authenticated') {
+      return { ok: false, error: 'invalid_password' };
+    }
+    syncDesktopBrandPresentation(nextSnapshot);
+    privacyGuardState = { active: false };
+    await persistPrivacyGuardState(privacyGuardState);
+    const currentHandle = privacyGuardWindowHandle;
+    if (currentHandle && !currentHandle.window.isDestroyed()) {
+      currentHandle.allowClose = true;
+      currentHandle.window.close();
+    }
+    return { ok: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/invalid|credential|password|unauthorized/i.test(message)) {
+      return { ok: false, error: 'invalid_password' };
+    }
+    return { ok: false, error: message || 'unlock_failed' };
   }
 }
 
@@ -31076,6 +31551,52 @@ ipcMain.handle('kt4-desktop:close-account-menu-window', async (): Promise<void> 
   closeAccountMenuWindow();
 });
 
+ipcMain.handle(
+  'kt4-desktop:open-privacy-guard-window',
+  async (
+    event,
+    args?: {
+      locale?: DesktopBrandLocale | string | null;
+      theme?: DesktopWindowTheme | string | null;
+    }
+  ): Promise<void> => {
+    await openPrivacyGuardWindow({
+      locale: args?.locale ?? null,
+      theme: args?.theme ?? null,
+      reason: 'manual'
+    }, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:get-privacy-guard-window-payload',
+  async (): Promise<PrivacyGuardWindowPayload | null> => {
+    return privacyGuardWindowHandle?.payload ?? null;
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:submit-privacy-guard-unlock',
+  async (_event, args?: { password?: string | null }): Promise<{ ok: boolean; error?: string }> => {
+    return submitPrivacyGuardUnlock(args);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:request-privacy-guard-logout',
+  async (event, args?: { locale?: DesktopBrandLocale | string | null; theme?: DesktopWindowTheme | string | null }): Promise<void> => {
+    await requestLogoutAndQuit(args, BrowserWindow.fromWebContents(event.sender));
+    focusPrivacyGuardWindow();
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:request-privacy-guard-minimize',
+  async (): Promise<void> => {
+    minimizePrivacyGuardWindow();
+  }
+);
+
 ipcMain.handle('kt4-desktop:close-change-password-window', async (): Promise<void> => {
   closeChangePasswordWindow();
 });
@@ -31629,6 +32150,7 @@ ipcMain.handle(
     syncDesktopConfirmWindowTheme(workspaceRuntimeTheme);
     syncChangePasswordWindowTheme(workspaceRuntimeTheme);
     syncAccountMenuWindowTheme(workspaceRuntimeTheme);
+    syncPrivacyGuardWindowTheme(workspaceRuntimeTheme);
     await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
 );
@@ -32052,6 +32574,7 @@ async function runDesktopStartupSequence(source = 'startup') {
       const mainWindow = await createMainWindowOnce();
       applyPrimaryWindowAlwaysOnTopForAuthState(mainWindow, authenticated);
       closeStartupWindow();
+      await restorePrivacyGuardWindowIfNeeded(mainWindow);
 
       if (!runtimeStartPromise) {
         runtimeStartPromise = runtime

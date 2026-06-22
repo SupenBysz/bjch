@@ -78,6 +78,7 @@ import {
   IconGripVertical,
   IconLanguage,
   IconLifebuoy,
+  IconLock,
   IconLogout,
   IconHome2,
   IconMoon,
@@ -1181,6 +1182,7 @@ type DesktopBridgeApi = {
       height: number;
     };
   }): Promise<void>;
+  openPrivacyGuardWindow?(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   onChangePasswordSucceeded?(listener: (payload: { changed: boolean; occurredAt?: string }) => void): () => void;
   openAnnouncementsPanel(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsList(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
@@ -4002,10 +4004,6 @@ type WorkspaceUiTextKey =
   | 'settings.shortcuts.newLine'
   | 'settings.shortcuts.zoomIn'
   | 'settings.shortcuts.zoomOut'
-  | 'settings.account.current'
-  | 'settings.account.username'
-  | 'settings.account.status'
-  | 'settings.account.lastSignIn'
   | 'settings.account.loginPassword'
   | 'settings.account.passwordLead'
   | 'settings.account.menu'
@@ -4827,17 +4825,17 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
     'pt-BR': 'Revise atalhos de entrada, zoom e janela.'
   },
   'settings.desc.account': {
-    'zh-CN': '查看当前登录状态，并执行退出登陆等安全操作。',
-    'en-US': 'View current sign-in status and perform account security actions.',
-    'zh-TW': '查看目前登入狀態，並執行登出等安全操作。',
-    'ja-JP': '現在のログイン状態を確認し、ログアウトなどの安全操作を実行します。',
-    'ko-KR': '현재 로그인 상태를 보고 로그아웃 등 보안 작업을 수행합니다.',
-    'th-TH': 'ดูสถานะเข้าสู่ระบบและดำเนินการด้านความปลอดภัย',
-    'vi-VN': 'Xem trạng thái đăng nhập và thao tác bảo mật tài khoản.',
-    'id-ID': 'Lihat status masuk dan lakukan tindakan keamanan akun.',
-        'my': 'လက်ရှိဝင်ရောက်မှုအခြေအနေကိုစစ်ဆေးပြီး အကောင့်ထွက်ခြင်းကဲ့သို့သော လုံခြုံရေးလုပ်ဆောင်မှုများကို လုပ်ဆောင်ပါ။',
-'es-ES': 'Ver estado de sesión y acciones de seguridad.',
-    'pt-BR': 'Veja status de login e ações de segurança.'
+    'zh-CN': '管理登录密码、自动登陆、本机登陆信息与退出登陆。',
+    'en-US': 'Manage password, auto sign-in, remembered local sign-in info, and sign-out.',
+    'zh-TW': '管理登入密碼、自動登入、本機登入資訊與登出。',
+    'ja-JP': 'ログインパスワード、自動ログイン、端末のログイン情報、ログアウトを管理します。',
+    'ko-KR': '로그인 비밀번호, 자동 로그인, 로컬 로그인 정보 및 로그아웃을 관리합니다.',
+    'th-TH': 'จัดการรหัสผ่าน เข้าสู่ระบบอัตโนมัติ ข้อมูลเข้าสู่ระบบในเครื่อง และออกจากระบบ',
+    'vi-VN': 'Quản lý mật khẩu, tự động đăng nhập, thông tin đăng nhập cục bộ và đăng xuất.',
+    'id-ID': 'Kelola sandi, masuk otomatis, info masuk lokal, dan keluar.',
+        'my': 'ဝင်ရောက်ရန် စကားဝှက်၊ အလိုအလျောက်ဝင်ရောက်မှု၊ စက်တွင်း ဝင်ရောက်မှုအချက်အလက်နှင့် အကောင့်ထွက်ခြင်းကို စီမံပါ။',
+	'es-ES': 'Gestiona contraseña, inicio automático, datos locales de acceso y cierre de sesión.',
+    'pt-BR': 'Gerencie senha, login automático, dados locais de login e saída.'
   },
   'settings.desc.about': {
     'zh-CN': '查看客户端版本、系统和运行状态信息。',
@@ -5449,58 +5447,6 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
         'my': 'ချဲ့ကြည့်ပါ။',
 'es-ES': 'Alejar',
     'pt-BR': 'Reduzir'
-  },
-  'settings.account.current': {
-    'zh-CN': '当前账号',
-    'en-US': 'Current Account',
-    'zh-TW': '目前帳號',
-    'ja-JP': '現在のアカウント',
-    'ko-KR': '현재 계정',
-    'th-TH': 'บัญชีปัจจุบัน',
-    'vi-VN': 'Tài khoản hiện tại',
-    'id-ID': 'Akun saat ini',
-        'my': 'လက်ရှိအကောင့်',
-'es-ES': 'Cuenta actual',
-    'pt-BR': 'Conta atual'
-  },
-  'settings.account.username': {
-    'zh-CN': '用户名：{value}',
-    'en-US': 'Username: {value}',
-    'zh-TW': '使用者名稱：{value}',
-    'ja-JP': 'ユーザー名: {value}',
-    'ko-KR': '사용자명: {value}',
-    'th-TH': 'ชื่อผู้ใช้: {value}',
-    'vi-VN': 'Tên đăng nhập: {value}',
-    'id-ID': 'Nama pengguna: {value}',
-        'my': 'အသုံးပြုသူအမည်- {value}',
-'es-ES': 'Usuario: {value}',
-    'pt-BR': 'Usuário: {value}'
-  },
-  'settings.account.status': {
-    'zh-CN': '登录状态：{value}',
-    'en-US': 'Status: {value}',
-    'zh-TW': '登入狀態：{value}',
-    'ja-JP': '状態: {value}',
-    'ko-KR': '상태: {value}',
-    'th-TH': 'สถานะ: {value}',
-    'vi-VN': 'Trạng thái: {value}',
-    'id-ID': 'Status: {value}',
-        'my': 'ဝင်ရောက်မှုအခြေအနေ- {value}',
-'es-ES': 'Estado: {value}',
-    'pt-BR': 'Status: {value}'
-  },
-  'settings.account.lastSignIn': {
-    'zh-CN': '最后登录时间：{value}',
-    'en-US': 'Last sign-in: {value}',
-    'zh-TW': '最後登入時間：{value}',
-    'ja-JP': '最終ログイン: {value}',
-    'ko-KR': '마지막 로그인: {value}',
-    'th-TH': 'เข้าสู่ระบบล่าสุด: {value}',
-    'vi-VN': 'Đăng nhập cuối: {value}',
-    'id-ID': 'Masuk terakhir: {value}',
-        'my': 'နောက်ဆုံးဝင်ရောက်ချိန်- {value}',
-'es-ES': 'Último acceso: {value}',
-    'pt-BR': 'Último login: {value}'
   },
   'settings.account.loginPassword': {
     'zh-CN': '登录密码',
@@ -12487,24 +12433,6 @@ function formatGpuAccelerationSummary(
   return `${statusLabel} · ${policyLabel} · ${compositingLabel} ${formatGpuFeatureStatusLabel(snapshot.gpuCompositing, locale)} / ${rasterLabel} ${formatGpuFeatureStatusLabel(snapshot.gpuRasterization, locale)} / ${webglLabel} ${formatGpuFeatureStatusLabel(snapshot.webgl, locale)} / ${canvasLabel} ${formatGpuFeatureStatusLabel(snapshot.canvas, locale)}`;
 }
 
-function formatAuthStatusLabel(status: string | null | undefined, locale: Locale) {
-  switch (status) {
-    case 'authenticated':
-      return resolveDesktopUiBinaryValue(locale, '已登录', 'Signed in');
-    case 'anonymous':
-    case 'unauthenticated':
-    case 'signed_out':
-      return resolveDesktopUiBinaryValue(locale, '未登录', 'Signed out');
-    case 'expired':
-      return resolveDesktopUiBinaryValue(locale, '已失效', 'Expired');
-    case 'failed':
-    case 'error':
-      return resolveDesktopUiBinaryValue(locale, '登录失败', 'Sign-in failed');
-    default:
-      return status || '-';
-  }
-}
-
 function formatAuthLastLoginAt(value: string | null | undefined, locale: Locale) {
   if (!value) {
     return '-';
@@ -13942,6 +13870,33 @@ export function App() {
     'es-ES': 'Borrar datos guardados',
     'pt-BR': 'Limpar dados salvos'
   });
+  const rememberedLoginInfoStatusText = loginPreference?.credentialAvailable
+    ? resolveDesktopUiLocalizedText(locale, {
+        'zh-CN': '已保存本机登陆信息。',
+        'en-US': 'Local sign-in info is saved on this device.',
+        'zh-TW': '已保存本機登入資訊。',
+        'ja-JP': 'この端末にログイン情報が保存されています。',
+        'ko-KR': '이 기기에 로그인 정보가 저장되어 있습니다.',
+        'th-TH': 'บันทึกข้อมูลเข้าสู่ระบบไว้ในอุปกรณ์นี้แล้ว',
+        'vi-VN': 'Thông tin đăng nhập cục bộ đã được lưu trên thiết bị này.',
+        'id-ID': 'Info masuk lokal tersimpan di perangkat ini.',
+        'my': 'ဤစက်တွင် ဝင်ရောက်မှုအချက်အလက်ကို သိမ်းဆည်းထားသည်။',
+        'es-ES': 'Los datos locales de acceso están guardados en este dispositivo.',
+        'pt-BR': 'Os dados locais de login estão salvos neste dispositivo.'
+      })
+    : resolveDesktopUiLocalizedText(locale, {
+        'zh-CN': '当前未保存本机登陆信息。',
+        'en-US': 'No remembered sign-in info on this device.',
+        'zh-TW': '目前未保存本機登入資訊。',
+        'ja-JP': 'この端末に記憶されたログイン情報はありません。',
+        'ko-KR': '이 기기에 저장된 로그인 정보가 없습니다.',
+        'th-TH': 'ยังไม่มีข้อมูลเข้าสู่ระบบที่จำไว้ในอุปกรณ์นี้',
+        'vi-VN': 'Chưa có thông tin đăng nhập được lưu trên thiết bị này.',
+        'id-ID': 'Belum ada info masuk tersimpan di perangkat ini.',
+        'my': 'ဤစက်တွင် မှတ်ထားသော ဝင်ရောက်မှုအချက်အလက် မရှိသေးပါ။',
+        'es-ES': 'No hay datos de acceso guardados en este dispositivo.',
+        'pt-BR': 'Não há dados de login salvos neste dispositivo.'
+      });
   const loginSceneThemeToggleLabel =
     colorMode === 'light'
       ? resolveDesktopUiLocalizedText(locale, {
@@ -16533,6 +16488,22 @@ export function App() {
           width: rect.width,
           height: rect.height
         }
+      });
+    } catch (error) {
+      showAppError(normalizeDesktopBridgeError(error));
+    }
+  }
+
+  async function openPrivacyGuardWindow() {
+    if (!bridge?.openPrivacyGuardWindow) {
+      showAppError(resolveDesktopUiBinaryValue(locale, '离开保护暂不可用', 'Away protection is unavailable'));
+      return;
+    }
+
+    try {
+      await bridge.openPrivacyGuardWindow({
+        locale,
+        theme: colorMode
       });
     } catch (error) {
       showAppError(normalizeDesktopBridgeError(error));
@@ -20581,7 +20552,6 @@ export function App() {
     : resolveDesktopUiBinaryValue(locale, '置顶窗口', 'Always on top');
   const wealthJourneyDay = resolveJourneyDay(firstLoginAt);
   const currentAccountUsername = auth?.username ?? summary?.auth?.username ?? '-';
-  const currentAccountStatusLabel = formatAuthStatusLabel(auth?.status ?? summary?.auth?.status, locale);
   const currentStatusBarUsername = isAuthenticated
     ? currentAccountUsername
     : resolveDesktopUiBinaryValue(locale, '未登录', 'Signed out');
@@ -20687,7 +20657,6 @@ export function App() {
     gpuAccelerationSnapshot?.accelerated === true && !gpuAccelerationSnapshot.error;
   const statusBarGpuAccelerationText = resolveDesktopUiBinaryValue(locale, 'GPU加速', 'GPU acceleration');
   const statusBarGpuAccelerationTooltip = formatGpuAccelerationSummary(gpuAccelerationSnapshot, locale);
-  const currentAccountLastLoginText = formatAuthLastLoginAt(auth?.lastLoginAt ?? summary?.auth?.lastLoginAt, locale);
   const resolveInstanceStatusLabel = (status: DesktopPlatformInstanceV1['status']) => {
     if (isChineseDesktopUiLocale(locale)) {
       switch (status) {
@@ -26593,6 +26562,20 @@ export function App() {
 
               {isAuthenticated ? (
                 <ActionIcon
+                  className="workspace-utility-controls__privacy-guard"
+                  size={42}
+                  variant="subtle"
+                  color="gray"
+                  aria-label={resolveDesktopUiBinaryValue(locale, '离开保护', 'Away protection')}
+                  title={resolveDesktopUiBinaryValue(locale, '离开保护', 'Away protection')}
+                  onClick={() => void openPrivacyGuardWindow()}
+                >
+                  <IconLock size={25} stroke={1.35} />
+                </ActionIcon>
+              ) : null}
+
+              {isAuthenticated ? (
+                <ActionIcon
                   className="workspace-utility-controls__account-menu"
                   size={42}
                   variant="subtle"
@@ -29405,69 +29388,44 @@ export function App() {
                                     </Card>
                                   </SimpleGrid>
                                 ) : effectiveSelectedSettingsSection === 'account' ? (
-                                  <SimpleGrid cols={2} spacing="md">
-                                    <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{workspaceText(locale, 'settings.account.current')}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {workspaceText(locale, 'settings.account.username', { value: currentAccountUsername })}
-                                      </Text>
-                                      <Text size="sm" c="dimmed">
-                                        {workspaceText(locale, 'settings.account.status', { value: currentAccountStatusLabel })}
-                                      </Text>
-                                      <Text size="sm" c="dimmed">
-                                        {workspaceText(locale, 'settings.account.lastSignIn', { value: currentAccountLastLoginText })}
-                                      </Text>
-                                    </Card>
-                                    <Card withBorder className="home-settings-action-card home-settings-account-security-card">
-                                      <Group justify="space-between" align="flex-start" gap="md">
-                                        <Box>
+                                  <Card withBorder className="home-settings-action-card home-settings-account-security-card">
+                                    <Stack gap={0}>
+                                      <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                        <Box className="home-settings-account-security-copy">
                                           <Text fw={800}>{workspaceText(locale, 'settings.account.loginPassword')}</Text>
                                           <Text size="sm" c="dimmed" mt={4}>
                                             {workspaceText(locale, 'settings.account.passwordLead')}
                                           </Text>
                                         </Box>
-                                        <Button size="compact-sm" variant="light" onClick={() => void openChangePasswordWindow()}>
+                                        <Button className="home-settings-account-security-action" size="compact-sm" variant="light" onClick={() => void openChangePasswordWindow()}>
                                           {workspaceText(locale, 'settings.account.changePassword')}
                                         </Button>
                                       </Group>
-                                      <Divider my="md" />
-                                      <Group justify="space-between" align="center" gap="md">
-                                        <Box>
+                                      <Divider className="home-settings-account-security-divider" />
+                                      <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                        <Box className="home-settings-account-security-copy">
                                           <Text fw={800}>{autoLoginLabel}</Text>
                                           <Text size="sm" c="dimmed" mt={4}>
                                             {autoLoginLead}
                                           </Text>
                                         </Box>
                                         <Switch
-                                          className="home-settings-theme-switch"
+                                          className="home-settings-theme-switch home-settings-account-security-action"
                                           checked={loginPreference?.autoLogin === true}
                                           disabled={!bridge?.setLoginPreference || loginPreferenceSaving}
                                           onChange={(event) => void updateAutoLoginPreference(event.currentTarget.checked)}
                                         />
                                       </Group>
-                                      <Divider my="md" />
-                                      <Group justify="space-between" align="center" gap="md">
-                                        <Box>
+                                      <Divider className="home-settings-account-security-divider" />
+                                      <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                        <Box className="home-settings-account-security-copy">
                                           <Text fw={800}>{rememberLoginInfoLabel}</Text>
                                           <Text size="sm" c="dimmed" mt={4}>
-                                            {loginPreference?.credentialAvailable
-                                              ? `${loginPreference.lastUsername ?? ''}`
-                                              : resolveDesktopUiLocalizedText(locale, {
-                                                  'zh-CN': '当前未保存本机登陆信息。',
-                                                  'en-US': 'No remembered sign-in info on this device.',
-                                                  'zh-TW': '目前未保存本機登入資訊。',
-                                                  'ja-JP': 'この端末に記憶されたログイン情報はありません。',
-                                                  'ko-KR': '이 기기에 저장된 로그인 정보가 없습니다.',
-                                                  'th-TH': 'ยังไม่มีข้อมูลเข้าสู่ระบบที่จำไว้ในอุปกรณ์นี้',
-                                                  'vi-VN': 'Chưa có thông tin đăng nhập được lưu trên thiết bị này.',
-                                                  'id-ID': 'Belum ada info masuk tersimpan di perangkat ini.',
-                                                  'my': 'ဤစက်တွင် မှတ်ထားသော ဝင်ရောက်မှုအချက်အလက် မရှိသေးပါ။',
-                                                  'es-ES': 'No hay datos de acceso guardados en este dispositivo.',
-                                                  'pt-BR': 'Não há dados de login salvos neste dispositivo.'
-                                                })}
+                                            {rememberedLoginInfoStatusText}
                                           </Text>
                                         </Box>
                                         <Button
+                                          className="home-settings-account-security-action"
                                           size="compact-sm"
                                           variant="light"
                                           disabled={!bridge?.clearRememberedLoginInfo || loginPreferenceSaving || !loginPreference?.rememberLoginInfo}
@@ -29476,25 +29434,25 @@ export function App() {
                                           {clearRememberedLoginLabel}
                                         </Button>
                                       </Group>
-                                      <Divider my="md" />
-                                      <Group justify="space-between" align="center" gap="md">
-                                        <Box>
+                                      <Divider className="home-settings-account-security-divider" />
+                                      <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                        <Box className="home-settings-account-security-copy">
                                           <Text fw={800}>{workspaceText(locale, 'settings.account.signOut')}</Text>
                                           <Text size="sm" c="dimmed" mt={4}>
                                             {workspaceText(locale, 'settings.account.signOutLead')}
                                           </Text>
                                         </Box>
                                         <Button
+                                          className="home-settings-account-security-action home-settings-logout-button"
                                           size="compact-sm"
-                                          className="home-settings-logout-button"
                                           variant="light"
                                           onClick={() => void requestLogoutAndQuit()}
                                         >
                                           {workspaceCopy.logout}
                                         </Button>
                                       </Group>
-                                    </Card>
-                                  </SimpleGrid>
+                                    </Stack>
+                                  </Card>
                                 ) : effectiveSelectedSettingsSection === 'about' ? (
                                   <Card withBorder className="home-settings-action-card">
                                     <Stack gap="sm">
@@ -30316,100 +30274,71 @@ export function App() {
                               </SimpleGrid>
                             ) : null}
                             {effectiveSelectedSettingsSection === 'account' ? (
-                              <SimpleGrid cols={2} spacing="md">
-                                <Card withBorder>
-                                  <Stack gap="xs">
-                                    <Text fw={700}>{workspaceText(locale, 'settings.account.current')}</Text>
-                                    <Text size="sm" c="dimmed">
-                                      {workspaceText(locale, 'settings.account.username', { value: currentAccountUsername })}
-                                    </Text>
-                                    <Text size="sm" c="dimmed">
-                                      {workspaceText(locale, 'settings.account.status', { value: currentAccountStatusLabel })}
-                                    </Text>
-                                    <Text size="sm" c="dimmed">
-                                      {workspaceText(locale, 'settings.account.lastSignIn', { value: currentAccountLastLoginText })}
-                                    </Text>
-                                  </Stack>
-                                </Card>
-                                <Card withBorder className="home-settings-account-security-card">
-                                  <Stack gap="sm">
-                                    <Group justify="space-between" align="center">
-                                      <Box>
-                                        <Text fw={700}>{workspaceText(locale, 'settings.account.loginPassword')}</Text>
-                                        <Text size="sm" c="dimmed" mt={4}>
-                                          {workspaceText(locale, 'settings.account.passwordLead')}
-                                        </Text>
-                                      </Box>
-                                      <Button size="xs" variant="light" onClick={() => void openChangePasswordWindow()}>
-                                        {workspaceText(locale, 'settings.account.changePassword')}
-                                      </Button>
-                                    </Group>
-                                    <Divider />
-                                    <Group justify="space-between" align="center">
-                                      <Box>
-                                        <Text fw={700}>{autoLoginLabel}</Text>
-                                        <Text size="sm" c="dimmed" mt={4}>
-                                          {autoLoginLead}
-                                        </Text>
-                                      </Box>
-                                      <Switch
-                                        className="home-settings-theme-switch"
-                                        checked={loginPreference?.autoLogin === true}
-                                        disabled={!bridge?.setLoginPreference || loginPreferenceSaving}
-                                        onChange={(event) => void updateAutoLoginPreference(event.currentTarget.checked)}
-                                      />
-                                    </Group>
-                                    <Divider />
-                                    <Group justify="space-between" align="center">
-                                      <Box>
-                                        <Text fw={700}>{rememberLoginInfoLabel}</Text>
-                                        <Text size="sm" c="dimmed" mt={4}>
-                                          {loginPreference?.credentialAvailable
-                                            ? `${loginPreference.lastUsername ?? ''}`
-                                            : resolveDesktopUiLocalizedText(locale, {
-                                                'zh-CN': '当前未保存本机登陆信息。',
-                                                'en-US': 'No remembered sign-in info on this device.',
-                                                'zh-TW': '目前未保存本機登入資訊。',
-                                                'ja-JP': 'この端末に記憶されたログイン情報はありません。',
-                                                'ko-KR': '이 기기에 저장된 로그인 정보가 없습니다.',
-                                                'th-TH': 'ยังไม่มีข้อมูลเข้าสู่ระบบที่จำไว้ในอุปกรณ์นี้',
-                                                'vi-VN': 'Chưa có thông tin đăng nhập được lưu trên thiết bị này.',
-                                                'id-ID': 'Belum ada info masuk tersimpan di perangkat ini.',
-                                                'my': 'ဤစက်တွင် မှတ်ထားသော ဝင်ရောက်မှုအချက်အလက် မရှိသေးပါ။',
-                                                'es-ES': 'No hay datos de acceso guardados en este dispositivo.',
-                                                'pt-BR': 'Não há dados de login salvos neste dispositivo.'
-                                              })}
-                                        </Text>
-                                      </Box>
-                                      <Button
-                                        size="xs"
-                                        variant="light"
-                                        disabled={!bridge?.clearRememberedLoginInfo || loginPreferenceSaving || !loginPreference?.rememberLoginInfo}
-                                        onClick={() => void clearRememberedLoginInfo()}
-                                      >
-                                        {clearRememberedLoginLabel}
-                                      </Button>
-                                    </Group>
-                                    <Divider />
-                                    <Group justify="space-between" align="center">
-                                      <Box>
-                                        <Text fw={700}>{workspaceText(locale, 'settings.account.signOut')}</Text>
-                                        <Text size="sm" c="dimmed" mt={4}>
-                                          {workspaceText(locale, 'settings.account.signOutLead')}
-                                        </Text>
-                                      </Box>
-                                      <Button
-                                        size="xs"
-                                        className="home-settings-logout-button"
-                                        variant="light"
-                                        onClick={() => void requestLogoutAndQuit()}
-                                      >
-                                        {workspaceCopy.logout}
-                                      </Button>
-                                    </Group>
-                                  </Stack>
-                                </Card>
-                              </SimpleGrid>
+                              <Card withBorder className="home-settings-action-card home-settings-account-security-card">
+                                <Stack gap={0}>
+                                  <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                    <Box className="home-settings-account-security-copy">
+                                      <Text fw={700}>{workspaceText(locale, 'settings.account.loginPassword')}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {workspaceText(locale, 'settings.account.passwordLead')}
+                                      </Text>
+                                    </Box>
+                                    <Button className="home-settings-account-security-action" size="xs" variant="light" onClick={() => void openChangePasswordWindow()}>
+                                      {workspaceText(locale, 'settings.account.changePassword')}
+                                    </Button>
+                                  </Group>
+                                  <Divider className="home-settings-account-security-divider" />
+                                  <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                    <Box className="home-settings-account-security-copy">
+                                      <Text fw={700}>{autoLoginLabel}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {autoLoginLead}
+                                      </Text>
+                                    </Box>
+                                    <Switch
+                                      className="home-settings-theme-switch home-settings-account-security-action"
+                                      checked={loginPreference?.autoLogin === true}
+                                      disabled={!bridge?.setLoginPreference || loginPreferenceSaving}
+                                      onChange={(event) => void updateAutoLoginPreference(event.currentTarget.checked)}
+                                    />
+                                  </Group>
+                                  <Divider className="home-settings-account-security-divider" />
+                                  <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                    <Box className="home-settings-account-security-copy">
+                                      <Text fw={700}>{rememberLoginInfoLabel}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {rememberedLoginInfoStatusText}
+                                      </Text>
+                                    </Box>
+                                    <Button
+                                      className="home-settings-account-security-action"
+                                      size="xs"
+                                      variant="light"
+                                      disabled={!bridge?.clearRememberedLoginInfo || loginPreferenceSaving || !loginPreference?.rememberLoginInfo}
+                                      onClick={() => void clearRememberedLoginInfo()}
+                                    >
+                                      {clearRememberedLoginLabel}
+                                    </Button>
+                                  </Group>
+                                  <Divider className="home-settings-account-security-divider" />
+                                  <Group className="home-settings-account-security-row" justify="space-between" align="center" gap="md" wrap="wrap">
+                                    <Box className="home-settings-account-security-copy">
+                                      <Text fw={700}>{workspaceText(locale, 'settings.account.signOut')}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {workspaceText(locale, 'settings.account.signOutLead')}
+                                      </Text>
+                                    </Box>
+                                    <Button
+                                      className="home-settings-account-security-action home-settings-logout-button"
+                                      size="xs"
+                                      variant="light"
+                                      onClick={() => void requestLogoutAndQuit()}
+                                    >
+                                      {workspaceCopy.logout}
+                                    </Button>
+                                  </Group>
+                                </Stack>
+                              </Card>
                             ) : null}
                             {effectiveSelectedSettingsSection === 'about' ? (
                               <Card withBorder>

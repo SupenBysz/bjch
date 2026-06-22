@@ -216,6 +216,32 @@ export interface AccountMenuWindowPayload {
   nonce?: number;
 }
 
+export interface PrivacyGuardWindowPayload {
+  locale: DesktopUiLocale;
+  theme?: DesktopWindowTheme;
+  username?: string | null;
+  lockedAt?: string | null;
+  reason?: 'manual' | 'startup_restore' | null;
+  labels: {
+    title: string;
+    subtitle: string;
+    password: string;
+    unlock: string;
+    unlocking: string;
+    logout: string;
+    minimize: string;
+    passwordRequired: string;
+    invalidPassword: string;
+    unlockFailed: string;
+  };
+  nonce?: number;
+}
+
+export interface PrivacyGuardUnlockResult {
+  ok: boolean;
+  error?: string;
+}
+
 export interface QuickPhraseEditWindowPayload {
   mode?: 'create' | 'edit';
   phrase?: QuickPhraseV1 | null;
@@ -1001,6 +1027,10 @@ export interface DesktopBridgeApi {
       height: number;
     };
   }): Promise<void>;
+  openPrivacyGuardWindow(args: {
+    locale: DesktopUiLocale;
+    theme?: DesktopWindowTheme;
+  }): Promise<void>;
   openAnnouncementsPanel(args: {
     locale: DesktopUiLocale;
     theme?: DesktopWindowTheme;
@@ -1405,6 +1435,10 @@ export interface DesktopBridgeApi {
   getAccountMenuWindowPayload(): Promise<AccountMenuWindowPayload | null>;
   submitAccountMenuWindowAction(args: { action: AccountMenuWindowAction }): Promise<void>;
   closeAccountMenuWindow(): Promise<void>;
+  getPrivacyGuardWindowPayload(): Promise<PrivacyGuardWindowPayload | null>;
+  submitPrivacyGuardUnlock(args: { password: string }): Promise<PrivacyGuardUnlockResult>;
+  requestPrivacyGuardMinimize(): Promise<void>;
+  requestPrivacyGuardLogout(args?: { locale?: DesktopUiLocale; theme?: DesktopWindowTheme }): Promise<void>;
   closeChangePasswordWindow(): Promise<void>;
   onChangePasswordSucceeded(
     listener: (payload: { changed: boolean; occurredAt?: string }) => void
@@ -1437,6 +1471,12 @@ export interface DesktopBridgeApi {
     listener: (payload: AccountMenuWindowPayload) => void
   ): () => void;
   onAccountMenuWindowThemeChanged(
+    listener: (payload: { theme: DesktopWindowTheme }) => void
+  ): () => void;
+  onPrivacyGuardWindowPayloadChanged(
+    listener: (payload: PrivacyGuardWindowPayload) => void
+  ): () => void;
+  onPrivacyGuardWindowThemeChanged(
     listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
   onChangePasswordWindowThemeChanged(
@@ -2025,6 +2065,9 @@ const bridgeApi: DesktopBridgeApi = {
   async openAccountMenuWindow(args) {
     await invokeDesktopChannel('open-account-menu-window', args);
   },
+  async openPrivacyGuardWindow(args) {
+    await invokeDesktopChannel('open-privacy-guard-window', args);
+  },
   async openAnnouncementsPanel(args) {
     await invokeDesktopChannel('open-announcements-panel', args);
   },
@@ -2510,6 +2553,18 @@ const bridgeApi: DesktopBridgeApi = {
   async closeAccountMenuWindow() {
     await invokeDesktopChannel('close-account-menu-window');
   },
+  async getPrivacyGuardWindowPayload() {
+    return invokeDesktopChannel('get-privacy-guard-window-payload');
+  },
+  async submitPrivacyGuardUnlock(args) {
+    return invokeDesktopChannel('submit-privacy-guard-unlock', args);
+  },
+  async requestPrivacyGuardMinimize() {
+    await invokeDesktopChannel('request-privacy-guard-minimize');
+  },
+  async requestPrivacyGuardLogout(args) {
+    await invokeDesktopChannel('request-privacy-guard-logout', args);
+  },
   async closeChangePasswordWindow() {
     await invokeDesktopChannel('close-change-password-window');
   },
@@ -2629,6 +2684,24 @@ const bridgeApi: DesktopBridgeApi = {
       listener(payload);
     };
     return onDesktopChannel('account-menu-window-theme-changed', handler);
+  },
+  onPrivacyGuardWindowPayloadChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: PrivacyGuardWindowPayload
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('privacy-guard-window-payload-changed', handler);
+  },
+  onPrivacyGuardWindowThemeChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { theme: DesktopWindowTheme }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('privacy-guard-window-theme-changed', handler);
   },
   onChangePasswordWindowThemeChanged(listener) {
     const handler = (
