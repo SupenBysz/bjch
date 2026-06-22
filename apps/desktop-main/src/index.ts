@@ -3401,11 +3401,25 @@ const avatarCacheRuntime = createAvatarCacheRuntime({
 const contactProfileCacheRuntime = createContactProfileCacheRuntime({
   authRuntime
 });
+const localPersistenceRuntime = createLocalPersistenceRuntime({
+  defaultSecondaryNavMode: 'fixed'
+});
 const contactProfileRuntime = createContactProfileRuntime({
   client: contactProfileClient,
   authRuntime,
   avatarCacheRuntime,
-  cacheRuntime: contactProfileCacheRuntime
+  cacheRuntime: contactProfileCacheRuntime,
+  tagColorSnapshotStore: {
+    read(userId) {
+      return localPersistenceRuntime.readContactProfileTagColorSnapshot(userId);
+    },
+    write(userId, snapshot) {
+      localPersistenceRuntime.writeContactProfileTagColorSnapshot({
+        userId,
+        snapshot
+      });
+    }
+  }
 });
 const quickPhraseRuntime = createQuickPhraseRuntime({
   client: quickPhraseClient,
@@ -3445,9 +3459,6 @@ const validContactRuntimeContactSyncOutbox = createValidContactRuntimeContactSyn
 const duplicateFanWorkbenchRuntime = createDuplicateFanWorkbenchRuntime({
   authRuntime,
   duplicateFanRuntime
-});
-const localPersistenceRuntime = createLocalPersistenceRuntime({
-  defaultSecondaryNavMode: 'fixed'
 });
 const runtimeControlRuntime = createRuntimeControlRuntime({
   client: runtimeControlClient,

@@ -2238,6 +2238,12 @@ test('local whatsapp runtime mounts translation preview overlay as portal kt4-ac
   assert.match(source, /top: var\(--kt4-whatsapp-translation-preview-top/);
   assert.match(source, /width: var\(--kt4-whatsapp-translation-preview-width/);
   assert.match(source, /height: var\(--kt4-whatsapp-translation-preview-height/);
+  assert.match(source, /const WHATSAPP_PREVIEW_GEOMETRY_STATE_ATTR = 'data-kt4-whatsapp-preview-geometry-state';/);
+  assert.match(source, /function markWhatsAppTranslationPreviewGeometryPending\(shell, reason\)/);
+  assert.match(source, /shell\.setAttribute\(WHATSAPP_PREVIEW_GEOMETRY_STATE_ATTR, 'pending'\);/);
+  assert.match(source, /function markWhatsAppTranslationPreviewGeometryReady\(shell, reason\)/);
+  assert.match(source, /markWhatsAppTranslationPreviewGeometryReady\(shell, reason \|\| 'composer_overlay_sync'\);/);
+  assert.match(source, /\.kt4-actions\.kt4-whatsapp-translation-preview-shell:not\(\[data-kt4-whatsapp-preview-geometry-state="ready"\]\) \{[\s\S]*visibility: hidden !important;[\s\S]*opacity: 0 !important;[\s\S]*pointer-events: none !important;/);
   assert.match(source, /\.kt4-actions\.kt4-whatsapp-translation-preview-shell \{[\s\S]*z-index: var\(--kt4-whatsapp-translation-preview-z-index, 150\);/);
   assert.match(source, /box-sizing: border-box;/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-toolbar \{\n  position: absolute;\n  top: -42px;/);

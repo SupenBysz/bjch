@@ -15,6 +15,7 @@ import type {
   ContactProfileListResponseV1,
   ContactProfileSummaryVisibilityPreferenceV1,
   ContactProfileSyncStatusV1,
+  ContactTagOptionV1,
   ContactTagSchemaV1,
   ContactTagsResponseV1,
   PatchContactProfileRequestV1,
@@ -22,6 +23,7 @@ import type {
   PatchContactTagsRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt4/contracts';
+import { createHash } from 'node:crypto';
 import type { ContactProfileAuthContext, ContactProfileClient } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
 import type { AvatarCacheRuntime } from './avatar-cache-runtime';
@@ -37,6 +39,18 @@ interface ContactProfileRuntimeOptions {
   authRuntime: AuthRuntime;
   avatarCacheRuntime: AvatarCacheRuntime;
   cacheRuntime: ContactProfileCacheRuntime;
+  tagColorSnapshotStore?: {
+    read(userId: string): ContactProfileTagColorSnapshotV1 | null;
+    write(userId: string, snapshot: ContactProfileTagColorSnapshotV1): void | Promise<void>;
+  };
+}
+
+interface ContactProfileTagColorSnapshotV1 {
+  schemaVersion?: string | null;
+  colorSignature: string;
+  itemColors: Record<string, string>;
+  optionColors: Record<string, Record<string, string>>;
+  savedAt: string;
 }
 
 interface ConversationListDecorationResolveContext {
@@ -184,6 +198,16 @@ const CONTACT_TAG_REQUIRED_CAPABILITIES = ['schema-driven-rendering', 'contact-t
 const CONTACT_PROFILE_SERVICE_COMPATIBILITY_TTL_MS = 15_000;
 const CONTACT_CONVERSATION_LIST_CACHE_TTL_MS = 120_000;
 const CONTACT_PROFILE_RECENT_LOCAL_DETAIL_TTL_MS = 15_000;
+const CONTACT_TAG_FALLBACK_CHIP_COLORS = [
+  '#2563eb',
+  '#0f766e',
+  '#7c3aed',
+  '#d97706',
+  '#0891b2',
+  '#dc2626',
+  '#64748b',
+  '#8b5cf6'
+];
 const LEGACY_CONVERSATION_LANGUAGE_LABELS: Record<string, string> = {
   zh: '中文',
   'zh-cn': '简中',
@@ -381,6 +405,182 @@ function normalizeConversationListOrder(sortOrder: number | undefined, fallback:
 
 function normalizeConversationListChipColor(color: string | undefined) {
   return color?.trim() || undefined;
+}
+
+function normalizeContactTagColor(color: unknown) {
+  const normalized = typeof color === 'string' ? color.trim() : '';
+  if (/^#[0-9a-f]{6}$/i.test(normalized)) {
+    return normalized.toLowerCase();
+  }
+  if (/^#[0-9a-f]{3}$/i.test(normalized)) {
+    const [, r, g, b] = normalized;
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  return '';
+}
+
+function stableSerializeContactTagColorValue(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => stableSerializeContactTagColorValue(entry)).join(',')}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) => left.localeCompare(right));
+  return `{${entries.map(([key, entryValue]) => `${JSON.stringify(key)}:${stableSerializeContactTagColorValue(entryValue)}`).join(',')}}`;
+}
+
+function hashContactTagColorValue(value: unknown) {
+  return createHash('sha256').update(stableSerializeContactTagColorValue(value)).digest('hex').slice(0, 24);
+}
+
+function buildStableContactTagFallbackColor(seed: string) {
+  const hash = createHash('sha256').update(seed || 'contact-tag').digest();
+  return CONTACT_TAG_FALLBACK_CHIP_COLORS[hash[0] % CONTACT_TAG_FALLBACK_CHIP_COLORS.length];
+}
+
+function buildContactTagColorSnapshot(schema: ContactTagSchemaV1): ContactProfileTagColorSnapshotV1 | null {
+  const itemColors: Record<string, string> = {};
+  const optionColors: Record<string, Record<string, string>> = {};
+  for (const item of schema.items ?? []) {
+    const itemId = item.id?.trim();
+    if (!itemId) {
+      continue;
+    }
+    const itemColor = normalizeContactTagColor(item.color);
+    if (itemColor) {
+      itemColors[itemId] = itemColor;
+    }
+    for (const option of item.options ?? []) {
+      const optionValue = option.value?.trim() || option.id?.trim();
+      const optionColor = normalizeContactTagColor(option.color);
+      if (!optionValue || !optionColor) {
+        continue;
+      }
+      optionColors[itemId] = optionColors[itemId] ?? {};
+      optionColors[itemId][optionValue] = optionColor;
+    }
+  }
+  if (Object.keys(itemColors).length === 0 && Object.keys(optionColors).length === 0) {
+    return null;
+  }
+  const colorSignature = hashContactTagColorValue({
+    version: schema.version?.trim() || '',
+    itemColors,
+    optionColors
+  });
+  return {
+    schemaVersion: schema.version?.trim() || null,
+    colorSignature,
+    itemColors,
+    optionColors,
+    savedAt: new Date().toISOString()
+  };
+}
+
+function applyContactTagColorSnapshot(
+  schema: ContactTagSchemaV1,
+  snapshot: ContactProfileTagColorSnapshotV1 | null | undefined
+): ContactTagSchemaV1 {
+  if (!snapshot) {
+    return schema;
+  }
+  let changed = false;
+  const items = (schema.items ?? []).map((item) => {
+    const itemId = item.id?.trim();
+    if (!itemId) {
+      return item;
+    }
+    const snapshotItemColor = normalizeContactTagColor(snapshot.itemColors[itemId]);
+    const nextItem = { ...item };
+    if (!normalizeContactTagColor(nextItem.color) && snapshotItemColor) {
+      nextItem.color = snapshotItemColor;
+      changed = true;
+    }
+    if (Array.isArray(nextItem.options) && nextItem.options.length > 0) {
+      const optionColorMap = snapshot.optionColors[itemId] ?? {};
+      nextItem.options = nextItem.options.map((option) => {
+        const optionValue = option.value?.trim() || option.id?.trim();
+        const snapshotOptionColor = optionValue ? normalizeContactTagColor(optionColorMap[optionValue]) : '';
+        if (normalizeContactTagColor(option.color) || !snapshotOptionColor) {
+          return option;
+        }
+        changed = true;
+        return {
+          ...option,
+          color: snapshotOptionColor
+        };
+      });
+    }
+    return nextItem;
+  });
+  return changed ? { ...schema, items } : schema;
+}
+
+function buildContactTagSchemaColorSignature(schema: ContactTagSchemaV1) {
+  return buildContactTagColorSnapshot(schema)?.colorSignature ?? 'no-colors';
+}
+
+function resolveContactTagChipColor(
+  item: ContactTagSchemaV1['items'][number],
+  valueEntry: ContactTagsResponseV1['values'][number] | undefined,
+  option: ContactTagOptionV1 | undefined,
+  options?: { allowValueColor?: boolean; fallbackSeed?: string }
+) {
+  const valueColor = options?.allowValueColor === false ? '' : normalizeConversationListChipColor(valueEntry?.color);
+  const optionColor = normalizeConversationListChipColor(option?.color);
+  const itemColor = normalizeConversationListChipColor(item.color);
+  return (
+    valueColor ||
+    optionColor ||
+    itemColor ||
+    buildStableContactTagFallbackColor(options?.fallbackSeed || [item.id, valueEntry?.value, valueEntry?.values?.join('|')].filter(Boolean).join('|'))
+  );
+}
+
+function assertTagSchemaColorsPersisted(payload: ContactTagSchemaV1, result: ContactTagSchemaV1) {
+  const resultItemMap = new Map((result.items ?? []).map((item) => [item.id.trim(), item]));
+  for (const item of payload.items ?? []) {
+    const itemId = item.id?.trim();
+    if (!itemId) {
+      continue;
+    }
+    const payloadItemColor = normalizeContactTagColor(item.color);
+    const resultItem = resultItemMap.get(itemId);
+    if (payloadItemColor && normalizeContactTagColor(resultItem?.color) !== payloadItemColor) {
+      throw new Error(`contact_tag_schema_color_not_persisted:${itemId}`);
+    }
+    const resultOptionMap = new Map((resultItem?.options ?? []).map((option) => [(option.value?.trim() || option.id?.trim()), option]));
+    for (const option of item.options ?? []) {
+      const optionKey = option.value?.trim() || option.id?.trim();
+      const payloadOptionColor = normalizeContactTagColor(option.color);
+      if (!optionKey || !payloadOptionColor) {
+        continue;
+      }
+      const resultOption = resultOptionMap.get(optionKey);
+      if (normalizeContactTagColor(resultOption?.color) !== payloadOptionColor) {
+        throw new Error(`contact_tag_schema_option_color_not_persisted:${itemId}:${optionKey}`);
+      }
+    }
+  }
+}
+
+function assertContactTagValueColorsPersisted(payload: PatchContactTagsRequestV1, result: ContactTagsResponseV1) {
+  const resultValueMap = new Map((result.values ?? []).map((entry) => [entry.itemId.trim(), entry]));
+  for (const change of payload.changes ?? []) {
+    const itemId = change.itemId?.trim();
+    if (!itemId || !Object.prototype.hasOwnProperty.call(change, 'color')) {
+      continue;
+    }
+    const requestedColor = normalizeContactTagColor(change.color);
+    if (!requestedColor) {
+      continue;
+    }
+    const resultEntry = resultValueMap.get(itemId);
+    if (normalizeContactTagColor(resultEntry?.color) !== requestedColor) {
+      throw new Error(`contact_tag_value_color_not_persisted:${itemId}`);
+    }
+  }
 }
 
 function safeDecodeConversationListValue(value: string) {
@@ -831,7 +1031,10 @@ function buildConversationListItemValueChips(
       }
       chips.push({
         text: option.label?.trim() || normalizedOptionValue,
-        color: normalizeConversationListChipColor(option.color || item.color),
+        color: resolveContactTagChipColor(item, valueEntry, option, {
+          allowValueColor: false,
+          fallbackSeed: `${item.id}:${normalizedOptionValue}`
+        }),
         label: item.label?.trim() || undefined
       });
       selectedSet.delete(normalizedOptionValue);
@@ -841,7 +1044,10 @@ function buildConversationListItemValueChips(
       for (const selectedValue of selectedSet) {
         chips.push({
           text: selectedValue,
-          color: normalizeConversationListChipColor(item.color),
+          color: resolveContactTagChipColor(item, valueEntry, undefined, {
+            allowValueColor: false,
+            fallbackSeed: `${item.id}:${selectedValue}`
+          }),
           label: item.label?.trim() || undefined
         });
       }
@@ -858,7 +1064,10 @@ function buildConversationListItemValueChips(
   const conversationListText = valueEntry.conversationListText?.trim() || option?.label?.trim() || rawValue;
   chips.push({
     text: conversationListText,
-    color: normalizeConversationListChipColor(valueEntry.color || option?.color || item.color),
+    color: resolveContactTagChipColor(item, valueEntry, option, {
+      allowValueColor: true,
+      fallbackSeed: `${item.id}:${rawValue}`
+    }),
     label: item.label?.trim() || undefined
   });
   return chips;
@@ -1166,6 +1375,61 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
     };
   }
 
+  function resolveTagColorSnapshotUserId() {
+    return options.authRuntime.snapshot().userId?.trim() || '';
+  }
+
+  function readStoredTagColorSnapshot() {
+    const userId = resolveTagColorSnapshotUserId();
+    if (!userId || !options.tagColorSnapshotStore) {
+      return null;
+    }
+    try {
+      return options.tagColorSnapshotStore.read(userId);
+    } catch (error) {
+      console.warn('[contact-profile-runtime] read tag color snapshot failed', {
+        userId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    }
+  }
+
+  function rememberTagColorSnapshot(schema: ContactTagSchemaV1, source: string) {
+    const userId = resolveTagColorSnapshotUserId();
+    const snapshot = buildContactTagColorSnapshot(schema);
+    if (!userId || !snapshot || !options.tagColorSnapshotStore) {
+      return;
+    }
+    void Promise.resolve(options.tagColorSnapshotStore.write(userId, snapshot)).catch((error) => {
+      console.warn('[contact-profile-runtime] write tag color snapshot failed', {
+        userId,
+        source,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+  }
+
+  function hydrateTagSchemaColors(schema: ContactTagSchemaV1) {
+    return applyContactTagColorSnapshot(schema, readStoredTagColorSnapshot());
+  }
+
+  function acceptTagSchema(schema: ContactTagSchemaV1, source: string) {
+    const hydrated = hydrateTagSchemaColors(schema);
+    rememberTagColorSnapshot(hydrated, source);
+    return hydrated;
+  }
+
+  function acceptEffectiveSchemas(
+    schemas: ContactProfileEffectiveSchemasV1,
+    source: string
+  ): ContactProfileEffectiveSchemasV1 {
+    return {
+      ...schemas,
+      tagSchema: acceptTagSchema(schemas.tagSchema, source)
+    };
+  }
+
   function enqueueCachedDetailBackfill(accountId: string, detail: ContactProfileDetailV1, source: string) {
     const normalizedAccountId = accountId.trim();
     const targetUid = detail.contact.targetUid?.trim();
@@ -1368,9 +1632,10 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
           ? snapshot
           : undefined;
     if (schema) {
-      tagSchemaCache.set('__default__', schema);
-      if (schema.version?.trim()) {
-        tagSchemaCache.set(schema.version.trim(), schema);
+      const acceptedSchema = acceptTagSchema(schema, 'service-capabilities');
+      tagSchemaCache.set('__default__', acceptedSchema);
+      if (acceptedSchema.version?.trim()) {
+        tagSchemaCache.set(acceptedSchema.version.trim(), acceptedSchema);
       }
       conversationListDecorationCache.clear();
     }
@@ -1417,7 +1682,7 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         authContext,
         buildCorrelationId('contact-profile-capability-probe')
       );
-      markContactTagServiceCapabilitiesReady(schemas);
+      markContactTagServiceCapabilitiesReady(acceptEffectiveSchemas(schemas, 'capability-probe'));
       return serviceCompatibilitySnapshot;
     } catch (error) {
       markContactTagServiceCapabilitiesFailure(error);
@@ -1790,11 +2055,13 @@ async function resolveConversationListMatchedContactContext(
     context: ConversationListDecorationResolveContext,
     fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
     fieldSchemaColorMap: Map<string, string>,
+    schemaColorSignature: string,
     preferences?: ConversationListDecorationPreferences,
     options?: ConversationListDecorationResolveOptions
   ): Promise<ConversationListDecorationResolveResult> {
     const cacheKey = [
       buildConversationListDecorationKey(accountId, row),
+      schemaColorSignature,
       serializeConversationListDecorationPreferences(preferences)
     ].join('|summary:');
     if (!options?.bypassCache) {
@@ -2150,10 +2417,11 @@ async function resolveConversationListMatchedContactContext(
         markContactTagServiceCapabilitiesFailure(error);
         throw error;
       });
-      fieldSchemaCache.set('__default__', result.fieldSchema);
-      tagSchemaCache.set('__default__', result.tagSchema);
-      markContactTagServiceCapabilitiesReady(result);
-      return result;
+      const accepted = acceptEffectiveSchemas(result, 'effective-schemas');
+      fieldSchemaCache.set('__default__', accepted.fieldSchema);
+      tagSchemaCache.set('__default__', accepted.tagSchema);
+      markContactTagServiceCapabilitiesReady(accepted);
+      return accepted;
     },
     async getFieldSchemas(version) {
       const cacheKey = version?.trim() || '__default__';
@@ -2197,9 +2465,10 @@ async function resolveConversationListMatchedContactContext(
         markContactTagServiceCapabilitiesFailure(error);
         throw error;
       });
-      markContactTagServiceCapabilitiesReady(result);
-      tagSchemaCache.set(cacheKey, result);
-      return result;
+      const accepted = acceptTagSchema(result, 'tag-schema-get');
+      markContactTagServiceCapabilitiesReady(accepted);
+      tagSchemaCache.set(cacheKey, accepted);
+      return accepted;
     },
     async upsertTagSchema(payload) {
       const result = await options.client.upsertTagSchema(
@@ -2207,11 +2476,13 @@ async function resolveConversationListMatchedContactContext(
         buildAuthContext(),
         buildCorrelationId('contact-tag-schema-upsert')
       );
+      assertTagSchemaColorsPersisted(payload, result);
+      const accepted = acceptTagSchema(result, 'tag-schema-upsert');
       tagSchemaCache.clear();
       contactTagValuesCache.clear();
       conversationListDecorationCache.clear();
-      markContactTagServiceCapabilitiesReady(result);
-      return result;
+      markContactTagServiceCapabilitiesReady(accepted);
+      return accepted;
     },
     async getContactTags(accountId, contactId) {
       const normalizedAccountId = accountId.trim();
@@ -2253,6 +2524,7 @@ async function resolveConversationListMatchedContactContext(
         throw error;
       });
       markContactTagServiceCapabilitiesReady();
+      assertContactTagValueColorsPersisted(payload, result);
       contactTagValuesCache.set(cacheKey, result);
       const cachedDetail = contactDetailCache.get(cacheKey);
       if (cachedDetail) {
@@ -2315,6 +2587,7 @@ async function resolveConversationListMatchedContactContext(
         );
       }
       const displayItems = buildConversationListDisplayItems(schema);
+      const schemaColorSignature = buildContactTagSchemaColorSignature(schema);
 
       const context: ConversationListDecorationResolveContext = {
         listResponseCache: new Map(),
@@ -2332,6 +2605,7 @@ async function resolveConversationListMatchedContactContext(
               context,
               fieldSchemas,
               fieldSchemaColorMap,
+              schemaColorSignature,
               preferences,
               options
             );

@@ -31,7 +31,7 @@ import type {
   TranslationLocalProviderIdV1
 } from '@kt4/contracts';
 
-const STORAGE_VERSION = 9;
+const STORAGE_VERSION = 10;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');
 const PARTITION_PATTERN = 'persist:kt4.<userId>.<platform>.<instanceId>';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
@@ -77,6 +77,14 @@ interface SetWorkspacePreferenceArgs {
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
+}
+
+export interface ContactProfileTagColorSnapshotV1 {
+  schemaVersion?: string | null;
+  colorSignature: string;
+  itemColors: Record<string, string>;
+  optionColors: Record<string, Record<string, string>>;
+  savedAt: string;
 }
 
 interface ResolvePlatformInstanceArgs {
@@ -310,6 +318,8 @@ export interface LocalPersistenceRuntime {
   close(): void;
   resolvePartitionKey(userId: string, platform: string, instanceId: string): string;
   setWorkspacePreference(args: SetWorkspacePreferenceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
+  readContactProfileTagColorSnapshot(userId: string): ContactProfileTagColorSnapshotV1 | null;
+  writeContactProfileTagColorSnapshot(args: { userId: string; snapshot: ContactProfileTagColorSnapshotV1 }): void;
   resolvePlatformInstance(args: ResolvePlatformInstanceArgs): DesktopPlatformInstanceV1 | null;
   getSocialProxySecret(args: { userId: string; id: string }): { password: string | null } | null;
   upsertSocialProxyConfig(args: SocialProxyConfigWriteArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -638,6 +648,82 @@ function parseContactProfileSummaryVisibilityOverrides(value?: string | null) {
   }
 }
 
+function parseJsonObject(value?: string | null): unknown {
+  if (!value || !value.trim()) {
+    return {};
+  }
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return {};
+  }
+}
+
+function normalizeContactProfileTagColor(value: unknown) {
+  const normalized = typeof value === 'string' ? value.trim() : '';
+  if (/^#[0-9a-f]{6}$/i.test(normalized)) {
+    return normalized.toLowerCase();
+  }
+  if (/^#[0-9a-f]{3}$/i.test(normalized)) {
+    const [, r, g, b] = normalized;
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  return '';
+}
+
+function normalizeContactProfileTagColorMap(value: unknown): Record<string, string> {
+  const parsed = typeof value === 'string' ? parseJsonObject(value) : value;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {};
+  }
+  const normalized: Record<string, string> = {};
+  for (const [key, color] of Object.entries(parsed as Record<string, unknown>)) {
+    const normalizedKey = `${key ?? ''}`.trim();
+    const normalizedColor = normalizeContactProfileTagColor(color);
+    if (normalizedKey && normalizedColor) {
+      normalized[normalizedKey] = normalizedColor;
+    }
+  }
+  return normalized;
+}
+
+function normalizeContactProfileTagOptionColorMap(value: unknown): Record<string, Record<string, string>> {
+  const parsed = typeof value === 'string' ? parseJsonObject(value) : value;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {};
+  }
+  const normalized: Record<string, Record<string, string>> = {};
+  for (const [itemId, optionColors] of Object.entries(parsed as Record<string, unknown>)) {
+    const normalizedItemId = `${itemId ?? ''}`.trim();
+    const normalizedOptions = normalizeContactProfileTagColorMap(optionColors);
+    if (normalizedItemId && Object.keys(normalizedOptions).length > 0) {
+      normalized[normalizedItemId] = normalizedOptions;
+    }
+  }
+  return normalized;
+}
+
+function normalizeContactProfileTagColorSnapshot(value: unknown): ContactProfileTagColorSnapshotV1 | null {
+  const parsed = typeof value === 'string' ? parseJsonObject(value) : value;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const record = parsed as Record<string, unknown>;
+  const itemColors = normalizeContactProfileTagColorMap(record.itemColors);
+  const optionColors = normalizeContactProfileTagOptionColorMap(record.optionColors);
+  const colorSignature = typeof record.colorSignature === 'string' ? record.colorSignature.trim() : '';
+  if (!colorSignature || (Object.keys(itemColors).length === 0 && Object.keys(optionColors).length === 0)) {
+    return null;
+  }
+  return {
+    schemaVersion: typeof record.schemaVersion === 'string' ? record.schemaVersion.trim() || null : null,
+    colorSignature,
+    itemColors,
+    optionColors,
+    savedAt: typeof record.savedAt === 'string' && record.savedAt.trim() ? record.savedAt.trim() : new Date().toISOString()
+  };
+}
+
 function normalizePlatformInstanceNavOrder(value?: unknown): DesktopPlatformInstanceNavOrderV1 {
   const parsed =
     typeof value === 'string' && value.trim()
@@ -913,6 +999,16 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
       CREATE INDEX IF NOT EXISTS idx_conversation_translation_preference_lookup
       ON conversation_translation_preference (user_id, platform, account_id, conversation_key);
+
+      CREATE TABLE IF NOT EXISTS contact_profile_tag_color_snapshot (
+        user_id TEXT PRIMARY KEY,
+        schema_version TEXT,
+        color_signature TEXT NOT NULL,
+        item_colors TEXT NOT NULL,
+        option_colors TEXT NOT NULL,
+        saved_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
     `);
 
     const workspacePreferenceColumns = new Set(
@@ -1531,6 +1627,81 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         };
         return snapshot;
       }
+    },
+    readContactProfileTagColorSnapshot(userId) {
+      const normalizedUserId = `${userId ?? ''}`.trim();
+      if (!normalizedUserId) {
+        return null;
+      }
+      const db = getDatabase();
+      ensureSchema(db);
+      const row = db
+        .prepare(`
+          SELECT
+            schema_version,
+            color_signature,
+            item_colors,
+            option_colors,
+            saved_at
+          FROM contact_profile_tag_color_snapshot
+          WHERE user_id = ?
+        `)
+        .get(normalizedUserId) as
+        | {
+            schema_version?: string | null;
+            color_signature?: string | null;
+            item_colors?: string | null;
+            option_colors?: string | null;
+            saved_at?: string | null;
+          }
+        | undefined;
+      if (!row) {
+        return null;
+      }
+      return normalizeContactProfileTagColorSnapshot({
+        schemaVersion: row.schema_version ?? null,
+        colorSignature: row.color_signature ?? '',
+        itemColors: row.item_colors ?? '{}',
+        optionColors: row.option_colors ?? '{}',
+        savedAt: row.saved_at ?? ''
+      });
+    },
+    writeContactProfileTagColorSnapshot(args) {
+      const normalizedUserId = `${args.userId ?? ''}`.trim();
+      const normalizedSnapshot = normalizeContactProfileTagColorSnapshot(args.snapshot);
+      if (!normalizedUserId || !normalizedSnapshot) {
+        return;
+      }
+      const db = getDatabase();
+      ensureSchema(db);
+      const now = new Date().toISOString();
+      db.prepare(`
+        INSERT INTO contact_profile_tag_color_snapshot (
+          user_id,
+          schema_version,
+          color_signature,
+          item_colors,
+          option_colors,
+          saved_at,
+          updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          schema_version = excluded.schema_version,
+          color_signature = excluded.color_signature,
+          item_colors = excluded.item_colors,
+          option_colors = excluded.option_colors,
+          saved_at = excluded.saved_at,
+          updated_at = excluded.updated_at
+      `).run(
+        normalizedUserId,
+        normalizedSnapshot.schemaVersion ?? null,
+        normalizedSnapshot.colorSignature,
+        JSON.stringify(normalizedSnapshot.itemColors),
+        JSON.stringify(normalizedSnapshot.optionColors),
+        normalizedSnapshot.savedAt || now,
+        now
+      );
     },
     resolvePlatformInstance(args) {
       const instances =

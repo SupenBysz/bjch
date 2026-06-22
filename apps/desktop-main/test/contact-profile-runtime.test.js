@@ -159,7 +159,8 @@ function createRuntimeHarness(overrides = {}) {
       async resolveContactProfileDetail(detail) {
         return detail;
       }
-    }
+    },
+    tagColorSnapshotStore: overrides.tagColorSnapshotStore
   });
 
   return { runtime, client, cacheRuntime };
@@ -298,6 +299,171 @@ test('patchContactTags calls /tags payload shape and evicts stale cached detail'
   });
   assert.deepEqual(result.values, [{ itemId: 'intent-note', value: '已询价' }]);
   assert.deepEqual(deletedContact, { accountId: ACCOUNT.id, contactId: CONTACT.id });
+});
+
+test('resolveConversationListDecorations uses stable tag color precedence', async () => {
+  const colorSchema = {
+    version: 'tag-schema-colors-v1',
+    groups: [{ id: 'qualification', key: 'qualification', label: '资格判断', sortOrder: 10, isEnabled: true }],
+    items: [
+      {
+        id: 'stage',
+        key: 'stage',
+        groupId: 'qualification',
+        label: '阶段',
+        itemType: 'single_select',
+        color: '#111111',
+        sortOrder: 10,
+        showInConversationList: true,
+        conversationListOrder: 10,
+        isEnabled: true,
+        options: [{ id: 'stage-hot', value: 'hot', label: '高意向', color: '#222222', sortOrder: 10, isEnabled: true }]
+      },
+      {
+        id: 'custom',
+        key: 'custom',
+        groupId: 'qualification',
+        label: '自定义',
+        itemType: 'multi_select',
+        color: '#333333',
+        sortOrder: 20,
+        showInConversationList: true,
+        conversationListOrder: 20,
+        isEnabled: true,
+        options: [{ id: 'custom-red', value: 'red', label: '红标', color: '#ff0000', sortOrder: 10, isEnabled: true }]
+      }
+    ]
+  };
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async getTagSchema() {
+        return colorSchema;
+      },
+      async getContactProfile() {
+        return createDetail();
+      },
+      async getContactTags() {
+        return {
+          version: colorSchema.version,
+          values: [
+            { itemId: 'stage', value: 'hot', color: '#abcdef' },
+            { itemId: 'custom', values: ['red'], color: '#123456' }
+          ]
+        };
+      }
+    },
+    cacheRuntime: {
+      async findCachedMatch() {
+        return {
+          matched: CONTACT,
+          detail: createDetail()
+        };
+      }
+    }
+  });
+
+  const result = await runtime.resolveConversationListDecorations(
+    ACCOUNT.id,
+    [{ conversationId: 'peer-1', peerId: 'peer-1', title: 'Alice' }],
+    {
+      summaryVisibilityOverrides: {
+        language: false,
+        name: false,
+        beginTime: false
+      }
+    },
+    { bypassCache: true }
+  );
+
+  assert.deepEqual(
+    result.decorations[0].chips.map((chip) => ({ text: chip.text, label: chip.label, color: chip.color })),
+    [
+      { text: '高意向', label: '阶段', color: '#abcdef' },
+      { text: '红标', label: '自定义', color: '#ff0000' }
+    ]
+  );
+});
+
+test('getTagSchema hydrates missing colors from the last known good color snapshot', async () => {
+  let writtenSnapshot = null;
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async getTagSchema() {
+        return {
+          ...TAG_SCHEMA,
+          items: [
+            {
+              ...TAG_SCHEMA.items[0],
+              color: '',
+              options: [{ id: 'intent-note-hot', value: 'hot', label: '高意向', sortOrder: 10, isEnabled: true }]
+            }
+          ]
+        };
+      }
+    },
+    tagColorSnapshotStore: {
+      read() {
+        return {
+          schemaVersion: TAG_SCHEMA.version,
+          colorSignature: 'snapshot-colors',
+          itemColors: { 'intent-note': '#8b5cf6' },
+          optionColors: { 'intent-note': { hot: '#f97316' } },
+          savedAt: '2026-06-22T00:00:00.000Z'
+        };
+      },
+      write(_userId, snapshot) {
+        writtenSnapshot = snapshot;
+      }
+    }
+  });
+
+  const schema = await runtime.getTagSchema();
+  assert.equal(schema.items[0].color, '#8b5cf6');
+  assert.equal(schema.items[0].options[0].color, '#f97316');
+  assert.equal(writtenSnapshot.itemColors['intent-note'], '#8b5cf6');
+  assert.equal(writtenSnapshot.optionColors['intent-note'].hot, '#f97316');
+});
+
+test('upsertTagSchema fails when service drops color fields from the saved schema', async () => {
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async upsertTagSchema(payload) {
+        return {
+          ...payload,
+          items: payload.items.map((item) => ({
+            ...item,
+            color: undefined,
+            options: (item.options ?? []).map((option) => ({ ...option, color: undefined }))
+          }))
+        };
+      }
+    }
+  });
+
+  await assert.rejects(
+    runtime.upsertTagSchema(TAG_SCHEMA),
+    /contact_tag_schema_color_not_persisted|contact_tag_schema_option_color_not_persisted/
+  );
+});
+
+test('patchContactTags fails when service drops requested value color', async () => {
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async patchContactTags() {
+        return {
+          version: TAG_SCHEMA.version,
+          values: [{ itemId: 'intent-note', value: '已询价' }]
+        };
+      }
+    }
+  });
+
+  await assert.rejects(
+    runtime.patchContactTags(ACCOUNT.id, CONTACT.id, {
+      changes: [{ itemId: 'intent-note', value: '已询价', color: '#8b5cf6' }]
+    }),
+    /contact_tag_value_color_not_persisted:intent-note/
+  );
 });
 
 test('resolveConversationListDecorations renders cached profileData first and refreshes /tags values', async () => {

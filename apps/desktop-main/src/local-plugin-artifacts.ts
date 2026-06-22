@@ -26847,6 +26847,7 @@ KT4Runtime.define({
     const WHATSAPP_COMPOSER_PREVIEW_AUX_STACK_GAP_PX = 0;
     const WHATSAPP_PREVIEW_CONNECTED_COMPOSER_ATTR = 'data-kt4-whatsapp-preview-connected-composer';
     const WHATSAPP_PREVIEW_CONNECTED_COMPOSER_KIND_ATTR = 'data-kt4-whatsapp-preview-connected-composer-kind';
+    const WHATSAPP_PREVIEW_GEOMETRY_STATE_ATTR = 'data-kt4-whatsapp-preview-geometry-state';
     let whatsAppConversationPreviewTranslationInFlight = false;
     let whatsAppConversationPreviewTranslationRerunRequested = false;
     let whatsAppConversationPreviewTranslationDeferredSince = 0;
@@ -37073,6 +37074,42 @@ ${contactProfileInjectedPanelRuntime}
       };
     }
 
+    function isUsableWhatsAppTranslationPreviewLayoutRect(rect) {
+      return !!(
+        rect &&
+        Number.isFinite(rect.left) &&
+        Number.isFinite(rect.top) &&
+        Number.isFinite(rect.width) &&
+        Number.isFinite(rect.height) &&
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.right > 0 &&
+        rect.bottom > 0 &&
+        rect.left < Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0) &&
+        rect.top < Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0)
+      );
+    }
+
+    function markWhatsAppTranslationPreviewGeometryPending(shell, reason) {
+      if (!(shell instanceof HTMLElement)) {
+        return;
+      }
+      if (shell.getAttribute(WHATSAPP_PREVIEW_GEOMETRY_STATE_ATTR) !== 'pending') {
+        shell.setAttribute(WHATSAPP_PREVIEW_GEOMETRY_STATE_ATTR, 'pending');
+      }
+      shell.dataset.kt4WhatsappPreviewGeometryReason = normalizeText(reason || 'pending');
+    }
+
+    function markWhatsAppTranslationPreviewGeometryReady(shell, reason) {
+      if (!(shell instanceof HTMLElement)) {
+        return;
+      }
+      if (shell.getAttribute(WHATSAPP_PREVIEW_GEOMETRY_STATE_ATTR) !== 'ready') {
+        shell.setAttribute(WHATSAPP_PREVIEW_GEOMETRY_STATE_ATTR, 'ready');
+      }
+      shell.dataset.kt4WhatsappPreviewGeometryReason = normalizeText(reason || 'ready');
+    }
+
     function clearWhatsAppComposerOverlayMessageListAvoidance(scope) {
       const root = scope && typeof scope.querySelectorAll === 'function' ? scope : document;
       root.querySelectorAll('[data-kt4-whatsapp-composer-overlay-avoidance="true"]').forEach((node) => {
@@ -37467,6 +37504,7 @@ ${contactProfileInjectedPanelRuntime}
 
     function syncWhatsAppComposerOverlayAvoidance(shell, footer, reason) {
       if (!(shell instanceof HTMLElement) || !(footer instanceof HTMLElement)) {
+        markWhatsAppTranslationPreviewGeometryPending(shell, reason || 'composer_overlay_missing_target');
         return;
       }
       const state = resolveWhatsAppComposerOverlayAvoidanceState(shell, footer);
@@ -37488,6 +37526,26 @@ ${contactProfileInjectedPanelRuntime}
             ? document.documentElement.clientHeight
             : 0
       );
+      if (
+        !isElementVisible(footer) ||
+        !isUsableWhatsAppTranslationPreviewLayoutRect(footerRect) ||
+        viewportWidth <= 0 ||
+        viewportHeight <= 0
+      ) {
+        markWhatsAppTranslationPreviewGeometryPending(shell, reason || 'composer_overlay_invalid_geometry');
+        shell.setAttribute('data-kt4-whatsapp-composer-avoidance', 'pending');
+        footer.removeAttribute('data-kt4-whatsapp-composer-avoidance');
+        clearWhatsAppComposerConnectedInputSurface(document);
+        clearWhatsAppComposerOverlayMessageListAvoidance(document);
+        updateWhatsAppReceiveRuntimeDiagnostics({
+          translationPreviewGeometryState: 'pending',
+          translationPreviewGeometryReason: reason || 'composer_overlay_invalid_geometry',
+          translationPreviewGeometryFooterRect: snapshotWhatsAppLayoutRect(footerRect),
+          translationPreviewGeometryViewportWidth: viewportWidth,
+          translationPreviewGeometryViewportHeight: viewportHeight
+        });
+        return;
+      }
       shell.setAttribute('data-kt4-whatsapp-composer-avoidance', mode);
       footer.setAttribute('data-kt4-whatsapp-composer-avoidance', mode);
       if (document.body) {
@@ -37541,6 +37599,7 @@ ${contactProfileInjectedPanelRuntime}
       shell.style.setProperty('--kt4-whatsapp-translation-preview-height', safeHeight + 'px');
       shell.style.setProperty('--kt4-preview-composer-height', safeHeight + 'px');
       shell.style.setProperty('--kt4-preview-content-height', Math.max(30, safeHeight - 18) + 'px');
+      markWhatsAppTranslationPreviewGeometryReady(shell, reason || 'composer_overlay_sync');
       const nativeFloatingPanelAvoidance = findWhatsAppNativeComposerFloatingPanelAvoidance(shell, footer);
       if (nativeFloatingPanelAvoidance && nativeFloatingPanelAvoidance.active) {
         shell.setAttribute('data-kt4-whatsapp-native-floating-panel-avoidance', 'true');
@@ -37576,6 +37635,7 @@ ${contactProfileInjectedPanelRuntime}
         window.__kt4WhatsAppComposerOverlayAvoidance = {
           ...diagnosticState,
           state: mode,
+          geometryState: shell.getAttribute(WHATSAPP_PREVIEW_GEOMETRY_STATE_ATTR) || '',
           portalLeft: safeLeft,
           portalTop: safeTop,
           portalWidth: safeWidth,
@@ -40294,6 +40354,7 @@ ${contactProfileInjectedPanelRuntime}
         shell = document.createElement('div');
         shell.className = 'kt4-actions kt4-whatsapp-translation-preview-shell';
         shell.dataset.kt4Owned = 'true';
+        markWhatsAppTranslationPreviewGeometryPending(shell, 'create_preview_shell');
         shell.innerHTML = [
           '<div class="kt4-whatsapp-translation-preview-toolbar">',
           '<button type="button" class="kt4-whatsapp-translation-preview-tab is-active" data-kt4-preview-mode="forward"><span class="kt4-whatsapp-translation-preview-tab-provider" data-kt4-preview-role="forward-provider">G</span><span data-kt4-preview-role="forward-label">译文</span></button>',
@@ -40428,6 +40489,7 @@ ${contactProfileInjectedPanelRuntime}
       if (shell.parentElement !== root) {
         root.appendChild(shell);
       }
+      markWhatsAppTranslationPreviewGeometryPending(shell, 'ensure_preview_shell');
       document.querySelectorAll('#main footer.kt4-whatsapp-translation-preview-footer').forEach((node) => {
         if (node instanceof HTMLElement && node !== footer) {
           node.classList.remove('kt4-whatsapp-translation-preview-footer');
@@ -58954,6 +59016,12 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
   box-shadow: none !important;
   border-radius: 0;
   pointer-events: auto !important;
+}
+
+.kt4-actions.kt4-whatsapp-translation-preview-shell:not([data-kt4-whatsapp-preview-geometry-state="ready"]) {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 .kt4-actions.kt4-whatsapp-translation-preview-shell[data-kt4-whatsapp-composer-avoidance="quote-active"],

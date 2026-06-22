@@ -2567,7 +2567,7 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   const quotePanelAlignSnippet = source.slice(quotePanelAlignStart, quotePanelAlignStart + 7600);
   const messageListAvoidanceSnippet = source.slice(messageListAvoidanceStart, messageListAvoidanceStart + 9800);
   const resolverSnippet = source.slice(resolverStart, resolverStart + 9000);
-  const syncSnippet = source.slice(syncStart, syncStart + 7200);
+  const syncSnippet = source.slice(syncStart, overflowStart);
   const overflowSnippet = source.slice(overflowStart, overflowStart + 7200);
   const ensureSnippet = source.slice(ensureStart, ensureStart + 16000);
   const augmentationSnippet = source.slice(augmentationStart, augmentationStart + 3600);
