@@ -2909,6 +2909,9 @@ function readConversationContextAttachments(
   userId: string,
   input: ConversationArchiveQueryConversationAttachmentInput
 ): ConversationArchiveQueryConversationAttachmentItem[] {
+  if (input.attachmentLimit !== undefined && Math.trunc(input.attachmentLimit || 0) <= 0) {
+    return [];
+  }
   const normalizedLimit =
     input.attachmentLimit === undefined
       ? null

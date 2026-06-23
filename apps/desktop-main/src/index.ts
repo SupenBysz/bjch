@@ -11799,9 +11799,10 @@ function buildAIComposerAssistRequestId(input: {
   targetLang: string;
   workingLang: string;
   sourceText?: string;
+  contextDigest?: string;
   requestFingerprint?: string;
 }) {
-  const stableFingerprint = normalizeRuntimeText(input.requestFingerprint) || JSON.stringify({
+  const baseFingerprint = normalizeRuntimeText(input.requestFingerprint) || JSON.stringify({
     mode: input.mode,
     platform: input.platform,
     accountId: input.accountId,
@@ -11810,6 +11811,12 @@ function buildAIComposerAssistRequestId(input: {
     workingLang: input.workingLang,
     sourceText: normalizeRuntimeText(input.sourceText)
   });
+  const stableFingerprint = normalizeRuntimeText(input.contextDigest)
+    ? JSON.stringify({
+        baseFingerprint,
+        contextDigest: normalizeRuntimeText(input.contextDigest)
+      })
+    : baseFingerprint;
   const digest = createHash('sha256').update(stableFingerprint).digest('hex').slice(0, 20);
   return ['desktop-ai-composer-assist', input.mode, input.platform, input.accountId, input.conversationId, digest]
     .map((part) => normalizeRuntimeText(part).replace(/[^a-zA-Z0-9:_-]+/g, '_') || 'unknown')
@@ -11820,6 +11827,48 @@ function resolveAIComposerAssistContextText(message: ConversationArchiveQueryCon
   return resolveAIMessageDisplayContextText(message);
 }
 
+const AI_COMPOSER_REPLY_CONTEXT_MODE = 'expanded_context';
+const AI_COMPOSER_REPLY_CONTEXT_MESSAGE_LIMIT = 20000;
+const AI_COMPOSER_REPLY_CONTEXT_CHAR_BUDGET = 1_000_000;
+
+function trimAIComposerAssistContextByCharBudget(contextMessages: string[], maxChars: number) {
+  const budget = Math.max(1, Math.trunc(maxChars));
+  let totalChars = 0;
+  const selected: string[] = [];
+  for (let index = contextMessages.length - 1; index >= 0; index -= 1) {
+    const message = contextMessages[index];
+    const messageChars = message.length + 1;
+    if (selected.length > 0 && totalChars + messageChars > budget) {
+      break;
+    }
+    selected.push(message);
+    totalChars += messageChars;
+    if (totalChars >= budget) {
+      break;
+    }
+  }
+  return selected.reverse();
+}
+
+function hasAIComposerAssistIncomingContext(contextMessages: string[]) {
+  return contextMessages.some((message) => normalizeRuntimeText(message).toLowerCase().startsWith('incoming:'));
+}
+
+function buildAIComposerAssistReplyPromptText(input: {
+  workingLang: string;
+  targetLang: string;
+  contextMessages: string[];
+}) {
+  return [
+    '请基于 contextMessages 中按时间升序提供的完整文字会话上下文，生成一条适合业务用户发送的回复草稿。',
+    '只输出回复草稿本身，不要解释，不要复述上下文，不要回复我方上一条 outgoing 消息。',
+    '优先回应最新 incoming 客户消息；如果需要承接前文，请结合全部上下文保持语义一致。',
+    `回复草稿语言：${input.workingLang || '业务用户当前界面语言'}`,
+    `客户语言参考：${input.targetLang || '自动识别'}`,
+    `上下文消息数：${input.contextMessages.length}`
+  ].join('\n');
+}
+
 async function buildAIComposerAssistContextMessages(input: {
   request: RuntimeAIComposerAssistRequestV1;
   mode: RuntimeAIComposerAssistModeV1;
@@ -11827,15 +11876,20 @@ async function buildAIComposerAssistContextMessages(input: {
   targetLang: string;
   workingLang: string;
 }) {
-  const limit = Math.max(4, Math.min(16, Number(input.request.contextMessageLimit) || 8));
+  const requestedLimit = Number(input.request.contextMessageLimit);
+  const limit = input.mode === 'reply_suggest'
+    ? AI_COMPOSER_REPLY_CONTEXT_MESSAGE_LIMIT
+    : Math.max(4, Math.min(16, Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : 8));
   const sourceText = normalizeRuntimeContentText(input.sourceText);
   const contextResult = await conversationArchiveRuntime.queryConversationContext({
     platform: input.request.platform,
     accountId: input.request.accountId,
     conversationId: input.request.conversationId,
     messageLimit: limit,
-    targetLang: input.mode === 'reply_suggest' ? input.workingLang : input.targetLang,
-    mode: input.mode
+    translatedMessageLimit: input.mode === 'reply_suggest' ? 0 : undefined,
+    attachmentLimit: input.mode === 'reply_suggest' ? 0 : undefined,
+    targetLang: input.mode === 'reply_suggest' ? undefined : input.targetLang,
+    mode: input.mode === 'reply_suggest' ? undefined : input.mode
   }).catch((error) => {
     console.warn('[runtime-bridge] ai composer assist context query failed', {
       platform: input.request.platform,
@@ -11847,7 +11901,7 @@ async function buildAIComposerAssistContextMessages(input: {
     return null;
   });
 
-  const contextMessages = contextResult
+  const orderedContextMessages = contextResult
     ? [...contextResult.messages]
         .filter((message) => !!resolveAIComposerAssistContextText(message))
         .sort((left, right) => {
@@ -11858,33 +11912,28 @@ async function buildAIComposerAssistContextMessages(input: {
           }
           return normalizeRuntimeText(left.messageId).localeCompare(normalizeRuntimeText(right.messageId));
         })
-        .slice(-Math.max(1, limit - (sourceText.trim() ? 1 : 0)))
         .map((message) => {
           const direction = message.direction === 'outgoing' ? 'outgoing' : 'incoming';
           return direction + ': ' + resolveAIComposerAssistContextText(message);
         })
         .filter(Boolean)
     : [];
+  const contextMessages = input.mode === 'reply_suggest'
+    ? orderedContextMessages
+    : orderedContextMessages.slice(-Math.max(1, limit - (sourceText.trim() ? 1 : 0)));
 
   if (input.mode === 'refine_translate' && sourceText.trim()) {
     contextMessages.push('outgoing: ' + sourceText);
   }
 
-  return contextMessages.slice(-limit);
-}
+  if (input.mode === 'reply_suggest') {
+    return trimAIComposerAssistContextByCharBudget(
+      contextMessages,
+      AI_COMPOSER_REPLY_CONTEXT_CHAR_BUDGET
+    );
+  }
 
-function resolveAIComposerAssistReplyPromptText(contextMessages: string[]) {
-  const lastIncoming = [...contextMessages]
-    .reverse()
-    .find((message) => normalizeRuntimeText(message).toLowerCase().startsWith('incoming:'));
-  if (lastIncoming) {
-    return normalizeRuntimeText(lastIncoming.replace(/^incoming:\s*/i, ''));
-  }
-  const lastMessage = normalizeRuntimeText(contextMessages[contextMessages.length - 1]);
-  if (lastMessage) {
-    return lastMessage.replace(/^(incoming|outgoing):\s*/i, '').trim() || lastMessage;
-  }
-  return '';
+  return contextMessages.slice(-limit);
 }
 
 async function requestAIComposerAssist(
@@ -11931,7 +11980,7 @@ async function requestAIComposerAssist(
     targetLang,
     workingLang
   });
-  if (mode === 'reply_suggest' && contextMessages.length === 0) {
+  if (mode === 'reply_suggest' && !hasAIComposerAssistIncomingContext(contextMessages)) {
     return buildAIComposerAssistFailureResult({
       request,
       mode,
@@ -11940,6 +11989,10 @@ async function requestAIComposerAssist(
       reasonCode: 'context_insufficient'
     });
   }
+  const contextMode = mode === 'reply_suggest' ? AI_COMPOSER_REPLY_CONTEXT_MODE : undefined;
+  const contextDigest = contextMessages.length
+    ? buildTranslationContextDigest(contextMode ?? mode, contextMessages)
+    : undefined;
 
   const requestId = buildAIComposerAssistRequestId({
     mode,
@@ -11949,6 +12002,7 @@ async function requestAIComposerAssist(
     targetLang,
     workingLang,
     sourceText,
+    contextDigest,
     requestFingerprint: request.requestFingerprint
   });
 
@@ -11962,8 +12016,12 @@ async function requestAIComposerAssist(
         mode,
         sourceLang: mode === 'reply_suggest' ? targetLang : workingLang,
         targetLang: mode === 'reply_suggest' ? workingLang : targetLang,
-        text: mode === 'reply_suggest' ? resolveAIComposerAssistReplyPromptText(contextMessages) : sourceText,
+        text: mode === 'reply_suggest'
+          ? buildAIComposerAssistReplyPromptText({ workingLang, targetLang, contextMessages })
+          : sourceText,
         contextMessages,
+        contextMode,
+        contextDigest,
         translationPurpose: 'message_display'
       },
       {

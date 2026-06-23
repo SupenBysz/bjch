@@ -26531,19 +26531,6 @@ export function App() {
           ) : null}
           <Box className="workspace-utility-controls window-no-drag">
             <Group gap={6} wrap="nowrap">
-              {typeof bridge?.openPluginDiagnosticsWindow === 'function' ? (
-                <ActionIcon
-                  size={42}
-                  variant="subtle"
-                  color="gray"
-                  aria-label={resolveDesktopUiBinaryValue(locale, '插件自检', 'Plugin self-check')}
-                  title={resolveDesktopUiBinaryValue(locale, '插件自检', 'Plugin self-check')}
-                  onClick={() => void bridge.openPluginDiagnosticsWindow?.({ locale, theme: colorMode })}
-                >
-                  <IconActivity size={24} stroke={1.45} />
-                </ActionIcon>
-              ) : null}
-
               {shouldShowTopBarDebugControls ? (
                 <>
                   <ActionIcon
