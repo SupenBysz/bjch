@@ -27583,6 +27583,11 @@ KT4Runtime.define({
     let unreadCountProbeInteractionDeferredTimer = 0;
     let unreadCountProbeInteractionDeferredSince = 0;
     let unreadCountProbeInteractionDeferredReason = '';
+    let unreadCountProbePendingReason = '';
+    let unreadCountProbePendingForcePrimaryScan = false;
+    let unreadCountProbeRerunRequested = false;
+    let unreadCountProbeRerunReason = '';
+    let unreadCountProbeRerunForcePrimaryScan = false;
     let conversationListDecorationScheduled = false;
     let conversationListDecorationInFlight = false;
     let conversationListDecorationRerunRequested = false;
@@ -27644,6 +27649,8 @@ KT4Runtime.define({
     let whatsAppMessageMutationObserverScopeFingerprint = '';
     let whatsAppListMutationObserver = null;
     let whatsAppListMutationObserverScopeFingerprint = '';
+    let whatsAppPrimaryUnreadMutationObserver = null;
+    let whatsAppPrimaryUnreadMutationObserverScopeFingerprint = '';
     let whatsAppComposerBootstrapObserver = null;
     let whatsAppComposerBootstrapLastAt = 0;
     let whatsAppFooterOneShotObserver = null;
@@ -34841,10 +34848,7 @@ ${contactProfileInjectedPanelRuntime}
         nowMs - lastAccountSnapshotAt >= 0 &&
         nowMs - lastAccountSnapshotAt < WHATSAPP_ACCOUNT_SNAPSHOT_TTL_MS
       ) {
-        return {
-          ...lastAccountSnapshot,
-          unreadCount: readCachedWhatsAppUnreadCount()
-        };
+        return { ...lastAccountSnapshot };
       }
       const storeIdentity = readWhatsAppStoreIdentityCandidate();
       const profileIdentity = readWhatsAppProfilePanelIdentityCandidate();
@@ -34884,7 +34888,6 @@ ${contactProfileInjectedPanelRuntime}
       const account = {
         accountId: target.accountId
       };
-      const unreadCount = force ? readWhatsAppPrimaryUnreadCount() : readCachedWhatsAppUnreadCount();
       if (phone) {
         account.phone = phone;
       }
@@ -34905,7 +34908,6 @@ ${contactProfileInjectedPanelRuntime}
       if (avatarColor) {
         account.avatarColor = avatarColor;
       }
-      account.unreadCount = unreadCount;
       lastAccountSnapshot = { ...account };
       lastAccountSnapshotAt = Date.now();
       if (phone || displayName || businessName || avatarUrl || avatarInitials) {
@@ -36168,13 +36170,16 @@ ${contactProfileInjectedPanelRuntime}
       const titleUnreadCount = readWhatsAppDocumentTitleUnreadCount();
       if (typeof titleUnreadCount === 'number' && Number.isFinite(titleUnreadCount)) {
         whatsAppUnreadCountRuntimeCache.value = Math.max(0, titleUnreadCount);
+        whatsAppUnreadCountRuntimeCache.source = 'document_title';
         return whatsAppUnreadCountRuntimeCache.value;
       }
       const cachedValue = Number(whatsAppUnreadCountRuntimeCache.value);
       if (Number.isFinite(cachedValue)) {
+        whatsAppUnreadCountRuntimeCache.source = whatsAppUnreadCountRuntimeCache.source || 'runtime_cache';
         return Math.max(0, cachedValue);
       }
       const accountValue = Number(lastAccountSnapshot && lastAccountSnapshot.unreadCount);
+      whatsAppUnreadCountRuntimeCache.source = Number.isFinite(accountValue) ? 'account_snapshot_cache' : 'empty_cache';
       return Number.isFinite(accountValue) ? Math.max(0, accountValue) : 0;
     }
 
@@ -36254,7 +36259,8 @@ ${contactProfileInjectedPanelRuntime}
       return candidates[0] ? candidates[0].count : null;
     }
 
-    function readWhatsAppPrimaryUnreadCount() {
+    function readWhatsAppPrimaryUnreadCount(options) {
+      const forcePrimaryScan = Boolean(options && options.forcePrimaryScan);
       const nowMs = Date.now();
       const cachedButton = whatsAppUnreadCountRuntimeCache.primaryButton instanceof HTMLElement &&
         document.contains(whatsAppUnreadCountRuntimeCache.primaryButton)
@@ -36262,14 +36268,20 @@ ${contactProfileInjectedPanelRuntime}
         : null;
       const elapsedSinceFullScanMs = nowMs - Number(whatsAppUnreadCountRuntimeCache.scannedAt || 0);
       if (
+        !forcePrimaryScan &&
         elapsedSinceFullScanMs >= 0 &&
         elapsedSinceFullScanMs < WHATSAPP_UNREAD_COUNT_FULL_SCAN_MIN_INTERVAL_MS
       ) {
+        const cachedButtonCount = cachedButton ? readWhatsAppUnreadCountFromElement(cachedButton) : null;
+        const titleUnreadCount = readWhatsAppDocumentTitleUnreadCount();
         const cachedCount =
-          (cachedButton ? readWhatsAppUnreadCountFromElement(cachedButton) : null) ??
-          readWhatsAppDocumentTitleUnreadCount() ??
+          cachedButtonCount ??
+          titleUnreadCount ??
           readCachedWhatsAppUnreadCount();
         whatsAppUnreadCountRuntimeCache.value = Math.max(0, Number(cachedCount) || 0);
+        whatsAppUnreadCountRuntimeCache.source =
+          (typeof cachedButtonCount === 'number' ? 'primary_cached_button' : '') ||
+          (typeof titleUnreadCount === 'number' ? 'document_title' : 'runtime_cache');
         whatsAppUnreadCountRuntimeCache.cachedCount = Number(whatsAppUnreadCountRuntimeCache.cachedCount || 0) + 1;
         return whatsAppUnreadCountRuntimeCache.value;
       }
@@ -36340,6 +36352,7 @@ ${contactProfileInjectedPanelRuntime}
       if (exact && typeof exact.count === 'number') {
         whatsAppUnreadCountRuntimeCache.value = exact.count;
         whatsAppUnreadCountRuntimeCache.scannedAt = nowMs;
+        whatsAppUnreadCountRuntimeCache.source = forcePrimaryScan ? 'primary_force_scan' : 'primary_full_scan';
         whatsAppUnreadCountRuntimeCache.primaryButton = exact.node;
         whatsAppUnreadCountRuntimeCache.primaryButtonFingerprint = normalizeText(
           [
@@ -36355,6 +36368,7 @@ ${contactProfileInjectedPanelRuntime}
       const titleUnreadCount = readWhatsAppDocumentTitleUnreadCount();
       whatsAppUnreadCountRuntimeCache.value = typeof titleUnreadCount === 'number' ? titleUnreadCount : 0;
       whatsAppUnreadCountRuntimeCache.scannedAt = nowMs;
+      whatsAppUnreadCountRuntimeCache.source = typeof titleUnreadCount === 'number' ? 'document_title' : 'primary_scan_empty';
       whatsAppUnreadCountRuntimeCache.primaryButton = null;
       whatsAppUnreadCountRuntimeCache.fullScanCount = Number(whatsAppUnreadCountRuntimeCache.fullScanCount || 0) + 1;
       return whatsAppUnreadCountRuntimeCache.value;
@@ -58040,11 +58054,18 @@ ${contactProfileInjectedPanelRuntime}
       const account = authState === 'logged_in' ? readWhatsAppAccountSnapshot(forceAccountSnapshot) : undefined;
       if (authState === 'logged_in') {
         scheduleWhatsAppAccountProfileProbe(account);
-        if (account && typeof account.unreadCount === 'number') {
-          lastUnreadCountFingerprint = String(account.unreadCount);
-        }
+        scheduleWhatsAppUnreadCountProbe('auth_state_logged_in', {
+          forcePrimaryScan: /focus|visibility|bootstrap/.test(String(reason || ''))
+        });
       } else {
         lastUnreadCountFingerprint = '';
+      }
+      const accountForAuthState =
+        account && typeof account === 'object'
+          ? { ...account }
+          : account;
+      if (accountForAuthState && typeof accountForAuthState === 'object') {
+        delete accountForAuthState.unreadCount;
       }
       const fingerprint = [
         authState,
@@ -58053,8 +58074,7 @@ ${contactProfileInjectedPanelRuntime}
         account && account.phone ? account.phone : '',
         account && account.avatarUrl ? account.avatarUrl : '',
         account && account.avatarInitials ? account.avatarInitials : '',
-        account && account.avatarColor ? account.avatarColor : '',
-        account && typeof account.unreadCount === 'number' ? String(account.unreadCount) : ''
+        account && account.avatarColor ? account.avatarColor : ''
       ].join('|');
       if (fingerprint === lastAuthFingerprint) {
         return authState;
@@ -58063,7 +58083,7 @@ ${contactProfileInjectedPanelRuntime}
 
       void emit('auth_state', {
         authState,
-        account
+        account: accountForAuthState
       }).catch((error) => {
         void bridge.log('warn', 'whatsapp auth state emit failed', {
           reason,
@@ -58073,8 +58093,25 @@ ${contactProfileInjectedPanelRuntime}
       return authState;
     }
 
-    async function emitWhatsAppUnreadCountState(reason) {
+    function normalizeWhatsAppUnreadProbeOptions(options) {
+      return {
+        forcePrimaryScan: Boolean(options && options.forcePrimaryScan)
+      };
+    }
+
+    async function emitWhatsAppUnreadCountState(reason, options) {
+      const probeOptions = normalizeWhatsAppUnreadProbeOptions(options);
       if (unreadCountProbeInFlight) {
+        unreadCountProbeRerunRequested = true;
+        unreadCountProbeRerunReason = reason || unreadCountProbeRerunReason || 'unread_probe_rerun';
+        unreadCountProbeRerunForcePrimaryScan =
+          unreadCountProbeRerunForcePrimaryScan || probeOptions.forcePrimaryScan;
+        updateWhatsAppReceiveRuntimeDiagnostics({
+          unreadProbeRerunRequestedCount:
+            Number(whatsAppReceiveRuntimeDiagnostics.unreadProbeRerunRequestedCount || 0) + 1,
+          lastUnreadProbeRerunReason: unreadCountProbeRerunReason,
+          lastUnreadProbeRerunForced: unreadCountProbeRerunForcePrimaryScan
+        });
         return;
       }
       unreadCountProbeInFlight = true;
@@ -58084,8 +58121,16 @@ ${contactProfileInjectedPanelRuntime}
           lastUnreadCountFingerprint = '';
           return;
         }
-        const unreadCount = readWhatsAppPrimaryUnreadCount();
+        refreshWhatsAppPrimaryUnreadMutationObserverRoots(reason || 'unread_probe');
+        const unreadCount = readWhatsAppPrimaryUnreadCount(probeOptions);
         const fingerprint = String(unreadCount);
+        updateWhatsAppReceiveRuntimeDiagnostics({
+          lastUnreadProbeReason: reason || 'unread_probe',
+          lastUnreadProbeSource: whatsAppUnreadCountRuntimeCache.source || '',
+          lastUnreadProbeCount: unreadCount,
+          lastUnreadProbeForced: probeOptions.forcePrimaryScan,
+          lastUnreadProbeAt: new Date().toISOString()
+        });
         if (fingerprint === lastUnreadCountFingerprint) {
           return;
         }
@@ -58104,17 +58149,64 @@ ${contactProfileInjectedPanelRuntime}
         });
       } finally {
         unreadCountProbeInFlight = false;
+        if (unreadCountProbeRerunRequested) {
+          const rerunReason = unreadCountProbeRerunReason || 'unread_probe_rerun';
+          const rerunForcePrimaryScan = unreadCountProbeRerunForcePrimaryScan;
+          unreadCountProbeRerunRequested = false;
+          unreadCountProbeRerunReason = '';
+          unreadCountProbeRerunForcePrimaryScan = false;
+          scheduleWhatsAppUnreadCountProbe(rerunReason, {
+            forcePrimaryScan: rerunForcePrimaryScan
+          });
+        }
       }
     }
 
-    function scheduleWhatsAppUnreadCountProbe(reason) {
+    function scheduleWhatsAppUnreadCountProbe(reason, options) {
+      const probeOptions = normalizeWhatsAppUnreadProbeOptions(options);
+      const probeReason = reason || 'unread_probe';
+      if (unreadCountProbeInFlight) {
+        unreadCountProbeRerunRequested = true;
+        unreadCountProbeRerunReason = probeOptions.forcePrimaryScan
+          ? probeReason
+          : unreadCountProbeRerunReason || probeReason;
+        unreadCountProbeRerunForcePrimaryScan =
+          unreadCountProbeRerunForcePrimaryScan || probeOptions.forcePrimaryScan;
+        updateWhatsAppReceiveRuntimeDiagnostics({
+          unreadProbeRerunRequestedCount:
+            Number(whatsAppReceiveRuntimeDiagnostics.unreadProbeRerunRequestedCount || 0) + 1,
+          lastUnreadProbeRerunReason: unreadCountProbeRerunReason,
+          lastUnreadProbeRerunForced: unreadCountProbeRerunForcePrimaryScan
+        });
+        return;
+      }
       if (unreadCountProbeScheduled) {
+        if (probeOptions.forcePrimaryScan && !unreadCountProbePendingForcePrimaryScan) {
+          updateWhatsAppReceiveRuntimeDiagnostics({
+            unreadProbeForcedMergedCount:
+              Number(whatsAppReceiveRuntimeDiagnostics.unreadProbeForcedMergedCount || 0) + 1,
+            lastUnreadProbeMergedReason: probeReason
+          });
+        }
+        unreadCountProbePendingForcePrimaryScan =
+          unreadCountProbePendingForcePrimaryScan || probeOptions.forcePrimaryScan;
+        if (probeOptions.forcePrimaryScan || !unreadCountProbePendingReason) {
+          unreadCountProbePendingReason = probeReason;
+        }
         return;
       }
       unreadCountProbeScheduled = true;
+      unreadCountProbePendingReason = probeReason;
+      unreadCountProbePendingForcePrimaryScan = probeOptions.forcePrimaryScan;
       window.setTimeout(() => {
+        const scheduledReason = unreadCountProbePendingReason || 'unread_probe';
+        const scheduledForcePrimaryScan = unreadCountProbePendingForcePrimaryScan;
+        unreadCountProbePendingReason = '';
+        unreadCountProbePendingForcePrimaryScan = false;
         unreadCountProbeScheduled = false;
-        void emitWhatsAppUnreadCountState(reason || 'unread_probe');
+        void emitWhatsAppUnreadCountState(scheduledReason, {
+          forcePrimaryScan: scheduledForcePrimaryScan
+        });
       }, 40);
     }
 
@@ -59238,6 +59330,77 @@ ${contactProfileInjectedPanelRuntime}
       return roots;
     }
 
+    function resolveWhatsAppPrimaryUnreadNavigationRoot() {
+      const primaryButton = findWhatsAppPrimaryChatsButton();
+      if (!(primaryButton instanceof HTMLElement) || !document.contains(primaryButton)) {
+        return null;
+      }
+      const navRoot = primaryButton.closest('nav, [role="navigation"]');
+      if (
+        navRoot instanceof HTMLElement &&
+        navRoot !== document.body &&
+        navRoot !== document.documentElement
+      ) {
+        return navRoot;
+      }
+      const parentCandidates = [
+        primaryButton.parentElement && primaryButton.parentElement.parentElement,
+        primaryButton.parentElement,
+        primaryButton
+      ];
+      for (const candidate of parentCandidates) {
+        if (
+          candidate instanceof HTMLElement &&
+          candidate !== document.body &&
+          candidate !== document.documentElement
+        ) {
+          const rect = candidate.getBoundingClientRect();
+          if (candidate === primaryButton || (rect.left <= Math.max(180, window.innerWidth * 0.22) && rect.width <= 260)) {
+            return candidate;
+          }
+        }
+      }
+      return primaryButton;
+    }
+
+    function buildWhatsAppPrimaryUnreadObserverFingerprint(root) {
+      if (!(root instanceof HTMLElement)) {
+        return '';
+      }
+      const button = findWhatsAppPrimaryChatsButton();
+      const buttonFingerprint = button instanceof HTMLElement
+        ? normalizeText([
+            button.getAttribute('aria-label') || '',
+            button.getAttribute('title') || '',
+            button.getAttribute('data-testid') || '',
+            button.querySelector('[data-icon]')?.getAttribute('data-icon') || '',
+            button.textContent || ''
+          ].join(' ')).slice(0, 160)
+        : '';
+      return [
+        root.tagName,
+        root.id || '',
+        root.getAttribute('data-testid') || '',
+        root.getAttribute('aria-label') || '',
+        buttonFingerprint
+      ].join('|');
+    }
+
+    function handleWhatsAppPrimaryUnreadMutationRecords(records) {
+      const hasPrimaryUnreadMutation = records.some(isWhatsAppPrimaryUnreadMutationRecord);
+      if (!hasPrimaryUnreadMutation) {
+        return;
+      }
+      updateWhatsAppReceiveRuntimeDiagnostics({
+        primaryUnreadMutationCount:
+          Number(whatsAppReceiveRuntimeDiagnostics.primaryUnreadMutationCount || 0) + 1,
+        primaryUnreadMutationLastAt: new Date().toISOString()
+      });
+      scheduleWhatsAppUnreadCountProbe('primary_nav_unread_mutation', {
+        forcePrimaryScan: true
+      });
+    }
+
     function refreshWhatsAppMessageMutationObserverRoots(reason) {
       const roots = collectWhatsAppMessageMutationObservationRoots();
       const fingerprint = roots.map((root) => {
@@ -59314,9 +59477,46 @@ ${contactProfileInjectedPanelRuntime}
       });
     }
 
+    function refreshWhatsAppPrimaryUnreadMutationObserverRoots(reason) {
+      const root = resolveWhatsAppPrimaryUnreadNavigationRoot();
+      const fingerprint = buildWhatsAppPrimaryUnreadObserverFingerprint(root);
+      if (
+        fingerprint &&
+        fingerprint === whatsAppPrimaryUnreadMutationObserverScopeFingerprint &&
+        whatsAppPrimaryUnreadMutationObserver instanceof MutationObserver
+      ) {
+        return;
+      }
+      if (whatsAppPrimaryUnreadMutationObserver instanceof MutationObserver) {
+        whatsAppPrimaryUnreadMutationObserver.disconnect();
+      }
+      whatsAppPrimaryUnreadMutationObserverScopeFingerprint = fingerprint;
+      if (!(root instanceof HTMLElement)) {
+        updateWhatsAppReceiveRuntimeDiagnostics({
+          primaryUnreadObserverReady: false,
+          primaryUnreadObserverRoot: 'unavailable',
+          primaryUnreadObserverRefreshedBy: reason || 'unknown'
+        });
+        return;
+      }
+      whatsAppPrimaryUnreadMutationObserver = new MutationObserver(handleWhatsAppPrimaryUnreadMutationRecords);
+      whatsAppPrimaryUnreadMutationObserver.observe(root, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['aria-label', 'title', 'data-count', 'data-testid']
+      });
+      updateWhatsAppReceiveRuntimeDiagnostics({
+        primaryUnreadObserverReady: true,
+        primaryUnreadObserverRoot: fingerprint || root.tagName,
+        primaryUnreadObserverRefreshedBy: reason || 'unknown'
+      });
+    }
+
     function refreshWhatsAppMutationObserverRoots(reason) {
       refreshWhatsAppMessageMutationObserverRoots(reason);
       refreshWhatsAppListMutationObserverRoots(reason);
+      refreshWhatsAppPrimaryUnreadMutationObserverRoots(reason);
       scheduleWhatsAppConversationPreviewTextObserverRefresh(reason || 'observer_roots');
     }
 
@@ -59463,6 +59663,10 @@ ${contactProfileInjectedPanelRuntime}
       window.__kt4WhatsAppAccountIdentityRefreshHandlersInstalled = true;
       window.addEventListener('focus', () => {
         scheduleProbe('window_focus_identity_refresh');
+        refreshWhatsAppPrimaryUnreadMutationObserverRoots('window_focus');
+        scheduleWhatsAppUnreadCountProbe('window_focus_unread', {
+          forcePrimaryScan: true
+        });
         scheduleWhatsAppSelectedRowEditButtonSync('window_focus_recovery');
         scheduleWhatsAppConversationPreviewTextObserverRefresh('window_focus_recovery');
         scheduleWhatsAppConversationDecorationImmediateRender('window_focus_recovery');
@@ -59471,6 +59675,10 @@ ${contactProfileInjectedPanelRuntime}
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
           scheduleProbe('visibility_identity_refresh');
+          refreshWhatsAppPrimaryUnreadMutationObserverRoots('visibility_recovery');
+          scheduleWhatsAppUnreadCountProbe('visibility_unread', {
+            forcePrimaryScan: true
+          });
           scheduleWhatsAppSelectedRowEditButtonSync('visibility_recovery');
           scheduleWhatsAppConversationPreviewTextObserverRefresh('visibility_recovery');
           scheduleWhatsAppConversationDecorationImmediateRender('visibility_recovery');
@@ -59505,8 +59713,17 @@ ${contactProfileInjectedPanelRuntime}
 
     installWhatsAppPostSendAutoScrollGuards();
     installWhatsAppExternalMessageLinkHandler();
+    refreshWhatsAppPrimaryUnreadMutationObserverRoots('bootstrap');
     scheduleProbe('bootstrap');
-    scheduleWhatsAppUnreadCountProbe('unread_bootstrap');
+    scheduleWhatsAppUnreadCountProbe('unread_bootstrap', {
+      forcePrimaryScan: true
+    });
+    window.setTimeout(() => scheduleWhatsAppUnreadCountProbe('unread_bootstrap_settled_160', {
+      forcePrimaryScan: true
+    }), 160);
+    window.setTimeout(() => scheduleWhatsAppUnreadCountProbe('unread_bootstrap_settled_1200', {
+      forcePrimaryScan: true
+    }), 1200);
     await bridge.log('info', 'whatsapp artifact runtime bootstrapped', {
       pluginId: args.plugin && args.plugin.pluginId,
       viewId: target.viewId,

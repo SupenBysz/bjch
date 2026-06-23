@@ -985,13 +985,15 @@ test('local whatsapp runtime keeps selection snapshots off unread full scans', (
   assert.notEqual(runtimeStart, -1);
   const runtimeSnippet = source.slice(runtimeStart);
   const accountSnapshotStart = runtimeSnippet.indexOf('function readWhatsAppAccountSnapshot(forceRefresh)');
-  const unreadScanStart = runtimeSnippet.indexOf('function readWhatsAppPrimaryUnreadCount()');
+  const unreadScanStart = runtimeSnippet.indexOf('function readWhatsAppPrimaryUnreadCount(options)');
   const conversationSnapshotStart = runtimeSnippet.indexOf('function readConversationSnapshot()');
+  const accountSnapshotEnd = runtimeSnippet.indexOf('function findConversationTitleElement()', accountSnapshotStart);
   assert.notEqual(accountSnapshotStart, -1);
   assert.notEqual(unreadScanStart, -1);
   assert.notEqual(conversationSnapshotStart, -1);
+  assert.notEqual(accountSnapshotEnd, -1);
 
-  const accountSnapshotSnippet = runtimeSnippet.slice(accountSnapshotStart, unreadScanStart);
+  const accountSnapshotSnippet = runtimeSnippet.slice(accountSnapshotStart, accountSnapshotEnd);
   const conversationSnapshotSnippet = runtimeSnippet.slice(
     conversationSnapshotStart,
     runtimeSnippet.indexOf('function unbindWhatsAppTranslationPreviewInput()', conversationSnapshotStart)
@@ -1001,10 +1003,11 @@ test('local whatsapp runtime keeps selection snapshots off unread full scans', (
     runtimeSnippet.indexOf('function findWhatsAppPrimaryChatsButton()', unreadScanStart)
   );
 
-  assert.match(accountSnapshotSnippet, /unreadCount: readCachedWhatsAppUnreadCount\(\)/);
-  assert.match(accountSnapshotSnippet, /const unreadCount = force \? readWhatsAppPrimaryUnreadCount\(\) : readCachedWhatsAppUnreadCount\(\)/);
+  assert.doesNotMatch(accountSnapshotSnippet, /readWhatsAppPrimaryUnreadCount/);
+  assert.doesNotMatch(accountSnapshotSnippet, /readCachedWhatsAppUnreadCount/);
+  assert.doesNotMatch(accountSnapshotSnippet, /account\.unreadCount/);
   assert.match(conversationSnapshotSnippet, /unreadCount: readCachedWhatsAppUnreadCount\(\)/);
-  assert.doesNotMatch(conversationSnapshotSnippet, /readWhatsAppPrimaryUnreadCount\(\)/);
+  assert.doesNotMatch(conversationSnapshotSnippet, /readWhatsAppPrimaryUnreadCount/);
   assert.match(unreadScanSnippet, /elapsedSinceFullScanMs < WHATSAPP_UNREAD_COUNT_FULL_SCAN_MIN_INTERVAL_MS/);
   assert.match(unreadScanSnippet, /cachedButton \? readWhatsAppUnreadCountFromElement\(cachedButton\) : null/);
   assert.match(unreadScanSnippet, /readCachedWhatsAppUnreadCount\(\)/);
@@ -3170,6 +3173,7 @@ test('local whatsapp runtime keeps receive observation ahead of heavy whatsapp p
   const listObserverStart = source.indexOf('function collectWhatsAppListMutationObservationRoots()');
   const messageRefreshStart = source.indexOf('function refreshWhatsAppMessageMutationObserverRoots(reason)');
   const listRefreshStart = source.indexOf('function refreshWhatsAppListMutationObserverRoots(reason)');
+  const primaryUnreadRefreshStart = source.indexOf('function refreshWhatsAppPrimaryUnreadMutationObserverRoots(reason)');
   const mutationRefreshStart = source.indexOf('function refreshWhatsAppMutationObserverRoots(reason)');
   assert.notEqual(observeStart, -1);
   assert.notEqual(runProbeStart, -1);
@@ -3177,6 +3181,7 @@ test('local whatsapp runtime keeps receive observation ahead of heavy whatsapp p
   assert.notEqual(listObserverStart, -1);
   assert.notEqual(messageRefreshStart, -1);
   assert.notEqual(listRefreshStart, -1);
+  assert.notEqual(primaryUnreadRefreshStart, -1);
   assert.notEqual(mutationRefreshStart, -1);
 
   const observeSnippet = source.slice(observeStart, observeStart + 3600);
@@ -3184,12 +3189,21 @@ test('local whatsapp runtime keeps receive observation ahead of heavy whatsapp p
   const messageObserverSnippet = source.slice(messageObserverStart, listObserverStart);
   const listObserverSnippet = source.slice(listObserverStart, messageRefreshStart);
   const messageRefreshSnippet = source.slice(messageRefreshStart, listRefreshStart);
-  const listRefreshSnippet = source.slice(listRefreshStart, mutationRefreshStart);
+  const listRefreshSnippet = source.slice(listRefreshStart, primaryUnreadRefreshStart);
+  const primaryUnreadRefreshSnippet = source.slice(primaryUnreadRefreshStart, mutationRefreshStart);
   const listObserveOptionsStart = listRefreshSnippet.indexOf('whatsAppListMutationObserver.observe(root, {');
   const listObserveOptionsEnd = listRefreshSnippet.indexOf('});', listObserveOptionsStart);
   assert.notEqual(listObserveOptionsStart, -1);
   assert.notEqual(listObserveOptionsEnd, -1);
   const listObserveOptionsSnippet = listRefreshSnippet.slice(listObserveOptionsStart, listObserveOptionsEnd);
+  const primaryUnreadObserveOptionsStart = primaryUnreadRefreshSnippet.indexOf('whatsAppPrimaryUnreadMutationObserver.observe(root, {');
+  const primaryUnreadObserveOptionsEnd = primaryUnreadRefreshSnippet.indexOf('});', primaryUnreadObserveOptionsStart);
+  assert.notEqual(primaryUnreadObserveOptionsStart, -1);
+  assert.notEqual(primaryUnreadObserveOptionsEnd, -1);
+  const primaryUnreadObserveOptionsSnippet = primaryUnreadRefreshSnippet.slice(
+    primaryUnreadObserveOptionsStart,
+    primaryUnreadObserveOptionsEnd
+  );
 
   assert.match(source, /window\.__kt4WhatsAppReceiveRuntimeDiagnostics = whatsAppReceiveRuntimeDiagnostics/);
   assert.match(source, /let probeInFlight = false/);
@@ -3238,6 +3252,19 @@ test('local whatsapp runtime keeps receive observation ahead of heavy whatsapp p
   assert.doesNotMatch(listObserveOptionsSnippet, /'title'/);
   assert.doesNotMatch(listObserveOptionsSnippet, /'data-icon'/);
   assert.doesNotMatch(listObserveOptionsSnippet, /'aria-label'/);
+  assert.match(source, /function resolveWhatsAppPrimaryUnreadNavigationRoot\(\)/);
+  assert.match(source, /function handleWhatsAppPrimaryUnreadMutationRecords\(records\)/);
+  assert.match(source, /scheduleWhatsAppUnreadCountProbe\('primary_nav_unread_mutation', \{\s*forcePrimaryScan: true\s*\}\)/);
+  assert.match(primaryUnreadRefreshSnippet, /new MutationObserver\(handleWhatsAppPrimaryUnreadMutationRecords\)/);
+  assert.match(primaryUnreadObserveOptionsSnippet, /childList: true/);
+  assert.match(primaryUnreadObserveOptionsSnippet, /attributes: true/);
+  assert.match(primaryUnreadObserveOptionsSnippet, /attributeFilter: \['aria-label', 'title', 'data-count', 'data-testid'\]/);
+  assert.doesNotMatch(primaryUnreadRefreshSnippet, /document\.body/);
+  assert.doesNotMatch(primaryUnreadObserveOptionsSnippet, /characterData/);
+  assert.match(source, /function normalizeWhatsAppUnreadProbeOptions\(options\)/);
+  assert.match(source, /unreadCountProbePendingForcePrimaryScan =\s*unreadCountProbePendingForcePrimaryScan \|\| probeOptions\.forcePrimaryScan/);
+  assert.match(source, /unreadCountProbeRerunRequested = true/);
+  assert.match(source, /scheduleWhatsAppUnreadCountProbe\(rerunReason, \{\s*forcePrimaryScan: rerunForcePrimaryScan\s*\}\)/);
   assert.match(source, /function isWhatsAppListVisualOnlyMutationRecord\(record\)/);
   assert.match(source, /function isWhatsAppBusinessListMutationRecord\(record, listPointerActive\)/);
   assert.match(source, /isWhatsAppListStructuralChildListMutationRecord\(record\)/);
@@ -3250,6 +3277,7 @@ test('local whatsapp runtime keeps receive observation ahead of heavy whatsapp p
   assert.match(source, /scheduleWhatsAppUnreadCountProbeAfterListInteraction\('unread_mutation'\)/);
   assert.match(source, /scheduleWhatsAppUnreadCountProbe\(deferredReason \+ '_list_interaction_due'\)/);
   assert.match(source, /unreadMutationListInteractionSkippedCount/);
+  assert.doesNotMatch(source, /lastUnreadCountFingerprint = String\(account\.unreadCount\)/);
   assert.match(source, /const whatsAppKt4OwnedElementCache = new WeakSet\(\)/);
   assert.match(source, /const whatsAppKt4NonOwnedElementCache = new WeakSet\(\)/);
   assert.match(source, /whatsAppKt4OwnedElementCache\.add\(element\)/);

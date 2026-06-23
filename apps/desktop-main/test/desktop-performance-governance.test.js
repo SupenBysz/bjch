@@ -291,6 +291,7 @@ test('platform unread badges use pushed runtime deltas instead of waiting for su
   const preloadSource = fs.readFileSync(path.join(__dirname, '../../desktop-preload/src/index.ts'), 'utf8');
   const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
   const localPluginArtifactsSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const whatsAppInjectionSource = fs.readFileSync(path.join(__dirname, '../src/whatsapp-runtime-injection.ts'), 'utf8');
 
   assert.match(mainSource, /function broadcastPlatformUnreadCountChanged/);
   assert.match(mainSource, /platform-unread-count-changed/);
@@ -308,6 +309,15 @@ test('platform unread badges use pushed runtime deltas instead of waiting for su
   assert.match(localPluginArtifactsSource, /function scheduleWhatsAppUnreadCountProbeAfterListInteraction/);
   assert.match(localPluginArtifactsSource, /scheduleWhatsAppUnreadCountProbeAfterListInteraction\('unread_mutation'\)/);
   assert.match(localPluginArtifactsSource, /deferredReason \+ '_list_interaction_due'/);
+  assert.match(localPluginArtifactsSource, /function refreshWhatsAppPrimaryUnreadMutationObserverRoots\(reason\)/);
+  assert.match(localPluginArtifactsSource, /scheduleWhatsAppUnreadCountProbe\('primary_nav_unread_mutation', \{\s*forcePrimaryScan: true\s*\}\)/);
+  assert.match(localPluginArtifactsSource, /unreadCountProbePendingForcePrimaryScan =\s*unreadCountProbePendingForcePrimaryScan \|\| probeOptions\.forcePrimaryScan/);
+  assert.match(localPluginArtifactsSource, /unreadCountProbeRerunRequested = true/);
+
+  const sessionSnapshotStart = whatsAppInjectionSource.indexOf("case 'session_snapshot':");
+  assert.notEqual(sessionSnapshotStart, -1);
+  const sessionSnapshotSnippet = whatsAppInjectionSource.slice(sessionSnapshotStart, sessionSnapshotStart + 1200);
+  assert.doesNotMatch(sessionSnapshotSnippet, /unreadCount:\s*signal\.payload\.unreadCount/);
 });
 
 test('primary platform navigation defaults to expanded after login', () => {

@@ -1502,7 +1502,6 @@ export function createWhatsAppRuntimeInjectionController(
             accountId: options.accountId,
             conversationId: signal.payload.conversationId,
             activeConversationId: signal.payload.conversationId,
-            unreadCount: signal.payload.unreadCount,
             extra: {
               sessionSignalType: 'session_snapshot',
               peerId: typeof signal.payload.chatId === 'string' ? signal.payload.chatId : '',
