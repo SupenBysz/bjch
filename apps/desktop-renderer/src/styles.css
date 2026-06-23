@@ -12535,6 +12535,27 @@ textarea.kt4-themed-field__input {
   padding: 14px 0 !important;
 }
 
+.home-settings-message-display-color-input {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-block;
+  overflow: hidden;
+}
+
+.home-settings-message-display-color-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.home-settings-message-display-color-input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 999px;
+}
+
+.home-settings-message-display-color-input::-moz-color-swatch {
+  border: 0;
+  border-radius: 999px;
+}
+
 .home-settings-account-security-card {
   min-height: 0;
 }

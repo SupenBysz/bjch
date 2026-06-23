@@ -181,6 +181,7 @@ export interface DesktopWorkspacePreferenceSnapshotV1 {
   contactProfileSummaryVisibilityOverrides?: Record<string, boolean>;
   defaultTranslationChannel?: DefaultTranslationChannelV1;
   forceDefaultTranslationChannel?: boolean;
+  messageDisplayTranslationBackgroundColor?: string | null;
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
   mainWindowAlwaysOnTop?: boolean;
   defaultProxyAssignmentMode?: Exclude<DesktopSocialProxyAssignmentModeV1, 'manual'>;

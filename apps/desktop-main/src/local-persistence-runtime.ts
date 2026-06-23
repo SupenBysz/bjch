@@ -31,7 +31,7 @@ import type {
   TranslationLocalProviderIdV1
 } from '@kt4/contracts';
 
-const STORAGE_VERSION = 10;
+const STORAGE_VERSION = 11;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');
 const PARTITION_PATTERN = 'persist:kt4.<userId>.<platform>.<instanceId>';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
@@ -69,6 +69,7 @@ interface SetWorkspacePreferenceArgs {
   contactProfileSummaryVisibilityOverrides?: Record<string, boolean> | null;
   defaultTranslationChannel?: DefaultTranslationChannelV1 | null;
   forceDefaultTranslationChannel?: boolean | null;
+  messageDisplayTranslationBackgroundColor?: string | null;
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
   mainWindowAlwaysOnTop?: boolean;
   defaultProxyAssignmentMode?: Exclude<DesktopSocialProxyAssignmentModeV1, 'manual'> | null;
@@ -505,6 +506,7 @@ function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): Desktop
         contactProfileSummaryVisibilityOverrides: {},
         defaultTranslationChannel: 'auto',
         forceDefaultTranslationChannel: false,
+        messageDisplayTranslationBackgroundColor: null,
         composerTranslationChannel: 'local-provider',
         mainWindowAlwaysOnTop: false,
       defaultProxyAssignmentMode: 'direct',
@@ -546,6 +548,11 @@ function clampWorkspaceZoomFactor(value?: number | null) {
 function normalizeWorkspacePreferenceLanguage(value?: string | null) {
   const normalized = `${value ?? ''}`.trim();
   return normalized || null;
+}
+
+function normalizeMessageDisplayTranslationBackgroundColor(value?: string | null) {
+  const normalized = `${value ?? ''}`.trim();
+  return /^#[0-9a-f]{6}$/i.test(normalized) ? normalized.toLowerCase() : null;
 }
 
 function normalizeComposerTranslationChannel(value?: string | null): ComposerTranslationChannelV1 {
@@ -880,6 +887,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         contact_profile_summary_visibility_overrides TEXT,
         default_translation_channel TEXT NOT NULL DEFAULT 'auto',
         force_default_translation_channel INTEGER NOT NULL DEFAULT 0,
+        message_display_translation_background_color TEXT,
         composer_translation_channel TEXT,
         main_window_always_on_top INTEGER NOT NULL DEFAULT 0,
         default_proxy_assignment_mode TEXT NOT NULL DEFAULT 'direct',
@@ -1043,6 +1051,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     if (!workspacePreferenceColumns.has('force_default_translation_channel')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN force_default_translation_channel INTEGER NOT NULL DEFAULT 0`);
     }
+    if (!workspacePreferenceColumns.has('message_display_translation_background_color')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN message_display_translation_background_color TEXT`);
+    }
     if (!workspacePreferenceColumns.has('composer_translation_channel')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN composer_translation_channel TEXT`);
     }
@@ -1170,6 +1181,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           contact_profile_summary_visibility_overrides,
           default_translation_channel,
           force_default_translation_channel,
+          message_display_translation_background_color,
           composer_translation_channel,
           main_window_always_on_top,
           default_proxy_assignment_mode,
@@ -1196,6 +1208,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           contact_profile_summary_visibility_overrides?: string | null;
           default_translation_channel?: string | null;
           force_default_translation_channel?: number | null;
+          message_display_translation_background_color?: string | null;
           composer_translation_channel?: string | null;
           main_window_always_on_top?: number | null;
           default_proxy_assignment_mode?: string | null;
@@ -1225,6 +1238,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         row?.default_translation_channel ?? defaultTranslationChannelFromLegacyComposer(row?.composer_translation_channel)
       ),
       forceDefaultTranslationChannel: Boolean(row?.force_default_translation_channel),
+      messageDisplayTranslationBackgroundColor: normalizeMessageDisplayTranslationBackgroundColor(
+        row?.message_display_translation_background_color
+      ),
       composerTranslationChannel: normalizeComposerTranslationChannel(row?.composer_translation_channel),
       mainWindowAlwaysOnTop: Boolean(row?.main_window_always_on_top),
       defaultProxyAssignmentMode: normalizeDefaultProxyAssignmentMode(row?.default_proxy_assignment_mode),
@@ -1317,6 +1333,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         contact_profile_summary_visibility_overrides,
         default_translation_channel,
         force_default_translation_channel,
+        message_display_translation_background_color,
         composer_translation_channel,
         main_window_always_on_top,
         default_proxy_assignment_mode,
@@ -1332,7 +1349,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         last_instance_id,
         updated_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         secondary_nav_mode = excluded.secondary_nav_mode,
         secondary_nav_width = excluded.secondary_nav_width,
@@ -1342,6 +1359,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
         default_translation_channel = excluded.default_translation_channel,
         force_default_translation_channel = excluded.force_default_translation_channel,
+        message_display_translation_background_color = excluded.message_display_translation_background_color,
         composer_translation_channel = excluded.composer_translation_channel,
         main_window_always_on_top = excluded.main_window_always_on_top,
         default_proxy_assignment_mode = excluded.default_proxy_assignment_mode,
@@ -1366,6 +1384,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       JSON.stringify(normalizeContactProfileSummaryVisibilityOverrides(preference.contactProfileSummaryVisibilityOverrides)),
       normalizeDefaultTranslationChannel(preference.defaultTranslationChannel),
       preference.forceDefaultTranslationChannel === true ? 1 : 0,
+      normalizeMessageDisplayTranslationBackgroundColor(preference.messageDisplayTranslationBackgroundColor),
       normalizeComposerTranslationChannel(preference.composerTranslationChannel),
       preference.mainWindowAlwaysOnTop === true ? 1 : 0,
       normalizeDefaultProxyAssignmentMode(preference.defaultProxyAssignmentMode),
@@ -1525,6 +1544,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           const nextForceDefaultTranslationChannel = Object.prototype.hasOwnProperty.call(args, 'forceDefaultTranslationChannel')
             ? args.forceDefaultTranslationChannel === true
             : snapshot.workspacePreference?.forceDefaultTranslationChannel === true;
+          const nextMessageDisplayTranslationBackgroundColor = Object.prototype.hasOwnProperty.call(
+            args,
+            'messageDisplayTranslationBackgroundColor'
+          )
+            ? normalizeMessageDisplayTranslationBackgroundColor(args.messageDisplayTranslationBackgroundColor)
+            : snapshot.workspacePreference?.messageDisplayTranslationBackgroundColor ?? null;
           const nextComposerTranslationChannel = Object.prototype.hasOwnProperty.call(args, 'composerTranslationChannel')
             ? normalizeComposerTranslationChannel(args.composerTranslationChannel)
             : snapshot.workspacePreference?.composerTranslationChannel ?? 'local-provider';
@@ -1551,6 +1576,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               contact_profile_summary_visibility_overrides,
               default_translation_channel,
               force_default_translation_channel,
+              message_display_translation_background_color,
               composer_translation_channel,
               main_window_always_on_top,
               default_proxy_assignment_mode,
@@ -1566,7 +1592,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               last_instance_id,
               updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               secondary_nav_mode = excluded.secondary_nav_mode,
               secondary_nav_width = excluded.secondary_nav_width,
@@ -1576,6 +1602,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
               default_translation_channel = excluded.default_translation_channel,
               force_default_translation_channel = excluded.force_default_translation_channel,
+              message_display_translation_background_color = excluded.message_display_translation_background_color,
               composer_translation_channel = excluded.composer_translation_channel,
               main_window_always_on_top = excluded.main_window_always_on_top,
               default_proxy_assignment_mode = excluded.default_proxy_assignment_mode,
@@ -1600,6 +1627,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             JSON.stringify(nextContactProfileSummaryVisibilityOverrides),
             nextDefaultTranslationChannel,
             nextForceDefaultTranslationChannel ? 1 : 0,
+            nextMessageDisplayTranslationBackgroundColor,
             nextComposerTranslationChannel,
             nextMainWindowAlwaysOnTop ? 1 : 0,
             nextDefaultProxyAssignmentMode,
@@ -2222,6 +2250,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           contact_profile_summary_visibility_overrides,
           default_translation_channel,
           force_default_translation_channel,
+          message_display_translation_background_color,
           composer_translation_channel,
           main_window_always_on_top,
           default_proxy_assignment_mode,
@@ -2236,7 +2265,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           last_instance_id,
           updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           secondary_nav_mode = excluded.secondary_nav_mode,
           secondary_nav_width = excluded.secondary_nav_width,
@@ -2246,6 +2275,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
           default_translation_channel = excluded.default_translation_channel,
           force_default_translation_channel = excluded.force_default_translation_channel,
+          message_display_translation_background_color = excluded.message_display_translation_background_color,
           composer_translation_channel = excluded.composer_translation_channel,
           main_window_always_on_top = excluded.main_window_always_on_top,
           default_proxy_assignment_mode = excluded.default_proxy_assignment_mode,
@@ -2269,6 +2299,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         JSON.stringify(snapshot.workspacePreference?.contactProfileSummaryVisibilityOverrides ?? {}),
         snapshot.workspacePreference?.defaultTranslationChannel ?? 'auto',
         snapshot.workspacePreference?.forceDefaultTranslationChannel === true ? 1 : 0,
+        normalizeMessageDisplayTranslationBackgroundColor(
+          snapshot.workspacePreference?.messageDisplayTranslationBackgroundColor
+        ),
         snapshot.workspacePreference?.composerTranslationChannel ?? 'local-provider',
         snapshot.workspacePreference?.mainWindowAlwaysOnTop === true ? 1 : 0,
         snapshot.workspacePreference?.defaultProxyAssignmentMode ?? 'direct',

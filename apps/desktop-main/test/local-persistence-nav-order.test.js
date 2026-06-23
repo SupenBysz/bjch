@@ -95,6 +95,25 @@ test('platform instance nav order is stored separately from business sort order'
   });
 });
 
+test('message display translation background color is normalized in workspace preference', async () => {
+  await withRuntime(async (runtime) => {
+    const saved = await runtime.setWorkspacePreference({
+      userId: 'user-1',
+      messageDisplayTranslationBackgroundColor: '#0EA5E9'
+    });
+    assert.equal(saved.workspacePreference.messageDisplayTranslationBackgroundColor, '#0ea5e9');
+
+    const restored = await runtime.restore({ userId: 'user-1' });
+    assert.equal(restored.workspacePreference.messageDisplayTranslationBackgroundColor, '#0ea5e9');
+
+    const reset = await runtime.setWorkspacePreference({
+      userId: 'user-1',
+      messageDisplayTranslationBackgroundColor: 'not-a-color'
+    });
+    assert.equal(reset.workspacePreference.messageDisplayTranslationBackgroundColor, null);
+  });
+});
+
 test('platform instance nav order rejects invalid visible-instance lists', async () => {
   await withRuntime(async (runtime) => {
     const first = await runtime.createPlatformInstance({

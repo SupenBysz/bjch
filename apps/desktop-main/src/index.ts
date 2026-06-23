@@ -6797,6 +6797,34 @@ const workspaceBrowserRuntimeValidationRetryCounts = new Map<string, number>();
 const workspaceTelegramIdentityProbeTimers = new Map<string, NodeJS.Timeout[]>();
 const workspaceTelegramConversationProbeTimers = new Map<string, NodeJS.Timeout[]>();
 const WHATSAPP_RUNTIME_THEME_COMPENSATION_DELAYS_MS = [300, 1000, 2500] as const;
+function normalizeMessageDisplayTranslationBackgroundColor(value?: string | null) {
+  const normalized = `${value ?? ''}`.trim();
+  return /^#[0-9a-f]{6}$/i.test(normalized) ? normalized.toLowerCase() : null;
+}
+
+function resolveReadableTextColorForBackground(backgroundColor?: string | null) {
+  const normalized = normalizeMessageDisplayTranslationBackgroundColor(backgroundColor);
+  if (!normalized) {
+    return null;
+  }
+  const red = Number.parseInt(normalized.slice(1, 3), 16) / 255;
+  const green = Number.parseInt(normalized.slice(3, 5), 16) / 255;
+  const blue = Number.parseInt(normalized.slice(5, 7), 16) / 255;
+  const toLinear = (channel: number) =>
+    channel <= 0.03928 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+  const luminance = 0.2126 * toLinear(red) + 0.7152 * toLinear(green) + 0.0722 * toLinear(blue);
+  return luminance > 0.48 ? 'rgba(17, 24, 39, 0.96)' : 'rgba(255, 255, 255, 0.98)';
+}
+
+function resolveMessageDisplayTranslationAppearancePreference() {
+  const backgroundColor = normalizeMessageDisplayTranslationBackgroundColor(
+    localPersistenceRuntime.snapshot().workspacePreference?.messageDisplayTranslationBackgroundColor
+  );
+  return {
+    backgroundColor,
+    foregroundColor: resolveReadableTextColorForBackground(backgroundColor)
+  };
+}
 
 function buildWorkspaceRuntimeThemeScript(theme: DesktopWindowTheme) {
   const serializedTheme = JSON.stringify(theme);
@@ -6824,6 +6852,56 @@ function buildWorkspaceRuntimeThemeScript(theme: DesktopWindowTheme) {
       applyTheme();
       if (document && document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', applyTheme, { once: true });
+      }
+      return true;
+    } catch (_error) {
+      return false;
+    }
+  })()`;
+}
+
+function buildWorkspaceRuntimeMessageDisplayTranslationAppearanceScript() {
+  const payload = resolveMessageDisplayTranslationAppearancePreference();
+  const serializedPayload = JSON.stringify(payload);
+  return `(() => {
+    try {
+      const payload = ${serializedPayload};
+      const applyAppearance = () => {
+        window.__kt4MessageDisplayTranslationAppearance = payload;
+        const roots = [];
+        if (document && document.documentElement) {
+          roots.push(document.documentElement);
+        }
+        if (document && document.body) {
+          roots.push(document.body);
+        }
+        roots.forEach((root) => {
+          if (!root || !root.style) {
+            return;
+          }
+          if (payload.backgroundColor) {
+            root.style.setProperty('--kt4-message-display-translation-bg', payload.backgroundColor);
+          } else {
+            root.style.removeProperty('--kt4-message-display-translation-bg');
+          }
+          if (payload.foregroundColor) {
+            root.style.setProperty('--kt4-message-display-translation-fg', payload.foregroundColor);
+          } else {
+            root.style.removeProperty('--kt4-message-display-translation-fg');
+          }
+        });
+        if (typeof window.__kt4SetMessageDisplayTranslationAppearance === 'function') {
+          window.__kt4SetMessageDisplayTranslationAppearance(payload);
+        }
+        if (typeof CustomEvent === 'function') {
+          const event = new CustomEvent('kt4-message-display-translation-appearance-change', { detail: payload });
+          document.dispatchEvent(event);
+          window.dispatchEvent(new CustomEvent('kt4-message-display-translation-appearance-change', { detail: payload }));
+        }
+      };
+      applyAppearance();
+      if (document && document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', applyAppearance, { once: true });
       }
       return true;
     } catch (_error) {
@@ -6986,6 +7064,47 @@ async function applyWorkspaceRuntimeUiLocaleToHandle(
       error: error instanceof Error ? error.message : String(error)
     });
   }
+}
+
+async function applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToWebContents(targetWebContents: WebContents) {
+  if (targetWebContents.isDestroyed()) {
+    return;
+  }
+  await targetWebContents.executeJavaScript(buildWorkspaceRuntimeMessageDisplayTranslationAppearanceScript(), true);
+}
+
+async function applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToHandle(handle: WorkspaceBrowserViewHandle) {
+  const targetWebContents = getLiveWorkspaceBrowserWebContents(handle);
+  if (!targetWebContents) {
+    return;
+  }
+  try {
+    await applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToWebContents(targetWebContents);
+  } catch (error) {
+    console.warn('[workspace-browser] apply runtime message display translation appearance failed', {
+      instanceId: handle.binding.instanceId,
+      platform: handle.binding.platform,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
+async function applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToAll() {
+  await Promise.all([
+    ...Array.from(workspaceBrowserViewHandles.values()).map((handle) =>
+      applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToHandle(handle)
+    ),
+    ...Array.from(runtimeWindowHandles.values()).map(async (handle) => {
+      try {
+        await applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToWebContents(handle.window.webContents);
+      } catch (error) {
+        console.warn('[runtime-window] apply runtime message display translation appearance failed', {
+          platform: handle.binding.platform,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    })
+  ]);
 }
 
 async function applyWorkspaceRuntimeUiLocaleToAll(locale: DesktopUiLocale = resolveDesktopBrandLocale()) {
@@ -9484,6 +9603,7 @@ function applyWorkspaceBrowserBindingToHandle(
   ensureWorkspaceManagedBrowserRequestHeaderHook(handle.view.webContents.session, binding);
   handle.lastActivatedAt = Date.now();
   void applyWorkspaceRuntimeThemeToHandle(handle);
+  void applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToHandle(handle);
 }
 
 function buildDeviceRuntimeSummary(): DeviceRuntimeSummary {
@@ -20494,6 +20614,7 @@ function maybeInjectWorkspacePageRuntimeWithOptions(
       });
       scheduleWorkspacePageRuntimeValidation(handle);
       void applyWorkspaceRuntimeUiLocaleToHandle(handle);
+      void applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToHandle(handle);
       console.info('[workspace-runtime] injected', {
         instanceId: handle.binding.instanceId,
         platform: handle.binding.platform,
@@ -21036,6 +21157,7 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
     }
     view.webContents.focus();
     void applyWorkspaceRuntimeThemeToHandle(handle);
+    void applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToHandle(handle);
     console.info('[workspace-browser] did-finish-load', {
       instanceId: binding.instanceId,
       platform: binding.platform,
@@ -21053,6 +21175,7 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
   view.webContents.on('dom-ready', () => {
     void applyWorkspaceAutofix(view, binding);
     void applyWorkspaceRuntimeThemeToHandle(handle);
+    void applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToHandle(handle);
     maybeInjectWorkspacePageRuntime(handle);
   });
   view.webContents.on('did-stop-loading', () => {
@@ -21061,6 +21184,7 @@ async function createWorkspaceBrowserViewHandle(binding: WorkspaceBrowserBinding
     view.webContents.focus();
     void applyWorkspaceAutofix(view, binding);
     void applyWorkspaceRuntimeThemeToHandle(handle);
+    void applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToHandle(handle);
     scheduleWorkspaceBrowserViewResyncForInstance(binding.instanceId, [0, 180, 620]);
     maybeInjectWorkspacePageRuntime(handle);
     scheduleWorkspaceTelegramIdentityProbe(handle);
@@ -31013,6 +31137,18 @@ ipcMain.handle(
 
     const snapshot = await localPersistenceRuntime.setWorkspacePreference(patch);
     clearRuntimeTemporaryTranslationChannelPreferences();
+    return snapshot;
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:set-message-display-translation-appearance',
+  async (_event, args: { backgroundColor?: string | null } | null) => {
+    const snapshot = await localPersistenceRuntime.setWorkspacePreference({
+      userId: authRuntime.snapshot().userId ?? undefined,
+      messageDisplayTranslationBackgroundColor: normalizeMessageDisplayTranslationBackgroundColor(args?.backgroundColor)
+    });
+    await applyWorkspaceRuntimeMessageDisplayTranslationAppearanceToAll();
     return snapshot;
   }
 );

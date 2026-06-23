@@ -1153,6 +1153,9 @@ type DesktopBridgeApi = {
     defaultTranslationChannel?: DefaultTranslationChannelV1 | null;
     forceDefaultTranslationChannel?: boolean | null;
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setMessageDisplayTranslationAppearance?(args: {
+    backgroundColor?: string | null;
+  }): Promise<DesktopLocalPersistenceSnapshotV1>;
   openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1 & { theme?: DesktopWindowTheme }): Promise<DesktopPlatformPortDialogResultV1 | null>;
   openLanguagePicker(args: {
     locale: Locale;
@@ -3993,6 +3996,11 @@ type WorkspaceUiTextKey =
   | 'settings.translation.defaultChannelLead'
   | 'settings.translation.forceDefaultChannel'
   | 'settings.translation.forceDefaultChannelLead'
+  | 'settings.translation.messageDisplayBackground'
+  | 'settings.translation.messageDisplayBackgroundLead'
+  | 'settings.translation.messageDisplayBackgroundDefault'
+  | 'settings.translation.messageDisplayBackgroundPreviewOriginal'
+  | 'settings.translation.messageDisplayBackgroundPreviewTranslation'
   | 'settings.translation.channel.auto'
   | 'settings.translation.channel.google'
   | 'settings.translation.channel.gpt'
@@ -5293,6 +5301,71 @@ const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
 'es-ES': 'Si está activo, los cambios de conversación son temporales y se restablecen al recargar; lo guardado se conserva.',
     'pt-BR': 'Quando ativo, mudanças na conversa são temporárias e voltam ao recarregar; as salvas são preservadas.'
   },
+  'settings.translation.messageDisplayBackground': {
+    'zh-CN': '对话记录译文背景色',
+    'en-US': 'Message Translation Background',
+    'zh-TW': '對話記錄譯文背景色',
+    'ja-JP': '会話履歴の翻訳背景色',
+    'ko-KR': '대화 기록 번역 배경색',
+    'th-TH': 'สีพื้นหลังคำแปลในประวัติแชท',
+    'vi-VN': 'Màu nền bản dịch lịch sử',
+    'id-ID': 'Warna latar terjemahan riwayat',
+    'my': 'စကားဝိုင်းမှတ်တမ်း ဘာသာပြန်နောက်ခံအရောင်',
+    'es-ES': 'Fondo de traducción del historial',
+    'pt-BR': 'Fundo da tradução no histórico'
+  },
+  'settings.translation.messageDisplayBackgroundLead': {
+    'zh-CN': '控制对话历史中译文展示条的默认背景色；不影响发送前译文预览。',
+    'en-US': 'Controls the default background of translated message strips in conversation history. Pre-send preview is not affected.',
+    'zh-TW': '控制對話歷史中譯文展示條的預設背景色；不影響發送前譯文預覽。',
+    'ja-JP': '会話履歴の翻訳表示バーの既定背景色を制御します。送信前プレビューには影響しません。',
+    'ko-KR': '대화 기록의 번역 표시줄 기본 배경색을 제어합니다. 전송 전 미리보기에는 영향이 없습니다.',
+    'th-TH': 'ควบคุมสีพื้นหลังเริ่มต้นของแถบคำแปลในประวัติแชท โดยไม่กระทบพรีวิวก่อนส่ง',
+    'vi-VN': 'Điều khiển màu nền mặc định của dải bản dịch trong lịch sử hội thoại; không ảnh hưởng xem trước trước khi gửi.',
+    'id-ID': 'Mengatur latar default strip terjemahan di riwayat percakapan; pratinjau sebelum kirim tidak terpengaruh.',
+    'my': 'စကားဝိုင်းမှတ်တမ်းရှိ ဘာသာပြန်ပြသဘား၏ မူရင်းနောက်ခံအရောင်ကို ထိန်းချုပ်သည်။ မပို့မီအစမ်းကြည့်ခြင်းကို မထိခိုက်ပါ။',
+    'es-ES': 'Controla el fondo predeterminado de las franjas traducidas del historial; no afecta la vista previa antes de enviar.',
+    'pt-BR': 'Controla o fundo padrão das faixas traduzidas no histórico; não afeta a prévia antes do envio.'
+  },
+  'settings.translation.messageDisplayBackgroundDefault': {
+    'zh-CN': '恢复默认',
+    'en-US': 'Reset',
+    'zh-TW': '恢復預設',
+    'ja-JP': '既定に戻す',
+    'ko-KR': '기본값 복원',
+    'th-TH': 'คืนค่าเริ่มต้น',
+    'vi-VN': 'Khôi phục mặc định',
+    'id-ID': 'Pulihkan default',
+    'my': 'မူရင်းသို့ ပြန်ထားပါ',
+    'es-ES': 'Restablecer',
+    'pt-BR': 'Restaurar'
+  },
+  'settings.translation.messageDisplayBackgroundPreviewOriginal': {
+    'zh-CN': '原文消息',
+    'en-US': 'Original message',
+    'zh-TW': '原文訊息',
+    'ja-JP': '原文メッセージ',
+    'ko-KR': '원문 메시지',
+    'th-TH': 'ข้อความต้นฉบับ',
+    'vi-VN': 'Tin nhắn gốc',
+    'id-ID': 'Pesan asli',
+    'my': 'မူရင်းစာ',
+    'es-ES': 'Mensaje original',
+    'pt-BR': 'Mensagem original'
+  },
+  'settings.translation.messageDisplayBackgroundPreviewTranslation': {
+    'zh-CN': '译文展示效果',
+    'en-US': 'Translation preview',
+    'zh-TW': '譯文展示效果',
+    'ja-JP': '翻訳表示の効果',
+    'ko-KR': '번역 표시 효과',
+    'th-TH': 'ตัวอย่างคำแปล',
+    'vi-VN': 'Hiệu ứng hiển thị bản dịch',
+    'id-ID': 'Pratinjau terjemahan',
+    'my': 'ဘာသာပြန်ပြသမှု',
+    'es-ES': 'Vista de traducción',
+    'pt-BR': 'Prévia da tradução'
+  },
   'settings.translation.channel.auto': {
     'zh-CN': '自动',
     'en-US': 'Auto',
@@ -6235,6 +6308,33 @@ const DEFAULT_TRANSLATION_CHANNEL_OPTIONS: DefaultTranslationChannelV1[] = [
   'gpt-input-refine-translate',
   'source-original'
 ];
+const MESSAGE_DISPLAY_TRANSLATION_DEFAULT_BACKGROUND_COLOR = '#00cc5e';
+const MESSAGE_DISPLAY_TRANSLATION_BACKGROUND_PRESETS = [
+  '#00cc5e',
+  '#0ea5e9',
+  '#6366f1',
+  '#f59e0b',
+  '#ef4444',
+  '#ec4899',
+  '#14b8a6',
+  '#64748b'
+];
+
+function normalizeMessageDisplayTranslationBackgroundColor(value?: string | null) {
+  const normalized = `${value ?? ''}`.trim();
+  return /^#[0-9a-f]{6}$/i.test(normalized) ? normalized.toLowerCase() : null;
+}
+
+function resolveReadableTextColorForMessageDisplayBackground(backgroundColor: string) {
+  const normalized = normalizeMessageDisplayTranslationBackgroundColor(backgroundColor) ?? MESSAGE_DISPLAY_TRANSLATION_DEFAULT_BACKGROUND_COLOR;
+  const red = Number.parseInt(normalized.slice(1, 3), 16) / 255;
+  const green = Number.parseInt(normalized.slice(3, 5), 16) / 255;
+  const blue = Number.parseInt(normalized.slice(5, 7), 16) / 255;
+  const toLinear = (channel: number) =>
+    channel <= 0.03928 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+  const luminance = 0.2126 * toLinear(red) + 0.7152 * toLinear(green) + 0.0722 * toLinear(blue);
+  return luminance > 0.48 ? 'rgba(17, 24, 39, 0.96)' : 'rgba(255, 255, 255, 0.98)';
+}
 
 function normalizeDefaultTranslationChannelValue(value?: string | null): DefaultTranslationChannelV1 {
   if (value === 'google-local' || value === 'gogopad-local') {
@@ -13920,6 +14020,14 @@ export function App() {
     persistedDefaultTranslationChannel
   );
   const forceDefaultTranslationChannel = effectiveWorkspacePreference?.forceDefaultTranslationChannel === true;
+  const messageDisplayTranslationBackgroundColor = normalizeMessageDisplayTranslationBackgroundColor(
+    effectiveWorkspacePreference?.messageDisplayTranslationBackgroundColor
+  );
+  const effectiveMessageDisplayTranslationBackgroundColor =
+    messageDisplayTranslationBackgroundColor ?? MESSAGE_DISPLAY_TRANSLATION_DEFAULT_BACKGROUND_COLOR;
+  const effectiveMessageDisplayTranslationForegroundColor = resolveReadableTextColorForMessageDisplayBackground(
+    effectiveMessageDisplayTranslationBackgroundColor
+  );
   const isLocalPersistenceRestoring = isAuthenticated && !effectiveLocalPersistence;
   const activeHomeWorkspaceTab =
     homeWorkspaceTabs.find((tab) => tab.id === activeHomeWorkspaceTabId) ?? HOME_WORKSPACE_DEFAULT_TAB;
@@ -16857,6 +16965,25 @@ export function App() {
       applyLocalPersistenceSnapshot(localPersistence);
     } catch (saveError) {
       showAppError(saveError instanceof Error ? saveError.message : 'translation channel override save failed');
+    }
+  }
+
+  async function handleSetMessageDisplayTranslationBackgroundColor(color: string | null) {
+    if (!bridge?.setMessageDisplayTranslationAppearance || !isAuthenticated) {
+      return;
+    }
+    const normalizedColor = normalizeMessageDisplayTranslationBackgroundColor(color);
+    if ((normalizedColor ?? null) === (messageDisplayTranslationBackgroundColor ?? null)) {
+      return;
+    }
+
+    try {
+      const localPersistence = await bridge.setMessageDisplayTranslationAppearance({
+        backgroundColor: normalizedColor
+      });
+      applyLocalPersistenceSnapshot(localPersistence);
+    } catch (saveError) {
+      showAppError(saveError instanceof Error ? saveError.message : 'message display translation appearance save failed');
     }
   }
 
@@ -29389,6 +29516,88 @@ export function App() {
                                         </Text>
                                       </Tooltip>
                                     </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Stack gap="sm">
+                                        <Box>
+                                          <Text fw={800}>{workspaceText(locale, 'settings.translation.messageDisplayBackground')}</Text>
+                                          <Text size="sm" c="dimmed" mt={4}>
+                                            {workspaceText(locale, 'settings.translation.messageDisplayBackgroundLead')}
+                                          </Text>
+                                        </Box>
+                                        <Group gap="xs" align="center" wrap="wrap">
+                                          <input
+                                            type="color"
+                                            className="home-settings-message-display-color-input"
+                                            aria-label={workspaceText(locale, 'settings.translation.messageDisplayBackground')}
+                                            value={effectiveMessageDisplayTranslationBackgroundColor}
+                                            disabled={!bridge?.setMessageDisplayTranslationAppearance}
+                                            onChange={(event) => void handleSetMessageDisplayTranslationBackgroundColor(event.currentTarget.value)}
+                                            style={{
+                                              width: 28,
+                                              height: 28,
+                                              padding: 0,
+                                              border: 0,
+                                              borderRadius: 999,
+                                              background: 'transparent',
+                                              cursor: bridge?.setMessageDisplayTranslationAppearance ? 'pointer' : 'not-allowed'
+                                            }}
+                                          />
+                                          {MESSAGE_DISPLAY_TRANSLATION_BACKGROUND_PRESETS.map((color) => (
+                                            <UnstyledButton
+                                              key={color}
+                                              aria-label={color}
+                                              disabled={!bridge?.setMessageDisplayTranslationAppearance}
+                                              onClick={() => void handleSetMessageDisplayTranslationBackgroundColor(color)}
+                                              style={{
+                                                width: 24,
+                                                height: 24,
+                                                borderRadius: 999,
+                                                background: color,
+                                                border:
+                                                  effectiveMessageDisplayTranslationBackgroundColor === color
+                                                    ? '2px solid var(--mantine-color-text)'
+                                                    : '1px solid var(--mantine-color-default-border)',
+                                                cursor: bridge?.setMessageDisplayTranslationAppearance ? 'pointer' : 'not-allowed'
+                                              }}
+                                            />
+                                          ))}
+                                          <Button
+                                            size="compact-sm"
+                                            variant="light"
+                                            disabled={!bridge?.setMessageDisplayTranslationAppearance || !messageDisplayTranslationBackgroundColor}
+                                            onClick={() => void handleSetMessageDisplayTranslationBackgroundColor(null)}
+                                          >
+                                            {workspaceText(locale, 'settings.translation.messageDisplayBackgroundDefault')}
+                                          </Button>
+                                        </Group>
+                                        <Box
+                                          style={{
+                                            border: '1px solid var(--mantine-color-default-border)',
+                                            borderRadius: 8,
+                                            padding: 10,
+                                            background: colorMode === 'light' ? 'rgba(15, 23, 42, 0.04)' : 'rgba(255, 255, 255, 0.06)'
+                                          }}
+                                        >
+                                          <Text size="xs" c="dimmed" mb={6}>
+                                            {workspaceText(locale, 'settings.translation.messageDisplayBackgroundPreviewOriginal')}
+                                          </Text>
+                                          <Box
+                                            style={{
+                                              borderRadius: '0 0 6px 6px',
+                                              padding: '7px 10px',
+                                              background: effectiveMessageDisplayTranslationBackgroundColor,
+                                              color: effectiveMessageDisplayTranslationForegroundColor,
+                                              fontWeight: 600,
+                                              whiteSpace: 'pre-wrap'
+                                            }}
+                                          >
+                                            <Text size="sm" fw={700} c="inherit">
+                                              {workspaceText(locale, 'settings.translation.messageDisplayBackgroundPreviewTranslation')}
+                                            </Text>
+                                          </Box>
+                                        </Box>
+                                      </Stack>
+                                    </Card>
                                   </SimpleGrid>
                                 ) : effectiveSelectedSettingsSection === 'shortcuts' ? (
                                   <SimpleGrid cols={2} spacing="md">
@@ -30245,6 +30454,88 @@ export function App() {
                                         {workspaceText(locale, 'settings.translation.unknownCustomerLabel')}
                                       </Text>
                                     </Tooltip>
+                                  </Stack>
+                                </Card>
+                                <Card withBorder>
+                                  <Stack gap="sm">
+                                    <Box>
+                                      <Text fw={700}>{workspaceText(locale, 'settings.translation.messageDisplayBackground')}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {workspaceText(locale, 'settings.translation.messageDisplayBackgroundLead')}
+                                      </Text>
+                                    </Box>
+                                    <Group gap="xs" align="center" wrap="wrap">
+                                        <input
+                                          type="color"
+                                          className="home-settings-message-display-color-input"
+                                          aria-label={workspaceText(locale, 'settings.translation.messageDisplayBackground')}
+                                          value={effectiveMessageDisplayTranslationBackgroundColor}
+                                          disabled={!bridge?.setMessageDisplayTranslationAppearance}
+                                          onChange={(event) => void handleSetMessageDisplayTranslationBackgroundColor(event.currentTarget.value)}
+                                          style={{
+                                            width: 28,
+                                            height: 28,
+                                            padding: 0,
+                                            border: 0,
+                                            borderRadius: 999,
+                                            background: 'transparent',
+                                            cursor: bridge?.setMessageDisplayTranslationAppearance ? 'pointer' : 'not-allowed'
+                                          }}
+                                        />
+                                      {MESSAGE_DISPLAY_TRANSLATION_BACKGROUND_PRESETS.map((color) => (
+                                        <UnstyledButton
+                                          key={color}
+                                          aria-label={color}
+                                          disabled={!bridge?.setMessageDisplayTranslationAppearance}
+                                          onClick={() => void handleSetMessageDisplayTranslationBackgroundColor(color)}
+                                          style={{
+                                            width: 24,
+                                            height: 24,
+                                            borderRadius: 999,
+                                            background: color,
+                                            border:
+                                              effectiveMessageDisplayTranslationBackgroundColor === color
+                                                ? '2px solid var(--mantine-color-text)'
+                                                : '1px solid var(--mantine-color-default-border)',
+                                            cursor: bridge?.setMessageDisplayTranslationAppearance ? 'pointer' : 'not-allowed'
+                                          }}
+                                        />
+                                      ))}
+                                      <Button
+                                        size="xs"
+                                        variant="light"
+                                        disabled={!bridge?.setMessageDisplayTranslationAppearance || !messageDisplayTranslationBackgroundColor}
+                                        onClick={() => void handleSetMessageDisplayTranslationBackgroundColor(null)}
+                                      >
+                                        {workspaceText(locale, 'settings.translation.messageDisplayBackgroundDefault')}
+                                      </Button>
+                                    </Group>
+                                    <Box
+                                      style={{
+                                        border: '1px solid var(--mantine-color-default-border)',
+                                        borderRadius: 8,
+                                        padding: 10,
+                                        background: colorMode === 'light' ? 'rgba(15, 23, 42, 0.04)' : 'rgba(255, 255, 255, 0.06)'
+                                      }}
+                                    >
+                                      <Text size="xs" c="dimmed" mb={6}>
+                                        {workspaceText(locale, 'settings.translation.messageDisplayBackgroundPreviewOriginal')}
+                                      </Text>
+                                      <Box
+                                        style={{
+                                          borderRadius: '0 0 6px 6px',
+                                          padding: '7px 10px',
+                                          background: effectiveMessageDisplayTranslationBackgroundColor,
+                                          color: effectiveMessageDisplayTranslationForegroundColor,
+                                          fontWeight: 600,
+                                          whiteSpace: 'pre-wrap'
+                                        }}
+                                      >
+                                        <Text size="sm" fw={700} c="inherit">
+                                          {workspaceText(locale, 'settings.translation.messageDisplayBackgroundPreviewTranslation')}
+                                        </Text>
+                                      </Box>
+                                    </Box>
                                   </Stack>
                                 </Card>
                               </SimpleGrid>

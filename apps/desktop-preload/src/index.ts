@@ -992,6 +992,9 @@ export interface DesktopBridgeApi {
     defaultTranslationChannel?: DefaultTranslationChannelV1 | null;
     forceDefaultTranslationChannel?: boolean | null;
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setMessageDisplayTranslationAppearance(args: {
+    backgroundColor?: string | null;
+  }): Promise<DesktopLocalPersistenceSnapshotV1>;
   setContactProfileSummaryVisibilityOverrides(overrides: Record<string, boolean>): Promise<DesktopLocalPersistenceSnapshotV1>;
   onWorkspaceZoomFactorChanged(
     listener: (payload: {
@@ -2028,6 +2031,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setTranslationChannelPreference(args) {
     return invokeDesktopChannel('set-translation-channel-preference', args);
+  },
+  async setMessageDisplayTranslationAppearance(args: { backgroundColor?: string | null }) {
+    return invokeDesktopChannel('set-message-display-translation-appearance', args);
   },
   async setContactProfileSummaryVisibilityOverrides(overrides) {
     return invokeDesktopChannel('set-contact-profile-summary-visibility-overrides', overrides);

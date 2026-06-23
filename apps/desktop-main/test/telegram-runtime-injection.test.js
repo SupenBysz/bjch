@@ -909,8 +909,14 @@ test('local telegram runtime translates visible conversation list last-message s
   assert.match(runtimeSnippet, /\^@\[\\w\.\]\{2,\}\$/);
   assert.match(runtimeSnippet, /\[A-Za-z0-9\._%\+-\]\+@\[A-Za-z0-9\._%\+-\]\*/);
   assert.doesNotMatch(runtimeSnippet, /setElementTextContent\(summaryNode, TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT\)/);
+  assert.match(runtimeSnippet, /function resolveTelegramConversationPreviewSidecarMount\(summaryNode\) \{/);
   assert.match(runtimeSnippet, /function renderTelegramConversationPreviewSidecar\(summaryNode, state, displayText, metadata\)/);
   assert.match(runtimeSnippet, /kt4-telegram-conversation-preview-sidecar/);
+  assert.match(runtimeSnippet, /host\.setAttribute\('data-kt4-conversation-preview-sidecar-host', 'true'\)/);
+  assert.match(runtimeSnippet, /host\.insertBefore\(sidecar, anchor\.nextSibling\)/);
+  assert.doesNotMatch(runtimeSnippet, /host\.insertBefore\(sidecar, summaryNode\.nextSibling\)/);
+  assert.match(source, /\.ListItem\.Chat \.subtitle\[data-kt4-conversation-preview-sidecar-host="true"\] \{[\s\S]*flex-wrap: wrap !important;/);
+  assert.match(source, /\.ListItem\.Chat \.subtitle\[data-kt4-conversation-preview-sidecar-host="true"\] > \.kt4-telegram-conversation-preview-sidecar/);
   assert.match(runtimeSnippet, /renderTelegramConversationPreviewSidecar\(summaryNode, 'ready', nextText/);
   assert.match(runtimeSnippet, /renderTelegramConversationPreviewSidecar\(summaryNode, 'pending', ''/);
   assert.doesNotMatch(runtimeSnippet, /setElementTextContent\(summaryNode, nextText\)/);
@@ -1977,6 +1983,10 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(source, /width: var\(--kt4-message-display-width, auto\) !important;/);
   assert.match(source, /min-width: 200px !important;/);
   assert.match(source, /z-index: 1 !important;/);
+  assert.match(source, /--kt4-message-display-translation-bg/);
+  assert.match(source, /--kt4-message-display-translation-fg/);
+  assert.match(source, /background: var\(--kt4-message-display-translation-bg, rgb\(0, 204, 94\)\) !important;/);
+  assert.match(source, /fill: var\(--kt4-message-display-translation-bg, rgb\(0, 204, 94\)\) !important;/);
   assert.match(source, /\[data-kt4-direction="incoming"\]/);
   assert.match(source, /margin-right: auto !important;/);
   assert.match(source, /\[data-kt4-direction="outgoing"\]/);
