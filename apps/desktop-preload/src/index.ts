@@ -447,6 +447,15 @@ export interface DesktopPlatformVisualReadyPayload extends RuntimePlatformVisual
   occurredAt?: string;
 }
 
+export interface DesktopPlatformUnreadCountChangedPayload {
+  platform: string;
+  instanceId: string;
+  unreadCount: number;
+  previousUnreadCount?: number;
+  occurredAt: string;
+  source?: 'runtime-state';
+}
+
 export interface DesktopContactProfileRefreshRequest {
   platform: 'telegram' | 'whatsapp';
   instanceId: string;
@@ -1550,6 +1559,9 @@ export interface DesktopBridgeApi {
   ): () => void;
   onPlatformVisualReady(
     listener: (payload: DesktopPlatformVisualReadyPayload) => void
+  ): () => void;
+  onPlatformUnreadCountChanged(
+    listener: (payload: DesktopPlatformUnreadCountChangedPayload) => void
   ): () => void;
   onContactProfileRefreshRequest(
     listener: (request: DesktopContactProfileRefreshRequest) => void
@@ -2855,6 +2867,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(payload);
     };
     return onDesktopChannel('platform-visual-ready', handler);
+  },
+  onPlatformUnreadCountChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: DesktopPlatformUnreadCountChangedPayload
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('platform-unread-count-changed', handler);
   },
   onContactProfileRefreshRequest(listener) {
     const handler = (

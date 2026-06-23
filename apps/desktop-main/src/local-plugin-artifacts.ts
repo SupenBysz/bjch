@@ -27580,6 +27580,9 @@ KT4Runtime.define({
     let whatsAppSelectedRowEditButtonPendingReason = '';
     let whatsAppSelectedRowEditButtonLastSignature = '';
     let lastUnreadCountFingerprint = '';
+    let unreadCountProbeInteractionDeferredTimer = 0;
+    let unreadCountProbeInteractionDeferredSince = 0;
+    let unreadCountProbeInteractionDeferredReason = '';
     let conversationListDecorationScheduled = false;
     let conversationListDecorationInFlight = false;
     let conversationListDecorationRerunRequested = false;
@@ -58115,6 +58118,29 @@ ${contactProfileInjectedPanelRuntime}
       }, 40);
     }
 
+    function scheduleWhatsAppUnreadCountProbeAfterListInteraction(reason) {
+      const baseReason = reason || 'unread_mutation';
+      unreadCountProbeInteractionDeferredReason = baseReason;
+      if (!(unreadCountProbeInteractionDeferredSince > 0)) {
+        unreadCountProbeInteractionDeferredSince = Date.now();
+      }
+      if (unreadCountProbeInteractionDeferredTimer) {
+        return;
+      }
+      const delay = resolveWhatsAppConversationListBackgroundDeferralDelay(unreadCountProbeInteractionDeferredSince);
+      unreadCountProbeInteractionDeferredTimer = window.setTimeout(() => {
+        unreadCountProbeInteractionDeferredTimer = 0;
+        const deferredReason = unreadCountProbeInteractionDeferredReason || baseReason;
+        if (shouldDeferWhatsAppBackgroundWorkForConversationListInteraction(deferredReason, unreadCountProbeInteractionDeferredSince)) {
+          scheduleWhatsAppUnreadCountProbeAfterListInteraction(deferredReason);
+          return;
+        }
+        unreadCountProbeInteractionDeferredSince = 0;
+        unreadCountProbeInteractionDeferredReason = '';
+        scheduleWhatsAppUnreadCountProbe(deferredReason + '_list_interaction_due');
+      }, delay);
+    }
+
     async function emitSessionSnapshot() {
       const snapshot = readConversationSnapshot();
       const fingerprint = snapshot
@@ -59055,9 +59081,11 @@ ${contactProfileInjectedPanelRuntime}
       const mutationStartedAt = readWhatsAppPerformanceNow();
       const listPointerActive = isWhatsAppConversationListPointerActive();
       const listContextMenuActive = isWhatsAppConversationListContextMenuActive();
-      if (!listPointerActive && records.some(isWhatsAppPrimaryUnreadMutationRecord)) {
+      const hasPrimaryUnreadMutation = records.some(isWhatsAppPrimaryUnreadMutationRecord);
+      if (hasPrimaryUnreadMutation && !listPointerActive) {
         scheduleWhatsAppUnreadCountProbe('unread_mutation');
-      } else if (listPointerActive) {
+      } else if (hasPrimaryUnreadMutation) {
+        scheduleWhatsAppUnreadCountProbeAfterListInteraction('unread_mutation');
         updateWhatsAppReceiveRuntimeDiagnostics({
           unreadMutationListInteractionSkippedCount:
             Number(whatsAppReceiveRuntimeDiagnostics.unreadMutationListInteractionSkippedCount || 0) + 1

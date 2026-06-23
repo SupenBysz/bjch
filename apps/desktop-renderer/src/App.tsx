@@ -384,6 +384,15 @@ interface DesktopPlatformVisualReadyPayload extends RuntimePlatformVisualReadyPa
   occurredAt?: string;
 }
 
+interface DesktopPlatformUnreadCountChangedPayload {
+  platform: string;
+  instanceId: string;
+  unreadCount: number;
+  previousUnreadCount?: number;
+  occurredAt: string;
+  source?: 'runtime-state';
+}
+
 type WhatsAppDuplicateFanBadgeState = {
   status: 'idle' | 'checking' | 'hit' | 'not_hit' | 'error';
   key: string;
@@ -1538,6 +1547,9 @@ type DesktopBridgeApi = {
   ): () => void;
   onPlatformVisualReady?(
     listener: (payload: DesktopPlatformVisualReadyPayload) => void
+  ): () => void;
+  onPlatformUnreadCountChanged?(
+    listener: (payload: DesktopPlatformUnreadCountChangedPayload) => void
   ): () => void;
   onContactProfileRefreshRequest?(
     listener: (request: DesktopContactProfileRefreshRequest) => void
@@ -13756,6 +13768,62 @@ export function App() {
           ...pruned,
           [stateKey]: mergedNextState
         };
+      });
+    });
+  }, [bridge]);
+
+  useEffect(() => {
+    if (!bridge || typeof bridge.onPlatformUnreadCountChanged !== 'function') {
+      return undefined;
+    }
+    return bridge.onPlatformUnreadCountChanged((payload) => {
+      const platform = `${payload?.platform ?? ''}`.trim();
+      const instanceId = `${payload?.instanceId ?? ''}`.trim();
+      const rawUnreadCount = Number(payload?.unreadCount);
+      if (!platform || !instanceId || !Number.isFinite(rawUnreadCount)) {
+        return;
+      }
+      const unreadCount = Math.max(0, Math.floor(rawUnreadCount));
+      setSummary((current) => {
+        const currentPlatforms = current?.pluginObserved?.platforms;
+        if (!current || !Array.isArray(currentPlatforms) || currentPlatforms.length === 0) {
+          return current;
+        }
+        let changed = false;
+        const nextPlatforms = currentPlatforms.map((platformState) => {
+          if (platformState.targetPlatform !== platform || platformState.accountId !== instanceId) {
+            return platformState;
+          }
+          const currentUnreadCount =
+            typeof platformState.unreadCount === 'number' && Number.isFinite(platformState.unreadCount)
+              ? Math.max(0, Math.floor(platformState.unreadCount))
+              : 0;
+          if (currentUnreadCount === unreadCount) {
+            return platformState;
+          }
+          changed = true;
+          return {
+            ...platformState,
+            unreadCount,
+            updatedAt: payload.occurredAt || new Date().toISOString()
+          };
+        });
+        if (!changed) {
+          return current;
+        }
+        const nextSummary = {
+          ...current,
+          pluginObserved: {
+            ...(current.pluginObserved ?? { platforms: [] }),
+            platforms: nextPlatforms
+          }
+        };
+        const nextSignature = buildRuntimeSummaryRenderSignature(nextSummary);
+        if (summaryRenderSignatureRef.current === nextSignature) {
+          return current;
+        }
+        summaryRenderSignatureRef.current = nextSignature;
+        return nextSummary;
       });
     });
   }, [bridge]);

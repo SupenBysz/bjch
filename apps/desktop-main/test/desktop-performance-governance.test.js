@@ -286,6 +286,30 @@ test('top bar unread indicators remain static to avoid idle GPU animation', () =
   assert.doesNotMatch(controlsSnippet, /\bprocessing=/);
 });
 
+test('platform unread badges use pushed runtime deltas instead of waiting for summary polling', () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../../desktop-preload/src/index.ts'), 'utf8');
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
+  const localPluginArtifactsSource = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+
+  assert.match(mainSource, /function broadcastPlatformUnreadCountChanged/);
+  assert.match(mainSource, /platform-unread-count-changed/);
+  assert.match(mainSource, /previousUnreadCount !== patchUnreadCount/);
+  assert.match(preloadSource, /DesktopPlatformUnreadCountChangedPayload/);
+  assert.match(preloadSource, /onPlatformUnreadCountChanged/);
+
+  const listenerStart = rendererSource.indexOf('bridge.onPlatformUnreadCountChanged');
+  assert.notEqual(listenerStart, -1);
+  const listenerSnippet = rendererSource.slice(listenerStart, listenerStart + 2200);
+  assert.match(listenerSnippet, /setSummary\(\(current\) =>/);
+  assert.match(listenerSnippet, /pluginObserved/);
+  assert.doesNotMatch(listenerSnippet, /getRuntimeSummary/);
+
+  assert.match(localPluginArtifactsSource, /function scheduleWhatsAppUnreadCountProbeAfterListInteraction/);
+  assert.match(localPluginArtifactsSource, /scheduleWhatsAppUnreadCountProbeAfterListInteraction\('unread_mutation'\)/);
+  assert.match(localPluginArtifactsSource, /deferredReason \+ '_list_interaction_due'/);
+});
+
 test('primary platform navigation defaults to expanded after login', () => {
   const rendererSource = fs.readFileSync(path.join(__dirname, '../../desktop-renderer/src/App.tsx'), 'utf8');
 

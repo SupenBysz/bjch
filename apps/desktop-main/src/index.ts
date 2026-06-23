@@ -13796,6 +13796,29 @@ function buildObservedPlatformStateKey(targetPlatform: string, accountId?: strin
   return normalizedAccountId ? `${targetPlatform}:${normalizedAccountId}` : `${targetPlatform}:__platform__`;
 }
 
+function normalizePlatformUnreadCount(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : undefined;
+}
+
+function broadcastPlatformUnreadCountChanged(args: {
+  platform: string;
+  instanceId: string;
+  unreadCount: number;
+  previousUnreadCount?: number;
+}) {
+  if (!primaryWindow || primaryWindow.isDestroyed()) {
+    return;
+  }
+  sendDesktopChannel(primaryWindow.webContents, 'kt4-desktop:platform-unread-count-changed', {
+    platform: args.platform,
+    instanceId: args.instanceId,
+    unreadCount: args.unreadCount,
+    previousUnreadCount: args.previousUnreadCount,
+    occurredAt: new Date().toISOString(),
+    source: 'runtime-state'
+  });
+}
+
 function mergeObservedPlatformState(
   targetPlatform: string,
   patch: Partial<HostPluginObservedPlatformSnapshot>
@@ -13814,6 +13837,8 @@ function mergeObservedPlatformState(
   const shouldKeepCurrentPeerId = Boolean(
     currentPeerId && (!patchConversationTitle || currentPeerId !== patchConversationTitle)
   );
+  const previousUnreadCount = normalizePlatformUnreadCount(current.unreadCount);
+  const patchUnreadCount = normalizePlatformUnreadCount(patch.unreadCount);
   const mergedCurrentConversation = patch.currentConversation
     ? {
         ...(current.currentConversation ?? {}),
@@ -13833,7 +13858,7 @@ function mergeObservedPlatformState(
     authState: patch.authState ?? current.authState,
     conversationId: patch.conversationId ?? current.conversationId,
     activeConversationId: patch.activeConversationId ?? current.activeConversationId,
-    unreadCount: patch.unreadCount ?? current.unreadCount,
+    unreadCount: patchUnreadCount ?? current.unreadCount,
     isReady: patch.isReady ?? current.isReady,
     identity: patch.identity
       ? sanitizeObservedIdentityForPlatform(targetPlatform, { ...(current.identity ?? {}), ...patch.identity })
@@ -13870,6 +13895,18 @@ function mergeObservedPlatformState(
   };
 
   pluginObservedPlatformStates.set(stateKey, next);
+  if (
+    patchUnreadCount !== undefined &&
+    next.accountId &&
+    previousUnreadCount !== patchUnreadCount
+  ) {
+    broadcastPlatformUnreadCountChanged({
+      platform: targetPlatform,
+      instanceId: next.accountId,
+      unreadCount: patchUnreadCount,
+      previousUnreadCount
+    });
+  }
 }
 
 interface WorkspaceRuntimeValidationStateSummary {

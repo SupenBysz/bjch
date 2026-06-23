@@ -3244,7 +3244,11 @@ test('local whatsapp runtime keeps receive observation ahead of heavy whatsapp p
   assert.match(source, /normalizeText\(record\.attributeName \|\| ''\) === 'aria-selected'/);
   assert.match(source, /normalizeText\(record\.attributeName \|\| ''\) === 'data-count'/);
   assert.match(source, /scheduleWhatsAppUnreadCountProbe\('list_unread_count_mutation'\)/);
-  assert.match(source, /!listPointerActive && records\.some\(isWhatsAppPrimaryUnreadMutationRecord\)/);
+  assert.match(source, /const hasPrimaryUnreadMutation = records\.some\(isWhatsAppPrimaryUnreadMutationRecord\)/);
+  assert.match(source, /hasPrimaryUnreadMutation && !listPointerActive/);
+  assert.match(source, /scheduleWhatsAppUnreadCountProbe\('unread_mutation'\)/);
+  assert.match(source, /scheduleWhatsAppUnreadCountProbeAfterListInteraction\('unread_mutation'\)/);
+  assert.match(source, /scheduleWhatsAppUnreadCountProbe\(deferredReason \+ '_list_interaction_due'\)/);
   assert.match(source, /unreadMutationListInteractionSkippedCount/);
   assert.match(source, /const whatsAppKt4OwnedElementCache = new WeakSet\(\)/);
   assert.match(source, /const whatsAppKt4NonOwnedElementCache = new WeakSet\(\)/);
