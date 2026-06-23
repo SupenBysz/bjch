@@ -998,6 +998,16 @@ test('local telegram runtime keeps translation preview language pill selectable 
     /translationPreviewLanguageSelectionPending = true;\n      translationPreviewActiveProvider = resolveTranslationPreviewEffectiveProvider\(translationPreviewContext\);/
   );
   assert.match(source, /\.kt4-telegram-translation-preview-shell \{[\s\S]*pointer-events: none !important;/);
+  assert.match(source, /\.middle-column-footer \{[\s\S]*max-width: min\(100%, var\(--kt4-telegram-composer-max-width, 1120px\)\) !important;/);
+  assert.match(source, /#MiddleColumn \.middle-column-footer \.Composer \{[\s\S]*width: 100% !important;[\s\S]*max-width: none !important;/);
+  assert.match(source, /#MiddleColumn \.middle-column-footer \.composer-wrapper \{[\s\S]*min-width: min\(var\(--kt4-telegram-composer-min-width, 688px\), calc\(100% - 56px\)\) !important;[\s\S]*max-width: calc\(100% - 56px\) !important;/);
+  assert.match(source, /#MiddleColumn \.middle-column-footer \.composer-wrapper \.message-input-wrapper \{[\s\S]*width: 100% !important;[\s\S]*max-width: 100% !important;/);
+  assert.match(source, /function sanitizeTranslationPreviewShellInlineStyle\(shell\) \{/);
+  assert.match(source, /'width',\n\s*'min-width',\n\s*'max-width',\n\s*'flex',\n\s*'flex-basis'/);
+  assert.match(source, /shell\.style\.removeProperty\(propertyName\)/);
+  assert.match(source, /sanitizeTranslationPreviewShellInlineStyle\(shell\)/);
+  assert.match(source, /\.kt4-telegram-translation-preview-shell \{[\s\S]*min-width: min\(var\(--kt4-telegram-composer-min-width, 688px\), 100%\) !important;[\s\S]*max-width: 100% !important;/);
+  assert.match(source, /\.kt4-telegram-translation-preview-panel \{[\s\S]*width: 100% !important;[\s\S]*min-width: 0;[\s\S]*max-width: 100%;/);
   assert.match(source, /\.kt4-telegram-translation-preview-toolbar \{[\s\S]*z-index: 2147483600;[\s\S]*pointer-events: none;/);
   assert.match(source, /\.kt4-telegram-translation-preview-tab,\n\.kt4-telegram-translation-preview-pill \{[\s\S]*pointer-events: auto;/);
   assert.match(source, /\.composer-wrapper:has\(\.ComposerEmbeddedMessage\.open\.shown\) \.kt4-telegram-translation-preview-toolbar \{[\s\S]*top: -82px;/);
@@ -1540,6 +1550,11 @@ test('local telegram native composer mode disables proxy input by default', () =
   assert.match(source, /const managedComposerAutoGrow = managedHeight > 48/);
   assert.match(source, /const nativeComposerIsProxied =/);
   assert.match(source, /height = nativeComposerIsProxied\s*\?\s*Math\.max\(42, managedHeight\)/);
+  assert.match(source, /const availableWidth = Math\.max\(120, maxWidth\)/);
+  assert.match(source, /const nativeBaselineWidth = Math\.max\(120, Math\.min\(width, availableWidth\)\)/);
+  assert.match(source, /width = availableWidth > nativeBaselineWidth \? availableWidth : nativeBaselineWidth/);
+  assert.match(source, /shell\.style\.setProperty\('min-width', 'min\(var\(--kt4-telegram-composer-min-width, 688px\), 100%\)', 'important'\)/);
+  assert.match(source, /shell\.style\.setProperty\('max-width', 'calc\(100% - 54px\)', 'important'\)/);
   assert.match(source, /host\.style\.setProperty\('min-height', hostMinHeight\.toFixed\(1\) \+ 'px', 'important'\)/);
   assert.match(source, /top = 0;/);
   assert.match(source, /managedComposerAutoGrow\s*\?\s*Math\.max\(21, height - 22\)/);
@@ -1882,7 +1897,9 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(syncWidthSnippet, /bubbleContent\.getBoundingClientRect\(\)/);
   assert.match(syncWidthSnippet, /nativeMessage\.getBoundingClientRect\(\)/);
   assert.match(syncWidthSnippet, /Math\.max\(\.\.\.widthCandidates/);
-  assert.match(syncWidthSnippet, /--kt4-message-display-width/);
+  assert.match(syncWidthSnippet, /removeProperty\('--kt4-message-display-width'\)/);
+  assert.match(syncWidthSnippet, /--kt4-message-display-min-width/);
+  assert.doesNotMatch(syncWidthSnippet, /setProperty\('--kt4-message-display-width'/);
   assert.match(source, /--kt4-message-display-tail-width/);
   assert.match(source, /--kt4-message-display-tail-offset/);
   assert.match(syncCurrentWidthSnippet, /findTelegramBubbleContentForMessage\(slot\)/);
@@ -1997,8 +2014,9 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(source, /\[data-kt4-message-display-ai-action="true"\]/);
   assert.match(source, /\[data-kt4-message-display-provider="true"\] \{[\s\S]*pointer-events: auto !important;/);
   assert.match(source, /\[data-kt4-message-display-ai-action="true"\] \{[\s\S]*pointer-events: auto !important;/);
-  assert.match(source, /width: var\(--kt4-message-display-width, auto\) !important;/);
-  assert.match(source, /min-width: 200px !important;/);
+  assert.match(source, /\.bubble-content\[data-kt4-message-display-active="true"\],[\s\S]*\.message-content-wrapper\[data-kt4-message-display-active="true"\] \{[\s\S]*width: auto !important;[\s\S]*min-width: var\(--kt4-message-display-min-width, 200px\) !important;[\s\S]*max-width: calc\(100% - 56px\) !important;/);
+  assert.match(source, /\.kt4-telegram-message-display-translation\.kt4-message-display \{[^}]*width: auto !important;[\s\S]*max-width: 100% !important;[\s\S]*min-width: var\(--kt4-message-display-min-width, 200px\) !important;/);
+  assert.doesNotMatch(source, /width: var\(--kt4-message-display-width, auto\) !important;/);
   assert.match(source, /z-index: 1 !important;/);
   assert.match(source, /--kt4-message-display-translation-bg/);
   assert.match(source, /--kt4-message-display-translation-fg/);
@@ -2242,6 +2260,9 @@ test('local telegram outgoing send queue exposes visible pill and compact popove
   assert.match(source, /pill\.textContent = resolveTelegramOutgoingSendQueueText\('queue_pill'\) \+ count/);
   assert.match(source, /function renderTelegramOutgoingSendQueuePopover\(anchor\) \{/);
   assert.match(source, /popover\.className = 'kt4-telegram-outgoing-send-queue-popover'/);
+  assert.match(source, /function resolveTelegramOutgoingSendQueuePopoverWidth\(anchor\) \{/);
+  assert.match(source, /addRoot\(document\.querySelector\('#MiddleColumn \.middle-column-footer \.composer-wrapper'\)\)/);
+  assert.match(source, /popover\.style\.setProperty\('--kt4-telegram-composer-panel-width', width \+ 'px'\)/);
   assert.match(source, /function cleanupTelegramPluginUpdatePendingTasks\(options\) \{/);
   assert.match(source, /window\.__kt4CleanupTelegramPendingTasksForPluginUpdate = cleanupTelegramPluginUpdatePendingTasks/);
   assert.match(source, /cancelled_by_user_force_cleanup/);
@@ -2249,6 +2270,7 @@ test('local telegram outgoing send queue exposes visible pill and compact popove
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-item \{[\s\S]*border-bottom: 1px solid var\(--kt4-tg-preview-border/);
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-item \{[\s\S]*background: transparent;/);
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-popover \{[\s\S]*user-select: text;/);
+  assert.match(source, /\.kt4-telegram-outgoing-send-queue-popover \{[\s\S]*width: min\(var\(--kt4-telegram-composer-panel-width, 348px\), calc\(100vw - 16px\)\);/);
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-item-text \{[\s\S]*cursor: text;[\s\S]*user-select: text;/);
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-item-error \{[\s\S]*cursor: text;[\s\S]*user-select: text;/);
   assert.match(source, /\.kt4-telegram-outgoing-send-queue-actions button \{[\s\S]*user-select: none;/);

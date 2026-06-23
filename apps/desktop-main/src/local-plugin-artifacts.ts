@@ -14464,7 +14464,9 @@ ${contactProfileInjectedPanelRuntime}
         top = nativeRect.top - hostRect.top + stableNativeHeight - height + 8;
       }
       const maxWidth = Math.max(120, hostRect.width - left - 54);
-      width = Math.max(120, Math.min(width, maxWidth));
+      const availableWidth = Math.max(120, maxWidth);
+      const nativeBaselineWidth = Math.max(120, Math.min(width, availableWidth));
+      width = availableWidth > nativeBaselineWidth ? availableWidth : nativeBaselineWidth;
       const hostMinHeight = Math.max(48, height + 5);
       host.style.setProperty('min-height', hostMinHeight.toFixed(1) + 'px', 'important');
       if (managedComposerAutoGrow) {
@@ -14476,6 +14478,8 @@ ${contactProfileInjectedPanelRuntime}
       shell.style.setProperty('left', left.toFixed(1) + 'px', 'important');
       shell.style.setProperty('top', top.toFixed(1) + 'px', 'important');
       shell.style.setProperty('width', width.toFixed(1) + 'px', 'important');
+      shell.style.setProperty('min-width', 'min(var(--kt4-telegram-composer-min-width, 688px), 100%)', 'important');
+      shell.style.setProperty('max-width', 'calc(100% - 54px)', 'important');
       shell.style.setProperty('min-height', height.toFixed(1) + 'px', 'important');
       shell.style.setProperty('--kt4-telegram-managed-send-left', (width + 8).toFixed(1) + 'px');
       const sendTop = managedComposerAutoGrow
@@ -16387,13 +16391,43 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const rect = anchor.getBoundingClientRect();
-      const width = 360;
+      const width = resolveTelegramOutgoingSendQueuePopoverWidth(anchor);
       const viewportWidth = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
       const viewportHeight = Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0);
       const left = Math.max(8, Math.min(viewportWidth - width - 8, rect.right - width));
       const bottom = Math.max(8, viewportHeight - rect.top + 8);
+      popover.style.setProperty('--kt4-telegram-composer-panel-width', width + 'px');
       popover.style.left = Math.round(left) + 'px';
       popover.style.bottom = Math.round(bottom) + 'px';
+    }
+
+    function resolveTelegramOutgoingSendQueuePopoverWidth(anchor) {
+      const viewportWidth = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
+      const maxViewportWidth = Math.max(240, viewportWidth - 16);
+      const roots = [];
+      const addRoot = (node) => {
+        if (node instanceof HTMLElement && !roots.includes(node)) {
+          roots.push(node);
+        }
+      };
+      if (anchor instanceof HTMLElement) {
+        addRoot(anchor.closest('.composer-wrapper'));
+        const footer = anchor.closest('.middle-column-footer');
+        addRoot(footer instanceof HTMLElement ? footer.querySelector('.composer-wrapper') : null);
+      }
+      addRoot(document.querySelector('#MiddleColumn .middle-column-footer .composer-wrapper'));
+      addRoot(document.querySelector('#MiddleColumn .middle-column-footer .message-input-wrapper:not(.kt4-telegram-translation-preview-shell)'));
+      let composerWidth = 0;
+      roots.forEach((root) => {
+        if (!(root instanceof HTMLElement) || !isElementVisible(root)) {
+          return;
+        }
+        const rootRect = root.getBoundingClientRect();
+        if (Number.isFinite(rootRect.width) && rootRect.width > composerWidth) {
+          composerWidth = rootRect.width;
+        }
+      });
+      return Math.round(Math.max(348, Math.min(composerWidth || 348, maxViewportWidth)));
     }
 
     function rerenderTelegramOutgoingSendQueuePopoverIfOpen() {
@@ -17894,6 +17928,23 @@ ${contactProfileInjectedPanelRuntime}
       return findVisibleTranslationPreviewHost();
     }
 
+    function sanitizeTranslationPreviewShellInlineStyle(shell) {
+      if (!(shell instanceof HTMLElement)) {
+        return;
+      }
+      [
+        'width',
+        'min-width',
+        'max-width',
+        'flex',
+        'flex-basis',
+        'inset-inline-start',
+        'inset-inline-end'
+      ].forEach((propertyName) => {
+        shell.style.removeProperty(propertyName);
+      });
+    }
+
     function findTranslationPreviewInputNode(mount) {
       if (!(mount instanceof HTMLElement)) {
         return null;
@@ -18129,6 +18180,7 @@ ${contactProfileInjectedPanelRuntime}
         }
         mount.parentElement?.insertBefore(shell, mount);
       }
+      sanitizeTranslationPreviewShellInlineStyle(shell);
       shell.querySelectorAll('.kt4-telegram-translation-preview-pill[data-kt4-preview-role="provider"]').forEach((node) => {
         if (node instanceof HTMLElement) {
           node.remove();
@@ -22491,6 +22543,7 @@ ${contactProfileInjectedPanelRuntime}
       if (!(slot instanceof HTMLElement)) {
         return;
       }
+      slot.style.removeProperty('--kt4-message-display-width');
       const widthCandidates = [];
       if (nativeMessage instanceof HTMLElement) {
         const nativeRect = nativeMessage.getBoundingClientRect();
@@ -22502,11 +22555,11 @@ ${contactProfileInjectedPanelRuntime}
         const bubbleComputedWidth = Number.parseFloat(window.getComputedStyle(bubbleContent).width || '');
         widthCandidates.push(bubbleRect.width, bubbleComputedWidth);
       }
-      const width = Math.max(...widthCandidates.filter((value) => Number.isFinite(value) && value >= 24));
-      if (Number.isFinite(width) && width >= 24) {
-        const nextWidth = Math.ceil(width) + 'px';
-        if (slot.style.getPropertyValue('--kt4-message-display-width') !== nextWidth) {
-          slot.style.setProperty('--kt4-message-display-width', nextWidth);
+      const minWidth = Math.max(...widthCandidates.filter((value) => Number.isFinite(value) && value >= 24));
+      if (Number.isFinite(minWidth) && minWidth >= 24) {
+        const nextMinWidth = Math.ceil(minWidth) + 'px';
+        if (slot.style.getPropertyValue('--kt4-message-display-min-width') !== nextMinWidth) {
+          slot.style.setProperty('--kt4-message-display-min-width', nextMinWidth);
         }
       }
     }
@@ -25300,6 +25353,9 @@ const telegramAdapterStyles = String.raw`
 .middle-column-footer {
   margin-top: 28px !important;
   padding-right: 0 !important;
+  width: 100% !important;
+  max-width: min(100%, var(--kt4-telegram-composer-max-width, 1120px)) !important;
+  box-sizing: border-box !important;
 }
 
 #MiddleColumn .middle-column-footer::before {
@@ -25309,6 +25365,27 @@ const telegramAdapterStyles = String.raw`
 
 #MiddleColumn .messages-container {
   max-width: none !important;
+}
+
+#MiddleColumn .middle-column-footer .Composer {
+  width: 100% !important;
+  max-width: none !important;
+  flex: 1 1 auto !important;
+  box-sizing: border-box !important;
+}
+
+#MiddleColumn .middle-column-footer .composer-wrapper {
+  width: 100% !important;
+  min-width: min(var(--kt4-telegram-composer-min-width, 688px), calc(100% - 56px)) !important;
+  max-width: calc(100% - 56px) !important;
+  flex: 1 1 auto !important;
+  box-sizing: border-box !important;
+}
+
+#MiddleColumn .middle-column-footer .composer-wrapper .message-input-wrapper {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
 }
 
 .kt4-telegram-managed-composer-host {
@@ -25598,7 +25675,11 @@ const telegramAdapterStyles = String.raw`
   position: relative !important;
   overflow: visible !important;
   width: 100% !important;
+  min-width: min(var(--kt4-telegram-composer-min-width, 688px), 100%) !important;
+  max-width: 100% !important;
   box-sizing: border-box !important;
+  align-self: stretch !important;
+  flex: 1 1 auto !important;
   margin-bottom: 8px !important;
   background-color: #333 !important;
   border-top-left-radius: 12px !important;
@@ -25976,7 +26057,8 @@ body:has(.AttachMenu .bubble.menu-container.open) .kt4-telegram-translation-prev
 .kt4-telegram-outgoing-send-queue-popover {
   position: fixed;
   z-index: 2147483646;
-  width: 348px;
+  width: min(var(--kt4-telegram-composer-panel-width, 348px), calc(100vw - 16px));
+  min-width: min(348px, calc(100vw - 16px));
   max-width: calc(100vw - 16px);
   max-height: min(420px, calc(100vh - 96px));
   display: flex;
@@ -26099,7 +26181,9 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-outgoing-send-queue-popover {
   min-height: 48px;
   height: var(--kt4-preview-composer-height, auto);
   max-height: var(--kt4-preview-composer-height, none);
-  width: 100%;
+  width: 100% !important;
+  min-width: 0;
+  max-width: 100%;
   box-sizing: border-box;
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) 34px;
@@ -26740,6 +26824,13 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   align-items: flex-start !important;
 }
 
+.bubble-content[data-kt4-message-display-active="true"],
+.message-content-wrapper[data-kt4-message-display-active="true"] {
+  width: auto !important;
+  min-width: var(--kt4-message-display-min-width, 200px) !important;
+  max-width: calc(100% - 56px) !important;
+}
+
 .bubble-content[data-kt4-message-display-active="true"][data-kt4-message-display-direction="outgoing"],
 .message-content-wrapper[data-kt4-message-display-active="true"][data-kt4-message-display-direction="outgoing"],
 [data-kt4-message-display-active="true"][data-kt4-message-display-direction="outgoing"] {
@@ -26762,9 +26853,9 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   position: relative !important;
   box-sizing: border-box !important;
   display: block !important;
-  width: var(--kt4-message-display-width, auto) !important;
-  max-width: var(--kt4-message-display-width, 100%) !important;
-  min-width: 0 !important;
+  width: auto !important;
+  max-width: 100% !important;
+  min-width: var(--kt4-message-display-min-width, 200px) !important;
   min-height: 34px !important;
   margin: 0 !important;
   padding: 8px 62px 8px 12px !important;
