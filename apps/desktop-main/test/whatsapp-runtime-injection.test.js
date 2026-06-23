@@ -2834,7 +2834,10 @@ test('whatsapp runtime injection publishes runtime signal diagnostics for auth s
     lastOccurredAt: '2026-04-14T09:02:00.000Z',
     pageRuntimeArtifact: true
   });
-  assert.equal(recorder.sessionUpdates.find((update) => update.conversationId === 'whatsapp:chat-1')?.unreadCount, 3);
+  const sessionUpdate = recorder.sessionUpdates.find((update) => update.conversationId === 'whatsapp:chat-1');
+  assert.equal(sessionUpdate?.activeConversationId, 'whatsapp:chat-1');
+  assert.equal(sessionUpdate?.extra?.peerId, 'chat-1');
+  assert.equal(sessionUpdate?.unreadCount, undefined);
 });
 
 test('whatsapp runtime injection publishes outgoing send diagnostics summary', async () => {
