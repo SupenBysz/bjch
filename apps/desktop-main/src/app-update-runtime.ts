@@ -548,12 +548,17 @@ export function createDesktopAppUpdateRuntime(
   function resolveManifestUrlForChannel(channel: string) {
     const normalizedChannel = normalizeUpdateChannel(channel) || DEFAULT_CHANNEL;
     if (normalizedChannel === BETA_CHANNEL) {
-      return betaManifestUrl || deriveManifestUrlForChannel(manifestUrl, BETA_CHANNEL, defaultChannel);
+      return betaManifestUrl || deriveManifestUrlForChannel(
+        manifestUrl,
+        BETA_CHANNEL,
+        configuredDefaultChannel || defaultChannel
+      ) || manifestUrl;
     }
-    if (normalizedChannel === defaultChannel || normalizedChannel === DEFAULT_CHANNEL) {
-      return manifestUrl;
-    }
-    return deriveManifestUrlForChannel(manifestUrl, normalizedChannel, defaultChannel);
+    return deriveManifestUrlForChannel(
+      manifestUrl,
+      normalizedChannel,
+      configuredDefaultChannel || defaultChannel
+    ) || manifestUrl;
   }
 
   function buildUpdateCheckAttempts() {

@@ -744,6 +744,7 @@ test('app update defaults to stable channel when beta is configured but preferen
   const calls = [];
   const runtime = createRuntime({
     channel: 'beta',
+    manifestUrl: 'https://example.invalid/api/v1/releases/desktop/manifest?channel=beta',
     fetchImpl: async (url) => {
       calls.push(String(url));
       return Response.json(createManifest('4.0.6', String(url).includes('channel=beta') ? 'beta' : 'stable'));
@@ -759,6 +760,34 @@ test('app update defaults to stable channel when beta is configured but preferen
   assert.equal(state.channel, 'stable');
   assert.equal(state.latestVersion, '4.0.6');
   assert.deepEqual(calls, [
+    'https://example.invalid/api/v1/releases/desktop/manifest?channel=stable'
+  ]);
+});
+
+test('app update beta preference falls back to stable release when beta manifest is older', async () => {
+  const calls = [];
+  const runtime = createRuntime({
+    currentVersion: '4.7.6-beta.15',
+    channel: 'beta',
+    manifestUrl: 'https://example.invalid/api/v1/releases/desktop/manifest?channel=beta',
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('channel=beta')) {
+        return Response.json(createManifest('4.7.6-beta.11', 'beta'));
+      }
+      return Response.json(createManifest('4.7.6', 'stable'));
+    }
+  });
+
+  await runtime.setBetaUpdatesEnabled({ enabled: true });
+  const state = await runtime.checkForUpdates({ manual: true });
+
+  assert.equal(state.status, 'available');
+  assert.equal(state.channel, 'stable');
+  assert.equal(state.latestVersion, '4.7.6');
+  assert.equal(state.package.fileName, 'app-4.7.6-stable.pkg');
+  assert.deepEqual(calls, [
+    'https://example.invalid/api/v1/releases/desktop/manifest?channel=beta',
     'https://example.invalid/api/v1/releases/desktop/manifest?channel=stable'
   ]);
 });
