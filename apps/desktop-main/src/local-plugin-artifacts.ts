@@ -9624,11 +9624,35 @@ ${contactProfileInjectedPanelRuntime}
       return typeof previousAt === 'number' && now - previousAt < 450;
     }
 
+    function shouldBypassTelegramOutgoingSendInterception(sourceText) {
+      if (resolveTranslationPreviewComposerChannel(translationPreviewContext) === 'source-original') {
+        return true;
+      }
+      const skipReason = resolveTelegramMessageDisplayNonLinguisticSkipReason(sourceText);
+      return !!skipReason && skipReason !== 'empty_source';
+    }
+
     function captureTelegramInternalSendIntent(invocation) {
       const args = buildTelegramInternalSendInvocationArgs(invocation && invocation.args);
       const first = args[0];
       const sourceText = normalizeContentText(first && typeof first.text === 'string' ? first.text : '');
       if (!hasContentText(sourceText)) {
+        return invocation.originalSendMessage.apply(invocation.thisArg, args);
+      }
+      if (isAllowedNativeOutgoingReplayText(sourceText)) {
+        rememberTelegramOutgoingSendIntent('telegram_internal_native_replay_passthrough');
+        updateOutgoingSendDiagnostics('telegram_internal_send_replay_passthrough', {
+          lastInternalSendIntentSourceTextCharCount: sourceText.length,
+          lastTrigger: 'telegram_internal_native_replay_passthrough'
+        });
+        return invocation.originalSendMessage.apply(invocation.thisArg, args);
+      }
+      if (shouldBypassTelegramOutgoingSendInterception(sourceText)) {
+        rememberTelegramOutgoingSendIntent('telegram_internal_source_original_passthrough');
+        updateOutgoingSendDiagnostics('telegram_internal_send_source_original_passthrough', {
+          lastInternalSendIntentSourceTextCharCount: sourceText.length,
+          lastTrigger: 'telegram_internal_source_original_passthrough'
+        });
         return invocation.originalSendMessage.apply(invocation.thisArg, args);
       }
       const target = resolveTelegramInternalSendInvocationTarget(args) ||
@@ -10586,6 +10610,9 @@ ${contactProfileInjectedPanelRuntime}
           lastInternalSendSuccess: false,
           lastInternalSendFailureReason: 'telegram internal send bridge unavailable'
         });
+        if (await triggerTelegramNativeTranslatedSendFallback(input, protectedSendText, 'telegram_internal_send_bridge_unavailable')) {
+          return true;
+        }
         return false;
       }
       const actions = safeInvoke(bridge.getActions);
@@ -10595,6 +10622,9 @@ ${contactProfileInjectedPanelRuntime}
           lastInternalSendBridgeModuleId: bridge.moduleId,
           lastInternalSendFailureReason: 'telegram sendMessage action unavailable'
         });
+        if (await triggerTelegramNativeTranslatedSendFallback(input, protectedSendText, 'telegram_internal_send_action_unavailable')) {
+          return true;
+        }
         return false;
       }
 
@@ -10651,6 +10681,9 @@ ${contactProfileInjectedPanelRuntime}
             lastInternalSendIntentFingerprint: input && input.telegramSendInvocationFingerprint,
             lastInternalSendFailureReason: error instanceof Error ? error.message : String(error)
           });
+          if (await triggerTelegramNativeTranslatedSendFallback(input, protectedSendText, 'telegram_internal_original_send_failed')) {
+            return true;
+          }
           return false;
         } finally {
           telegramInternalSendBypassDepth = Math.max(0, telegramInternalSendBypassDepth - 1);
@@ -10668,6 +10701,9 @@ ${contactProfileInjectedPanelRuntime}
           lastInternalSendBridgeModuleId: bridge.moduleId,
           lastInternalSendFailureReason: 'telegram message list unavailable'
         });
+        if (await triggerTelegramNativeTranslatedSendFallback(input, protectedSendText, 'telegram_internal_send_target_missing')) {
+          return true;
+        }
         return false;
       }
 
@@ -10681,6 +10717,9 @@ ${contactProfileInjectedPanelRuntime}
             buildTelegramInternalConversationId(messageList),
           lastInternalSendFailureReason: 'telegram conversation changed before send'
         });
+        if (await triggerTelegramNativeTranslatedSendFallback(input, protectedSendText, 'telegram_internal_send_conversation_changed')) {
+          return true;
+        }
         return false;
       }
 
@@ -10731,6 +10770,9 @@ ${contactProfileInjectedPanelRuntime}
           lastInternalSendTargetConversationId: conversationId,
           lastInternalSendFailureReason: error instanceof Error ? error.message : String(error)
         });
+        if (await triggerTelegramNativeTranslatedSendFallback(input, protectedSendText, 'telegram_internal_send_failed')) {
+          return true;
+        }
         return false;
       } finally {
         await restoreTelegramInternalReplayDraftGuard(draftGuard, 'telegram_internal_send_draft_guard_restored');
@@ -13844,6 +13886,209 @@ ${contactProfileInjectedPanelRuntime}
       return cleared;
     }
 
+    function isTelegramInternalReplyDraftFieldName(key) {
+      const normalizedKey = String(key || '').toLowerCase();
+      return (
+        normalizedKey === 'replyinfo' ||
+        normalizedKey === 'replytomsgid' ||
+        normalizedKey === 'replytomessageid' ||
+        normalizedKey === 'replytoid' ||
+        normalizedKey === 'replytopeerid' ||
+        normalizedKey === 'replytotopid' ||
+        normalizedKey === 'replytotopicid' ||
+        normalizedKey === 'replytostoryid' ||
+        normalizedKey === 'replytochatid' ||
+        normalizedKey === 'replyto' ||
+        normalizedKey === 'replyingto' ||
+        normalizedKey === 'replytomessage'
+      );
+    }
+
+    function hasTelegramInternalDraftReplyState(draft, depth) {
+      if (!isObjectLike(draft) || (depth || 0) > 4) {
+        return false;
+      }
+      const keys = Object.keys(draft);
+      for (const key of keys) {
+        const value = draft[key];
+        if (
+          isTelegramInternalReplyDraftFieldName(key) &&
+          value !== null &&
+          typeof value !== 'undefined' &&
+          normalizeText(value) !== ''
+        ) {
+          return true;
+        }
+        if (isObjectLike(value) && hasTelegramInternalDraftReplyState(value, (depth || 0) + 1)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function stripTelegramInternalDraftReplyState(draft, depth) {
+      if (!isObjectLike(draft) || (depth || 0) > 4) {
+        return draft;
+      }
+      if (Array.isArray(draft)) {
+        return draft.map((item) => stripTelegramInternalDraftReplyState(item, (depth || 0) + 1));
+      }
+      const cleaned = {};
+      Object.keys(draft).forEach((key) => {
+        if (isTelegramInternalReplyDraftFieldName(key)) {
+          return;
+        }
+        const value = draft[key];
+        cleaned[key] = isObjectLike(value)
+          ? stripTelegramInternalDraftReplyState(value, (depth || 0) + 1)
+          : value;
+      });
+      return cleaned;
+    }
+
+    function hasTelegramInternalDraftNonReplyContent(value, depth) {
+      if (value === null || typeof value === 'undefined' || (depth || 0) > 4) {
+        return false;
+      }
+      if (typeof value === 'string') {
+        return !!normalizeContentText(value);
+      }
+      if (typeof value === 'number' || typeof value === 'boolean') {
+        return false;
+      }
+      if (Array.isArray(value)) {
+        return value.some((item) => hasTelegramInternalDraftNonReplyContent(item, (depth || 0) + 1));
+      }
+      if (!isObjectLike(value)) {
+        return false;
+      }
+      return Object.keys(value).some((key) => {
+        if (isTelegramInternalReplyDraftFieldName(key)) {
+          return false;
+        }
+        if (/^(date|timestamp|updatedat|version)$/i.test(key)) {
+          return false;
+        }
+        return hasTelegramInternalDraftNonReplyContent(value[key], (depth || 0) + 1);
+      });
+    }
+
+    function hasTelegramOriginalSendReplyContext(input) {
+      if (!input || typeof input !== 'object') {
+        return false;
+      }
+      if (hasTelegramInternalDraftReplyState(input.telegramOriginalDraftSnapshot)) {
+        return true;
+      }
+      const originalInvocation = input.telegramOriginalSendInvocation;
+      const args = originalInvocation && Array.isArray(originalInvocation.args)
+        ? originalInvocation.args
+        : [];
+      const first = args[0];
+      if (!isObjectLike(first)) {
+        return false;
+      }
+      return Object.keys(first).some((key) => (
+        isTelegramInternalReplyDraftFieldName(key) &&
+        first[key] !== null &&
+        typeof first[key] !== 'undefined' &&
+        normalizeText(first[key]) !== ''
+      ));
+    }
+
+    function getTelegramPostSendCurrentComposerText(inputNode) {
+      if (
+        telegramManagedComposerInput instanceof HTMLTextAreaElement &&
+        document.contains(telegramManagedComposerInput)
+      ) {
+        return normalizeTelegramSentSourceClearText(telegramManagedComposerInput.value || '');
+      }
+      const nativeInput = getTelegramManagedComposerNativeInput(inputNode);
+      if (nativeInput instanceof HTMLElement) {
+        return normalizeTelegramSentSourceClearText(getTelegramNativeComposerText(nativeInput));
+      }
+      return '';
+    }
+
+    function isTelegramComposerSafeForPostSendReplyCleanup(inputNode, sourceText, sendText) {
+      const currentText = getTelegramPostSendCurrentComposerText(inputNode);
+      const normalizedSourceText = normalizeTelegramSentSourceClearText(sourceText);
+      const normalizedSendText = normalizeTelegramSentSourceClearText(sendText);
+      return (
+        !currentText ||
+        currentText === normalizedSourceText ||
+        currentText === normalizedSendText
+      );
+    }
+
+    function clearTelegramInternalReplyDraftAfterSend(input, sourceText, sendText, reason) {
+      const bridge = getTelegramInternalRuntimeAccessors();
+      if (!bridge || typeof bridge.getGlobal !== 'function') {
+        return false;
+      }
+      const target = input && input.internalSendTarget
+        ? input.internalSendTarget
+        : resolveTelegramInternalCurrentSendTarget(bridge);
+      const messageList = cloneTelegramInternalMessageList(target && target.messageList);
+      if (!messageList) {
+        return false;
+      }
+      const draft = readTelegramInternalDraftSnapshot(bridge, target);
+      if (!hasTelegramInternalDraftReplyState(draft)) {
+        return false;
+      }
+      const draftText = normalizeTelegramSentSourceClearText(getTelegramInternalDraftPlainText(draft));
+      const normalizedSourceText = normalizeTelegramSentSourceClearText(sourceText);
+      const normalizedSendText = normalizeTelegramSentSourceClearText(sendText);
+      if (
+        draftText &&
+        draftText !== normalizedSourceText &&
+        draftText !== normalizedSendText
+      ) {
+        updateTelegramManagedComposerDiagnostics(reason || 'post_send_reply_draft_preserved', {
+          replyDraftCleanupSkipped: true,
+          lastInternalDraftTextCharCount: draftText.length,
+          lastProtectiveBlockReason: 'internal_draft_changed_after_send'
+        });
+        return false;
+      }
+      const cleanedDraft = stripTelegramInternalDraftReplyState(draft);
+      const cleanedText = getTelegramInternalDraftPlainText(cleanedDraft);
+      const hasNonReplyContent = hasTelegramInternalDraftNonReplyContent(cleanedDraft);
+      const shouldDeleteDraft = !cleanedText && !hasNonReplyContent;
+      const cleared = writeTelegramInternalDraftSnapshot(
+        bridge,
+        target,
+        shouldDeleteDraft ? undefined : cleanedDraft
+      );
+      const actions = safeInvoke(bridge.getActions);
+      if (actions && typeof actions.saveDraft === 'function') {
+        try {
+          actions.saveDraft({
+            chatId: messageList.chatId,
+            threadId: messageList.threadId,
+            text: shouldDeleteDraft ? '' : (
+              typeof cleanedDraft.text === 'string'
+                ? cleanedDraft.text
+                : isObjectLike(cleanedDraft.text)
+                  ? cloneTelegramInternalDraftSnapshot(cleanedDraft.text)
+                  : ''
+            )
+          });
+        } catch (_error) {
+          // Direct local-state cleanup is enough for the active UI; remote draft clear is best-effort.
+        }
+      }
+      updateTelegramManagedComposerDiagnostics(reason || 'post_send_reply_draft_cleared', {
+        replyDraftCleanupCount: (telegramManagedComposerDiagnostics.replyDraftCleanupCount || 0) + 1,
+        replyDraftCleanupSkipped: false,
+        lastInternalDraftTextCharCount: draftText.length,
+        replyDraftDeleted: shouldDeleteDraft,
+        replyDraftCleared: cleared
+      });
+      return cleared;
+    }
+
     function clearTelegramNativeComposerIfMatchesSentSource(inputNode, sourceText, reason) {
       const nativeInput = getTelegramManagedComposerNativeInput(inputNode);
       if (!(nativeInput instanceof HTMLElement)) {
@@ -13918,6 +14163,242 @@ ${contactProfileInjectedPanelRuntime}
       }
       const fallback = findVisibleTranslationPreviewHost();
       return fallback instanceof HTMLElement ? fallback : null;
+    }
+
+    function findTelegramComposerReplyPreviewNode(inputNode) {
+      const roots = [];
+      const addRoot = (node) => {
+        if (node instanceof HTMLElement && !roots.includes(node)) {
+          roots.push(node);
+        }
+      };
+      if (inputNode instanceof HTMLElement) {
+        addRoot(inputNode.closest('.composer-wrapper'));
+        addRoot(inputNode.closest('.message-input-wrapper'));
+      }
+      const nativeInput = getTelegramManagedComposerNativeInput(inputNode);
+      if (nativeInput instanceof HTMLElement) {
+        addRoot(nativeInput.closest('.composer-wrapper'));
+        addRoot(nativeInput.closest('.message-input-wrapper'));
+      }
+      const host = findTelegramManagedComposerHost(inputNode);
+      if (host instanceof HTMLElement) {
+        addRoot(host);
+        addRoot(host.closest('.composer-wrapper'));
+      }
+      try {
+        addRoot(document.querySelector('.composer-wrapper:has(.ComposerEmbeddedMessage.open.shown)'));
+      } catch (_error) {
+        // :has is available in Chromium, but keep a selector-safe fallback.
+      }
+      addRoot(document.querySelector('.composer-wrapper'));
+      const selectors = [
+        '.ComposerEmbeddedMessage.open.shown',
+        '.ComposerEmbeddedMessage.open',
+        '.ComposerEmbeddedMessage',
+        '[class*="ComposerEmbeddedMessage"]'
+      ];
+      for (const root of roots) {
+        if (!(root instanceof HTMLElement) || !document.contains(root)) {
+          continue;
+        }
+        for (const selector of selectors) {
+          const node = root.querySelector(selector);
+          if (node instanceof HTMLElement && isElementVisible(node)) {
+            return node;
+          }
+        }
+      }
+      return null;
+    }
+
+    function findTelegramComposerReplyCancelButton(replyNode) {
+      if (!(replyNode instanceof HTMLElement) || !document.contains(replyNode)) {
+        return null;
+      }
+      const searchRoot = replyNode.parentElement instanceof HTMLElement
+        ? replyNode.parentElement
+        : replyNode;
+      const selectors = [
+        'button[aria-label*="Close" i]',
+        'button[aria-label*="Cancel" i]',
+        'button[title*="Close" i]',
+        'button[title*="Cancel" i]',
+        '[role="button"][aria-label*="Close" i]',
+        '[role="button"][aria-label*="Cancel" i]',
+        '[class*="close" i]',
+        '[class*="cancel" i]'
+      ];
+      for (const selector of selectors) {
+        const candidate = searchRoot.querySelector(selector);
+        if (candidate instanceof HTMLElement && isElementVisible(candidate)) {
+          return candidate;
+        }
+      }
+      const replyRect = replyNode.getBoundingClientRect();
+      const candidates = Array.from(searchRoot.querySelectorAll('button, [role="button"]'))
+        .filter((node) => node instanceof HTMLElement && isElementVisible(node))
+        .map((node) => {
+          const rect = node.getBoundingClientRect();
+          return { node, rect };
+        })
+        .filter(({ rect }) => (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          rect.width <= 72 &&
+          rect.height <= 72 &&
+          rect.left >= replyRect.right - 120 &&
+          rect.top >= replyRect.top - 16 &&
+          rect.bottom <= replyRect.bottom + 24
+        ))
+        .sort((left, right) => right.rect.left - left.rect.left);
+      return candidates.length > 0 ? candidates[0].node : null;
+    }
+
+    function dispatchTelegramComposerReplyCancelActivation(cancelButton) {
+      if (!(cancelButton instanceof HTMLElement) || !document.contains(cancelButton)) {
+        return false;
+      }
+      const rect = cancelButton.getBoundingClientRect();
+      const clientX = Number.isFinite(rect.left) ? rect.left + rect.width / 2 : 0;
+      const clientY = Number.isFinite(rect.top) ? rect.top + rect.height / 2 : 0;
+      const baseEventInit = {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clientX,
+        clientY,
+        button: 0
+      };
+      try {
+        cancelButton.dispatchEvent(new PointerEvent('pointerdown', {
+          ...baseEventInit,
+          buttons: 1,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true
+        }));
+      } catch (_error) {
+        // PointerEvent is not guaranteed in every embedded browser version.
+      }
+      cancelButton.dispatchEvent(new MouseEvent('mousedown', {
+        ...baseEventInit,
+        buttons: 1
+      }));
+      try {
+        cancelButton.dispatchEvent(new PointerEvent('pointerup', {
+          ...baseEventInit,
+          buttons: 0,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true
+        }));
+      } catch (_error) {
+        // PointerEvent is not guaranteed in every embedded browser version.
+      }
+      cancelButton.dispatchEvent(new MouseEvent('mouseup', {
+        ...baseEventInit,
+        buttons: 0
+      }));
+      cancelButton.dispatchEvent(new MouseEvent('click', {
+        ...baseEventInit,
+        buttons: 0
+      }));
+      try {
+        cancelButton.click();
+      } catch (_error) {
+        // Synthetic pointer activation above is the primary path.
+      }
+      return true;
+    }
+
+    async function clearTelegramComposerReplyPreviewAfterSend(input, sourceText, sendText, reason) {
+      const inputNode = input && input.inputNode instanceof HTMLElement ? input.inputNode : null;
+      if (!isTelegramComposerSafeForPostSendReplyCleanup(inputNode, sourceText, sendText)) {
+        updateTelegramManagedComposerDiagnostics(reason || 'post_send_reply_preview_preserved', {
+          replyPreviewCleanupSkipped: true,
+          lastProtectiveBlockReason: 'composer_changed_after_send'
+        });
+        return false;
+      }
+      const internalCleared = clearTelegramInternalReplyDraftAfterSend(
+        input,
+        sourceText,
+        sendText,
+        reason || 'post_send_reply_draft_cleanup'
+      );
+      const replyNode = findTelegramComposerReplyPreviewNode(inputNode);
+      if (!(replyNode instanceof HTMLElement)) {
+        updateTelegramManagedComposerDiagnostics(reason || 'post_send_reply_preview_not_active', {
+          replyPreviewCleanupSuccess: true,
+          replyDraftCleared: internalCleared
+        });
+        return internalCleared;
+      }
+      const cancelButton = findTelegramComposerReplyCancelButton(replyNode);
+      if (!(cancelButton instanceof HTMLElement)) {
+        updateTelegramManagedComposerDiagnostics(reason || 'post_send_reply_preview_cancel_missing', {
+          replyPreviewCleanupSuccess: internalCleared,
+          replyPreviewActive: true,
+          replyDraftCleared: internalCleared
+        });
+        return internalCleared;
+      }
+      try {
+        dispatchTelegramComposerReplyCancelActivation(cancelButton);
+      } catch (error) {
+        updateTelegramManagedComposerDiagnostics(reason || 'post_send_reply_preview_cancel_failed', {
+          replyPreviewCleanupSuccess: false,
+          replyPreviewActive: true,
+          replyDraftCleared: internalCleared,
+          lastErrorMessage: error instanceof Error ? error.message : String(error)
+        });
+        return false;
+      }
+      for (const delay of [0, 120, 360]) {
+        await new Promise((resolve) => window.setTimeout(resolve, delay));
+        if (!(findTelegramComposerReplyPreviewNode(inputNode) instanceof HTMLElement)) {
+          updateTelegramManagedComposerDiagnostics(reason || 'post_send_reply_preview_cleared', {
+            replyPreviewCleanupSuccess: true,
+            replyPreviewActive: false,
+            replyDraftCleared: internalCleared
+          });
+          return true;
+        }
+      }
+      updateTelegramManagedComposerDiagnostics(reason || 'post_send_reply_preview_still_active', {
+        replyPreviewCleanupSuccess: false,
+        replyPreviewActive: true,
+        replyDraftCleared: internalCleared
+      });
+      return internalCleared;
+    }
+
+    function scheduleTelegramPostSendReplyCleanup(input, sourceText, sendText, reason) {
+      if (
+        !hasTelegramOriginalSendReplyContext(input) &&
+        !(findTelegramComposerReplyPreviewNode(input && input.inputNode) instanceof HTMLElement)
+      ) {
+        return;
+      }
+      [0, 120, 360, 900].forEach((delay, index) => {
+        window.setTimeout(() => {
+          void clearTelegramComposerReplyPreviewAfterSend(
+            input,
+            sourceText,
+            sendText || sourceText,
+            reason || 'post_send_reply_cleanup'
+          ).then((cleared) => {
+            updateTelegramManagedComposerDiagnostics(
+              cleared ? 'post_send_reply_cleanup_verified' : 'post_send_reply_cleanup_checked',
+              {
+                lastReplyCleanupAttempt: index + 1,
+                replyCleanupScheduled: true
+              }
+            );
+          });
+        }, delay);
+      });
     }
 
     function updateTelegramManagedComposerLayoutDiagnostics(reason, patch) {
@@ -14223,6 +14704,37 @@ ${contactProfileInjectedPanelRuntime}
         inputMode: 'proxy'
       });
       clearTelegramNativeComposerIfUnauthorized(nativeInput, 'managed_composer_send_before_prepare');
+      if (shouldBypassTelegramOutgoingSendInterception(sourceText)) {
+        void triggerTelegramNativeTranslatedSendFallback({
+          inputNode: nativeInput,
+          sendButton: null,
+          trigger: trigger || 'proxy_source_original',
+          sourceText
+        }, sourceText, 'managed_composer_source_original_passthrough').then((sent) => {
+          if (sent) {
+            clearTelegramManagedComposerDraft('');
+            clearTelegramComposerAfterQueuedSend(nativeInput, sourceText, { inputNode: nativeInput, sourceText });
+            scheduleTelegramPostSendReplyCleanup(
+              { inputNode: nativeInput, sourceText },
+              sourceText,
+              sourceText,
+              'managed_composer_source_original_reply_cleanup'
+            );
+            scheduleTelegramPostSendScrollToBottom('managed_composer_source_original_sent');
+            scheduleTelegramPostSendObservationRefresh('managed_composer_source_original_sent');
+            setTelegramManagedComposerState('idle', 'managed_composer_source_original_sent', {
+              lastSourceTextCharCount: sourceText.length
+            });
+            return;
+          }
+          setTelegramManagedComposerState('failed', 'managed_composer_source_original_send_failed', {
+            lastErrorMessage: 'native source original send failed',
+            lastSourceTextCharCount: sourceText.length
+          });
+          setOutgoingSendStatus(nativeInput, '发送通道未就绪，未发送，请重试', 'error');
+        });
+        return true;
+      }
       void prepareAndReplayOutgoingSend({
         inputNode: nativeInput,
         sendButton: null,
@@ -15523,6 +16035,65 @@ ${contactProfileInjectedPanelRuntime}
       return false;
     }
 
+    async function triggerTelegramNativeTranslatedSendFallback(input, sendText, reason) {
+      const expectedText = normalizeContentText(sendText);
+      if (!hasContentText(expectedText)) {
+        updateOutgoingSendDiagnostics('telegram_native_send_fallback_empty', {
+          lastNativeReplaySuccess: false,
+          lastInternalSendFailureReason: 'empty translated text'
+        });
+        return false;
+      }
+      if (!isTelegramOutgoingSendTaskActiveConversation(input)) {
+        updateOutgoingSendDiagnostics('telegram_native_send_fallback_conversation_inactive', {
+          lastNativeReplaySuccess: false,
+          lastInternalSendFailureReason: 'telegram conversation changed before native fallback'
+        });
+        return false;
+      }
+      refreshTelegramOutgoingSendTargetForRetry(input);
+      const preferredInput = input && input.inputNode instanceof HTMLElement
+        ? input.inputNode
+        : getTelegramManagedComposerNativeInput(null);
+      const nativeInput = resolveTelegramNativeComposerForReplay(preferredInput) ||
+        getTelegramManagedComposerNativeInput(null);
+      if (!(nativeInput instanceof HTMLElement) || !document.contains(nativeInput)) {
+        updateOutgoingSendDiagnostics('telegram_native_send_fallback_input_missing', {
+          lastNativeReplaySuccess: false,
+          lastInternalSendFailureReason: 'telegram native composer unavailable'
+        });
+        return false;
+      }
+      const wrote = await setTelegramComposerInputTextForNativeReplay(nativeInput, expectedText);
+      if (!wrote || !canReplayTelegramNativeText(nativeInput, expectedText)) {
+        updateOutgoingSendDiagnostics('telegram_native_send_fallback_write_failed', {
+          lastNativeReplaySuccess: false,
+          lastInternalSendFailureReason: 'telegram native composer write verify failed'
+        });
+        return false;
+      }
+      if (!isTelegramOutgoingSendTaskActiveConversation(input)) {
+        updateOutgoingSendDiagnostics('telegram_native_send_fallback_conversation_changed_after_write', {
+          lastNativeReplaySuccess: false,
+          lastInternalSendFailureReason: 'telegram conversation changed after native fallback write'
+        });
+        return false;
+      }
+      const sent = await triggerNativeOutgoingSend(
+        nativeInput,
+        input && input.sendButton,
+        reason || 'telegram_internal_send_native_fallback',
+        expectedText
+      );
+      updateOutgoingSendDiagnostics(sent ? 'telegram_native_send_fallback_sent' : 'telegram_native_send_fallback_failed', {
+        lastNativeReplaySuccess: sent,
+        lastNativeReplayFallbackReason: normalizeText(reason) || 'telegram_internal_send_unavailable',
+        lastSendTextCharCount: expectedText.length,
+        lastInternalSendFailureReason: sent ? undefined : 'telegram native send fallback failed'
+      });
+      return sent;
+    }
+
     function getTelegramOutgoingSendQueueVisibleItems() {
       const items = [];
       if (
@@ -15565,6 +16136,7 @@ ${contactProfileInjectedPanelRuntime}
         queued: isEnglish ? 'Queued for translation' : '待翻译',
         processing: isEnglish ? 'Processing' : '处理中',
         pending_send: isEnglish ? 'Pending send' : '待发送',
+        send_channel_pending_reason: isEnglish ? 'Secure send channel is not ready; retrying automatically' : '安全发送通道准备中，稍后自动重试',
         queue_title: isEnglish ? 'Pending send queue' : '待发送队列',
         queue_empty: isEnglish ? 'No pending messages' : '暂无待发送消息',
         source_label: isEnglish ? 'Source: ' : '原文：',
@@ -15609,6 +16181,26 @@ ${contactProfileInjectedPanelRuntime}
       }
       const activeConversationId = resolveTelegramOutgoingQueueActiveConversationId();
       return !!activeConversationId && activeConversationId === conversationId;
+    }
+
+    function refreshTelegramOutgoingSendTargetForRetry(item) {
+      if (!item || typeof item !== 'object') {
+        return false;
+      }
+      const currentTarget = resolveTelegramInternalCurrentSendTarget();
+      if (!currentTarget) {
+        return false;
+      }
+      const expectedConversationId = normalizeText(item.conversationId);
+      const currentConversationId = normalizeText(currentTarget.conversationId);
+      if (expectedConversationId && currentConversationId && expectedConversationId !== currentConversationId) {
+        return false;
+      }
+      item.internalSendTarget = currentTarget;
+      if (!expectedConversationId && currentConversationId) {
+        item.conversationId = currentConversationId;
+      }
+      return true;
     }
 
     function markTelegramOutgoingSendTaskSuspended(item, reason) {
@@ -15685,6 +16277,73 @@ ${contactProfileInjectedPanelRuntime}
         outgoingSendResumeTimer = 0;
         refreshTelegramOutgoingSendQueueConversationState(reason || 'resume_timer');
       }, typeof delayMs === 'number' ? Math.max(0, delayMs) : 180);
+    }
+
+    function scheduleTelegramOutgoingSendQueueRetry(reason, delayMs) {
+      if (outgoingSendRetryTimer) {
+        window.clearTimeout(outgoingSendRetryTimer);
+      }
+      outgoingSendRetryTimer = window.setTimeout(() => {
+        outgoingSendRetryTimer = 0;
+        refreshTelegramOutgoingSendQueueConversationState(reason || 'send_channel_retry');
+        void processTelegramOutgoingSendQueue();
+      }, typeof delayMs === 'number' ? Math.max(0, delayMs) : 520);
+    }
+
+    function queueTelegramOutgoingSendChannelRetry(input, reason) {
+      if (!input || typeof input !== 'object' || input.status === 'cancelled') {
+        return false;
+      }
+      if (!isTelegramOutgoingSendTaskActiveConversation(input)) {
+        input.status = 'translated_suspended';
+        input.failureReason = resolveTelegramOutgoingSendQueueText('suspended_ready_reason');
+        input.suspendedAt = Date.now();
+        input.lastSuspendReasonCode = reason || 'telegram_send_channel_retry_conversation_changed';
+        outgoingSendQueue.push(input);
+        updateTelegramOutgoingSendQueueControls('send_channel_retry_suspended');
+        scheduleTelegramOutgoingSuspendedQueueResume('send_channel_retry_suspended', 360);
+        return true;
+      }
+
+      const now = Date.now();
+      const retryStartedAt = Number.isFinite(Number(input.internalSendChannelRetryStartedAt))
+        ? Number(input.internalSendChannelRetryStartedAt)
+        : now;
+      const retryCount = Math.max(0, Math.floor(Number(input.internalSendChannelRetryCount || 0))) + 1;
+      const retryWindowMs = 12000;
+      if (retryCount > 6 || now - retryStartedAt > retryWindowMs) {
+        return false;
+      }
+      const retryDelayMs = retryCount === 1
+        ? 360
+        : retryCount === 2
+          ? 700
+          : retryCount === 3
+            ? 1200
+            : retryCount === 4
+              ? 1800
+              : retryCount === 5
+                ? 2500
+                : 3200;
+      refreshTelegramOutgoingSendTargetForRetry(input);
+      input.internalSendChannelRetryStartedAt = retryStartedAt;
+      input.internalSendChannelRetryCount = retryCount;
+      input.status = 'send_channel_pending';
+      input.failureReason = resolveTelegramOutgoingSendQueueText('send_channel_pending_reason');
+      input.lastSendChannelRetryReason = normalizeText(reason) || 'telegram_internal_send_unavailable';
+      input.lastSendChannelRetryAt = now;
+      input.nextSendChannelRetryAt = now + retryDelayMs;
+      outgoingSendQueue.unshift(input);
+      updateOutgoingSendDiagnostics('queued_send_channel_retry_scheduled', {
+        lastQueuedSendId: input.queueId,
+        lastPrepareReasonCode: input.lastSendChannelRetryReason,
+        lastSendChannelRetryCount: retryCount,
+        nextSendChannelRetryAt: input.nextSendChannelRetryAt,
+        lastInternalSendFailureReason: outgoingSendDiagnostics.lastInternalSendFailureReason || 'telegram internal send unavailable'
+      });
+      updateTelegramOutgoingSendQueueControls('queued_send_channel_retry_scheduled');
+      scheduleTelegramOutgoingSendQueueRetry('queued_send_channel_retry', retryDelayMs);
+      return true;
     }
 
     function refreshTelegramOutgoingSendQueueConversationState(reason) {
@@ -15843,6 +16502,11 @@ ${contactProfileInjectedPanelRuntime}
       item.sentPendingEcho = null;
       item.clientMessageId = '';
       item.sendAttemptId = '';
+      item.internalSendChannelRetryStartedAt = 0;
+      item.internalSendChannelRetryCount = 0;
+      item.lastSendChannelRetryAt = 0;
+      item.nextSendChannelRetryAt = 0;
+      item.lastSendChannelRetryReason = '';
       if (!item.retryProvider && hasContentText(resolveTelegramOutgoingSendQueueTranslatedText(item))) {
         item.status = isTelegramOutgoingSendTaskActiveConversation(item) ? 'ready_to_send' : 'translated_suspended';
       }
@@ -16472,6 +17136,21 @@ ${contactProfileInjectedPanelRuntime}
             }
             continue;
           }
+          if (queuedInput.status === 'send_channel_pending') {
+            const nowMs = Date.now();
+            const nextRetryAt = Math.max(0, Number(queuedInput.nextSendChannelRetryAt || 0));
+            if (nextRetryAt > nowMs) {
+              outgoingSendQueue.push(queuedInput);
+              deferredCount += 1;
+              updateTelegramOutgoingSendQueueControls('queued_send_channel_retry_waiting');
+              scheduleTelegramOutgoingSendQueueRetry('send_channel_pending_wait', nextRetryAt - nowMs);
+              if (deferredCount >= outgoingSendQueue.length) {
+                break;
+              }
+              continue;
+            }
+            queuedInput.status = 'ready_to_send';
+          }
           deferredCount = 0;
           outgoingSendActiveQueueItem = queuedInput;
           if (!hasContentText(resolveTelegramOutgoingSendQueueTranslatedText(queuedInput))) {
@@ -16859,16 +17538,26 @@ ${contactProfileInjectedPanelRuntime}
           lastErrorMessage: sent ? undefined : 'telegram internal send unavailable'
         });
         if (!sent) {
+          const internalFailureReason = outgoingSendDiagnostics.lastInternalSendFailureReason || 'telegram internal send unavailable';
+          if (queueTelegramOutgoingSendChannelRetry(input, internalFailureReason)) {
+            setOutgoingSendStatus(input.inputNode, resolveTelegramOutgoingSendQueueText('send_channel_pending_reason'), 'loading', { queueStatus: true });
+            setTelegramManagedComposerState('preparing', 'telegram_internal_send_channel_pending', {
+              lastErrorMessage: internalFailureReason,
+              lastSendChannelRetryCount: input.internalSendChannelRetryCount || 0
+            });
+            return 'pending';
+          }
           await bridge.log('warn', 'telegram live outgoing internal send unavailable', {
             clientMessageId,
-            translationId: prepareResult.translationId
+            translationId: prepareResult.translationId,
+            reason: internalFailureReason
           });
-          setOutgoingSendStatus(input.inputNode, '发送未完成，请重试', 'error', { queueStatus: true });
+          setOutgoingSendStatus(input.inputNode, '发送通道未就绪，未发送，请重试', 'error', { queueStatus: true });
           setTelegramManagedComposerState('failed', 'telegram_internal_send_unavailable', {
-            lastErrorMessage: 'telegram internal send unavailable'
+            lastErrorMessage: internalFailureReason
           });
           input.status = 'send_failed';
-          rememberTelegramOutgoingQueueFailure(input, prepareRequest, 'send_failed', '发送未完成');
+          rememberTelegramOutgoingQueueFailure(input, prepareRequest, 'send_failed', '发送通道未就绪，未发送');
           return false;
         } else {
           const pendingEcho = rememberPendingOutgoingSentEcho({
@@ -16880,6 +17569,7 @@ ${contactProfileInjectedPanelRuntime}
           clearTelegramManagedComposerDraft(prepareRequest.conversationId);
           clearTelegramComposerAfterQueuedSend(input.inputNode, sourceText, input);
           scheduleTelegramNativeComposerCleanup(input.inputNode, sourceText, input);
+          scheduleTelegramPostSendReplyCleanup(input, sourceText, sendText, 'telegram_internal_sent_reply_cleanup');
           input.status = 'waiting_echo';
           updateTelegramOutgoingSendQueueControls('queued_send_waiting_echo');
           scheduleTelegramPostSendScrollToBottom('telegram_internal_sent');
