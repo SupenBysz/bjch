@@ -945,6 +945,19 @@ interface WorkspaceBrowserNavigationResult {
   url?: string | null;
   reason?: string;
   error?: string;
+  directChat?: WorkspaceWhatsAppDirectChatOpenResult;
+}
+
+interface WorkspaceWhatsAppDirectChatOpenResult {
+  opened: boolean;
+  method?: string;
+  reason?: string;
+  beforeHref?: string;
+  afterHref?: string;
+  phone?: string;
+  chatId?: string;
+  activeChatId?: string;
+  resolvedChatId?: string;
 }
 
 interface WorkspaceBrowserWarmResult {
@@ -18153,6 +18166,7 @@ function normalizeRuntimeCurrentConversationDecorationPayload(signal: RuntimeInj
   const source =
     signal.payload.source === 'conversation-selection' ||
     signal.payload.source === 'conversation-list-badge' ||
+    signal.payload.source === 'top-search-direct-chat' ||
     signal.payload.source === 'active-refresh' ||
     signal.payload.source === 'statusbar-refresh' ||
     signal.payload.source === 'conversation-list-decoration'
@@ -20763,7 +20777,14 @@ function maybeInjectWorkspacePageRuntimeWithOptions(
 async function openWorkspaceWhatsAppDirectChatByPhone(args: {
   instanceId?: string | null;
   phone?: string | null;
-}): Promise<{ status: 'ok' }> {
+}): Promise<{
+  status: 'ok';
+  phone?: string;
+  chatId?: string;
+  activeChatId?: string;
+  resolvedChatId?: string;
+  method?: string;
+}> {
   const instanceId = `${args.instanceId ?? ''}`.trim();
   const phoneInput = `${args.phone ?? ''}`.trim();
   if (!instanceId) {
@@ -20789,7 +20810,14 @@ async function openWorkspaceWhatsAppDirectChatByPhone(args: {
     if (result.status === 'failed') {
       throw new Error(result.error || result.reason || 'whatsapp_direct_chat_failed');
     }
-    return { status: 'ok' };
+    return {
+      status: 'ok',
+      phone,
+      chatId: result.directChat?.chatId,
+      activeChatId: result.directChat?.activeChatId,
+      resolvedChatId: result.directChat?.resolvedChatId,
+      method: result.directChat?.method
+    };
   }
 
   console.info('[workspace-browser] whatsapp direct chat in-page open', {
@@ -20799,7 +20827,7 @@ async function openWorkspaceWhatsAppDirectChatByPhone(args: {
 
   markWorkspaceBrowserNavigationLoading(handle, targetUrl, 'whatsapp_direct_chat');
   const navigationPromise: Promise<WorkspaceBrowserNavigationResult> = openWorkspaceWhatsAppDirectChat(handle, phone, targetUrl)
-    .then(() => {
+    .then((directChat) => {
       const actualUrl = readWorkspaceBrowserActualUrl(handle);
       const health = classifyWorkspaceBrowserActualUrl(actualUrl, handle.binding);
       if (health.healthy) {
@@ -20808,7 +20836,8 @@ async function openWorkspaceWhatsAppDirectChatByPhone(args: {
           status: 'ready' as const,
           platform: handle.binding.platform,
           instanceId: handle.binding.instanceId,
-          url: health.url
+          url: health.url,
+          directChat
         };
       }
       markWorkspaceBrowserNavigationFailed(handle, 'failed', 'whatsapp_direct_chat_invalid_actual_url', {
@@ -20821,7 +20850,8 @@ async function openWorkspaceWhatsAppDirectChatByPhone(args: {
         platform: handle.binding.platform,
         instanceId: handle.binding.instanceId,
         url: actualUrl,
-        reason: health.reason
+        reason: health.reason,
+        directChat
       };
     })
     .catch((error) => {
@@ -20842,13 +20872,24 @@ async function openWorkspaceWhatsAppDirectChatByPhone(args: {
   if (result.status === 'failed') {
     throw new Error(result.error || result.reason || 'whatsapp_direct_chat_failed');
   }
-  return { status: 'ok' };
+  return {
+    status: 'ok',
+    phone,
+    chatId: result.directChat?.chatId,
+    activeChatId: result.directChat?.activeChatId,
+    resolvedChatId: result.directChat?.resolvedChatId,
+    method: result.directChat?.method
+  };
 }
 
-async function openWorkspaceWhatsAppDirectChat(handle: WorkspaceBrowserViewHandle, phone: string, targetUrl: string) {
+async function openWorkspaceWhatsAppDirectChat(
+  handle: WorkspaceBrowserViewHandle,
+  phone: string,
+  targetUrl: string
+): Promise<WorkspaceWhatsAppDirectChatOpenResult> {
   const result = await openWorkspaceWhatsAppDirectChatInPage(handle, phone, targetUrl);
   if (result.opened) {
-    return;
+    return result;
   }
 
   console.warn('[workspace-browser] whatsapp direct chat in-page open failed without main-frame navigation', {
@@ -20907,6 +20948,9 @@ async function openWorkspaceWhatsAppDirectChatInPage(handle: WorkspaceBrowserVie
     return {
       ok: true,
       method: runtimeResult.method || 'runtime',
+      chatId: runtimeResult.chatId || normalizedPhone + '@c.us',
+      activeChatId: runtimeResult.activeChatId || '',
+      resolvedChatId: runtimeResult.resolvedChatId || '',
       beforeHref,
       afterHref: location.href
     };
@@ -20921,6 +20965,9 @@ async function openWorkspaceWhatsAppDirectChatInPage(handle: WorkspaceBrowserVie
       ok: opened,
       method: 'conversation_row_click',
       reason: opened ? undefined : 'conversation_row_click_no_visible_open',
+      chatId,
+      activeChatId: chatId,
+      resolvedChatId: chatId,
       beforeHref,
       afterHref: location.href
     };
@@ -20943,6 +20990,9 @@ async function openWorkspaceWhatsAppDirectChatInPage(handle: WorkspaceBrowserVie
         reason?: string;
         beforeHref?: string;
       afterHref?: string;
+      chatId?: string;
+      activeChatId?: string;
+      resolvedChatId?: string;
       }
     | null;
 
@@ -20972,6 +21022,10 @@ async function openWorkspaceWhatsAppDirectChatInPage(handle: WorkspaceBrowserVie
   return {
     opened: true,
     method: result.method ?? 'unknown',
+    phone,
+    chatId: result.chatId ?? `${phone}@c.us`,
+    activeChatId: result.activeChatId,
+    resolvedChatId: result.resolvedChatId,
     beforeHref: result.beforeHref,
     afterHref: result.afterHref
   };

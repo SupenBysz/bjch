@@ -73,6 +73,7 @@ export interface RuntimeCurrentConversationDecorationChangedPayloadV1 {
     | 'conversation-selection'
     | 'conversation-list-decoration'
     | 'conversation-list-badge'
+    | 'top-search-direct-chat'
     | 'active-refresh'
     | 'statusbar-refresh';
   generation?: number;

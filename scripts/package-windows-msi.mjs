@@ -75,23 +75,20 @@ const componentRefs = ['ApplicationShortcut', 'DesktopShortcut'];
 const installTree = renderDirectory(sourceDir, 'INSTALLFOLDER', '');
 const mainExecutableFileId = stableId('F', 'bjch.exe');
 const closeRunningAppInteractiveCommandLine = xmlAttr(buildPowerShellCommandLine(buildCloseRunningBjchPowerShellScript({
-  interactive: true
+  interactive: false
 }), { nonInteractive: false }));
 const closeRunningAppSilentCommandLine = xmlAttr(buildPowerShellCommandLine(buildCloseRunningBjchPowerShellScript({
   interactive: false
 }), { nonInteractive: true }));
-const cleanupInstallFolderCommandLine = xmlAttr(buildPowerShellCommandLine(buildCleanupInstallFolderPowerShellScript(), {
-  nonInteractive: true
-}));
 const wxs = `<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="${MSI_PRODUCT_NAME}" Language="${MSI_LANGUAGE}" Version="${msiVersion}" Manufacturer="${MSI_MANUFACTURER}" UpgradeCode="${MSI_UPGRADE_CODES[arch]}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="${MSI_INSTALL_SCOPE}" />
-    <Property Id="ARPNOREPAIR" Value="1" />
     <Property Id="DISABLEADVTSHORTCUTS" Value="1" />
+    <Property Id="REINSTALLMODE" Value="amus" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="${xmlAttr(MSI_LAUNCH_AFTER_INSTALL_CHECKBOX_TEXT)}" />
     <Property Id="WixShellExecTarget" Value="[#${mainExecutableFileId}]" />
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of ${MSI_PRODUCT_NAME} is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallExecute" DowngradeErrorMessage="A newer version of ${MSI_PRODUCT_NAME} is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <UIRef Id="WixUI_Minimal" />
     <CustomAction Id="LaunchApplication" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes" />
@@ -99,8 +96,6 @@ const wxs = `<?xml version="1.0" encoding="UTF-8"?>
     <CustomAction Id="CloseRunningApplicationBeforeInstall" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="check" Impersonate="yes" />
     <CustomAction Id="SetCloseRunningApplicationBeforeInstallSilent" Property="WixQuietExecCmdLine" Value="${closeRunningAppSilentCommandLine}" Execute="immediate" />
     <CustomAction Id="CloseRunningApplicationBeforeInstallSilent" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="check" Impersonate="yes" />
-    <CustomAction Id="SetCleanupInstallFolderBeforeInstall" Property="WixQuietExecCmdLine" Value="${cleanupInstallFolderCommandLine}" Execute="immediate" />
-    <CustomAction Id="CleanupInstallFolderBeforeInstall" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="check" Impersonate="yes" />
     <UI>
       <Publish Dialog="VerifyReadyDlg" Control="Install" Event="DoAction" Value="SetCloseRunningApplicationBeforeInstall" Order="1">NOT REMOVE</Publish>
       <Publish Dialog="VerifyReadyDlg" Control="Install" Event="DoAction" Value="CloseRunningApplicationBeforeInstall" Order="2">NOT REMOVE</Publish>
@@ -109,8 +104,6 @@ const wxs = `<?xml version="1.0" encoding="UTF-8"?>
     <InstallExecuteSequence>
       <Custom Action="SetCloseRunningApplicationBeforeInstallSilent" Before="CloseRunningApplicationBeforeInstallSilent">UILevel &lt; 4 AND NOT REMOVE</Custom>
       <Custom Action="CloseRunningApplicationBeforeInstallSilent" Before="InstallValidate">UILevel &lt; 4 AND NOT REMOVE</Custom>
-      <Custom Action="SetCleanupInstallFolderBeforeInstall" Before="CleanupInstallFolderBeforeInstall">NOT REMOVE</Custom>
-      <Custom Action="CleanupInstallFolderBeforeInstall" After="RemoveExistingProducts">NOT REMOVE</Custom>
     </InstallExecuteSequence>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="${MSI_INSTALL_ROOT_ID}">
@@ -503,20 +496,6 @@ if ($remaining.Count -gt 0) {
   }
   exit 1
 }
-exit 0
-`.trim();
-}
-
-function buildCleanupInstallFolderPowerShellScript() {
-  return `
-$ErrorActionPreference = 'Stop'
-$installRoot = if ($env:BJCH_INSTALL_ROOT -and $env:BJCH_INSTALL_ROOT.Trim()) { $env:BJCH_INSTALL_ROOT.Trim() } else { Join-Path (Join-Path $env:LOCALAPPDATA 'Programs') 'BJCH' }
-if (-not $installRoot) { exit 0 }
-$resolvedRoot = [IO.Path]::GetFullPath($installRoot).TrimEnd('\\')
-$expectedRoot = [IO.Path]::GetFullPath((Join-Path (Join-Path $env:LOCALAPPDATA 'Programs') 'BJCH')).TrimEnd('\\')
-if ($resolvedRoot -ne $expectedRoot) { exit 0 }
-if (-not (Test-Path -LiteralPath $resolvedRoot)) { exit 0 }
-Get-ChildItem -LiteralPath $resolvedRoot -Force | Remove-Item -Recurse -Force
 exit 0
 `.trim();
 }

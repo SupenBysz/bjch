@@ -51510,6 +51510,7 @@ ${contactProfileInjectedPanelRuntime}
                 method: candidate.source + '.' + method,
                 chatResolved: Boolean(chat),
                 chatResolutionSource: chatResolution && chatResolution.source,
+                chatId,
                 resolvedChatId: activeResolution.resolvedChatId,
                 activeChatId: activeResolution.activeChatId
               };

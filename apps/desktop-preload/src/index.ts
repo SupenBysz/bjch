@@ -1233,7 +1233,14 @@ export interface DesktopBridgeApi {
     url?: string | null;
     warmedAt?: string;
   }>;
-  openWhatsAppDirectChatByPhone(args: { instanceId: string; phone: string }): Promise<{ status: 'ok' }>;
+  openWhatsAppDirectChatByPhone(args: { instanceId: string; phone: string }): Promise<{
+    status: 'ok';
+    phone?: string;
+    chatId?: string;
+    activeChatId?: string;
+    resolvedChatId?: string;
+    method?: string;
+  }>;
   setWorkspaceBrowserState(args: {
     requestId: number;
     visible: boolean;

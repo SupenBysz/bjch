@@ -3499,6 +3499,7 @@ test('whatsapp current conversation duplicate fan status bar sync is event drive
   assert.match(contractSource, /pendingSelection\?: boolean/);
   assert.match(contractSource, /status\?: 'checking' \| 'hit' \| 'not_hit' \| 'error'/);
   assert.match(contractSource, /'conversation-selection'/);
+  assert.match(contractSource, /'top-search-direct-chat'/);
   assert.match(contractSource, /'active-refresh'/);
   assert.match(contractSource, /generation\?: number/);
   assert.match(contractSource, /type: 'current_conversation_decoration_changed'/);
@@ -3507,7 +3508,10 @@ test('whatsapp current conversation duplicate fan status bar sync is event drive
   assert.match(mainSource, /!\(conversationId \|\| selectionKey\) \|\| !accountId/);
   assert.match(mainSource, /pendingSelection: signal\.payload\.pendingSelection === true/);
   assert.match(mainSource, /signal\.payload\.status === 'checking'/);
+  assert.match(mainSource, /signal\.payload\.source === 'top-search-direct-chat'/);
   assert.match(mainSource, /signal\.payload\.source === 'active-refresh'/);
+  assert.match(mainSource, /directChat\?: WorkspaceWhatsAppDirectChatOpenResult/);
+  assert.match(mainSource, /resolvedChatId: result\.directChat\?\.resolvedChatId/);
   assert.match(mainSource, /current-conversation-decoration-changed/);
   assert.match(preloadSource, /onCurrentConversationDecorationChanged/);
   assert.match(preloadSource, /current-conversation-decoration-changed/);
@@ -3541,6 +3545,11 @@ test('whatsapp current conversation duplicate fan status bar sync is event drive
   assert.match(applySnippet, /hasRenderableWhatsAppConversationDecoration\(decoration\)[\s\S]*scheduleWhatsAppCurrentConversationDuplicateFanDecorationEmit/);
   assert.doesNotMatch(applySnippet, /scheduleWhatsAppCurrentConversationSelectionDuplicateFanEmit\(activeConversation\)/);
   assert.doesNotMatch(rendererSource, /checkWhatsAppDuplicateFanBadge\(whatsappCurrentConversationDuplicateFanLookup\)/);
+  assert.match(rendererSource, /function buildWhatsAppDirectChatCurrentConversationDecorationPayload/);
+  assert.match(rendererSource, /source: 'top-search-direct-chat'/);
+  assert.match(rendererSource, /const submittedPhone = normalized\.phone/);
+  assert.match(rendererSource, /const submittedPhoneKey = 'whatsapp:phone:' \+ submittedPhone/);
+  assert.match(rendererSource, /checkWhatsAppDuplicateFanBadge\(\{\s*key: submittedPhoneKey/);
   assert.match(rendererSource, /payload\.status === 'checking'/);
   assert.match(rendererSource, /const selectionKey = normalizeCurrentConversationDecorationText\(payload\?\.selectionKey\)/);
   assert.match(rendererSource, /!\(conversationId \|\| selectionKey\)/);
@@ -3567,6 +3576,7 @@ test('whatsapp current conversation duplicate fan status bar sync is event drive
   assert.match(rendererSource, /const activeCurrentConversationDecorationDuplicateFan = useMemo/);
   assert.match(rendererSource, /const isAuthoritativeCurrentConversationEvent =/);
   assert.match(rendererSource, /eventState\.source === 'conversation-selection'/);
+  assert.match(rendererSource, /eventState\.source === 'top-search-direct-chat'/);
   assert.match(rendererSource, /isCurrentConversationDecorationSelectionLease\(eventState\)/);
   assert.match(rendererSource, /doesCurrentConversationDecorationMatchIdentityCandidates/);
   assert.match(statusBarSnippet, /activeCurrentConversationDecorationDuplicateFan\?\.platform === selectedPlatform/);

@@ -89,16 +89,16 @@ test('windows MSI package script closes running client before install and keeps 
     assert.match(wxs, /CustomAction Id="CloseRunningApplicationBeforeInstall" BinaryKey="WixCA" DllEntry="WixQuietExec"/);
     assert.match(wxs, /CustomAction Id="SetCloseRunningApplicationBeforeInstallSilent" Property="WixQuietExecCmdLine"/);
     assert.match(wxs, /CustomAction Id="CloseRunningApplicationBeforeInstallSilent" BinaryKey="WixCA" DllEntry="WixQuietExec"/);
-    assert.match(wxs, /CustomAction Id="SetCleanupInstallFolderBeforeInstall" Property="WixQuietExecCmdLine"/);
-    assert.match(wxs, /CustomAction Id="CleanupInstallFolderBeforeInstall" BinaryKey="WixCA" DllEntry="WixQuietExec"/);
+    assert.match(wxs, /<MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallExecute"/);
+    assert.match(wxs, /<Property Id="REINSTALLMODE" Value="amus" \/>/);
+    assert.doesNotMatch(wxs, /<Property Id="ARPNOREPAIR"/);
     assert.match(wxs, /Publish Dialog="VerifyReadyDlg" Control="Install" Event="DoAction" Value="SetCloseRunningApplicationBeforeInstall" Order="1"/);
     assert.match(wxs, /Publish Dialog="VerifyReadyDlg" Control="Install" Event="DoAction" Value="CloseRunningApplicationBeforeInstall" Order="2"/);
     assert.match(wxs, /Custom Action="SetCloseRunningApplicationBeforeInstallSilent" Before="CloseRunningApplicationBeforeInstallSilent">UILevel &lt; 4 AND NOT REMOVE/);
     assert.match(wxs, /Custom Action="CloseRunningApplicationBeforeInstallSilent" Before="InstallValidate">UILevel &lt; 4 AND NOT REMOVE/);
-    assert.match(wxs, /Custom Action="SetCleanupInstallFolderBeforeInstall" Before="CleanupInstallFolderBeforeInstall">NOT REMOVE/);
-    assert.match(wxs, /Custom Action="CleanupInstallFolderBeforeInstall" After="RemoveExistingProducts">NOT REMOVE/);
+    assert.doesNotMatch(wxs, /CleanupInstallFolderBeforeInstall/);
+    assert.doesNotMatch(wxs, /Get-ChildItem -LiteralPath .*Remove-Item -Recurse -Force/);
     assert.match(wxs, /-EncodedCommand /);
-    assert.match(wxs, /&quot;\[SystemFolder\]cmd\.exe&quot; \/d \/c set &quot;BJCH_INSTALL_ROOT=\[INSTALLFOLDER\]&quot; &amp;&amp; &quot;\[WindowsFolder\]Sysnative\\WindowsPowerShell\\v1\.0\\powershell\.exe&quot;/);
     assert.doesNotMatch(wxs, /-EncodedCommand [A-Za-z0-9+/=]+ &quot;\[INSTALLFOLDER\]&quot;/);
     assert.doesNotMatch(wxs, /-Command /);
     assert.doesNotMatch(wxs, /\[System\.IO\.Path\]/);
@@ -107,14 +107,17 @@ test('windows MSI package script closes running client before install and keeps 
     assert.match(wxs, /WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed/);
 
     const commands = [...wxs.matchAll(/Value="(&quot;\[SystemFolder\]cmd\.exe[^"]+)"/g)].map((match) => match[1]);
-    assert.ok(commands.length >= 3);
+    assert.ok(commands.length >= 2);
     const scripts = commands.map((command) => {
       const encoded = command.match(/-EncodedCommand ([A-Za-z0-9+/=]+)/)?.[1];
       assert.ok(encoded, `missing encoded PowerShell command: ${command}`);
       return Buffer.from(encoded, 'base64').toString('utf16le');
     });
-    assert.match(scripts[0], /检测到宝金出海正在运行。`r`n`r`n安装前需要关闭正在运行的程序/);
-    assert.match(scripts[0], /\$answer = \$wshell\.Popup\(\$dialogMessage, 0, \$dialogTitle, 49\)/);
+    assert.match(scripts[0], /BJCH_INSTALLER_SHUTDOWN_/);
+    assert.match(scripts[0], /--installer-shutdown/);
+    assert.match(scripts[0], /Stop-Process -Id \$process\.Id -Force/);
+    assert.doesNotMatch(scripts[0], /检测到宝金出海/);
+    assert.doesNotMatch(scripts[0], /\$wshell\.Popup/);
     assert.match(scripts[1], /BJCH_INSTALLER_SHUTDOWN_/);
     assert.match(scripts[1], /NamedPipeClientStream/);
     assert.match(scripts[1], /Get-CimInstance Win32_Process -Filter "Name='bjch\.exe'"/);
@@ -127,11 +130,7 @@ test('windows MSI package script closes running client before install and keeps 
     assert.match(scripts[1], /Stop-Process -Id \$process\.Id -Force/);
     assert.doesNotMatch(scripts[1], /检测到宝金出海/);
     assert.doesNotMatch(scripts[1], /StartsWith\(\$root\)/);
-    assert.match(scripts[2], /Remove-Item -Recurse -Force/);
-    assert.match(scripts[2], /LOCALAPPDATA/);
-    assert.match(scripts[2], /Programs/);
-    assert.match(scripts[2], /BJCH/);
-    assert.match(scripts[2], /\$resolvedRoot -ne \$expectedRoot/);
+    assert.equal(scripts.length, 2);
     for (const command of commands) {
       assert.ok(command.length < 8100, `custom action command is too long: ${command.length}`);
     }

@@ -75,7 +75,7 @@ function getQuickPhraseBridge() {
 }
 
 export function isQuickPhraseVisible(snapshot: QuickPhraseCapabilitySnapshotV1 | null | undefined) {
-  return snapshot?.status !== 'uninstalled';
+  return Boolean(snapshot && snapshot.status !== 'uninstalled');
 }
 
 export function isQuickPhraseReadable(snapshot: QuickPhraseCapabilitySnapshotV1 | null | undefined) {

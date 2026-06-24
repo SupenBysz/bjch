@@ -177,12 +177,18 @@ test('social quick phrase conversation switch uses scoped runtime cache without 
   assert.match(appSource, /MAX_SOCIAL_QUICK_PHRASE_LIST_CACHE_ENTRIES = 40/);
   assert.match(appSource, /SOCIAL_QUICK_PHRASE_LOCAL_CACHE_PAGE_SIZE = 200/);
   assert.match(appSource, /socialQuickPhraseConversationFilterCacheRef/);
+  assert.match(appSource, /socialQuickPhraseLastStableFilterScopeRef/);
   assert.match(appSource, /socialQuickPhraseListCacheRef/);
   assert.match(appSource, /socialQuickPhraseAllListSnapshot/);
   assert.match(appSource, /socialQuickPhraseSentStateCacheRef/);
   assert.match(appSource, /touchLimitedMapEntry/);
   assert.match(appSource, /getLimitedMapEntry/);
   assert.match(appSource, /buildSocialQuickPhraseListCacheKey/);
+  assert.match(appSource, /socialQuickPhraseRawConversationFilterScopeKey/);
+  assert.match(appSource, /socialQuickPhraseConversationFilterScopeStable/);
+  assert.match(appSource, /socialQuickPhraseListReadyForFilterValidation/);
+  assert.match(appSource, /commitSocialQuickPhraseConversationFilterPreferences/);
+  assert.match(appSource, /readSocialQuickPhraseConversationFilterPreferencesByScopeKey/);
 
   const conversationKeyStart = appSource.indexOf('const socialQuickPhraseConversationKey = useMemo');
   assert.notEqual(conversationKeyStart, -1);
@@ -196,15 +202,42 @@ test('social quick phrase conversation switch uses scoped runtime cache without 
     'runtime conversation event should be preferred before summary fallback'
   );
 
+  const effectiveScopeStart = appSource.indexOf('const socialQuickPhraseConversationFilterScopeKey = useMemo');
+  assert.notEqual(effectiveScopeStart, -1);
+  const effectiveScopeSnippet = appSource.slice(
+    effectiveScopeStart,
+    appSource.indexOf('const socialQuickPhraseConversationFilterScopeStable', effectiveScopeStart)
+  );
+  assert.match(effectiveScopeSnippet, /if \(socialQuickPhraseRawConversationFilterScopeKey\)/);
+  assert.match(effectiveScopeSnippet, /socialQuickPhraseLastStableFilterScopeRef\.current\.get/);
+
   const filterHydrationStart = appSource.indexOf('useLayoutEffect(() => {\n    socialQuickPhraseConversationFilterHydratingScopeRef.current');
   assert.notEqual(filterHydrationStart, -1);
   const filterHydrationSnippet = appSource.slice(
     filterHydrationStart,
-    appSource.indexOf('setSocialQuickPhraseSelectedTags(preferences.selectedTags);', filterHydrationStart)
+    appSource.indexOf('const commitSocialQuickPhraseConversationFilterPreferences', filterHydrationStart)
   );
+  const invalidFilterScopeSnippet = appSource.slice(
+    filterHydrationStart,
+    appSource.indexOf('const cachedPreferences', filterHydrationStart)
+  );
+  assert.doesNotMatch(invalidFilterScopeSnippet, /setSocialQuickPhraseCategoryFilter/);
+  assert.doesNotMatch(invalidFilterScopeSnippet, /setSocialQuickPhraseSelectedTags/);
   assert.match(filterHydrationSnippet, /getLimitedMapEntry\(\s*socialQuickPhraseConversationFilterCacheRef\.current/);
-  assert.match(filterHydrationSnippet, /readSocialQuickPhraseConversationFilterPreferences/);
+  assert.match(filterHydrationSnippet, /readSocialQuickPhraseConversationFilterPreferencesByScopeKey/);
   assert.match(filterHydrationSnippet, /touchLimitedMapEntry\(\s*socialQuickPhraseConversationFilterCacheRef\.current/);
+  assert.doesNotMatch(filterHydrationSnippet, /writeSocialQuickPhraseConversationFilterPreferences/);
+
+  const commitFilterStart = appSource.indexOf('const commitSocialQuickPhraseConversationFilterPreferences = useCallback');
+  assert.notEqual(commitFilterStart, -1);
+  const commitFilterSnippet = appSource.slice(
+    commitFilterStart,
+    appSource.indexOf('useEffect(() => {\n    if (!socialQuickPhraseDockOpen', commitFilterStart)
+  );
+  assert.match(commitFilterSnippet, /!socialQuickPhraseConversationFilterScopeStable/);
+  assert.match(commitFilterSnippet, /!socialQuickPhraseRawConversationFilterScopeKey/);
+  assert.match(commitFilterSnippet, /touchLimitedMapEntry\(\s*socialQuickPhraseConversationFilterCacheRef\.current/);
+  assert.match(commitFilterSnippet, /writeSocialQuickPhraseConversationFilterPreferences/);
 
   const listLoadStart = appSource.indexOf('const requestSeq = socialQuickPhraseListRequestSeqRef.current + 1');
   assert.notEqual(listLoadStart, -1);
@@ -215,6 +248,7 @@ test('social quick phrase conversation switch uses scoped runtime cache without 
   assert.match(listLoadSnippet, /socialQuickPhraseListRequestSeqRef\.current !== requestSeq/);
   assert.match(listLoadSnippet, /touchLimitedMapEntry\(\s*socialQuickPhraseListCacheRef\.current/);
   assert.match(listLoadSnippet, /loadAllPhrasePages/);
+  assert.match(listLoadSnippet, /userId: currentWorkspaceUserId/);
   assert.match(listLoadSnippet, /platform: selectedPlatform/);
   assert.match(listLoadSnippet, /limit: SOCIAL_QUICK_PHRASE_LOCAL_CACHE_PAGE_SIZE/);
   assert.doesNotMatch(listLoadSnippet, /socialQuickPhraseQuery/);
@@ -229,6 +263,31 @@ test('social quick phrase conversation switch uses scoped runtime cache without 
   assert.match(localViewSnippet, /selectedTags: socialQuickPhraseSelectedTags/);
   assert.doesNotMatch(localViewSnippet, /quickPhraseClient/);
 
+  const categoryValidationStart = appSource.indexOf(
+    'useEffect(() => {\n    if (socialQuickPhraseCategoryFilter === SOCIAL_QUICK_PHRASE_FILTER_ALL) {\n      return;\n    }\n    if (!socialQuickPhraseListReadyForFilterValidation)'
+  );
+  assert.notEqual(categoryValidationStart, -1);
+  const categoryValidationSnippet = appSource.slice(
+    categoryValidationStart,
+    appSource.indexOf('if (!socialQuickPhraseSelectedTags.length)', categoryValidationStart)
+  );
+  assert.match(categoryValidationSnippet, /!socialQuickPhraseListReadyForFilterValidation/);
+  assert.match(categoryValidationSnippet, /socialQuickPhraseAllListSnapshot/);
+  assert.match(categoryValidationSnippet, /buildSocialQuickPhraseCategoryOptions/);
+  assert.match(categoryValidationSnippet, /setSocialQuickPhraseCategoryFilter\(SOCIAL_QUICK_PHRASE_FILTER_ALL\)/);
+
+  const filterChipHandlerStart = appSource.indexOf('const handleSocialQuickPhraseFilterChipClick = useCallback');
+  assert.notEqual(filterChipHandlerStart, -1);
+  const filterChipHandlerSnippet = appSource.slice(
+    filterChipHandlerStart,
+    appSource.indexOf('const setSocialQuickPhraseSortMode', filterChipHandlerStart)
+  );
+  assert.match(filterChipHandlerSnippet, /commitSocialQuickPhraseConversationFilterPreferences/);
+  assert.match(filterChipHandlerSnippet, /setSocialQuickPhraseSelectedTags\(nextTags\)/);
+  assert.match(filterChipHandlerSnippet, /setSocialQuickPhraseCategoryFilter\(nextCategoryFilter\)/);
+  assert.doesNotMatch(filterChipHandlerSnippet, /setSocialQuickPhraseSelectedTags\(\(current\)/);
+  assert.doesNotMatch(filterChipHandlerSnippet, /setSocialQuickPhraseCategoryFilter\(\(current\)/);
+
   const sendStateStart = appSource.indexOf('const cachedSnapshot = socialQuickPhraseSendScopeKey');
   assert.notEqual(sendStateStart, -1);
   const sendStateSnippet = appSource.slice(sendStateStart, appSource.indexOf('return () => {', sendStateStart));
@@ -237,15 +296,34 @@ test('social quick phrase conversation switch uses scoped runtime cache without 
   assert.match(sendStateSnippet, /touchLimitedMapEntry\(\s*socialQuickPhraseSentStateCacheRef\.current/);
   assert.doesNotMatch(sendStateSnippet, /setSocialQuickPhraseSentStateSnapshot\(\{ scopeKey: requestScopeKey, states: \{\} \}\)/);
 
-  const resetStart = appSource.indexOf('useEffect(() => {\n    setSocialQuickPhraseQuery(\'\');');
-  assert.notEqual(resetStart, -1);
-  const resetEndMarker = '  }, [selectedPlatform, selectedInstance?.instanceId]);';
-  const resetEnd = appSource.indexOf(resetEndMarker, resetStart);
-  assert.notEqual(resetEnd, -1);
-  const resetSnippet = appSource.slice(resetStart, resetEnd + resetEndMarker.length);
-  assert.match(resetSnippet, /\}, \[selectedPlatform, selectedInstance\?\.instanceId\]\)/);
-  assert.doesNotMatch(resetSnippet, /socialQuickPhraseConversationKey/);
-  assert.doesNotMatch(resetSnippet, /socialQuickPhraseSendScopeKey/);
+  const platformResetStart = appSource.indexOf('useLayoutEffect(() => {\n    setSocialQuickPhraseQuery(\'\');');
+  assert.notEqual(platformResetStart, -1);
+  const platformResetEndMarker = '  }, [currentWorkspaceUserId, selectedPlatform]);';
+  const platformResetEnd = appSource.indexOf(platformResetEndMarker, platformResetStart);
+  assert.notEqual(platformResetEnd, -1);
+  const platformResetSnippet = appSource.slice(platformResetStart, platformResetEnd + platformResetEndMarker.length);
+  assert.match(platformResetSnippet, /socialQuickPhraseListCacheRef\.current\.clear\(\)/);
+  assert.match(platformResetSnippet, /setSocialQuickPhraseAllListSnapshot\(null\)/);
+  assert.match(platformResetSnippet, /setSocialQuickPhraseLoading\(false\)/);
+  assert.doesNotMatch(platformResetSnippet, /setSocialQuickPhraseSentStateSnapshot\(\{ scopeKey: '', states: \{\} \}\)/);
+  assert.doesNotMatch(platformResetSnippet, /selectedInstance\?\.instanceId/);
+
+  const instanceResetStart = appSource.indexOf(
+    'useEffect(() => {\n    setSocialQuickPhraseFeedback(\'\');',
+    platformResetEnd
+  );
+  assert.notEqual(instanceResetStart, -1);
+  const instanceResetEndMarker = '  }, [selectedInstance?.instanceId]);';
+  const instanceResetEnd = appSource.indexOf(instanceResetEndMarker, instanceResetStart);
+  assert.notEqual(instanceResetEnd, -1);
+  const instanceResetSnippet = appSource.slice(instanceResetStart, instanceResetEnd + instanceResetEndMarker.length);
+  assert.doesNotMatch(instanceResetSnippet, /setSocialQuickPhraseSentStateSnapshot\(\{ scopeKey: '', states: \{\} \}\)/);
+  assert.match(instanceResetSnippet, /setSocialQuickPhraseSendingState\(null\)/);
+  assert.doesNotMatch(instanceResetSnippet, /socialQuickPhraseListCacheRef/);
+  assert.doesNotMatch(instanceResetSnippet, /setSocialQuickPhraseAllListSnapshot/);
+  assert.doesNotMatch(instanceResetSnippet, /setSocialQuickPhraseItems/);
+  assert.doesNotMatch(instanceResetSnippet, /socialQuickPhraseConversationKey/);
+  assert.doesNotMatch(instanceResetSnippet, /socialQuickPhraseSendScopeKey/);
 });
 
 test('social quick phrase sorting is global and custom reorder is guarded', async () => {
