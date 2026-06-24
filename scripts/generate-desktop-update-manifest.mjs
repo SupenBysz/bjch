@@ -12,6 +12,7 @@ const rootPackage = require(path.join(rootDir, 'package.json'));
 const version = String(rootPackage.version ?? '').trim();
 const productName = String(rootPackage.productName ?? rootPackage.name ?? '').trim();
 const channel = getArgValue('--channel') || process.env.KT4_DESKTOP_UPDATE_CHANNEL || 'stable';
+const RELEASE_NOTES_MARKDOWN_MAX_LENGTH = 40_000;
 const releaseNotesPayload = resolveReleaseNotes();
 const baseUrl = normalizeBaseUrl(getArgValue('--base-url') || process.env.KT4_DESKTOP_UPDATE_BASE_URL || '');
 const githubReleaseBaseUrl = normalizeBaseUrl(getArgValue('--github-release-base-url') || process.env.KT4_DESKTOP_UPDATE_GITHUB_RELEASE_BASE_URL || `https://github.com/SupenBysz/bjch/releases/download/v${version}`);
@@ -21,7 +22,6 @@ const includeAliOssDownloadSource = parseBoolean(getArgValue('--include-ali-oss-
 const fallbackBaseUrl = normalizeBaseUrl(getArgValue('--fallback-base-url') || process.env.KT4_DESKTOP_UPDATE_FALLBACK_BASE_URL || replaceBaseUrlHost(baseUrl, 'asset.entai.im'));
 const releaseDir = path.join(rootDir, 'release');
 const outputPath = path.join(releaseDir, `desktop-update-manifest-${version}.json`);
-const RELEASE_NOTES_MARKDOWN_MAX_LENGTH = 40_000;
 
 if (!version) {
   throw new Error('package.json version is required');
