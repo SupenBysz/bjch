@@ -13813,6 +13813,63 @@ function normalizePlatformUnreadCount(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : undefined;
 }
 
+function stableSerializeObservedStateValue(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value) ?? 'undefined';
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableSerializeObservedStateValue(item)).join(',')}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) => left.localeCompare(right));
+  return `{${entries.map(([key, entryValue]) => `${JSON.stringify(key)}:${stableSerializeObservedStateValue(entryValue)}`).join(',')}}`;
+}
+
+function resolveObservedPlatformDirectChatReady(state: HostPluginObservedPlatformSnapshot | undefined) {
+  const extra = state?.runtimeState?.extra;
+  return extra && typeof extra.directChatReady === 'boolean' ? extra.directChatReady : undefined;
+}
+
+function pickObservedPlatformStateForRenderer(state: HostPluginObservedPlatformSnapshot) {
+  return {
+    authState: state.authState,
+    isReady: state.isReady,
+    inputReady: state.inputReady,
+    identity: state.identity,
+    directChatReady: resolveObservedPlatformDirectChatReady(state),
+    authObservation: state.authObservation,
+    inputObservation: state.inputObservation,
+    updatedAt: state.updatedAt
+  };
+}
+
+function resolveObservedPlatformChangedFields(
+  current: HostPluginObservedPlatformSnapshot | undefined,
+  next: HostPluginObservedPlatformSnapshot
+) {
+  const fields = [
+    'authState',
+    'isReady',
+    'inputReady',
+    'identity',
+    'directChatReady'
+  ] as const;
+  const changedFields: string[] = [];
+  for (const field of fields) {
+    const currentValue =
+      field === 'directChatReady'
+        ? resolveObservedPlatformDirectChatReady(current)
+        : current?.[field as keyof HostPluginObservedPlatformSnapshot];
+    const nextValue =
+      field === 'directChatReady'
+        ? resolveObservedPlatformDirectChatReady(next)
+        : next[field as keyof HostPluginObservedPlatformSnapshot];
+    if (stableSerializeObservedStateValue(currentValue) !== stableSerializeObservedStateValue(nextValue)) {
+      changedFields.push(field);
+    }
+  }
+  return changedFields;
+}
+
 function broadcastPlatformUnreadCountChanged(args: {
   platform: string;
   instanceId: string;
@@ -13827,6 +13884,25 @@ function broadcastPlatformUnreadCountChanged(args: {
     instanceId: args.instanceId,
     unreadCount: args.unreadCount,
     previousUnreadCount: args.previousUnreadCount,
+    occurredAt: new Date().toISOString(),
+    source: 'runtime-state'
+  });
+}
+
+function broadcastPlatformObservedStateChanged(args: {
+  platform: string;
+  instanceId: string;
+  state: HostPluginObservedPlatformSnapshot;
+  changedFields: string[];
+}) {
+  if (!primaryWindow || primaryWindow.isDestroyed() || !args.changedFields.length) {
+    return;
+  }
+  sendDesktopChannel(primaryWindow.webContents, 'kt4-desktop:platform-observed-state-changed', {
+    platform: args.platform,
+    instanceId: args.instanceId,
+    changedFields: args.changedFields,
+    observed: pickObservedPlatformStateForRenderer(args.state),
     occurredAt: new Date().toISOString(),
     source: 'runtime-state'
   });
@@ -13908,6 +13984,14 @@ function mergeObservedPlatformState(
   };
 
   pluginObservedPlatformStates.set(stateKey, next);
+  if (next.accountId) {
+    broadcastPlatformObservedStateChanged({
+      platform: targetPlatform,
+      instanceId: next.accountId,
+      state: next,
+      changedFields: resolveObservedPlatformChangedFields(current, next)
+    });
+  }
   if (
     patchUnreadCount !== undefined &&
     next.accountId &&

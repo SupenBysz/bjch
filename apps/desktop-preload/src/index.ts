@@ -84,6 +84,7 @@ import type {
   NetworkLogSnapshotV1,
   PatchContactProfileRequestV1,
   PatchContactTagsRequestV1,
+  PluginAuthStateV1,
   CreateQuickPhraseCategoryRequestV1,
   CreateQuickPhraseRequestV1,
   QuickPhraseBatchDeleteRequestV1,
@@ -116,7 +117,13 @@ import type {
   UpdateQuickPhraseRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt4/contracts';
-import type { HostPluginResolutionSnapshot, HostRuntimeSnapshot } from '@kt4/host-core';
+import type {
+  HostPluginObservedIdentitySnapshot,
+  HostPluginObservedInputReadySnapshot,
+  HostPluginObservedSignalSnapshot,
+  HostPluginResolutionSnapshot,
+  HostRuntimeSnapshot
+} from '@kt4/host-core';
 import type {
   DesktopAuthSnapshotV1,
   DesktopLoginPreferenceV1,
@@ -452,6 +459,24 @@ export interface DesktopPlatformUnreadCountChangedPayload {
   instanceId: string;
   unreadCount: number;
   previousUnreadCount?: number;
+  occurredAt: string;
+  source?: 'runtime-state';
+}
+
+export interface DesktopPlatformObservedStateChangedPayload {
+  platform: string;
+  instanceId: string;
+  changedFields: string[];
+  observed: {
+    authState?: PluginAuthStateV1;
+    isReady?: boolean;
+    inputReady?: HostPluginObservedInputReadySnapshot;
+    identity?: HostPluginObservedIdentitySnapshot;
+    directChatReady?: boolean;
+    authObservation?: HostPluginObservedSignalSnapshot;
+    inputObservation?: HostPluginObservedSignalSnapshot;
+    updatedAt?: string;
+  };
   occurredAt: string;
   source?: 'runtime-state';
 }
@@ -1569,6 +1594,9 @@ export interface DesktopBridgeApi {
   ): () => void;
   onPlatformUnreadCountChanged(
     listener: (payload: DesktopPlatformUnreadCountChangedPayload) => void
+  ): () => void;
+  onPlatformObservedStateChanged(
+    listener: (payload: DesktopPlatformObservedStateChangedPayload) => void
   ): () => void;
   onContactProfileRefreshRequest(
     listener: (request: DesktopContactProfileRefreshRequest) => void
@@ -2883,6 +2911,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(payload);
     };
     return onDesktopChannel('platform-unread-count-changed', handler);
+  },
+  onPlatformObservedStateChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: DesktopPlatformObservedStateChangedPayload
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('platform-observed-state-changed', handler);
   },
   onContactProfileRefreshRequest(listener) {
     const handler = (

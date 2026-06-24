@@ -46,7 +46,10 @@ import {
 import type {
   HostRuntimeSnapshot,
   HostPluginExecutionSnapshot,
+  HostPluginObservedIdentitySnapshot,
+  HostPluginObservedInputReadySnapshot,
   HostPluginObservedSnapshot,
+  HostPluginObservedSignalSnapshot,
   HostPluginResolutionSnapshot
 } from '@kt4/host-core';
 import {
@@ -390,6 +393,24 @@ interface DesktopPlatformUnreadCountChangedPayload {
   instanceId: string;
   unreadCount: number;
   previousUnreadCount?: number;
+  occurredAt: string;
+  source?: 'runtime-state';
+}
+
+interface DesktopPlatformObservedStateChangedPayload {
+  platform: string;
+  instanceId: string;
+  changedFields: string[];
+  observed: {
+    authState?: PluginAuthStateV1;
+    isReady?: boolean;
+    inputReady?: HostPluginObservedInputReadySnapshot;
+    identity?: HostPluginObservedIdentitySnapshot;
+    directChatReady?: boolean;
+    authObservation?: HostPluginObservedSignalSnapshot;
+    inputObservation?: HostPluginObservedSignalSnapshot;
+    updatedAt?: string;
+  };
   occurredAt: string;
   source?: 'runtime-state';
 }
@@ -1647,6 +1668,9 @@ type DesktopBridgeApi = {
   ): () => void;
   onPlatformUnreadCountChanged?(
     listener: (payload: DesktopPlatformUnreadCountChangedPayload) => void
+  ): () => void;
+  onPlatformObservedStateChanged?(
+    listener: (payload: DesktopPlatformObservedStateChangedPayload) => void
   ): () => void;
   onContactProfileRefreshRequest?(
     listener: (request: DesktopContactProfileRefreshRequest) => void
@@ -13962,6 +13986,101 @@ export function App() {
     });
   }, [bridge]);
 
+  useEffect(() => {
+    if (!bridge || typeof bridge.onPlatformObservedStateChanged !== 'function') {
+      return undefined;
+    }
+    return bridge.onPlatformObservedStateChanged((payload) => {
+      const platform = `${payload?.platform ?? ''}`.trim();
+      const instanceId = `${payload?.instanceId ?? ''}`.trim();
+      const observed = payload?.observed;
+      if (!platform || !instanceId || !observed) {
+        return;
+      }
+      setSummary((current) => {
+        if (!current) {
+          return current;
+        }
+        const currentPlatforms = current.pluginObserved?.platforms ?? [];
+        let matched = false;
+        let changed = false;
+        const mergeObservedState = (platformState?: ObservedPluginPlatformState): ObservedPluginPlatformState => {
+          const base: ObservedPluginPlatformState = platformState ?? {
+            targetPlatform: platform,
+            accountId: instanceId
+          };
+          const nextRuntimeState =
+            typeof observed.directChatReady === 'boolean'
+              ? {
+                  ...(base.runtimeState ?? {
+                    pluginId: `${platform}-runtime`,
+                    platform
+                  }),
+                  platform: base.runtimeState?.platform ?? platform,
+                  extra: {
+                    ...((base.runtimeState?.extra as Record<string, unknown> | undefined) ?? {}),
+                    directChatReady: observed.directChatReady
+                  }
+                }
+              : base.runtimeState;
+          return {
+            ...base,
+            targetPlatform: platform,
+            accountId: instanceId,
+            authState: observed.authState ?? base.authState,
+            isReady: typeof observed.isReady === 'boolean' ? observed.isReady : base.isReady,
+            inputReady: observed.inputReady
+              ? { ...(base.inputReady ?? {}), ...observed.inputReady }
+              : base.inputReady,
+            identity: observed.identity
+              ? { ...(base.identity ?? {}), ...observed.identity }
+              : base.identity,
+            authObservation: observed.authObservation
+              ? { ...(base.authObservation ?? {}), ...observed.authObservation }
+              : base.authObservation,
+            inputObservation: observed.inputObservation
+              ? { ...(base.inputObservation ?? {}), ...observed.inputObservation }
+              : base.inputObservation,
+            runtimeState: nextRuntimeState,
+            updatedAt: observed.updatedAt || payload.occurredAt || base.updatedAt
+          };
+        };
+        const nextPlatforms = currentPlatforms.map((platformState) => {
+          if (platformState.targetPlatform !== platform || platformState.accountId !== instanceId) {
+            return platformState;
+          }
+          matched = true;
+          const nextPlatformState = mergeObservedState(platformState);
+          if (stableSerialize(platformState) !== stableSerialize(nextPlatformState)) {
+            changed = true;
+            return nextPlatformState;
+          }
+          return platformState;
+        });
+        if (!matched) {
+          nextPlatforms.push(mergeObservedState());
+          changed = true;
+        }
+        if (!changed) {
+          return current;
+        }
+        const nextSummary = {
+          ...current,
+          pluginObserved: {
+            ...(current.pluginObserved ?? { platforms: [] }),
+            platforms: nextPlatforms
+          }
+        };
+        const nextSignature = buildRuntimeSummaryRenderSignature(nextSummary);
+        if (summaryRenderSignatureRef.current === nextSignature) {
+          return current;
+        }
+        summaryRenderSignatureRef.current = nextSignature;
+        return nextSummary;
+      });
+    });
+  }, [bridge]);
+
   const isAuthenticated = auth?.status === 'authenticated';
   const refreshWorkspaceStatusBarRuntime = useCallback(async () => {
     if (!bridge?.getWorkspaceStatusBarRuntimeSnapshot || !isAuthenticated) {
@@ -21369,10 +21488,8 @@ export function App() {
       ? resolveObservedPlatformInstanceState(selectedInstance.platform, selectedInstance.instanceId)
       : null;
   const selectedObservedIdentity = selectedObservedPlatformState?.identity;
-  const selectedObservedInstanceStatus =
-    mapObservedAuthStateToInstanceStatus(selectedObservedPlatformState?.authState) ?? null;
   const selectedEffectiveInstanceStatus =
-    selectedInstance && selectedObservedInstanceStatus ? selectedObservedInstanceStatus : selectedInstance?.status;
+    selectedInstance ? resolvePlatformInstanceEffectiveStatus(selectedInstance) : null;
   const selectedInstanceIdentityName =
     selectedObservedIdentity?.displayName ??
     selectedObservedIdentity?.username ??
@@ -21435,20 +21552,47 @@ export function App() {
     selectedSection === 'platform' &&
       selectedPlatform === 'whatsapp'
   );
+  const selectedObservedDirectChatReady = (() => {
+    const extra = selectedObservedPlatformState?.runtimeState?.extra as Record<string, unknown> | undefined;
+    return typeof extra?.directChatReady === 'boolean' ? extra.directChatReady : null;
+  })();
+  const selectedWhatsAppRuntimeReady = Boolean(
+    selectedObservedPlatformState?.authState === 'logged_in' ||
+      selectedObservedPlatformState?.isReady === true ||
+      selectedObservedPlatformState?.inputReady
+  );
   const canUseWhatsAppDirectChatEntry = Boolean(
     bridge &&
       selectedInstance &&
-      selectedEffectiveInstanceStatus === 'authenticated'
+      selectedPlatform === 'whatsapp' &&
+      selectedEffectiveInstanceStatus === 'authenticated' &&
+      selectedWhatsAppRuntimeReady &&
+      selectedObservedDirectChatReady !== false
   );
+  const whatsappDirectChatUnavailableMessage = !bridge
+    ? resolveDesktopUiBinaryValue(locale, '客户端桥接未就绪。', 'Desktop bridge is not ready.')
+    : !selectedInstance
+      ? resolveDesktopUiBinaryValue(locale, '请选择 WhatsApp 端口。', 'Select a WhatsApp port first.')
+      : selectedEffectiveInstanceStatus !== 'authenticated'
+        ? resolveDesktopUiBinaryValue(locale, '请先登录当前 WhatsApp 账号。', 'Sign in to the current WhatsApp account first.')
+        : selectedObservedDirectChatReady === false
+          ? resolveDesktopUiBinaryValue(locale, '正在初始化打开会话能力…', 'Initializing chat opening capability...')
+          : !selectedWhatsAppRuntimeReady
+            ? resolveDesktopUiBinaryValue(locale, '正在确认 WhatsApp 登录状态…', 'Checking WhatsApp sign-in status...')
+            : '';
   const whatsappDirectChatPlaceholder = resolveDesktopUiBinaryValue(locale, '手机号（含国家码）', 'Phone with country code');
 
   async function openWhatsAppDirectChatByPhone(options?: { silentInvalid?: boolean; force?: boolean }) {
     if (whatsappDirectChatOpening) {
       return;
     }
-    if (!bridge || !selectedInstance || selectedEffectiveInstanceStatus !== 'authenticated') {
+    if (!bridge || !selectedInstance || !canUseWhatsAppDirectChatEntry) {
       if (!options?.silentInvalid) {
-        showAppMessage(resolveDesktopUiBinaryValue(locale, '请先登录当前 WhatsApp 账号。', 'Sign in to the current WhatsApp account first.'), 'info');
+        showAppMessage(
+          whatsappDirectChatUnavailableMessage ||
+            resolveDesktopUiBinaryValue(locale, 'WhatsApp 搜索暂不可用。', 'WhatsApp search is not available.'),
+          'info'
+        );
       }
       return;
     }
@@ -26840,6 +26984,7 @@ export function App() {
                 onChange={(event) => setWhatsappDirectChatPhoneInput(sanitizeWhatsAppDirectChatPhoneInput(event.currentTarget.value))}
                 onKeyDown={handleWhatsAppDirectChatKeyDown}
                 placeholder={whatsappDirectChatPlaceholder}
+                title={canUseWhatsAppDirectChatEntry ? whatsappDirectChatPlaceholder : whatsappDirectChatUnavailableMessage}
                 size="xs"
                 radius="xl"
 	                leftSection={<IconPhone size={16} stroke={1.55} />}
@@ -26897,7 +27042,11 @@ export function App() {
 	                      disabled={!canUseWhatsAppDirectChatEntry || whatsappDirectChatOpening}
 	                      onClick={() => void openWhatsAppDirectChatByPhone({ force: true })}
 	                      aria-label={resolveDesktopUiBinaryValue(locale, '打开 WhatsApp 会话', 'Open WhatsApp chat')}
-	                      title={resolveDesktopUiBinaryValue(locale, '打开 WhatsApp 会话', 'Open WhatsApp chat')}
+	                      title={
+	                        canUseWhatsAppDirectChatEntry
+	                          ? resolveDesktopUiBinaryValue(locale, '打开 WhatsApp 会话', 'Open WhatsApp chat')
+	                          : whatsappDirectChatUnavailableMessage
+	                      }
 	                    >
 	                      <IconArrowRight size={15} stroke={1.8} />
 	                    </ActionIcon>
